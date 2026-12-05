@@ -16,6 +16,7 @@ export interface HudHandlers {
   north(): void;
   overview(): void;
   save(): void;
+  cloud(): void;
   exportFile(): void;
   importFile(file: File): void;
   newPlanet(): void;
@@ -51,6 +52,8 @@ export class Hud {
   private legend: HTMLElement;
   private toastEl: HTMLElement;
   private loading: HTMLElement;
+  private saveChip!: HTMLElement;
+  private pauseBanner!: HTMLElement;
   private mode: MapMode = 'normal';
   private last: { w: WorldState; r: WorldlineRecord } | null = null;
   /** 専門表示（数値・科学用語・式）。端末に記憶し、メニューで切り替える */
@@ -72,6 +75,8 @@ export class Hud {
       <div class="topbar">
         <div class="logo"><span class="logo-earth">EARTH</span><span class="logo-terr">TERRARIUM</span><small class="expert-only">Phase 1-2 · 地球環境エンジン <i id="build"></i></small></div>
       </div>
+      <button class="save-chip muted" id="saveChip">☁️ 確認中…</button>
+      <div class="pause-banner hidden" id="pauseBanner"></div>
       <button class="chip-btn info-toggle" id="infoToggle"></button>
       <section class="panel global hidden" id="global"></section>
       <section class="panel point hidden" id="point"></section>
@@ -83,11 +88,13 @@ export class Hud {
         <button id="tNorth" aria-label="北を上に">🧭</button>
         <button id="tOverview" aria-label="惑星全体を見る">🌍</button>
         <button id="tDisplay" aria-label="見た目の設定">🎨</button>
-        <button id="tSave" aria-label="保存">💾</button>
+        <button id="tCloud" aria-label="Dropbox 保存">☁️</button>
+        <button id="tSave" aria-label="Dropbox に保存">💾</button>
         <button id="tMenu" aria-label="メニュー">☰</button>
       </div>
       <div class="menu hidden" id="menu">
         <button id="mNew">🪐 新しい惑星をつくる</button>
+        <button id="mCloud">☁️ Dropbox（保存・読み込み）</button>
         <button id="mExpert"></button>
         <button id="mSun"></button>
         <button id="mExport">📤 惑星をファイルに保存</button>
@@ -112,11 +119,15 @@ export class Hud {
     $('tNorth').onclick = () => h.north();
     $('tOverview').onclick = () => h.overview();
     $('tSave').onclick = () => h.save();
+    $('tCloud').onclick = () => h.cloud();
+    $('saveChip').onclick = () => h.cloud();
+    this.saveChip = $('saveChip'); this.pauseBanner = $('pauseBanner');
     $('tDisplay').onclick = () => { this.renderDisplay(); this.displayPanel.classList.toggle('hidden'); this.closeOthers(this.displayPanel); };
     const menu = $('menu');
     $('tMenu').onclick = () => menu.classList.toggle('hidden');
     $('mNew').onclick = () => { menu.classList.add('hidden'); h.newPlanet(); };
     $('mExpert').onclick = () => { menu.classList.add('hidden'); this.setExpert(!this.expert); };
+    $('mCloud').onclick = () => { menu.classList.add('hidden'); h.cloud(); };
     $('mExport').onclick = () => { menu.classList.add('hidden'); h.exportFile(); };
     ($('mImport') as HTMLInputElement).onchange = e => { const f = (e.target as HTMLInputElement).files?.[0]; menu.classList.add('hidden'); if (f) h.importFile(f); };
     $('mPerf').onclick = () => { menu.classList.add('hidden'); this.perf.classList.toggle('hidden'); };
@@ -339,6 +350,15 @@ export class Hud {
   setLoading(text: string | null) {
     this.loading.classList.toggle('hidden', text === null);
     if (text) (this.loading.querySelector('#loadingText') as HTMLElement).textContent = text;
+  }
+  /** 保存状態の表示。保存が完了していないときに「保存済み」と出さないよう、文言は statusText が決める */
+  setSaveState(text: string, tone: 'ok' | 'warn' | 'busy' | 'muted') {
+    this.saveChip.textContent = text;
+    this.saveChip.className = `save-chip ${tone}`;
+  }
+  setPause(reason: string | null) {
+    this.pauseBanner.classList.toggle('hidden', !reason);
+    this.pauseBanner.textContent = reason ? '⏸ ' + reason : '';
   }
   setMode(m: MapMode) { this.mode = m; this.updateLegend(); }
   setDisplay(d: DisplaySettings) { this.display = d; }

@@ -9,7 +9,7 @@
 | 惑星パラメーター | 初期条件の保持、従属量（密度・重力・公転周期・日射量・気圧・水の相）の計算、妥当性の警告 | PlanetParams | Derived | sim/planet.ts | ✅ 1-1 |
 | 初期地殻・地形 | 初期の地殻分布（仮定）とアイソスタシーによる表面の高さ | params, seed | continentality, crustThickness, crustDensity, rockOxides, surfaceHeight, surfaceState | sim/world.ts | ✅ 1-1（時間変化は 1-3） |
 | 海面（静的） | 液体の水の体積を地形の凹みに満たし海面を決める | surfaceHeight, liquidWaterMass | seaLevel, waterDepth | sim/world.ts（fillOceans） | ✅ 1-1（水の移動は 1-5） |
-| 歴史保存 | 世界線、スナップショット、イベント、復元、分岐 | WorldState | WorldlineRecord | sim/history.ts, storage/save-store.ts | ✅ 1-1（差分スナップショットは 1-10） |
+| 歴史保存 | 世界線、スナップショット、イベント、復元、分岐 | WorldState | WorldlineRecord | sim/history.ts, storage/cloud/ | ✅ 1-1（Dropbox 保存・チャンク差分は 0.2.0、CLOUD_STORAGE_SPEC.md） |
 | 環境参照API | 生態系・文明エンジン向けの読み取り窓口 | WorldState | CellSample | sim/api.ts | ✅ 1-1 |
 | 天体・重力 | 太陽・月の位置、自転・公転、季節、太陽高度、平衡潮汐 | params, 時刻 | 太陽方向, 月の方向, 日射量 | sim/celestial.ts, sim/insolation.ts | ✅ 1-2 |
 | 熱・エネルギー | 放射収支、温室効果（灰色大気）、熱容量、内部熱、潜熱（海氷・マグマ）、熱輸送（拡散）、エネルギー収支誤差 | 日射量, アルベド, 大気 | surfaceTemperature, seaIce, magmaLatent | sim/thermal.ts | ✅ 1-2 |

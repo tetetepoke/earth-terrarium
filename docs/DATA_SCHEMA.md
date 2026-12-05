@@ -76,7 +76,8 @@
 }
 ```
 
-- IndexedDB：データベース `earthTerrarium.world`、ストア `saves`、キー `current` と `previous`。
+- 永続保存は Dropbox（`docs/CLOUD_STORAGE_SPEC.md`）。上の `record`・`view` はコミットにそのまま入り、`fields` は 64 KB のチャンク（SHA-256 の内容アドレス）に分けて保存する。
+- 旧版の IndexedDB（データベース `earthTerrarium.world`、ストア `saves`、キー `current`／`previous`）は移行のために1回読み、Dropbox への保存が成功したら削除する。
 - ファイル書き出しでは bytes を base64 にする。
 - 描画データ（メッシュ）は保存しない。読み込み時に、初期条件から格子を再生成→スナップショットで物理量を上書き→初期スナップショットのハッシュで再生成結果と照合する。
 

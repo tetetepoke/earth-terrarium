@@ -1,9 +1,9 @@
 import type { WorldlineRecord } from '../sim/history';
 
 /**
- * 保存（IndexedDB）。名前空間は earthTerrarium.（モンスターテラリウムの保存とは完全に別）。
- * - 最新（current）と直前（previous）の2つを同じトランザクションで更新し、最新が壊れていれば直前を使う
- * - 物理量のバイト列は CompressionStream（gzip）で圧縮する。使えない端末では無圧縮で保存する
+ * 圧縮・保存ファイル（書き出し／読み込み）の共通処理と、旧版のブラウザ内保存（IndexedDB）からの移行。
+ * シミュレーションデータの永続保存は Dropbox（storage/cloud/）だけで行い、ブラウザ内には新しく保存しない。
+ * - 物理量のバイト列は CompressionStream（gzip）で圧縮する。使えない端末では無圧縮
  * - 描画データ（メッシュ）は保存しない。読み込み時に物理状態から再生成する
  */
 const DB_NAME = 'earthTerrarium.world';
@@ -58,21 +58,15 @@ export function readable(v: unknown): v is SaveData {
   return !!s && typeof s === 'object' && !!s.record && s.record.format === 'earth-terrarium/worldline' && typeof s.record.seed === 'string' && !!s.fields;
 }
 
-export async function saveCurrent(data: SaveData) {
-  const tx = (await db()).transaction(STORE, 'readwrite');
-  const store = tx.objectStore(STORE);
-  return new Promise<void>((resolve, reject) => {
-    const get = store.get('current');
-    get.onsuccess = () => {
-      if (readable(get.result)) store.put(get.result, 'previous');
-      store.put(data, 'current');
-    };
-    tx.oncomplete = () => resolve();
-    tx.onabort = tx.onerror = () => reject(tx.error ?? new Error('保存に失敗しました'));
-  });
-}
-
-export async function loadCurrent(): Promise<{ data: SaveData; fromPrevious: boolean } | null> {
+/**
+ * 旧版（Dropbox 保存の導入前）にブラウザ内へ保存された地球を、移行のために1回だけ読む。
+ * 新しい保存は行わない。Dropbox へ保存できたら deleteLegacyDatabase で消す。
+ */
+export async function loadLegacy(): Promise<{ data: SaveData; fromPrevious: boolean } | null> {
+  if (typeof indexedDB === 'undefined') return null;
+  // データベースが無い端末で空のデータベースを作らないよう、一覧が取れる環境では先に確認する
+  const list = (indexedDB as IDBFactory & { databases?: () => Promise<{ name?: string }[]> }).databases;
+  if (list) { const dbs = await list.call(indexedDB).catch(() => null); if (dbs && !dbs.some(d => d.name === DB_NAME)) return null; }
   const store = (await db()).transaction(STORE).objectStore(STORE);
   return new Promise((resolve, reject) => {
     const cur = store.get('current'), prev = store.get('previous');
@@ -85,10 +79,11 @@ export async function loadCurrent(): Promise<{ data: SaveData; fromPrevious: boo
   });
 }
 
-export async function clearSaves() {
-  const tx = (await db()).transaction(STORE, 'readwrite');
-  tx.objectStore(STORE).clear();
-  return new Promise<void>((resolve, reject) => { tx.oncomplete = () => resolve(); tx.onabort = () => reject(tx.error); });
+/** 旧版のブラウザ内保存を削除する */
+export async function deleteLegacyDatabase() {
+  if (typeof indexedDB === 'undefined') return;
+  if (opened) { (await opened.catch(() => null))?.close(); opened = undefined; }
+  await new Promise<void>(resolve => { const r = indexedDB.deleteDatabase(DB_NAME); r.onsuccess = r.onerror = r.onblocked = () => resolve(); });
 }
 
 /** ファイルへの書き出し（他の端末へ持っていく・バックアップ用）。バイト列は base64 */

@@ -2,7 +2,7 @@ import './style.css';
 import * as THREE from 'three';
 import { generateWorld, type WorldState } from './sim/world';
 import { newRecord, restore, encodeFields, physicsHash, SNAPSHOT_FIELDS, type WorldlineRecord } from './sim/history';
-import { normalizeParams } from './sim/planet';
+import { normalizeParams, presetById } from './sim/planet';
 import { fnv1a } from './sim/hash';
 import { celestialAt, equilibriumTide } from './sim/celestial';
 import { SimClient, type SimState } from './sim-client';
@@ -12,11 +12,18 @@ import { DEFAULT_DISPLAY, makeRenderSource, type DisplaySettings } from './rende
 import type { MapMode } from './render/palette';
 import { Hud } from './ui/hud';
 import { openSetup } from './ui/setup';
-import { fromFileJSON, loadCurrent, packFields, saveCurrent, toFileJSON, unpackFields, type SaveData } from './storage/save-store';
+import { deleteLegacyDatabase, fromFileJSON, loadLegacy, packFields, toFileJSON, unpackFields, type SaveData } from './storage/save-store';
+import { CloudSaveEngine } from './storage/cloud/save-engine';
+import { DropboxAuth, beginLogin, buildAppKey, getAppKey, redirectUri, setAppKey } from './storage/cloud/dropbox-auth';
+import { DropboxBackend } from './storage/cloud/dropbox-client';
+import type { WorldPayload } from './storage/cloud/format';
+import { pauseDecision, readMemory } from './storage/cloud/memory-guard';
+import { CloudPanel, statusText } from './ui/cloud-panel';
 
 /**
  * アプリの組み立て。シミュレーション（sim/）・描画（render/）・保存（storage/）・UI（ui/）をつなぐだけで、
  * 物理の計算はここでは行わない。
+ * シミュレーションの状態は RAM（WorldState）にだけ置き、永続保存は Dropbox（storage/cloud/）に限る。
  */
 const canvas = document.getElementById('planet') as HTMLCanvasElement;
 const uiRoot = document.getElementById('ui') as HTMLElement;
@@ -29,6 +36,7 @@ let display: DisplaySettings = { ...DEFAULT_DISPLAY };
 let mode: MapMode = 'normal';
 let selected: THREE.Vector3 | null = null;
 let speed: string | null = 'x1000';
+let simulationPause: string | null = null;  // メモリ不足で一時停止中の理由（null なら時間を進めてよい）
 const sim = new SimClient();
 
 const view = new PlanetView(canvas);
@@ -36,11 +44,12 @@ const hud = new Hud(uiRoot, {
   mode(m) { mode = m; view.setMode(m); },
   north() { view.cam.northUp(); },
   overview() { view.overview(); },
-  save() { void persist(true); },
+  save() { void persist('manual'); },
+  cloud() { cloudPanel.toggle(); },
   exportFile() { void exportFile(); },
   importFile(f) { void importFile(f); },
   newPlanet() { void createPlanet(true); },
-  display(d) { display = d; view.setDisplay(d); },
+  display(d) { display = d; view.setDisplay(d); cloud.markDirty(); },
   descend() { if (selected) view.descendTo(selected); },
   closePoint() { selected = null; view.showMarker(null); },
   expertChanged() { selected = null; view.showMarker(null); },
@@ -50,17 +59,18 @@ const hud = new Hud(uiRoot, {
 
 function setSpeed(id: string | null) {
   speed = id;
-  sim.setSpeed(id);
+  sim.setSpeed(simulationPause ? null : id);  // メモリ不足で一時停止中は進めない
   if (world && record) record.events.push({ time: world.simTime, kind: 'speed', cause: 'ユーザーの操作', detail: { speed: id } });
   // 1日/秒より速いと昼と夜が点滅するので、観察用の光に切り替える（物理計算は日平均の日射で進む）
   view.setSunlight(hud.sunlightWanted && (id === null || id.startsWith('x')));
   hud.setSpeed(id);
 }
 
-let lastHud = 0, lastCard = 0;
+let lastHud = 0, lastCard = 0, lastDirty = 0;
 sim.onState = (s: SimState) => {
   if (!world || !record) return;
   for (let c = 0; c < world.grid.cellCount; c++) { world.surfaceTemperature[c] = s.temp[c]; world.seaIce[c] = s.ice[c]; }
+  if (s.simTime !== world.simTime && performance.now() - lastDirty > 5000) { lastDirty = performance.now(); cloud.markDirty(); }
   world.simTime = s.simTime;
   view.setSimState(s.temp, s.ice, s.insol, { sunDir: s.sunDir, moonDir: s.moonDir, moonPhase: s.moonPhase, hasMoon: world.params.moonMass > 0 });
   const now = performance.now();
@@ -110,18 +120,20 @@ async function createPlanet(canCancel: boolean) {
   try {
     const w = generateWorld(res.seed, res.params);
     const r = newRecord(w);
+    await cloud.close();
     await showWorld(w, r);
-    await persist(false);
-    hud.toast(hud.expert ? `生成しました（${w.grid.cellCount.toLocaleString()} セル・${Math.round(w.stats.generationMs)} ms）` : '惑星が生まれました 🌍');
+    cloud.detachWorld(worldName());
+    const msg = hud.expert ? `生成しました（${w.grid.cellCount.toLocaleString()} セル・${Math.round(w.stats.generationMs)} ms）` : '惑星が生まれました 🌍';
+    hud.toast(cloud.status.connected ? msg : `${msg}（Dropbox 未接続のため保存されていません）`, cloud.status.connected ? 2600 : 5000);
   } catch (e) {
     console.error(e);
     hud.toast(hud.expert ? '生成に失敗しました：' + (e as Error).message : '惑星をつくれませんでした。もう一度お試しください', 5000);
   } finally { hud.setLoading(null); }
 }
 
-async function snapshot(): Promise<SaveData> {
+/** RAM（Worker が持つ倍精度の最新状態）から、保存する物理量と記録を取り出す */
+async function captureState() {
   if (!world || !record) throw new Error('惑星がありません');
-  // Worker が持つ倍精度の最新状態を使う（届かないときはメイン側の写し）
   const snap = await sim.snapshot();
   const fields = snap?.fields ?? encodeFields(world);
   record.savedAt = new Date().toISOString();
@@ -130,37 +142,69 @@ async function snapshot(): Promise<SaveData> {
   const meta = { time: record.simTime, hash: fnv1a(SNAPSHOT_FIELDS.map(f => fields[f].data)), fields: [...SNAPSHOT_FIELDS] };
   record.snapshots = [record.snapshots[0], ...(record.simTime > 0 ? [meta] : [])].filter(Boolean);
   if (record.events.length > 500) record.events = [record.events[0], ...record.events.slice(-499)];
-  return { record, fields: await packFields(fields), view: { camera: view.cam.toJSON(), display, presetId, speed } };
+  return { record, fields, view: { camera: view.cam.toJSON(), display, presetId, speed } };
 }
 
-async function persist(manual: boolean) {
+async function snapshot(): Promise<SaveData> {
+  const c = await captureState();
+  return { record: c.record, fields: await packFields(c.fields), view: c.view };
+}
+
+/** Dropbox に保存する。未接続なら接続画面を開く（ブラウザ内には保存しない） */
+async function persist(kind: 'manual' | 'snapshot' | 'backup', label?: string) {
   if (!world || !record) return;
+  if (!cloud.status.connected) { cloudPanel.open(); hud.toast('Dropbox に接続すると保存できます（いまは未保存です）', 4000); return; }
   try {
-    if (manual) hud.toast('💾 保存しています…', 10000);
-    await saveCurrent(await snapshot());
-    if (manual) hud.toast('保存しました 💾');
+    await cloud.save(kind, label);
+    hud.toast(kind === 'snapshot' ? 'スナップショットを保存しました 📸' : kind === 'backup' ? 'バックアップを保存しました 🗄' : 'Dropbox に保存しました 💾');
+    if (cloudPanel.isOpen) void cloudPanel.refresh();
   } catch (e) {
     console.error(e);
-    hud.toast(hud.expert ? '保存できませんでした：' + (e as Error).message : '保存できませんでした', 5000);
+    hud.toast(hud.expert ? '保存できませんでした（未保存）：' + (e as Error).message : '保存できませんでした（未保存です）', 6000);
   }
 }
 
+function worldName() {
+  const p = presetById(presetId);
+  return `${p ? p.name : 'カスタム'}・${record?.seed ?? ''}`;
+}
+
+/** RAM 上の状態から、保存エンジンに渡すデータを作る */
+async function cloudPayload(): Promise<WorldPayload> {
+  const c = await captureState();
+  return {
+    name: cloud.status.worldName ?? worldName(), worldlineId: c.record.worldlineId, simTime: c.record.simTime, record: c.record,
+    view: c.view, domains: { environment: { version: ENV_DOMAIN_VERSION, fields: c.fields } }
+  };
+}
+
 async function load(data: SaveData, label: string) {
+  await loadRaw(data.record, await unpackFields(data.fields), data.view, label);
+}
+
+async function loadRaw(rec: WorldlineRecord, fields: Record<string, { type: string; data: Uint8Array }>, savedView: unknown, label: string) {
   hud.setLoading('惑星を復元しています…');
   await nextFrame();
   try {
-    const fields = await unpackFields(data.fields);
-    data.record.params = normalizeParams(data.record.params);
-    const { world: w, regeneratedMatches } = restore(data.record, fields);
-    const v = data.view as { display?: DisplaySettings; presetId?: string; speed?: string | null } | undefined;
+    rec.params = normalizeParams(rec.params);
+    const { world: w, regeneratedMatches } = restore(rec, fields);
+    const v = savedView as { display?: DisplaySettings; presetId?: string; speed?: string | null } | undefined;
     if (v && 'speed' in v) speed = v.speed ?? null;
     if (v?.display) { display = { ...DEFAULT_DISPLAY, ...v.display }; hud.setDisplay(display); }
     if (v?.presetId) presetId = v.presetId;
-    await showWorld(w, data.record, data.view);
-    const ok = physicsHash(w) === data.record.snapshots[data.record.snapshots.length - 1]?.hash;
+    await showWorld(w, rec, savedView);
+    const ok = physicsHash(w) === rec.snapshots[rec.snapshots.length - 1]?.hash;
     const mismatch = !(regeneratedMatches && ok);
     hud.toast(`${label}${mismatch && hud.expert ? '（注意：エンジンの版が異なるため初期状態が一致しません）' : ''}`, mismatch && hud.expert ? 6000 : 2200);
   } finally { hud.setLoading(null); }
+}
+
+/** Dropbox から読み込んだデータを RAM に展開する */
+async function applyPayload(p: WorldPayload, label: string) {
+  const env = p.domains.environment;
+  if (!env) throw new Error('地球環境のデータがありません');
+  if (env.version > ENV_DOMAIN_VERSION) throw new Error('新しい版のアプリで保存された地球です。アプリを更新してください');
+  await loadRaw(p.record as WorldlineRecord, env.fields, p.view, label);
 }
 
 async function exportFile() {
@@ -178,8 +222,9 @@ async function exportFile() {
 async function importFile(f: File) {
   try {
     const data = fromFileJSON(await f.text());
-    await load(data, '保存ファイルを読み込みました');
-    await persist(false);
+    await cloud.close();
+    await load(data, '保存ファイルを読み込みました（Dropbox にはまだ保存されていません）');
+    cloud.detachWorld(worldName());
   } catch (e) { hud.toast('読み込めませんでした：' + (e as Error).message, 5000); }
 }
 
@@ -216,12 +261,141 @@ function makeStars(el: HTMLElement) {
   }
 };
 
-// 起動：保存があれば復元、なければ初期設定画面
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') void persist(false); });
-(async () => {
+// ───────── Dropbox 保存 ─────────
+/** 地球環境の領域（environment）のデータ形式の版。encodeFields の形を変えたら上げる */
+const ENV_DOMAIN_VERSION = 1;
+const LAST_WORLD_KEY = 'earthTerrarium.lastWorldId';  // 最後に開いた地球のID（場所の目印のみ。地球のデータではない）
+const local = (() => { try { return window.localStorage; } catch { return null; } })();
+
+function deviceInfo() {
+  let id = local?.getItem('earthTerrarium.deviceId');
+  if (!id) { id = crypto.randomUUID(); local?.setItem('earthTerrarium.deviceId', id); }
+  const ua = navigator.userAgent;
+  const kind = /iPhone/.test(ua) ? 'iPhone' : /iPad|Macintosh.*Mobile/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1) ? 'iPad' : /Android/.test(ua) ? 'Android' : /Mac/.test(ua) ? 'Mac' : /Windows/.test(ua) ? 'Windows' : 'PC';
+  return { deviceId: id, deviceLabel: `${kind}（${id.slice(0, 4)}）` };
+}
+
+const auth = new DropboxAuth();
+const cloud = new CloudSaveEngine({ ...deviceInfo(), isOnline: () => navigator.onLine });
+cloud.setProvider(cloudPayload);
+let legacyPending = false;
+
+
+const cloudPanel = new CloudPanel(uiRoot, cloud, {
+  appKey: getAppKey,
+  appKeyFromBuild: () => !!buildAppKey(),
+  redirectUri,
+  setAppKey,
+  connect(remember) { beginLogin(remember).catch(e => hud.toast((e as Error).message, 5000)); },
+  async disconnect() {
+    await cloud.close();
+    await auth.disconnect();
+    cloud.setBackend(null);
+    if (world) cloud.detachWorld(worldName());
+    hud.toast('Dropbox との接続を解除しました（この地球は未保存になります）', 4000);
+  },
+  save(kind, label) { void persist(kind, label); },
+  openWorld(id, opt) { void openCloudWorld(id, opt); },
+  async restoreBackup(id, path) {
+    if (!confirmDiscard()) return;
+    try { await applyPayload(await cloud.restoreBackup(id, path), 'バックアップから復元しました（まだ保存されていません）'); }
+    catch (e) { hud.toast('復元できませんでした：' + (e as Error).message, 6000); }
+  },
+  async resolveConflict(how) {
+    try {
+      if (how === 'reload') { const id = cloud.currentWorldId; if (id) await openCloudWorld(id, { takeOver: true, force: true }); return; }
+      await cloud.resolveConflict(how);
+      hud.toast(how === 'copy' ? '別の地球として保存しました' : '上書き保存しました');
+      void cloudPanel.refresh();
+    } catch (e) { hud.toast('解決できませんでした：' + (e as Error).message, 6000); }
+  },
+  newPlanet() { void createPlanet(!!world); }
+});
+
+function confirmDiscard() {
+  return !cloud.status.dirty || !world || confirm('この地球には未保存の変更があります。破棄して開きますか？');
+}
+
+async function openCloudWorld(id: string, opt: { takeOver?: boolean; seq?: number; force?: boolean } = {}) {
+  if (!opt.force && !confirmDiscard()) return;
+  hud.setLoading('Dropbox から読み込んでいます…');
   try {
-    const saved = await loadCurrent();
-    if (saved) { await load(saved.data, saved.fromPrevious ? '直前の正常な保存から復元しました' : 'おかえりなさい 🌍'); return; }
-  } catch (e) { console.warn('保存の読み込みに失敗', e); }
+    const r = await cloud.open(id, { takeOver: opt.takeOver, seq: opt.seq });
+    await applyPayload(r.payload, r.skipped.length ? `読み込みました（注意：${r.skipped[0]}）` : opt.seq ? `保存 #${r.seq} を読み込みました` : 'おかえりなさい 🌍');
+    local?.setItem(LAST_WORLD_KEY, id);
+    if (cloudPanel.isOpen) void cloudPanel.refresh();
+    return true;
+  } catch (e) {
+    if ((e as { code?: string }).code === 'locked') { cloudPanel.rememberLocked(id); cloudPanel.open(); }
+    else hud.toast('読み込めませんでした：' + (e as Error).message, 6000);
+    return false;
+  } finally { hud.setLoading(null); }
+}
+
+cloud.onStatus(s => {
+  const t = statusText(s, cloud.isSaved);
+  hud.setSaveState(t.text, t.tone);
+  if (s.worldId) local?.setItem(LAST_WORLD_KEY, s.worldId);
+  if (legacyPending && cloud.isSaved) {
+    legacyPending = false;
+    void deleteLegacyDatabase().then(() => hud.toast('Dropbox に保存できたので、ブラウザ内の旧保存を削除しました', 4000));
+  }
+  checkMemory();
+});
+
+/** メモリの見張り：未保存のまま足りなくなりそうなら、シミュレーションを一時停止する */
+function worldBytes() {
+  if (!world) return 0;
+  let b = world.grid.center.byteLength + world.area.byteLength;
+  for (const f of SNAPSHOT_FIELDS) b += world[f].byteLength;
+  return b * 3; // 描画用の頂点データ・保存時の一時バッファを含めた概算
+}
+function checkMemory() {
+  const s = cloud.status;
+  const unsaved = s.dirty && (!s.connected || s.phase === 'offline' || s.phase === 'error' || s.phase === 'conflict');
+  const reason = pauseDecision(readMemory(worldBytes()), unsaved, simulationPause !== null);
+  if (reason !== simulationPause) {
+    const was = simulationPause;
+    simulationPause = reason;
+    hud.setPause(reason);
+    if (!!was !== !!reason) sim.setSpeed(reason ? null : speed);  // 時間の進行を止める／再開する
+  }
+}
+setInterval(checkMemory, 5000);
+
+window.addEventListener('online', () => cloud.notifyOnline());
+window.addEventListener('offline', () => cloud.notifyOffline());
+window.addEventListener('beforeunload', e => { if (world && cloud.status.dirty) { e.preventDefault(); e.returnValue = ''; } });
+// 画面を離れるときは、変更があれば保存を試みる（完了は保証されないので、表示は完了まで「未保存」のまま）
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden' && world && cloud.status.dirty && cloud.status.connected && cloud.status.phase === 'idle') void cloud.save('auto').catch(() => {});
+});
+
+// 起動：Dropbox から戻ってきた認証を処理 → 旧ブラウザ保存があれば移行 → 最後に開いた地球 → なければ初期設定画面
+(async () => {
+  const r = await auth.handleRedirect().catch(e => ({ error: (e as Error).message }));
+  if (r === 'connected') hud.toast('Dropbox に接続しました ☁️');
+  else if (typeof r === 'object') hud.toast(r.error, 6000);
+  if (auth.connected) cloud.setBackend(new DropboxBackend(auth));
+
+  try {
+    const legacy = await loadLegacy();
+    if (legacy) {
+      await load(legacy.data, '以前のブラウザ内保存を読み込みました。Dropbox に保存すると、ブラウザ内の保存は削除されます');
+      cloud.detachWorld(worldName());
+      legacyPending = true;
+      if (!auth.connected) cloudPanel.open();
+      return;
+    }
+  } catch (e) { console.warn('旧保存の読み込みに失敗', e); }
+
+  if (auth.connected) {
+    const last = local?.getItem(LAST_WORLD_KEY);
+    if (last && await openCloudWorld(last, { force: true })) return;
+    try {
+      const list = await cloud.listWorlds();
+      if (list.length) { cloudPanel.open(); return; }
+    } catch (e) { hud.toast('Dropbox の一覧を取得できませんでした：' + (e as Error).message, 6000); }
+  }
   await createPlanet(false);
 })();
