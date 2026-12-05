@@ -4,6 +4,12 @@ import { PlanetLOD, type LodStats } from './quadtree';
 import { GlobeCamera, attachControls } from './globe-camera';
 import { TerrainSampler, type DisplaySettings, type RenderSource } from './terrain-sampler';
 import type { MapMode } from './palette';
+import { FieldTexture, makeSurfaceMaterial } from './surface-material';
+
+/** 動く量で色をつける表示モード（メッシュを作り直さずシェーダーで塗る） */
+export const FIELD_MODES: Partial<Record<MapMode, 1 | 2>> = { temperature: 1, insolation: 2 };
+
+export interface SkyState { sunDir: [number, number, number]; moonDir: [number, number, number]; moonPhase: number; hasMoon: boolean }
 
 /**
  * 描画エンジン。シミュレーションの状態は読むだけで、書き換えない。
@@ -28,6 +34,15 @@ export class PlanetView {
   private lowFpsSince = 0;
   private highFpsSince = 0;
   stats: PerfStats = { visibleNodes: 0, triangles: 0, cachedNodes: 0, pending: 0, meshMs: 0, fps: 0, frameMs: 0, pixelRatio: 1, heapMB: null, drawCalls: 0 };
+  private field: FieldTexture | null = null;
+  private terrainMat: THREE.ShaderMaterial | null = null;
+  private waterMat: THREE.ShaderMaterial | null = null;
+  private keyLight: THREE.DirectionalLight;
+  private sunSprite: THREE.Sprite;
+  private moonMesh: THREE.Mesh;
+  private sky: SkyState | null = null;
+  /** 天体の太陽で照らす（昼と夜）。速すぎるときは自動で観察用の光にする */
+  sunlight = true;
   onPick: (dir: THREE.Vector3 | null) => void = () => {};
   onFrame: () => void = () => {};
 
@@ -41,14 +56,15 @@ export class PlanetView {
     this.lod = new PlanetLOD(workers);
     this.lod.onChange = () => { this.dirty = true; };
     this.scene.add(this.lod.group);
-    // 表示光：空からの柔らかい光＋カメラの左上からの光
-    this.scene.add(new THREE.HemisphereLight(0xffffff, 0x6a5aa0, 1.6));
-    const key = new THREE.DirectionalLight(0xfff6e8, 1.9);
-    key.position.set(-0.6, 0.9, 0.5);
-    this.cam.camera.add(key);
-    key.target.position.set(0, 0, -1);
-    this.cam.camera.add(key.target);
+    // 目印や月を照らす光（地表は専用シェーダーで照らす）
+    this.scene.add(new THREE.HemisphereLight(0xffffff, 0x6a5aa0, 0.9));
+    this.keyLight = new THREE.DirectionalLight(0xfff6e8, 2.2);
+    this.scene.add(this.keyLight, this.keyLight.target);
     this.scene.add(this.cam.camera);
+    this.sunSprite = makeSun();
+    this.moonMesh = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 1), new THREE.MeshLambertMaterial({ color: 0xd8d0e8, flatShading: true }));
+    this.sunSprite.visible = false; this.moonMesh.visible = false;
+    this.scene.add(this.sunSprite, this.moonMesh);
     this.atmosphere = makeAtmosphere();
     this.scene.add(this.atmosphere);
     this.marker = makeMarker();
@@ -66,6 +82,14 @@ export class PlanetView {
     this.sampler = new TerrainSampler(source, display);
     this.cam.surfaceRadius = d => this.sampler!.surfaceRadiusAt(d);
     [this.lod.minRadius, this.lod.maxRadius] = this.radiusRange(source, display);
+    this.field?.texture.dispose(); this.terrainMat?.dispose(); this.waterMat?.dispose();
+    this.field = new FieldTexture(source.cellHeight.length);
+    this.terrainMat = makeSurfaceMaterial(this.field, false);
+    this.waterMat = makeSurfaceMaterial(this.field, true);
+    this.terrainMat.uniforms.uEmissive.value = source.molten ? 0.9 : 0;
+    this.lod.terrainMaterial = this.terrainMat;
+    this.lod.waterMaterial = this.waterMat;
+    this.sky = null;
     this.lod.setSource(source, display);
     // 大気の見え方：地表気圧（物理量）に応じて濃さだけ変える（色・形は表示上の演出）
     const p = Math.max(1, surfacePressure);
@@ -96,7 +120,49 @@ export class PlanetView {
     return [DISPLAY_RADIUS + (lo - margin) * k, DISPLAY_RADIUS + (hi + margin) * k];
   }
 
-  setMode(mode: MapMode) { this.lod.setMode(mode); this.dirty = true; }
+  setMode(mode: MapMode) {
+    const fm = FIELD_MODES[mode] ?? 0;
+    for (const m of [this.terrainMat, this.waterMat]) if (m) m.uniforms.uMode.value = fm;
+    if (this.waterMat) this.waterMat.uniforms.uOpacity.value = fm ? 1 : 0.9;
+    this.lod.setMode(fm ? 'normal' : mode);
+    this.dirty = true;
+  }
+
+  /** シミュレーションの最新状態（地表温度・海氷・日射量・太陽と月の向き）を表示に反映する */
+  setSimState(temp: ArrayLike<number>, ice: ArrayLike<number>, insol: ArrayLike<number>, sky: SkyState) {
+    this.field?.update(temp, ice, insol);
+    this.sky = sky;
+    this.dirty = true;
+  }
+
+  setSunlight(v: boolean) { this.sunlight = v; this.dirty = true; }
+
+  /** 光の向きと太陽・月の表示位置（太陽と月は向きだけが物理量。距離と大きさは見やすさのための表示） */
+  private updateSky() {
+    const cam = this.cam.camera;
+    const view = new THREE.Vector3(-0.6, 0.9, 0.5).normalize().applyQuaternion(cam.quaternion);
+    const useSun = this.sunlight && !!this.sky;
+    const sun = this.sky ? new THREE.Vector3(...this.sky.sunDir) : view;
+    for (const m of [this.terrainMat, this.waterMat]) {
+      if (!m) continue;
+      m.uniforms.uSunlight.value = useSun ? 1 : 0;
+      m.uniforms.uSunDir.value.copy(sun);
+      m.uniforms.uViewLight.value.copy(view);
+    }
+    const lightDir = useSun ? sun : view;
+    this.keyLight.position.copy(lightDir).multiplyScalar(5000);
+    this.keyLight.target.position.set(0, 0, 0);
+    this.sunSprite.visible = useSun;
+    this.moonMesh.visible = !!this.sky?.hasMoon;
+    if (this.sky) {
+      const far = cam.far * 0.92;
+      this.sunSprite.position.copy(cam.position).addScaledVector(sun, far);
+      this.sunSprite.scale.setScalar(far * 0.09);
+      const md = new THREE.Vector3(...this.sky.moonDir);
+      this.moonMesh.position.copy(cam.position).addScaledVector(md, far * 0.85);
+      this.moonMesh.scale.setScalar(far * 0.85 * 0.018);
+    }
+  }
 
   start() { this.lastFrame = performance.now(); this.loop(); }
 
@@ -108,6 +174,7 @@ export class PlanetView {
     const moved = this.cam.update();
     if (moved) this.dirty = true;
     if (!this.dirty && this.stats.pending === 0) { this.idleStats(); return; }
+    this.updateSky();
     const lodStats = this.lod.update(this.cam.camera);
     this.updateMarkerScale();
     this.renderer.render(this.scene, this.cam.camera);
@@ -201,6 +268,19 @@ function makeAtmosphere() {
   const m = new THREE.Mesh(new THREE.IcosahedronGeometry(DISPLAY_RADIUS * 1.03, 5), mat);
   m.renderOrder = 2;
   return m;
+}
+
+function makeSun() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d')!;
+  const grad = g.createRadialGradient(64, 64, 6, 64, 64, 64);
+  grad.addColorStop(0, 'rgba(255,255,235,1)'); grad.addColorStop(0.25, 'rgba(255,224,120,0.95)');
+  grad.addColorStop(0.5, 'rgba(255,170,60,0.35)'); grad.addColorStop(1, 'rgba(255,150,40,0)');
+  g.fillStyle = grad; g.fillRect(0, 0, 128, 128);
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), depthWrite: false, transparent: true }));
+  s.renderOrder = -1;
+  return s;
 }
 
 function makeMarker() {

@@ -11,8 +11,9 @@
 | 海面（静的） | 液体の水の体積を地形の凹みに満たし海面を決める | surfaceHeight, liquidWaterMass | seaLevel, waterDepth | sim/world.ts（fillOceans） | ✅ 1-1（水の移動は 1-5） |
 | 歴史保存 | 世界線、スナップショット、イベント、復元、分岐 | WorldState | WorldlineRecord | sim/history.ts, storage/save-store.ts | ✅ 1-1（差分スナップショットは 1-10） |
 | 環境参照API | 生態系・文明エンジン向けの読み取り窓口 | WorldState | CellSample | sim/api.ts | ✅ 1-1 |
-| 天体・重力 | 太陽・月の位置、自転・公転、季節、太陽高度、潮汐力 | params, 時刻 | 太陽方向, 日照量 | sim/celestial.ts（予定） | 1-2 |
-| 熱・エネルギー | 放射収支、熱容量、内部熱、潜熱、熱輸送、エネルギー収支誤差 | 日照量, アルベド, 大気 | surfaceTemp | sim/thermal.ts（予定） | 1-2 |
+| 天体・重力 | 太陽・月の位置、自転・公転、季節、太陽高度、平衡潮汐 | params, 時刻 | 太陽方向, 月の方向, 日射量 | sim/celestial.ts, sim/insolation.ts | ✅ 1-2 |
+| 熱・エネルギー | 放射収支、温室効果（灰色大気）、熱容量、内部熱、潜熱（海氷・マグマ）、熱輸送（拡散）、エネルギー収支誤差 | 日射量, アルベド, 大気 | surfaceTemperature, seaIce, magmaLatent | sim/thermal.ts | ✅ 1-2 |
+| 時間進行 | 速さの段階・固定刻み・実速度、Worker での実行 | WorldState | simTime | sim/simulation.ts, workers/sim.worker.ts, sim-client.ts | ✅ 1-2 |
 | 地殻・地質 | プレート、大陸移動、沈み込み、山脈、火山、地震、岩石の変化 | 地殻の状態, 内部熱 | plateId, 速度, 隆起 | sim/tectonics.ts（予定） | 1-3 |
 | 大気・気象 | 気温・気圧・湿度・風・雲・降水、循環、コリオリ、雨陰 | 熱, 地形, 海 | airTemp, pressure, wind, precip | sim/atmosphere.ts（予定） | 1-4 |
 | 水循環 | 蒸発・凝結・降水・流出・浸透・河川・湖・地下水・氷 | 降水, 地形 | 水の各貯留量, 流量 | sim/hydrology.ts（予定） | 1-5 |

@@ -40,7 +40,8 @@ const SIMPLE: Slider[] = [
   { help: 'air', min: -2, max: 2.5, step: 0.05, get: p => Math.log10(Math.max(1e-2 * AIR_E, p.dryAtmosphereMass) / AIR_E), set: (p, v) => { p.dryAtmosphereMass = 10 ** v * AIR_E; }, show: v => `地球の ${num(10 ** v, 2)} 倍` },
   { help: 'moonMass', min: 0, max: 3, step: 0.05, get: p => p.moonMass / MOON_E, set: (p, v) => { p.moonMass = v * MOON_E; }, show: v => v === 0 ? '月なし' : `今の月の ${fixed(v, 2)} 倍` },
   { help: 'moonDistance', min: 0.05, max: 2, step: 0.01, get: p => p.moonDistance / MOON_D, set: (p, v) => { p.moonDistance = v * MOON_D; }, show: v => `今の月の ${fixed(v, 2)} 倍の遠さ` },
-  { help: 'tilt', min: 0, max: 90, step: 0.5, get: p => p.axialTilt, set: (p, v) => { p.axialTilt = v; }, show: v => `${fixed(v, 1)}°` }
+  { help: 'tilt', min: 0, max: 90, step: 0.5, get: p => p.axialTilt, set: (p, v) => { p.axialTilt = v; }, show: v => v === 0 ? '0°（季節なし）' : `${fixed(v, 1)}°` },
+  { help: 'greenhouse', min: -1.5, max: 3, step: 0.05, get: p => Math.log10(Math.max(0.03, p.greenhouseOpticalDepth)), set: (p, v) => { p.greenhouseOpticalDepth = 10 ** v; }, show: v => `地球の ${num(10 ** v / 0.83, 2)} 倍` }
 ];
 
 /** 専門設定のスライダー（正式な用語と単位） */
@@ -81,7 +82,8 @@ const EXPERT: { title: string; icon: string; sliders: Slider[] }[] = [
     E('solidusTemperature', 'solidusTemperature', '表面の固相線温度', 'K', 1, 800, 2000, 10),
     E('waterMass', 'water', '水の総量', '×10²¹ kg', 1e21, 0, 10, 0.01),
     E('dryAtmosphereMass', 'air', '乾燥大気の質量', '×10¹⁸ kg', 1e18, 0, 1000, 0.01),
-    E('surfaceAlbedo', 'albedo', 'ボンドアルベド A', '', 1, 0, 1, 0.001)
+    E('surfaceAlbedo', 'albedo', 'ボンドアルベド A', '', 1, 0, 1, 0.001),
+    E('greenhouseOpticalDepth', 'greenhouse', '灰色大気の光学的厚さ τ', '', 1, 0, 1000, 0.01)
   ] }
 ];
 
@@ -139,6 +141,7 @@ export function openSetup(root: HTMLElement, initial: { presetId?: string; seed?
           <span class="pchip">🪶 重さ 地球の ${fixed(d.gravity / 9.82, 2)} 倍</span>
           <span class="pchip">☀️ 光 地球の ${fixed(d.meanInsolation / 1361, 2)} 倍</span>
           <span class="pchip">🌫️ 空気が押す力 地球の ${num(d.surfacePressure / 101325, 2)} 倍</span>
+          <span class="pchip">🌡️ 平均気温の目安 ${Math.round(d.greenhouseSurfaceTemperature - 273.15)}℃</span>
           <span class="pchip">📅 1年 ${fixed(d.orbitalPeriod / DAY, 0)} 日</span>
         </div>${d.warnings.length ? `<p class="warn">⚠️ ちょっとありえない惑星かもしれません：${d.warnings.map(escapeHtml).join('／')}</p>` : ''}`;
       }
@@ -146,13 +149,14 @@ export function openSetup(root: HTMLElement, initial: { presetId?: string; seed?
       return `<div class="dgrid">
         ${dv('密度 ρ', `${num(d.density, 4)} kg/m³`, 'M / (4/3 πR³)')}${dv('表面重力 g', `${fixed(d.gravity, 3)} m/s²`, 'GM / R²')}
         ${dv('公転周期 T', `${fixed(d.orbitalPeriod / DAY, 2)} 日`, '2π√(a³/G(M☉+M))')}${dv('太陽日', Number.isFinite(d.solarDay) && d.solarDay > 0 ? `${fixed(d.solarDay / 3600, 2)} h` : '同期・逆行', '1/(1/P − 1/T)')}
-        ${dv('平均日射量 S̄', `${fixed(d.meanInsolation, 1)} W/m²`, 'L / (4πa²√(1−e²))')}${dv('放射平衡温度 T_e（参考）', `${fixed(d.equilibriumTemperature, 1)} K`, '(S̄(1−A)/4σ)^¼')}
+        ${dv('平均日射量 S̄', `${fixed(d.meanInsolation, 1)} W/m²`, 'L / (4πa²√(1−e²))')}${dv('放射平衡温度 T_e（温室効果なし）', `${fixed(d.equilibriumTemperature, 1)} K`, '(S̄(1−A)/4σ)^¼')}
+        ${dv('全球平均の平衡地表温度（参考）', `${fixed(d.greenhouseSurfaceTemperature, 1)} K`, '((S̄(1−A)/4 + F内部)(1+3τ/4)/σ)^¼')}
         ${dv('地表気圧 P', `${num(d.surfacePressure / 1e5, 4)} bar`, '(M_大気+M_水蒸気)g / 4πR²')}${dv('沸点', `${fixed(d.boilingPoint, 1)} K`, 'p_sat(T) = P を解く')}
         ${dv('液体の水', `${num(d.liquidWaterMass, 3)} kg`, 'M_水 − 水蒸気')}${dv('水蒸気', `${num(d.vaporMass, 3)} kg`, 'min(M_水, p_sat·4πR²/g)')}
         ${dv('衛星の公転周期', d.moonOrbitalPeriod ? `${fixed(d.moonOrbitalPeriod / DAY, 2)} 日` : '—', '2π√(d³/G(M+m))')}${dv('起潮力比 太陽/月', Number.isFinite(d.tideSunToMoonRatio) ? fixed(d.tideSunToMoonRatio, 3) : '月なし', '(M☉/a³)/(m/d³)')}
         ${dv('表層の状態', d.molten ? 'マグマオーシャン' : d.waterPhase === 'ice' ? '固体（氷）' : d.waterPhase === 'liquid' ? '固体（液体の水）' : '固体（水は気相）', 'T_s ≥ T_固相線 → 融解')}${dv('核半径（概算）', `${num(d.coreRadiusEstimate / 1000, 4)} km`, '(3fM/4π·11000)^⅓')}
       </div>
-      <p class="note">※放射平衡温度は温室効果を含まない参考値。地表温度の計算は Phase 1-2。式の詳細は docs/SIMULATION_MODELS.md。</p>
+      <p class="note">※平衡温度は全球を一様とみなした参考値。実際の地表温度は熱収支エンジンが場所・季節・昼夜ごとに計算します。式の詳細は docs/SIMULATION_MODELS.md。</p>
       ${d.warnings.length ? `<ul class="warn">${d.warnings.map(w => `<li>⚠️ ${escapeHtml(w)}</li>`).join('')}</ul>` : ''}`;
     };
 

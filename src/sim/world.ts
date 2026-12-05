@@ -40,6 +40,12 @@ export interface WorldState {
   slope: Float32Array;
   /** セルの最終更新時刻 [年] */
   lastUpdate: Float32Array;
+  /** 地表温度 [K]（Phase 1-2 熱収支） */
+  surfaceTemperature: Float64Array;
+  /** 海氷の厚さ [m]（海の凍結・融解の潜熱で増減） */
+  seaIce: Float64Array;
+  /** マグマオーシャンの固化で放出した熱の累計 [J/m²]（地殻の形成そのものは Phase 1-3） */
+  magmaLatent: Float64Array;
   /** 海面の高さ（基準球から）[m]。液体の水が無ければ null */
   seaLevel: number | null;
   stats: WorldStats;
@@ -190,6 +196,8 @@ export function generateWorld(seed: string, params: PlanetParams): WorldState {
     engineVersion: ENGINE_VERSION, seed, params, derived, grid, chunks, simTime: 0, rng: rng.state(),
     area, surfaceHeight, crustThickness, crustDensity, continentality, rockOxides, surfaceState,
     waterDepth: new Float32Array(n), slope: new Float32Array(n), lastUpdate: new Float32Array(n),
+    surfaceTemperature: new Float64Array(n).fill(params.surfaceTemperature), seaIce: new Float64Array(n), magmaLatent: new Float64Array(n),
+    // ↑ 熱収支の状態は倍精度（単精度だと丸め誤差がエネルギー収支誤差 約1e-4 になるため）
     seaLevel: null, stats: undefined as unknown as WorldStats
   };
   computeSlope(world);

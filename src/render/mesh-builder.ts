@@ -6,7 +6,7 @@ import { nodeBounds, TerrainSampler } from './terrain-sampler';
 export const NODE_SEGMENTS = 16;
 
 export interface NodeKey { f: number; level: number; x: number; y: number }
-export interface MeshPart { positions: Float32Array; colors: Uint8Array }
+export interface MeshPart { positions: Float32Array; colors: Uint8Array; cells: Float32Array }
 export interface NodeMesh {
   center: Vec3;        // 描画単位の中心（位置はこの点からの相対値）
   radius: number;      // 境界球の半径
@@ -56,7 +56,8 @@ export function buildNodeMesh(sampler: TerrainSampler, key: NodeKey, mode: MapMo
   const skirtTris = 4 * S * 2;
   const tp = new Float32Array((tris + skirtTris) * 9);
   const tc = new Uint8Array((tris + skirtTris) * 9);
-  const wp: number[] = [], wc: number[] = [];
+  const tcell = new Float32Array((tris + skirtTris) * 3); // 頂点ごとの物理セル番号（動く量の表示用）
+  const wp: number[] = [], wc: number[] = [], wcell: number[] = [];
   let tn = 0;
   const ref = sea ?? 0;
   const noise = (k: number) => { // 三角形ごとの色のゆらぎ（決定的）
@@ -74,8 +75,9 @@ export function buildNodeMesh(sampler: TerrainSampler, key: NodeKey, mode: MapMo
     // チャンク表示用：三角形の重心のセル番号
     const cx = (dirs[a * 3] + dirs[b * 3] + dirs[c * 3]), cy = (dirs[a * 3 + 1] + dirs[b * 3 + 1] + dirs[c * 3 + 1]), cz = (dirs[a * 3 + 2] + dirs[b * 3 + 2] + dirs[c * 3 + 2]);
     let chunkParity = 0, cellParity = 0;
+    const cell = g.cellAt(cx, cy, cz);
+    tcell[tn * 3] = cell; tcell[tn * 3 + 1] = cell; tcell[tn * 3 + 2] = cell;
     if (mode === 'chunks') {
-      const cell = g.cellAt(cx, cy, cz);
       const f = g.faceOf(cell), { i, j } = g.ijOf(cell);
       chunkParity = (Math.floor(i / csz) + Math.floor(j / csz) + f) & 1;
       cellParity = (i + j) & 1;
@@ -99,6 +101,7 @@ export function buildNodeMesh(sampler: TerrainSampler, key: NodeKey, mode: MapMo
       for (const k of [a, b, c]) {
         wp.push(dirs[k * 3] * seaR - center[0], dirs[k * 3 + 1] * seaR - center[1], dirs[k * 3 + 2] * seaR - center[2]);
         wc.push(clamp255(wcol[0]), clamp255(wcol[1]), clamp255(wcol[2]));
+        wcell.push(cell);
       }
     }
   };
@@ -130,6 +133,8 @@ export function buildNodeMesh(sampler: TerrainSampler, key: NodeKey, mode: MapMo
       underwater: sea !== null && hgt[a] < sea, molten: src.molten, noise: noise(a), chunkParity: 0, cellParity: 1
     });
     for (let q = 0; q < 6; q++) { tc[o + q * 3] = clamp255(sc[0] * 0.8); tc[o + q * 3 + 1] = clamp255(sc[1] * 0.8); tc[o + q * 3 + 2] = clamp255(sc[2] * 0.8); }
+    const ca = g.cellAt(dirs[a * 3], dirs[a * 3 + 1], dirs[a * 3 + 2]);
+    tcell.fill(ca, tn * 3, tn * 3 + 6);
     tn += 2;
   }
   let radius = 0;
@@ -137,8 +142,8 @@ export function buildNodeMesh(sampler: TerrainSampler, key: NodeKey, mode: MapMo
   for (let q = 0; q < wp.length; q += 3) radius = Math.max(radius, Math.hypot(wp[q], wp[q + 1], wp[q + 2]));
   return {
     center, radius,
-    terrain: { positions: tp.subarray(0, tn * 9), colors: tc.subarray(0, tn * 9) },
-    water: wp.length ? { positions: Float32Array.from(wp), colors: Uint8Array.from(wc) } : null,
+    terrain: { positions: tp.subarray(0, tn * 9), colors: tc.subarray(0, tn * 9), cells: tcell.subarray(0, tn * 3) },
+    water: wp.length ? { positions: Float32Array.from(wp), colors: Uint8Array.from(wc), cells: Float32Array.from(wcell) } : null,
     triangles: tn + wp.length / 9
   };
 }

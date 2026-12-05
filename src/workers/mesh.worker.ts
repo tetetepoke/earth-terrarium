@@ -25,7 +25,7 @@ self.onmessage = (e: MessageEvent<MeshRequest>) => {
   const t0 = performance.now();
   const mesh = buildNodeMesh(sampler, msg.key, msg.mode);
   // subarray の元バッファごと送るため、長さ一致のコピーにする
-  const terrain = { positions: mesh.terrain.positions.slice(), colors: mesh.terrain.colors.slice() };
+  const terrain = { positions: mesh.terrain.positions.slice(), colors: mesh.terrain.colors.slice(), cells: mesh.terrain.cells.slice() };
   (self as unknown as Worker).postMessage({ type: 'built', id: msg.id, generation, version: msg.version, mesh: { ...mesh, terrain }, ms: performance.now() - t0 },
-    [terrain.positions.buffer, terrain.colors.buffer, ...(mesh.water ? [mesh.water.positions.buffer, mesh.water.colors.buffer] : [])]);
+    [terrain.positions.buffer, terrain.colors.buffer, terrain.cells.buffer, ...(mesh.water ? [mesh.water.positions.buffer, mesh.water.colors.buffer, mesh.water.cells.buffer] : [])]);
 };

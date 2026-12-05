@@ -16,9 +16,9 @@ describe('惑星の生成', () => {
     expect(physicsHash(a)).not.toBe(physicsHash(c));
     expect(a.seaLevel).toBe(b.seaLevel);
   });
-  it('基準ハッシュ（エンジン 1.1.0）：生成結果が意図せず変わっていない', () => {
+  it('基準ハッシュ（エンジン 1.2.0）：生成結果が意図せず変わっていない', () => {
     // 生成方法を変えたら ENGINE_VERSION を上げ、この値を更新する
-    expect(physicsHash(generateWorld('golden', { ...modern, gridResolution: 32 }))).toMatchInlineSnapshot(`"8828ce68"`);
+    expect(physicsHash(generateWorld('golden', { ...modern, gridResolution: 32 }))).toMatchInlineSnapshot(`"38fbce68"`);
   });
   for (const preset of PRESETS) {
     it(`${preset.name}: NaN・負の水深・負の地殻厚が無く、水の体積が保存される`, () => {
@@ -91,8 +91,9 @@ describe('環境参照API', () => {
     const api = createEnvironmentAPI(w);
     const s = api.sample(35.4, 133.3);
     expect(s.elevation.value).not.toBeNull();
-    expect(s.surfaceTemperature.value).toBeNull();
-    expect(s.surfaceTemperature.phase).toContain('1-2');
+    expect(s.surfaceTemperature.value).toBe(w.params.surfaceTemperature);
+    expect(s.airTemperature.value).toBeNull();
+    expect(s.airTemperature.phase).toContain('1-4');
     expect(api.sample(90, 0).id).toBeGreaterThanOrEqual(0);
     expect(api.sample(-90, 180).id).toBeGreaterThanOrEqual(0);
   });

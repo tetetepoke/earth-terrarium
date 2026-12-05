@@ -31,11 +31,15 @@
 | 水深 | waterDepth | Float32 | m | 1-1 |
 | 傾斜 | slope | Float32 | 度 | 1-1 |
 | 最終更新時刻 | lastUpdate | Float32 | 年 | 1-1 |
+| 地表温度 | surfaceTemperature | **Float64** | K | 1-2 |
+| 海氷の厚さ | seaIce | Float64 | m | 1-2 |
+| マグマの固化で放出した熱 | magmaLatent | Float64 | J/m² | 1-2 |
+| 反射率（セルごと） | cellAlbedo()（海氷から計算） | 計算 | − | 1-2 |
+| 日射量 | Simulation.insolation（保存しない、時刻から再計算） | Float32 | W/m² | 1-2 |
 | プレートID | – | Int16 予定 | – | 1-3 |
-| 地表温度・気温・気圧・湿度・風・降水 | – | Float32 予定 | K, Pa, %, m/s, mm/年 | 1-2 / 1-4 |
+| 気温（大気）・気圧・湿度・風・降水 | – | Float32 予定 | K, Pa, %, m/s, mm/年 | 1-4 |
 | 水量・地下水・氷雪 | – | Float32 予定 | m（水柱） | 1-5 |
 | 海水温・塩分 | – | Float32 予定 | K, ‰ | 1-6 |
-| 反射率（セルごと） | – | Float32 予定 | – | 1-2 |
 | 鉱物資源量・堆積物量 | – | 予定 | kg / m | 1-8 |
 
 大気層・海洋層・地下層は、必要になった段階で層の数 × セル数の配列として分離する（例：`airTemp[layer * cellCount + cell]`）。
@@ -60,7 +64,7 @@
 ```jsonc
 {
   "record": {
-    "format": "earth-terrarium/worldline", "formatVersion": 1, "engineVersion": "1.1.0",
+    "format": "earth-terrarium/worldline", "formatVersion": 1, "engineVersion": "1.2.0",
     "worldlineId": "wl-xxxxxxxx-xxxxxxxx", "parentWorldlineId": null, "branchTime": null,
     "seed": "...", "params": { /* PlanetParams */ }, "simTime": 0, "rng": [u32, u32, u32, u32],
     "createdAt": "ISO8601", "savedAt": "ISO8601",
@@ -75,6 +79,9 @@
 - IndexedDB：データベース `earthTerrarium.world`、ストア `saves`、キー `current` と `previous`。
 - ファイル書き出しでは bytes を base64 にする。
 - 描画データ（メッシュ）は保存しない。読み込み時に、初期条件から格子を再生成→スナップショットで物理量を上書き→初期スナップショットのハッシュで再生成結果と照合する。
+
+- スナップショットは「生成時」と「最新の保存時」の2件（差分スナップショットは 1-10）。速さの変更はイベントとして記録。
+- 版 1.1.0 の保存も読める（新しい項目は省略可能。温室効果 τ が無い保存はその場で仮定値を補う）。
 
 ## 7. 環境参照API（sim/api.ts）
 

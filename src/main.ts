@@ -1,7 +1,11 @@
 import './style.css';
 import * as THREE from 'three';
 import { generateWorld, type WorldState } from './sim/world';
-import { newRecord, restore, encodeFields, physicsHash, type WorldlineRecord } from './sim/history';
+import { newRecord, restore, encodeFields, physicsHash, SNAPSHOT_FIELDS, type WorldlineRecord } from './sim/history';
+import { normalizeParams } from './sim/planet';
+import { fnv1a } from './sim/hash';
+import { celestialAt, equilibriumTide } from './sim/celestial';
+import { SimClient, type SimState } from './sim-client';
 import { createEnvironmentAPI } from './sim/api';
 import { PlanetView } from './render/planet-view';
 import { DEFAULT_DISPLAY, makeRenderSource, type DisplaySettings } from './render/terrain-sampler';
@@ -24,6 +28,8 @@ let presetId = 'prebiotic';
 let display: DisplaySettings = { ...DEFAULT_DISPLAY };
 let mode: MapMode = 'normal';
 let selected: THREE.Vector3 | null = null;
+let speed: string | null = 'x1000';
+const sim = new SimClient();
 
 const view = new PlanetView(canvas);
 const hud = new Hud(uiRoot, {
@@ -37,14 +43,47 @@ const hud = new Hud(uiRoot, {
   display(d) { display = d; view.setDisplay(d); },
   descend() { if (selected) view.descendTo(selected); },
   closePoint() { selected = null; view.showMarker(null); },
-  expertChanged() { selected = null; view.showMarker(null); }
+  expertChanged() { selected = null; view.showMarker(null); },
+  speed(id) { setSpeed(id); },
+  sunlight(v) { view.setSunlight(v); }
 }, display);
+
+function setSpeed(id: string | null) {
+  speed = id;
+  sim.setSpeed(id);
+  if (world && record) record.events.push({ time: world.simTime, kind: 'speed', cause: 'ユーザーの操作', detail: { speed: id } });
+  // 1日/秒より速いと昼と夜が点滅するので、観察用の光に切り替える（物理計算は日平均の日射で進む）
+  view.setSunlight(hud.sunlightWanted && (id === null || id.startsWith('x')));
+  hud.setSpeed(id);
+}
+
+let lastHud = 0, lastCard = 0;
+sim.onState = (s: SimState) => {
+  if (!world || !record) return;
+  for (let c = 0; c < world.grid.cellCount; c++) { world.surfaceTemperature[c] = s.temp[c]; world.seaIce[c] = s.ice[c]; }
+  world.simTime = s.simTime;
+  view.setSimState(s.temp, s.ice, s.insol, { sunDir: s.sunDir, moonDir: s.moonDir, moonPhase: s.moonPhase, hasMoon: world.params.moonMass > 0 });
+  const now = performance.now();
+  if (now - lastHud > 240) { lastHud = now; hud.updateTime(s, world); }
+  if (now - lastCard > 1000) { lastCard = now; hud.updateGlobal(world, record, s); if (selected) refreshPoint(false); }
+};
+
+function refreshPoint(open: boolean) {
+  if (!world || !record || !selected) return;
+  const api = createEnvironmentAPI(world);
+  const c = world.grid.cellAt(selected.x, selected.y, selected.z);
+  const st = sim.last;
+  const extra = st ? {
+    insolation: st.insol[c],
+    tide: equilibriumTide(world.params, celestialAt(world.params, world.derived, st.t), [selected.x, selected.y, selected.z])
+  } : undefined;
+  hud.showPoint(api.sampleCell(c), record, extra, open);
+}
 
 view.onPick = dir => {
   if (!dir || !world || !record) return;
   selected = dir;
-  const api = createEnvironmentAPI(world);
-  hud.showPoint(api.sampleCell(world.grid.cellAt(dir.x, dir.y, dir.z)), record);
+  refreshPoint(true);
 };
 let perfTimer = 0;
 view.onFrame = () => { const now = performance.now(); if (now - perfTimer > 500) { perfTimer = now; hud.updatePerf(view.stats); } };
@@ -54,6 +93,8 @@ async function showWorld(w: WorldState, r: WorldlineRecord, savedView?: unknown)
   world = w; record = r;
   view.setPlanet(makeRenderSource(w), display, w.derived.surfacePressure);
   view.setMode(mode);
+  sim.start(r, encodeFields(w));
+  setSpeed(speed);
   const v = savedView as { camera?: Parameters<typeof view.cam.fromJSON>[0]; display?: DisplaySettings; presetId?: string } | undefined;
   if (v?.camera) view.cam.fromJSON(v.camera);
   hud.updateGlobal(w, r);
@@ -80,10 +121,16 @@ async function createPlanet(canCancel: boolean) {
 
 async function snapshot(): Promise<SaveData> {
   if (!world || !record) throw new Error('惑星がありません');
+  // Worker が持つ倍精度の最新状態を使う（届かないときはメイン側の写し）
+  const snap = await sim.snapshot();
+  const fields = snap?.fields ?? encodeFields(world);
   record.savedAt = new Date().toISOString();
-  record.simTime = world.simTime;
-  record.rng = world.rng;
-  return { record, fields: await packFields(encodeFields(world)), view: { camera: view.cam.toJSON(), display, presetId } };
+  record.simTime = snap?.simTime ?? world.simTime;
+  record.rng = snap?.rng ?? world.rng;
+  const meta = { time: record.simTime, hash: fnv1a(SNAPSHOT_FIELDS.map(f => fields[f].data)), fields: [...SNAPSHOT_FIELDS] };
+  record.snapshots = [record.snapshots[0], ...(record.simTime > 0 ? [meta] : [])].filter(Boolean);
+  if (record.events.length > 500) record.events = [record.events[0], ...record.events.slice(-499)];
+  return { record, fields: await packFields(fields), view: { camera: view.cam.toJSON(), display, presetId, speed } };
 }
 
 async function persist(manual: boolean) {
@@ -103,8 +150,10 @@ async function load(data: SaveData, label: string) {
   await nextFrame();
   try {
     const fields = await unpackFields(data.fields);
+    data.record.params = normalizeParams(data.record.params);
     const { world: w, regeneratedMatches } = restore(data.record, fields);
-    const v = data.view as { display?: DisplaySettings; presetId?: string } | undefined;
+    const v = data.view as { display?: DisplaySettings; presetId?: string; speed?: string | null } | undefined;
+    if (v && 'speed' in v) speed = v.speed ?? null;
     if (v?.display) { display = { ...DEFAULT_DISPLAY, ...v.display }; hud.setDisplay(display); }
     if (v?.presetId) presetId = v.presetId;
     await showWorld(w, data.record, data.view);
@@ -155,6 +204,7 @@ function makeStars(el: HTMLElement) {
 (window as unknown as { __earthTerrarium: unknown }).__earthTerrarium = {
   stats: () => view.stats,
   summary: () => world && { cells: world.grid.cellCount, seaLevel: world.seaLevel, ocean: world.stats.oceanFraction, generationMs: world.stats.generationMs },
+  sim: () => sim.last && { simTime: sim.last.simTime, actualRate: sim.last.actualRate, speed: sim.last.speed, meanT: sim.last.stats.mean, ice: sim.last.stats.iceFraction, energyError: sim.last.audit.relativeError, sweeps: sim.last.sweeps },
   /** 最も高いセルの方向へ地上視点で降りる */
   descendToHighest() {
     if (!world) return;

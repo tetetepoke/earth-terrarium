@@ -37,7 +37,12 @@ export interface PlanetParams {
   waterMass: number;           // kg（地表＋大気の水の総量）
   dryAtmosphereMass: number;   // kg（水蒸気を除く大気の質量）
   atmosphereComposition: Record<string, number>; // 乾燥大気のモル分率
-  surfaceAlbedo: number;       // -（ボンドアルベド）
+  surfaceAlbedo: number;       // -（ボンドアルベド。雲を含む惑星全体の値）
+  /**
+   * 温室効果の強さ：灰色大気の赤外の光学的厚さ τ（Phase 1-2 の近似）。
+   * 大気組成から放射伝達で求めるのは Phase 1-7。それまではプリセットごとに「その時代の推定地表温度」に合うよう決めた仮定の値。
+   */
+  greenhouseOpticalDepth: number;
   /** 計算解像度：キューブ1面あたりのセル数 */
   gridResolution: number;
 }
@@ -89,6 +94,7 @@ const EARTH: PlanetParams = {
   dryAtmosphereMass: 5.135e18,
   atmosphereComposition: { N2: 0.78078, O2: 0.20946, Ar: 0.00934, CO2: 0.00042 }, // N2はCO2増加分を差し引き合計を100%に
   surfaceAlbedo: 0.294,
+  greenhouseOpticalDepth: 0.83,
   gridResolution: 64
 };
 
@@ -175,6 +181,29 @@ export const PRESETS: Preset[] = [
   }
 ];
 
+/**
+ * 灰色大気（エディントン近似）で、全球平均の地表温度 T_s が放射平衡になる光学的厚さ。
+ * σT_s⁴ / (1 + 3τ/4) = S̄(1−A)/4 + F_内部  を τ について解く。
+ */
+export function calibratedOpticalDepth(p: PlanetParams, Ts = p.surfaceTemperature) {
+  const S = p.starLuminosity / (4 * Math.PI * p.semiMajorAxis ** 2 * Math.sqrt(1 - p.eccentricity ** 2));
+  const absorbed = S * (1 - p.surfaceAlbedo) / 4 + p.internalHeatFlow / (4 * Math.PI * p.planetRadius ** 2);
+  return Math.max(0, 4 / 3 * (SIGMA * Ts ** 4 / absorbed - 1));
+}
+for (const pr of PRESETS) {
+  if (pr.id !== 'modern') pr.params.greenhouseOpticalDepth = Math.round(calibratedOpticalDepth(pr.params) * 1000) / 1000;
+  pr.assumptions.push(pr.id === 'modern'
+    ? '温室効果の強さ（灰色大気の光学的厚さ τ = 0.83）は、全球平均気温 約288 K になる値。大気組成からの計算は Phase 1-7。'
+    : `温室効果の強さ τ = ${pr.params.greenhouseOpticalDepth} は、この時代の推定地表温度に全球平均が釣り合うよう決めた仮定。大気組成からの計算は Phase 1-7。`);
+}
+
+/** 古い保存データの初期条件を補う（新しい項目を追加したときの互換性） */
+export function normalizeParams(p: PlanetParams): PlanetParams {
+  const q = cloneParams(p);
+  if (!Number.isFinite(q.greenhouseOpticalDepth)) q.greenhouseOpticalDepth = Math.round(calibratedOpticalDepth(q) * 1000) / 1000;
+  return q;
+}
+
 export function presetById(id: string) { return PRESETS.find(p => p.id === id); }
 export function cloneParams(p: PlanetParams): PlanetParams { return JSON.parse(JSON.stringify(p)); }
 
@@ -189,6 +218,7 @@ export interface Derived {
   perihelionFlux: number;
   aphelionFlux: number;
   equilibriumTemperature: number; // K（温室効果なしの放射平衡温度：参考値）
+  greenhouseSurfaceTemperature: number; // K（灰色大気・内部熱を含む全球平均の放射平衡地表温度：参考値）
   moonOrbitalPeriod: number;  // s
   tideSunToMoonRatio: number; // 太陽潮/月潮の起潮力比
   coreRadiusEstimate: number; // m（核密度を仮定した概算）
@@ -244,6 +274,7 @@ export function derive(p: PlanetParams): Derived {
   const perihelionFlux = p.starLuminosity / (4 * Math.PI * (a * (1 - e)) ** 2);
   const aphelionFlux = p.starLuminosity / (4 * Math.PI * (a * (1 + e)) ** 2);
   const equilibriumTemperature = (meanInsolation * (1 - p.surfaceAlbedo) / (4 * SIGMA)) ** 0.25;
+  const greenhouseSurfaceTemperature = ((meanInsolation * (1 - p.surfaceAlbedo) / 4 + p.internalHeatFlow / (4 * Math.PI * R * R)) * (1 + 0.75 * Math.max(0, p.greenhouseOpticalDepth ?? 0)) / SIGMA) ** 0.25;
   const moonOrbitalPeriod = p.moonMass > 0 ? 2 * Math.PI * Math.sqrt(p.moonDistance ** 3 / (G * (M + p.moonMass))) : 0;
   const tideSunToMoonRatio = p.moonMass > 0 ? (p.starMass / a ** 3) / (p.moonMass / p.moonDistance ** 3) : Infinity;
   const coreDensity = 11000; // 仮定（地球の外核〜内核の代表値）
@@ -283,7 +314,7 @@ export function derive(p: PlanetParams): Derived {
 
   return {
     density, gravity, surfaceArea: area, escapeVelocity: Math.sqrt(2 * G * M / R), orbitalPeriod, solarDay,
-    meanInsolation, perihelionFlux, aphelionFlux, equilibriumTemperature, moonOrbitalPeriod, tideSunToMoonRatio,
+    meanInsolation, perihelionFlux, aphelionFlux, equilibriumTemperature, greenhouseSurfaceTemperature, moonOrbitalPeriod, tideSunToMoonRatio,
     coreRadiusEstimate, saturationVaporPressure: pSat, vaporMass: vapor, liquidWaterMass, waterPhase,
     dryPressure, surfacePressure, meanMolarMass, boilingPoint: boilingPoint(surfacePressure), molten, warnings
   };

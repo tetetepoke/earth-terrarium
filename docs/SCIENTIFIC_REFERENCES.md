@@ -70,9 +70,20 @@
 | グラディエントノイズの補間関数 | Perlin (2002) "Improving Noise", SIGGRAPH |
 | 乱数 sfc32 | Chris Doty-Humphrey, PractRand |
 
-## 6. Phase 1-2 以降で参照する予定
+## 6. Phase 1-2 で使用
 
-- 日射量の緯度・季節分布：Berger (1978) J. Atmos. Sci. 35／NASA の日射計算。
+| 内容 | 出典 |
+|---|---|
+| 日平均日射量の式、年平均の緯度分布 | Berger (1978) J. Atmos. Sci. 35, 2362；Hartmann, Global Physical Climatology（2nd ed.） |
+| エネルギー収支モデルの拡散輸送（D ≈ 0.6 W/m²/K） | North (1975) J. Atmos. Sci. 32, 2033；North, Cahalan & Coakley (1981) Rev. Geophys. 19 |
+| 灰色大気・エディントン近似 | Pierrehumbert (2010) Principles of Planetary Climate, Cambridge |
+| 海の混合層の熱容量（約50 m） | Hartmann（同上） |
+| 海水の凝固点・氷の凝固熱と密度 | UNESCO/TEOS-10、一般的な物性値 |
+| 平衡潮汐 | Lamb, Hydrodynamics；Munk & Cartwright (1966) |
+| 地球の年平均気温の比較 | NOAA NCEI Global Surface Temperature、ERA5（ECMWF） |
+
+## 7. 今後参照する予定
+
 - エネルギー収支の観測：Trenberth, Fasullo & Kiehl (2009) BAMS 90；CERES EBAF（NASA）。
 - 気候の比較：NOAA の全球気温、ERA5（ECMWF）。
 - プレートテクトニクスと侵食：Braun & Willett (2013) Geomorphology 180–181（stream power）、Barnes et al. (2014) Comput. Geosci. 62（Priority-Flood）。

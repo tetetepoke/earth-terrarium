@@ -47,10 +47,8 @@ export class PlanetLOD {
   /** 地表（または海面）の最も高い点の表示半径 */
   maxRadius = DISPLAY_RADIUS * 1.03;
   onChange: () => void = () => {};
-  readonly terrainMaterial: THREE.Material;
-  readonly moltenMaterial: THREE.Material;
-  readonly waterMaterial: THREE.Material;
-  private molten = false;
+  terrainMaterial: THREE.Material;
+  waterMaterial: THREE.Material;
   private frustum = new THREE.Frustum();
   private projScreen = new THREE.Matrix4();
   private sphere = new THREE.Sphere();
@@ -61,15 +59,14 @@ export class PlanetLOD {
       w.onmessage = e => this.onBuilt(e.data);
       this.workers.push(w);
     }
+    // 材質は planet-view が差し替える（地表・水・マグマ共通のシェーダー）
     this.terrainMaterial = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
-    this.moltenMaterial = new THREE.MeshBasicMaterial({ vertexColors: true });
     this.waterMaterial = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, transparent: true, opacity: 0.88, depthWrite: false });
   }
 
   setSource(source: RenderSource, display: DisplaySettings) {
     this.generation++;
     this.version++;
-    this.molten = source.molten;
     this.clear();
     const msg: MeshRequest = { type: 'init', source, display, generation: this.generation };
     for (const w of this.workers) w.postMessage(msg);
@@ -158,11 +155,11 @@ export class PlanetLOD {
     this.meshTimes.push(data.ms); if (this.meshTimes.length > 60) this.meshTimes.shift();
     this.disposeMeshes(n);
     const m = data.mesh;
-    n.mesh = makeMesh(m.terrain.positions, m.terrain.colors, this.molten ? this.moltenMaterial : this.terrainMaterial);
+    n.mesh = makeMesh(m.terrain, this.terrainMaterial);
     n.mesh.position.set(m.center[0], m.center[1], m.center[2]);
     n.mesh.updateMatrix();
     if (m.water) {
-      n.water = makeMesh(m.water.positions, m.water.colors, this.waterMaterial);
+      n.water = makeMesh(m.water, this.waterMaterial);
       n.water.position.copy(n.mesh.position);
       n.water.updateMatrix();
       n.water.renderOrder = 1;
@@ -271,10 +268,11 @@ export class PlanetLOD {
   dispose() { this.clear(); for (const w of this.workers) w.terminate(); }
 }
 
-function makeMesh(positions: Float32Array, colors: Uint8Array, material: THREE.Material) {
+function makeMesh(part: { positions: Float32Array; colors: Uint8Array; cells: Float32Array }, material: THREE.Material) {
   const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-  g.setAttribute('color', new THREE.BufferAttribute(colors, 3, true));
+  g.setAttribute('position', new THREE.BufferAttribute(part.positions, 3));
+  g.setAttribute('color', new THREE.BufferAttribute(part.colors, 3, true));
+  g.setAttribute('cellIndex', new THREE.BufferAttribute(part.cells, 1));
   g.computeBoundingSphere();
   const m = new THREE.Mesh(g, material);
   m.matrixAutoUpdate = false;

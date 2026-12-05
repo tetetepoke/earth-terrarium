@@ -1,6 +1,7 @@
 import { latLonToDir } from './cubesphere';
 import { OXIDES } from './planet';
 import { cellLatLon, elevationOf, type WorldState } from './world';
+import { cellAlbedo } from './thermal';
 
 /**
  * 環境データの参照API。
@@ -65,7 +66,7 @@ export function createEnvironmentAPI(w: WorldState) {
       waterDepth: { value: w.waterDepth[c], unit: 'm' },
       slope: { value: w.slope[c], unit: '度' },
       plateId: NOT_YET('', 'Phase 1-3 地殻・地質'),
-      surfaceTemperature: NOT_YET('K', 'Phase 1-2 熱収支'),
+      surfaceTemperature: { value: w.surfaceTemperature[c], unit: 'K' },
       airTemperature: NOT_YET('K', 'Phase 1-4 大気・気象'),
       pressure: NOT_YET('Pa', 'Phase 1-4 大気・気象'),
       humidity: NOT_YET('%', 'Phase 1-4 大気・気象'),
@@ -74,8 +75,8 @@ export function createEnvironmentAPI(w: WorldState) {
       groundwater: NOT_YET('m', 'Phase 1-5 水循環'),
       seaTemperature: NOT_YET('K', 'Phase 1-6 海洋'),
       salinity: NOT_YET('‰', 'Phase 1-6 海洋'),
-      snowIce: NOT_YET('m', 'Phase 1-5 水循環'),
-      albedo: NOT_YET('', 'Phase 1-2 熱収支（現在は惑星全体の値のみ）'),
+      snowIce: w.waterDepth[c] > 0 ? { value: w.seaIce[c], unit: 'm（海氷）' } : NOT_YET('m', 'Phase 1-5 水循環（陸の雪・氷河）'),
+      albedo: { value: cellAlbedo(w.params.surfaceAlbedo, w.seaIce[c]), unit: '' },
       minerals: NOT_YET('', 'Phase 1-8 鉱物・資源'),
       sediment: NOT_YET('m', 'Phase 1-8 風化・侵食'),
       lastUpdate: { value: w.lastUpdate[c], unit: '年' }

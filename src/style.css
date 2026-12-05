@@ -202,3 +202,20 @@ input[type=range]:disabled::-webkit-slider-thumb { background: #9a9ab8; box-shad
 .sea-legend { display: flex; justify-content: space-between; font-size: 12.5px; font-weight: 800; margin: 4px 0 8px; }
 .row .help { width: 22px; height: 22px; font-size: 12px; }
 .panel h3 small { margin-left: 4px; }
+
+/* 時間の操作 */
+.timebar { position: absolute; top: calc(env(safe-area-inset-top) + 10px); left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 6px; background: var(--panel); border: 2px solid var(--panel-line); border-radius: 999px; padding: 4px 8px 4px 4px; max-width: min(560px, calc(100vw - 24px)); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+.timebar .play { flex: none; width: 40px; height: 40px; border-radius: 50%; border: 2px solid #fff3c0; background: linear-gradient(180deg, #ffd060, #ff9a3c); font-size: 18px; box-shadow: 0 2px 0 #b85a10; }
+.speeds { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; }
+.speeds::-webkit-scrollbar { display: none; }
+.speeds button { flex: none; background: rgba(255, 255, 255, 0.08); border: 2px solid transparent; border-radius: 999px; padding: 6px 10px; font-size: 12.5px; font-weight: 800; white-space: nowrap; }
+.speeds button.on { border-color: var(--yellow); background: rgba(255, 208, 96, 0.25); color: #fff3c0; }
+.clock { position: absolute; top: calc(env(safe-area-inset-top) + 60px); left: 50%; transform: translateX(-50%); font-size: 12.5px; color: #e8eeff; text-shadow: 0 1px 3px #000a; white-space: nowrap; text-align: center; pointer-events: none !important; }
+.clock small { display: block; color: #ffd0a0; font-size: 11px; }
+.place-now { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 2px; }
+.place-now span { background: rgba(255, 255, 255, 0.1); border-radius: 999px; padding: 4px 10px; font-size: 12.5px; font-weight: 700; }
+@media (max-width: 700px) {
+  .timebar { top: calc(env(safe-area-inset-top) + 62px); }
+  .clock { top: calc(env(safe-area-inset-top) + 112px); }
+  .global { top: calc(env(safe-area-inset-top) + 136px); max-height: calc(100vh - 290px); }
+}

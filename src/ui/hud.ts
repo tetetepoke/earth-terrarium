@@ -7,6 +7,9 @@ import type { PerfStats } from '../render/planet-view';
 import type { DisplaySettings } from '../render/terrain-sampler';
 import { escapeHtml, fixed, km, latlon, metres, num, pct } from './format';
 import { bindHelp, helpButton, loadExpert, saveExpert } from './help';
+import type { SimState } from '../sim-client';
+import { SPEEDS } from '../sim/simulation';
+import { seasonOf } from '../sim/celestial';
 
 export interface HudHandlers {
   mode(m: MapMode): void;
@@ -20,6 +23,8 @@ export interface HudHandlers {
   descend(): void;
   closePoint(): void;
   expertChanged(expert: boolean): void;
+  speed(id: string | null): void;
+  sunlight(v: boolean): void;
 }
 
 const GAS_SHORT: Record<string, string> = { N2: 'N₂', O2: 'O₂', CO2: 'CO₂', Ar: 'Ar', CH4: 'CH₄', H2: 'H₂', CO: 'CO', SO2: 'SO₂', NH3: 'NH₃', He: 'He', H2O: 'H₂O' };
@@ -27,7 +32,9 @@ const GAS_FRIENDLY: Record<string, string> = { N2: 'ちっ素', O2: '酸素', CO
 
 /** 見え方の切り替え。かんたん表示では4つ、専門表示ではすべて */
 const MODES: { id: MapMode; label: string; help: string; expertOnly?: boolean; legend: string; expertLegend: string }[] = [
-  { id: 'normal', label: '🌍 いつもの', help: 'modeNormal', legend: '岩や砂の色で表示中（生命が生まれる前なので草や森はありません）', expertLegend: '岩石の種類と標高から着色（植生なし）' },
+  { id: 'normal', label: '🌍 いつもの', help: 'modeNormal', legend: '岩や砂の色で表示中（生命が生まれる前なので草や森はありません）', expertLegend: '岩石の種類と標高から着色（植生なし）、白い海＝海氷' },
+  { id: 'temperature', label: '🌡️ 気温', help: 'modeTemp', legend: '紫・青＝こおる寒さ　黄＝あたたかい　赤＝とても暑い', expertLegend: '地表温度 −50℃（紫）→ 0℃（水色）→ 15℃（黄）→ 30℃（橙）→ 50℃（赤）' },
+  { id: 'insolation', label: '☀️ 日ざし', help: 'modeSun', legend: '明るいほど太陽の光が強い（暗い所は夜）', expertLegend: '大気上端の瞬間日射量 0 → 1200 W/m²' },
   { id: 'elevation', label: '⛰️ 高さ', help: 'modeElevation', legend: '青いほど深い海、白いほど高い山', expertLegend: '標高（海面基準）深海 → 浅海 → 低地 → 高地' },
   { id: 'crust', label: '🪨 地面の種類', help: 'modeCrust', legend: 'だいだい色＝陸のもとの軽い岩、青＝海の底の重い岩', expertLegend: '海洋地殻（玄武岩質）→ 大陸地殻（花崗岩〜安山岩質）' },
   { id: 'depth', label: '🌊 海の深さ', help: 'modeDepth', legend: '濃い青ほど深い海（陸は灰色）', expertLegend: '水深 0 → 7000 m' },
@@ -48,11 +55,22 @@ export class Hud {
   private last: { w: WorldState; r: WorldlineRecord } | null = null;
   /** 専門表示（数値・科学用語・式）。端末に記憶し、メニューで切り替える */
   expert = loadExpert();
+  /** 昼と夜を太陽の光で表示したいか（速すぎるときは自動で観察用の光になる） */
+  sunlightWanted = true;
+  private speed: string | null = null;
+  private lastSpeed = 'x1000';
+  private lastState: SimState | null = null;
 
   constructor(private root: HTMLElement, private h: HudHandlers, private display: DisplaySettings) {
     root.innerHTML = `
+      <div class="timebar" id="timebar">
+        <button class="play" id="tPlay" aria-label="一時停止／再開">⏸</button>
+        <div class="speeds" id="speeds">${SPEEDS.map(sp => `<button data-speed="${sp.id}">${speedLabel(sp.id)}</button>`).join('')}</div>
+        ${helpButton('timeSpeed')}
+      </div>
+      <div class="clock" id="clock"></div>
       <div class="topbar">
-        <div class="logo"><span class="logo-earth">EARTH</span><span class="logo-terr">TERRARIUM</span><small class="expert-only">Phase 1-1 · 地球環境エンジン <i id="build"></i></small></div>
+        <div class="logo"><span class="logo-earth">EARTH</span><span class="logo-terr">TERRARIUM</span><small class="expert-only">Phase 1-2 · 地球環境エンジン <i id="build"></i></small></div>
       </div>
       <button class="chip-btn info-toggle" id="infoToggle"></button>
       <section class="panel global hidden" id="global"></section>
@@ -71,6 +89,7 @@ export class Hud {
       <div class="menu hidden" id="menu">
         <button id="mNew">🪐 新しい惑星をつくる</button>
         <button id="mExpert"></button>
+        <button id="mSun"></button>
         <button id="mExport">📤 惑星をファイルに保存</button>
         <label class="as-btn">📥 ファイルから惑星を読み込む<input type="file" id="mImport" accept=".json,application/json" hidden></label>
         <button id="mPerf" class="expert-only">📈 処理速度を表示</button>
@@ -82,7 +101,7 @@ export class Hud {
     this.globalPanel = $('global'); this.pointPanel = $('point'); this.perf = $('perf'); this.displayPanel = $('displayPanel');
     this.legend = $('legend'); this.toastEl = $('toast'); this.loading = $('loading');
     bindHelp(root, () => this.expert);
-    $('infoToggle').onclick = () => { this.globalPanel.classList.toggle('hidden'); this.closeOthers(this.globalPanel); };
+    $('infoToggle').onclick = () => { this.globalPanel.classList.toggle('hidden'); this.closeOthers(this.globalPanel); if (this.last) this.updateGlobal(this.last.w, this.last.r); };
     root.querySelectorAll<HTMLButtonElement>('[data-mode]').forEach(b => b.onclick = () => {
       this.mode = b.dataset.mode as MapMode;
       root.querySelectorAll('[data-mode]').forEach(x => x.classList.toggle('on', x === b));
@@ -101,7 +120,34 @@ export class Hud {
     $('mExport').onclick = () => { menu.classList.add('hidden'); h.exportFile(); };
     ($('mImport') as HTMLInputElement).onchange = e => { const f = (e.target as HTMLInputElement).files?.[0]; menu.classList.add('hidden'); if (f) h.importFile(f); };
     $('mPerf').onclick = () => { menu.classList.add('hidden'); this.perf.classList.toggle('hidden'); };
+    $('mSun').onclick = () => { menu.classList.add('hidden'); this.sunlightWanted = !this.sunlightWanted; this.updateSunLabel(); h.sunlight(this.sunlightWanted && (this.speed === null || this.speed.startsWith('x'))); };
+    $('tPlay').onclick = () => h.speed(this.speed ? null : this.lastSpeed);
+    root.querySelectorAll<HTMLButtonElement>('[data-speed]').forEach(b => b.onclick = () => h.speed(b.dataset.speed!));
+    this.updateSunLabel();
     this.applyExpert();
+  }
+
+  private updateSunLabel() { (this.root.querySelector('#mSun') as HTMLElement).textContent = this.sunlightWanted ? '🌗 昼と夜を表示しない' : '🌗 昼と夜を表示する'; }
+
+  setSpeed(id: string | null) {
+    this.speed = id;
+    if (id) this.lastSpeed = id;
+    (this.root.querySelector('#tPlay') as HTMLElement).textContent = id ? '⏸' : '▶️';
+    this.root.querySelectorAll('[data-speed]').forEach(b => b.classList.toggle('on', (b as HTMLElement).dataset.speed === id));
+  }
+
+  /** 時計（何年目・季節・何日目、実際の速さ） */
+  updateTime(s: SimState, w: WorldState) {
+    this.lastState = s;
+    const d = w.derived;
+    const year = Math.floor(s.t / d.orbitalPeriod) + 1;
+    const solarDay = Math.abs(d.solarDay);
+    const day = Number.isFinite(solarDay) && solarDay > 0 ? Math.floor((s.t % d.orbitalPeriod) / solarDay) + 1 : 0;
+    const season = seasonOf(s.solarLongitude);
+    const tier = SPEEDS.find(x => x.id === s.speed);
+    const slow = tier && s.actualRate > 0 && s.actualRate < tier.rate * 0.8;
+    const rate = this.expert ? `実際 ×${num(s.actualRate, 3)}` : slow ? `🐢 計算がおいつかず、実際は ${rateWords(s.actualRate)}` : '';
+    (this.root.querySelector('#clock') as HTMLElement).innerHTML = `🗓️ <b>${year.toLocaleString()}年目</b>　${season.icon} 北半球は${season.name}　${day ? `${day}日目` : ''}${!s.speed ? '　⏸ 止まっています' : ''}${rate ? `<small>${rate}</small>` : ''}`;
   }
 
   /** 画面を広く使うため、パネルは一度に1つだけ開く */
@@ -153,8 +199,10 @@ export class Hud {
     for (const id of ['ex', 'ts', 'dt']) { q(id).oninput = apply; q(id).onchange = () => { apply(); this.h.display(this.display); }; }
   }
 
-  updateGlobal(w: WorldState, record: WorldlineRecord) {
+  updateGlobal(w: WorldState, record: WorldlineRecord, s?: SimState) {
     this.last = { w, r: record };
+    if (s) this.lastState = s;
+    if (this.globalPanel.classList.contains('hidden') && s) return;
     if (this.expert) this.expertGlobal(w, record); else this.simpleGlobal(w);
   }
 
@@ -170,13 +218,14 @@ export class Hud {
       <h3>📖 惑星カード</h3>
       <p class="planet-state">${state}</p>
       ${w.seaLevel === null ? '' : `<div class="sea-bar"><i style="width:${(ocean * 100).toFixed(1)}%"></i></div><div class="sea-legend"><span>🌊 海 ${Math.round(ocean * 100)}%</span><span>🏝️ 陸 ${Math.round((1 - ocean) * 100)}%</span></div>`}
+      ${this.lastState ? `${row('🌡️', 'みんなの平均気温', `${Math.round(this.lastState.stats.mean - 273.15)}℃`, 'modeTemp')}${row('🔥', 'いちばん暑い所', `${Math.round(this.lastState.stats.max - 273.15)}℃`)}${row('🧊', 'いちばん寒い所', `${Math.round(this.lastState.stats.min - 273.15)}℃`)}${w.seaLevel !== null ? row('❄️', 'こおった海', `海の ${Math.round(this.lastState.stats.iceFraction * 100)}%`, 'iceInfo') : ''}` : ''}
       ${row('🪶', '重さ（重力）', `地球の ${fixed(d.gravity / 9.82, 2)} 倍`, 'planetMass')}
       ${row('☀️', 'とどく太陽の光', `地球の ${fixed(d.meanInsolation / 1361, 2)} 倍`, 'sun')}
       ${row('🌫️', '空気が押す力', `地球の ${fixed(d.surfacePressure / 101325, d.surfacePressure > 1e6 ? 0 : 2)} 倍`, 'air')}
       ${row('🫧', '空気のおもな成分', gases, 'gas')}
       ${row('🌀', '1日', Number.isFinite(d.solarDay) && d.solarDay > 0 ? `${fixed(d.solarDay / 3600, 1)} 時間` : '—', 'day')}
       ${row('📅', '1年', `${fixed(d.orbitalPeriod / DAY, 0)} 日`, 'distance')}
-      <p class="note">⏳ 時間が進む（昼と夜・季節・天気が動く）のは、次の段階からです。今は生まれたばかりの惑星をながめられます。</p>`;
+      <p class="note">⏳ 昼と夜・季節・気温が、太陽の光から計算されて動いています。雨や風・雲はまだ動きません（じゅんび中）。</p>`;
   }
 
   private expertGlobal(w: WorldState, record: WorldlineRecord) {
@@ -187,12 +236,18 @@ export class Hud {
     const row = (label: string, v: string, help?: string) => `<div class="row"><span>${label}${help ? helpButton(help) : ''}</span><b>${v}</b></div>`;
     this.globalPanel.innerHTML = `
       <h3>📊 惑星の状態 <small>専門表示</small></h3>
-      ${row('経過年数', `${num(w.simTime, 3)} 年`)}
-      <div class="row muted"><span>時間発展</span><b>🚧 Phase 1-2 から</b></div>
+      ${row('経過年数', `${num(w.simTime, 4)} 年`)}
       ${row('半径 / 表面重力', `${num(p.planetRadius / 1000, 5)} km / ${fixed(d.gravity, 2)} m/s²`, 'planetRadius')}
       ${row('平均日射量 S̄', `${fixed(d.meanInsolation, 0)} W/m²`, 'sun')}
-      ${row('放射平衡温度 T_e（参考）', `${fixed(d.equilibriumTemperature, 0)} K`, 'albedo')}
-      ${nc('平均・最高・最低気温', 'Phase 1-2')}
+      ${row('放射平衡温度 T_e（温室効果なし）', `${fixed(d.equilibriumTemperature, 0)} K`, 'albedo')}
+      ${this.lastState ? `${row('地表温度 平均 / 最高 / 最低', `${fixed(this.lastState.stats.mean, 1)} / ${fixed(this.lastState.stats.max, 0)} / ${fixed(this.lastState.stats.min, 0)} K`, 'modeTemp')}
+      ${row('海氷の面積率', pct(this.lastState.stats.iceFraction), 'iceInfo')}
+      ${row('吸収日射 / 外向き放射 / 内部熱', `${num(this.lastState.audit.absorbed / w.stats.totalArea, 4)} / ${num(this.lastState.audit.emitted / w.stats.totalArea, 4)} / ${num(this.lastState.audit.geothermal / w.stats.totalArea, 3)} W/m²`, 'energy')}
+      ${row('蓄熱の変化率', `${num(this.lastState.audit.storageRate / w.stats.totalArea, 3)} W/m²`, 'energy')}
+      ${row('エネルギー収支の誤差（相対）', num(this.lastState.audit.relativeError, 2), 'energy')}
+      ${row('太陽の赤緯 / 太陽定数', `${fixed(this.lastState.declination * 180 / Math.PI, 2)}° / ${fixed(this.lastState.flux, 1)} W/m²`, 'tilt')}
+      ${row('SOR 反復 / 実際の速さ', `${this.lastState.sweeps} 回 / ×${num(this.lastState.actualRate, 3)}`)}` : ''}
+      ${row('温室効果 τ（灰色大気）', `${fixed(p.greenhouseOpticalDepth, 3)}`, 'greenhouse')}
       ${row('地表気圧', `${num(d.surfacePressure / 1e5, 4)} bar`, 'air')}
       ${row('乾燥大気組成', comp, 'gas')}
       ${row('水の総量', `${num(p.waterMass, 3)} kg`, 'water')}
@@ -217,9 +272,10 @@ export class Hud {
       </details>`;
   }
 
-  showPoint(sample: CellSample, record: WorldlineRecord) {
-    this.closeOthers(this.pointPanel);
-    if (!this.expert) return this.showPlace(sample);
+  showPoint(sample: CellSample, record: WorldlineRecord, extra?: { insolation: number; tide: number }, open = true) {
+    if (!open && this.pointPanel.classList.contains('hidden')) return;
+    if (open) this.closeOthers(this.pointPanel);
+    if (!this.expert) return this.showPlace(sample, extra);
     this.pointPanel.classList.remove('compact');
     const q = (x: Quantity<number>, f: (v: number) => string) => x.value === null ? `<b class="muted">${x.phase ? '🚧 じゅんび中 <em>' + escapeHtml(x.phase) + '</em>' : '—'}</b>` : `<b>${f(x.value)}</b>`;
     const row = (label: string, html: string) => `<div class="row"><span>${label}</span>${html}</div>`;
@@ -232,12 +288,17 @@ export class Hud {
       ${row('地殻', `<b>${escapeHtml(sample.crustType.value ?? '—')}</b>`)}
       ${row('地殻の厚さ / 密度', `<b>${sample.crustThickness.value === null ? '—' : km(sample.crustThickness.value)} / ${num(sample.crustDensity.value ?? 0, 4)} kg/m³</b>`)}
       ${row('岩石の主成分', `<b>SiO₂ ${fixed(ox.SiO2 ?? 0)}%・Al₂O₃ ${fixed(ox.Al2O3 ?? 0)}%・FeO ${fixed(ox.FeO ?? 0)}%・MgO ${fixed(ox.MgO ?? 0)}%</b>`)}
+      ${row('地表温度', q(sample.surfaceTemperature as Quantity<number>, v => `${fixed(v, 1)} K（${fixed(v - 273.15, 1)}℃）`))}
+      ${extra ? row('日射量（瞬間）', `<b>${fixed(extra.insolation, 0)} W/m²</b>`) : ''}
+      ${row('反射率', q(sample.albedo as Quantity<number>, v => fixed(v, 3)))}
+      ${(sample.waterDepth.value ?? 0) > 0 ? row('海氷', q(sample.snowIce as Quantity<number>, v => `${fixed(v, 2)} m`)) : ''}
+      ${extra && (sample.waterDepth.value ?? 0) > 0 ? row('平衡潮汐（理論値）', `<b>${extra.tide >= 0 ? '+' : ''}${fixed(extra.tide, 2)} m</b>`) : ''}
       ${row('水深', q(sample.waterDepth as Quantity<number>, v => v > 0 ? metres(v) : '陸（0 m）'))}
       ${row('傾斜（セル間）', q(sample.slope as Quantity<number>, v => `${fixed(v, 2)}°`))}
       ${row('表層', `<b>${escapeHtml(sample.surfaceState.value ?? '')}</b>`)}
       ${row('セル / チャンク', `<b>#${sample.id} / #${sample.chunkId}　${num((sample.area.value ?? 0) / 1e6, 3)} km²</b>`)}
       <details><summary>🚧 まだ計算していない量（${pending.length}）</summary>${pending.map(([k, v]) => row(LABEL[k] ?? k, `<b class="muted">${escapeHtml(v.phase!)}</b>`)).join('')}</details>
-      <details><summary>過去の変化</summary><p class="note">記録は生成時（${fixed(record.snapshots[0]?.time ?? 0, 0)} 年）のみ。時間発展は Phase 1-2 から。</p></details>
+      <details><summary>過去の変化</summary><p class="note">保存されたスナップショット：${record.snapshots.map(s => `${num(s.time, 4)} 年`).join('、')}。地点ごとの推移グラフは Phase 1-10（歴史保存）で表示します。</p></details>
       <button class="primary wide" id="pDescend">⬇️ ここへ降りる</button>`;
     this.pointPanel.classList.remove('hidden');
     (this.pointPanel.querySelector('#pClose') as HTMLElement).onclick = () => { this.pointPanel.classList.add('hidden'); this.h.closePoint(); };
@@ -245,7 +306,7 @@ export class Hud {
   }
 
   /** かんたん表示：数値は出さず、その場所の様子だけをやさしい言葉で伝える */
-  private showPlace(sample: CellSample) {
+  private showPlace(sample: CellSample, extra?: { insolation: number; tide: number }) {
     const depth = sample.waterDepth.value ?? 0, elev = sample.elevation.value ?? 0, k = sample.continentality.value ?? 0;
     const [icon, name, line] = sample.surfaceState.value === '融解' ? ['🔥', 'マグマの海', 'どろどろに溶けた岩が広がっています']
       : depth > 2500 ? ['🌊', '深い海', `深さはおよそ ${(depth / 1000).toFixed(1)} km`]
@@ -255,6 +316,7 @@ export class Hud {
     this.pointPanel.classList.add('compact');
     this.pointPanel.innerHTML = `
       <div class="place"><span class="place-icon">${icon}</span><div><b>${name}</b><small>${line}</small></div>${helpButton('place')}<button class="x" id="pClose" aria-label="閉じる">✕</button></div>
+      <div class="place-now">${placeNow(sample, extra)}</div>
       <button class="primary wide" id="pDescend">⬇️ ここへ降りる</button>`;
     this.pointPanel.classList.remove('hidden');
     (this.pointPanel.querySelector('#pClose') as HTMLElement).onclick = () => { this.pointPanel.classList.add('hidden'); this.h.closePoint(); };
@@ -281,6 +343,18 @@ export class Hud {
   setMode(m: MapMode) { this.mode = m; this.updateLegend(); }
   setDisplay(d: DisplaySettings) { this.display = d; }
 }
+
+function placeNow(sample: CellSample, extra?: { insolation: number; tide: number }) {
+  const t = sample.surfaceTemperature.value;
+  const ice = sample.snowIce.value ?? 0;
+  const parts: string[] = [];
+  if (t !== null) parts.push(`🌡️ ${Math.round(t - 273.15)}℃ ${t < 263 ? 'こおる寒さ' : t < 283 ? 'すずしい' : t < 300 ? 'あたたかい' : t < 320 ? '暑い' : 'とても暑い'}`);
+  if (extra) parts.push(extra.insolation > 0 ? '☀️ いまは昼' : '🌙 いまは夜');
+  if (ice > 0.05) parts.push('🧊 海がこおっています');
+  return parts.map(p => `<span>${p}</span>`).join('');
+}
+function speedLabel(id: string) { return ({ x1: '×1', x10: '×10', x100: '×100', x1000: '×1000', day: '🚀 1日/秒', year: '⛰️ 1年/秒' } as Record<string, string>)[id] ?? id; }
+function rateWords(r: number) { return r >= 86400 * 2 ? `1秒で約${Math.round(r / 86400)}日` : r >= 3600 ? `1秒で約${Math.round(r / 3600)}時間` : `×${Math.round(r)}`; }
 
 function terraceLabel(step: number, expert: boolean) { return step === 0 ? 'なし' : expert ? `${step} m` : step <= 200 ? 'こまかい' : step <= 500 ? 'ふつう' : '大きい'; }
 function detailLabel(v: number) { return v === 0 ? 'なし' : v < 0.6 ? 'すこし' : v < 1.1 ? 'ふつう' : 'たくさん'; }

@@ -1,5 +1,5 @@
 import { fnv1a } from './hash';
-import type { PlanetParams } from './planet';
+import { normalizeParams, type PlanetParams } from './planet';
 import type { RngState } from './rng';
 import { ENGINE_VERSION, SAVE_FORMAT_VERSION } from './version';
 import { generateWorld, fillOceans, computeSlope, type WorldState } from './world';
@@ -39,7 +39,7 @@ export interface WorldlineRecord {
 }
 
 /** スナップショットに含める物理量（すべて TypedArray） */
-export const SNAPSHOT_FIELDS = ['surfaceHeight', 'crustThickness', 'crustDensity', 'continentality', 'rockOxides', 'surfaceState', 'waterDepth', 'lastUpdate'] as const;
+export const SNAPSHOT_FIELDS = ['surfaceHeight', 'crustThickness', 'crustDensity', 'continentality', 'rockOxides', 'surfaceState', 'waterDepth', 'lastUpdate', 'surfaceTemperature', 'seaIce', 'magmaLatent'] as const;
 export type SnapshotField = typeof SNAPSHOT_FIELDS[number];
 
 export function physicsHash(w: WorldState) {
@@ -92,6 +92,7 @@ const CTORS: Record<string, new (b: ArrayBuffer) => ArrayBufferView> = { Float32
  * 初期スナップショットは再生成結果とハッシュが一致することを確認する（エンジンの不一致を検出）。
  */
 export function restore(record: WorldlineRecord, fields?: Record<string, { type: string; data: Uint8Array }>): { world: WorldState; regeneratedMatches: boolean } {
+  record = { ...record, params: normalizeParams(record.params) };
   const world = generateWorld(record.seed, record.params);
   const initialHash = physicsHash(world);
   const regeneratedMatches = record.snapshots[0]?.hash === initialHash;
