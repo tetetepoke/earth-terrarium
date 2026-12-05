@@ -1,0 +1,82 @@
+# DATA SCHEMA
+
+## 1. 単位
+
+内部はすべて SI 単位。長さ m、質量 kg、時間 s（シミュレーション時刻のみ「年」）、温度 K、圧力 Pa、エネルギー J、仕事率 W。
+角度は内部ラジアン、緯度経度・地軸の傾斜は度。描画単位（惑星半径 = 1000）は描画側だけで使い、物理データに混ぜない。
+
+## 2. 座標
+
+- +Y が北極（自転軸）、経度0は +Z 方向、東経は +X 方向。
+- 緯度 = asin(y)、経度 = atan2(x, z)。
+- 重力：球対称近似で中心向き、大きさ g = GM/R²（`world.ts` の `gravityAt`）。
+
+## 3. セル（WorldState、構造体の配列ではなく量ごとの配列）
+
+セル番号 `id = f·N² + j·N + i`（f=面 0..5、i=U方向、j=V方向）。
+
+| 量 | 配列 | 型 | 単位 | フェーズ |
+|---|---|---|---|---|
+| 固有ID | 添字 | – | – | 1-1 |
+| 中心の方向 | grid.center | Float64×3 | 単位ベクトル | 1-1 |
+| 緯度・経度 | cellLatLon() | 計算 | 度 | 1-1 |
+| 面積 | area | Float64 | m² | 1-1 |
+| 表面の高さ（基準球から） | surfaceHeight | Float32 | m | 1-1 |
+| 標高（海面基準） | elevationOf() | 計算 | m | 1-1 |
+| 地殻の厚さ | crustThickness | Float32 | m | 1-1 |
+| 地殻の平均密度 | crustDensity | Float32 | kg/m³ | 1-1 |
+| 大陸地殻らしさ | continentality | Float32 | 0〜1 | 1-1 |
+| 岩石組成（主要8酸化物） | rockOxides | Float32×8 | 質量% | 1-1 |
+| 表層の状態 | surfaceState | Uint8 | 0=固体, 1=融解 | 1-1 |
+| 水深 | waterDepth | Float32 | m | 1-1 |
+| 傾斜 | slope | Float32 | 度 | 1-1 |
+| 最終更新時刻 | lastUpdate | Float32 | 年 | 1-1 |
+| プレートID | – | Int16 予定 | – | 1-3 |
+| 地表温度・気温・気圧・湿度・風・降水 | – | Float32 予定 | K, Pa, %, m/s, mm/年 | 1-2 / 1-4 |
+| 水量・地下水・氷雪 | – | Float32 予定 | m（水柱） | 1-5 |
+| 海水温・塩分 | – | Float32 予定 | K, ‰ | 1-6 |
+| 反射率（セルごと） | – | Float32 予定 | – | 1-2 |
+| 鉱物資源量・堆積物量 | – | 予定 | kg / m | 1-8 |
+
+大気層・海洋層・地下層は、必要になった段階で層の数 × セル数の配列として分離する（例：`airTemp[layer * cellCount + cell]`）。
+
+## 4. チャンク
+
+| 項目 | 内容 |
+|---|---|
+| 大きさ | 8×8 セル（N=64 で 6×8×8 = 384 チャンク） |
+| ofCell | セル → チャンク番号 |
+| center | チャンク中心の方向 |
+| 隣接 | CSR（neighborStart / neighborList）。面の境界をまたぐ隣も含む |
+
+用途：差分スナップショット、変化したチャンクだけの再計算、イベント駆動の更新（Phase 1-10）。描画の四分木ノードとは独立。
+
+## 5. 惑星の初期条件（PlanetParams）
+
+`src/sim/planet.ts` の型定義が正。独立な量だけを持ち、密度・重力・公転周期・太陽日・日射量・大気圧・水の相は `derive()` が計算する。
+
+## 6. 保存形式（版1）
+
+```jsonc
+{
+  "record": {
+    "format": "earth-terrarium/worldline", "formatVersion": 1, "engineVersion": "1.1.0",
+    "worldlineId": "wl-xxxxxxxx-xxxxxxxx", "parentWorldlineId": null, "branchTime": null,
+    "seed": "...", "params": { /* PlanetParams */ }, "simTime": 0, "rng": [u32, u32, u32, u32],
+    "createdAt": "ISO8601", "savedAt": "ISO8601",
+    "snapshots": [{ "time": 0, "hash": "fnv1a", "fields": ["surfaceHeight", ...] }],
+    "events": [{ "time": 0, "kind": "generated", "cause": "..." }]
+  },
+  "fields": { "surfaceHeight": { "type": "Float32Array", "encoding": "gzip", "data": <bytes> }, ... },
+  "view": { "camera": {...}, "display": {...}, "presetId": "..." }
+}
+```
+
+- IndexedDB：データベース `earthTerrarium.world`、ストア `saves`、キー `current` と `previous`。
+- ファイル書き出しでは bytes を base64 にする。
+- 描画データ（メッシュ）は保存しない。読み込み時に、初期条件から格子を再生成→スナップショットで物理量を上書き→初期スナップショットのハッシュで再生成結果と照合する。
+
+## 7. 環境参照API（sim/api.ts）
+
+`createEnvironmentAPI(world).sample(lat, lon)` → `CellSample`。各量は `{ value, unit, phase? }`。
+未計算の量は `value: null` と、それを計算するフェーズ名を返す（推測値は返さない）。

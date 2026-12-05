@@ -1,0 +1,78 @@
+# SCIENTIFIC REFERENCES
+
+「確認」欄：✅ = 一次資料のページで値を確認済み（2026-12-06）、📖 = 査読論文・教科書の標準値（文献名で記載、本文の再確認は未実施）。
+値を変更するときは、この表と `src/sim/planet.ts` のコメントを同時に更新する。
+
+## 1. 現在の地球（プリセット「現在の地球に近い惑星」・検証の基準）
+
+| 値 | 採用値 | 出典 | 確認 |
+|---|---|---|---|
+| 質量 | 5.9722×10²⁴ kg | NASA Earth Fact Sheet（nssdc.gsfc.nasa.gov/planetary/factsheet/earthfact.html） | ✅ |
+| 平均半径 | 6371.0 km | 同上（体積平均半径） | ✅ |
+| 平均密度 | 5513 kg/m³（計算で再現） | 同上 | ✅ |
+| 表面重力（平均） | 9.820 m/s²（計算で再現） | 同上 | ✅ |
+| ボンドアルベド | 0.294 | 同上 | ✅ |
+| 太陽放射照度 | 1361.0 W/m²（光度と距離から計算） | 同上／Kopp & Lean (2011) GRL 38, L01706 | ✅ |
+| 黒体温度 | 254.0 K（計算で再現） | 同上 | ✅ |
+| 軌道長半径・離心率 | 149.598×10⁶ km・0.0167 | 同上 | ✅ |
+| 恒星年・恒星日 | 365.256 日・23.9345 時間 | 同上 | ✅ |
+| 地軸の傾き | 23.44° | 同上 | ✅ |
+| 大気の質量 | 5.1×10¹⁸ kg（乾燥大気 5.135×10¹⁸ kg を採用） | 同上／Trenberth & Smith (2005) J. Climate 18, 864 | ✅ / 📖 |
+| 大気組成（乾燥） | N₂ 78.08%, O₂ 20.95%, Ar 9340 ppm, CO₂ 420 ppm | 同上 | ✅ |
+| 太陽の公称光度 | 3.828×10²⁶ W | IAU 2015 Resolution B3 | 📖 |
+| 月の質量・距離 | 7.346×10²² kg・384,400 km | NASA Moon Fact Sheet | 📖 |
+| 海洋の体積・平均水深 | 1.335×10⁹ km³・約3.7 km | Charette & Smith (2010) Oceanography 23(2) | 📖 |
+| 海洋面積 | 70.8% | NOAA ETOPO 全球起伏モデル | 📖 |
+| 水の総量 | 約1.39×10²¹ kg | Shiklomanov (1993) の水の存在量（1.386×10⁹ km³） | 📖 |
+| 内部熱流量 | 約47 TW | Davies & Davies (2010) Solid Earth 1, 5 | 📖 |
+| 放射性発熱 | 約20 TW | KamLAND Collaboration (2011) Nature Geoscience 4, 647 | 📖 |
+| 核の質量割合・組成 | 0.325、Fe 85.5% Ni 5.2% 軽元素 | McDonough (2003) Treatise on Geochemistry 2 | 📖 |
+| マントル・BSE 組成 | 酸化物・元素の質量% | McDonough & Sun (1995) Chem. Geol. 120, 223 | 📖 |
+
+## 2. 地殻と地形
+
+| 値 | 採用値 | 出典 | 確認 |
+|---|---|---|---|
+| 大陸地殻の平均厚さ | 35 km（教科書値。地震学的平均は約41 km） | Turcotte & Schubert, Geodynamics（3rd ed.）／Christensen & Mooney (1995) JGR 100 | 📖 |
+| 海洋地殻の厚さ | 7 km | White, McKenzie & O'Nions (1992) JGR 97 | 📖 |
+| 密度 大陸地殻／海洋地殻／上部マントル | 2800 / 2900 / 3300 kg/m³ | Turcotte & Schubert | 📖 |
+| 大陸地殻の面積割合（大陸棚を含む） | 約41% | Cogley (1984) Rev. Geophys. 22 | 📖 |
+| 大陸地殻の平均組成 | SiO₂ 60.6 など | Rudnick & Gao (2003) Treatise on Geochemistry 3 | 📖 |
+| 海洋地殻（MORB）の平均組成 | SiO₂ 50.5 など | Gale et al. (2013) G³ 14 | 📖 |
+| アイソスタシー（エアリー） | e = h(1 − ρc/ρm) | Turcotte & Schubert §2 | 📖 |
+
+## 3. 水の物性
+
+| 値 | 出典 | 確認 |
+|---|---|---|
+| 飽和蒸気圧式（液体） | Wagner & Pruß (1993) J. Phys. Chem. Ref. Data 22, 783（IAPWS） | 📖（係数はテストで IAPWS 表値と0.2%以内を確認） |
+| 氷の昇華圧式 | Wagner, Riethmann, Feistel & Harvey (2011) J. Phys. Chem. Ref. Data 40, 043103（IAPWS） | 📖（同上） |
+| 臨界点 647.096 K・22.064 MPa | IAPWS-95 | 📖 |
+
+## 4. 原始地球（観測で確定できない条件を含む）
+
+| 内容 | 出典 | 不確実性 |
+|---|---|---|
+| 若い太陽の光度（約45億年前に現在の約70%） | Gough (1981) Solar Physics 74, 21 | 標準太陽モデルの値。初期の質量放出の有無で変わり得る |
+| 44億年前の液体の水 | Wilde et al. (2001) Nature 409, 175／Mojzsis et al. (2001) Nature 409, 178 | ジルコンの酸素同位体からの推定 |
+| 生命誕生前の遊離酸素はほぼ無い | Pavlov & Kasting (2002) Astrobiology 2, 27 | 硫黄の質量非依存分別。上限は現在の 10⁻⁵ 倍程度 |
+| 冥王代・太古代の大陸の量 | Hawkesworth et al. (2010) J. Geol. Soc. 167 ほか | 研究者により0〜現在並みまで分かれる。プリセットでは3〜15%を仮定 |
+| 初期の自転周期・月の距離 | Canup (2004) Icarus 168 ほか | 巨大衝突モデルに強く依存。プリセットの値は仮定 |
+| 初期大気（CO₂・水蒸気大気） | Zahnle et al. (2010) Cold Spring Harb. Perspect. Biol. 2 | 量は不確実 |
+
+## 5. 格子と数値計算
+
+| 内容 | 出典 |
+|---|---|
+| キューブスフィア（等角） | Ronchi, Iacono & Paolucci (1996) J. Comput. Phys. 124, 93／Putman & Lin (2007) J. Comput. Phys. 227, 55 |
+| 正二十面体格子（比較対象） | Sadourny, Arakawa & Mintz (1968) Tellus 20／Heikes & Randall (1995) Mon. Wea. Rev. 123 |
+| 球面三角形の立体角 | Van Oosterom & Strackee (1983) IEEE Trans. Biomed. Eng. 30, 125 |
+| グラディエントノイズの補間関数 | Perlin (2002) "Improving Noise", SIGGRAPH |
+| 乱数 sfc32 | Chris Doty-Humphrey, PractRand |
+
+## 6. Phase 1-2 以降で参照する予定
+
+- 日射量の緯度・季節分布：Berger (1978) J. Atmos. Sci. 35／NASA の日射計算。
+- エネルギー収支の観測：Trenberth, Fasullo & Kiehl (2009) BAMS 90；CERES EBAF（NASA）。
+- 気候の比較：NOAA の全球気温、ERA5（ECMWF）。
+- プレートテクトニクスと侵食：Braun & Willett (2013) Geomorphology 180–181（stream power）、Barnes et al. (2014) Comput. Geosci. 62（Priority-Flood）。

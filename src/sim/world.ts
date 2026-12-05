@@ -1,0 +1,280 @@
+import { CubeSphereGrid, dirToLatLon, angleBetween, type Vec3 } from './cubesphere';
+import { Noise3 } from './noise';
+import { derive, OXIDES, CONTINENTAL_CRUST_OXIDES, OCEANIC_CRUST_OXIDES, type Derived, type PlanetParams } from './planet';
+import { RHO_WATER } from './constants';
+import { Rng, type RngState } from './rng';
+import { ENGINE_VERSION } from './version';
+
+/**
+ * 惑星の物理状態（描画とは独立）。
+ * セルごとの量は構造体の配列ではなく「量ごとの TypedArray」で持つ（SoA, データ指向設計）。
+ * 単位：長さ m、密度 kg/m3、面積 m2、時間 年（simTime / lastUpdate）。
+ */
+export interface WorldState {
+  engineVersion: string;
+  seed: string;
+  params: PlanetParams;
+  derived: Derived;
+  grid: CubeSphereGrid;
+  chunks: ChunkTable;
+  /** シミュレーション時刻 [年]（初期状態からの経過） */
+  simTime: number;
+  rng: RngState;
+  /** セル面積 [m2] */
+  area: Float64Array;
+  /** 基準球（惑星半径）からの固体表面の高さ [m] */
+  surfaceHeight: Float32Array;
+  /** 地殻の厚さ [m] */
+  crustThickness: Float32Array;
+  /** 地殻の平均密度 [kg/m3] */
+  crustDensity: Float32Array;
+  /** 大陸地殻らしさ 0=海洋地殻（玄武岩質）, 1=大陸地殻（花崗岩質〜安山岩質） */
+  continentality: Float32Array;
+  /** 主要酸化物の質量% （セル数 × OXIDES.length） */
+  rockOxides: Float32Array;
+  /** 表層の状態 0=固体, 1=融解（マグマオーシャン） */
+  surfaceState: Uint8Array;
+  /** 地表の水深 [m]（海） */
+  waterDepth: Float32Array;
+  /** 地表の最大傾斜 [度]（隣接セル間） */
+  slope: Float32Array;
+  /** セルの最終更新時刻 [年] */
+  lastUpdate: Float32Array;
+  /** 海面の高さ（基準球から）[m]。液体の水が無ければ null */
+  seaLevel: number | null;
+  stats: WorldStats;
+}
+
+export interface WorldStats {
+  totalArea: number;
+  oceanArea: number;
+  landArea: number;
+  oceanFraction: number;
+  oceanVolume: number;      // m3
+  waterVolumeTarget: number; // 液体の水の体積 [m3]（質量÷密度）
+  waterVolumeError: number;  // 相対誤差
+  meanOceanDepth: number;
+  maxElevation: number;      // 海面基準 [m]（海が無い場合は平均表面基準）
+  minElevation: number;
+  meanLandElevation: number;
+  generationMs: number;
+}
+
+export interface ChunkTable {
+  /** 1チャンクの辺のセル数 */
+  size: number;
+  perFace: number;
+  count: number;
+  /** セル → チャンク番号 */
+  ofCell: Int32Array;
+  /** チャンクの中心方向 */
+  center: Float64Array;
+  /** 隣接チャンク（面の境界をまたぐものを含む）。CSR形式 */
+  neighborStart: Int32Array;
+  neighborList: Int32Array;
+}
+
+export function buildChunks(grid: CubeSphereGrid, size: number): ChunkTable {
+  const N = grid.N;
+  if (N % size !== 0) throw new Error('grid resolution must be a multiple of chunk size');
+  const perFace = N / size;
+  const count = 6 * perFace * perFace;
+  const ofCell = new Int32Array(grid.cellCount);
+  const center = new Float64Array(count * 3);
+  for (let c = 0; c < grid.cellCount; c++) {
+    const f = grid.faceOf(c), { i, j } = grid.ijOf(c);
+    const k = f * perFace * perFace + Math.floor(j / size) * perFace + Math.floor(i / size);
+    ofCell[c] = k;
+    center[k * 3] += grid.center[c * 3]; center[k * 3 + 1] += grid.center[c * 3 + 1]; center[k * 3 + 2] += grid.center[c * 3 + 2];
+  }
+  for (let k = 0; k < count; k++) {
+    const x = center[k * 3], y = center[k * 3 + 1], z = center[k * 3 + 2], inv = 1 / Math.hypot(x, y, z);
+    center[k * 3] = x * inv; center[k * 3 + 1] = y * inv; center[k * 3 + 2] = z * inv;
+  }
+  // セルの隣接関係からチャンクの隣接を導く（面をまたぐ隣も自動的に得られる）
+  const sets: Set<number>[] = Array.from({ length: count }, () => new Set());
+  for (let c = 0; c < grid.cellCount; c++) for (let q = 0; q < 4; q++) {
+    const a = ofCell[c], b = ofCell[grid.neighbors[c * 4 + q]];
+    if (a !== b) sets[a].add(b);
+  }
+  const neighborStart = new Int32Array(count + 1);
+  const list: number[] = [];
+  sets.forEach((s, k) => { neighborStart[k] = list.length; list.push(...[...s].sort((x, y) => x - y)); });
+  neighborStart[count] = list.length;
+  return { size, perFace, count, ofCell, center, neighborStart, neighborList: Int32Array.from(list) };
+}
+
+export const CHUNK_SIZE = 8;
+
+/**
+ * 初期状態の生成（時間発展ではない）。
+ * 1. 初期地殻分布（大陸地殻らしさ・厚さ）をシード付きの確率場として与える（仮定）
+ * 2. エアリーのアイソスタシーで地殻厚さと密度から表面の高さを計算する（法則）
+ * 3. 水の総量と飽和水蒸気圧から液体の水の量を求め、地形の凹みに満たして海面を決める（法則）
+ */
+export function generateWorld(seed: string, params: PlanetParams): WorldState {
+  const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
+  const derived = derive(params);
+  const grid = new CubeSphereGrid(params.gridResolution);
+  const chunks = buildChunks(grid, CHUNK_SIZE);
+  const n = grid.cellCount;
+  const R = params.planetRadius;
+  const area = new Float64Array(n);
+  for (let c = 0; c < n; c++) area[c] = grid.solidAngle[c] * R * R;
+
+  const continentality = new Float32Array(n);
+  const crustThickness = new Float32Array(n);
+  const crustDensity = new Float32Array(n);
+  const rockOxides = new Float32Array(n * OXIDES.length);
+  const surfaceHeight = new Float32Array(n);
+  const surfaceState = new Uint8Array(n);
+
+  const rng = Rng.fromSeed(seed, 'world');
+  if (derived.molten) {
+    // マグマオーシャン：固い地殻が無く、表面は重力の等ポテンシャル面（高さ0）
+    surfaceState.fill(1);
+    for (let c = 0; c < n; c++) {
+      crustDensity[c] = params.mantleDensity;
+      OXIDES.forEach((ox, k) => { rockOxides[c * OXIDES.length + k] = params.mantleComposition[ox] ?? 0; });
+    }
+  } else {
+    const shape = new Noise3(seed, 'continents');
+    const warpN = new Noise3(seed, 'continents-warp');
+    const thick = new Noise3(seed, 'crust-thickness');
+    // 大陸の「もと」になる低周波の場。ドメインワープで形を不規則にする
+    const raw = new Float64Array(n);
+    for (let c = 0; c < n; c++) {
+      const x = grid.center[c * 3], y = grid.center[c * 3 + 1], z = grid.center[c * 3 + 2];
+      const wx = warpN.fbm(x * 1.7 + 11, y * 1.7, z * 1.7, 3) * 0.55;
+      const wy = warpN.fbm(x * 1.7, y * 1.7 + 23, z * 1.7, 3) * 0.55;
+      const wz = warpN.fbm(x * 1.7, y * 1.7, z * 1.7 + 37, 3) * 0.55;
+      raw[c] = shape.fbm(x * 1.25 + wx, y * 1.25 + wy, z * 1.25 + wz, 6, 2, 0.52);
+    }
+    // しきい値は「大陸地殻の面積割合」が指定どおりになるように二分法で決める
+    const width = 0.02; // 大陸縁辺（遷移帯）の幅（ノイズ値の単位）
+    const target = params.continentalFraction;
+    const fractionAt = (th: number) => {
+      let s = 0, w = 0;
+      for (let c = 0; c < n; c++) { s += smooth(th - width, th + width, raw[c]) * area[c]; w += area[c]; }
+      return s / w;
+    };
+    let lo = -2, hi = 2;
+    for (let it = 0; it < 60; it++) { const mid = (lo + hi) / 2; if (fractionAt(mid) > target) lo = mid; else hi = mid; }
+    const th = target <= 0 ? Infinity : target >= 1 ? -Infinity : (lo + hi) / 2;
+    const v = params.crustThicknessVariation;
+    for (let c = 0; c < n; c++) {
+      const x = grid.center[c * 3], y = grid.center[c * 3 + 1], z = grid.center[c * 3 + 2];
+      const k = target <= 0 ? 0 : target >= 1 ? 1 : smooth(th - width, th + width, raw[c]);
+      continentality[c] = k;
+      // 地殻の厚さの不均一：大陸は大きく（造山帯のような厚い地殻）、海洋は小さく揺らぐ
+      const t = thick.fbm(x * 2.3, y * 2.3, z * 2.3, 5, 2, 0.55);
+      const hc = params.continentalCrustThickness * (1 + v * t * 1.6);
+      const ho = params.oceanicCrustThickness * (1 + v * 0.3 * t);
+      crustThickness[c] = Math.max(1000, ho + (hc - ho) * k);
+      crustDensity[c] = params.oceanicCrustDensity + (params.continentalCrustDensity - params.oceanicCrustDensity) * k;
+      OXIDES.forEach((ox, q) => {
+        rockOxides[c * OXIDES.length + q] = OCEANIC_CRUST_OXIDES[ox] + (CONTINENTAL_CRUST_OXIDES[ox] - OCEANIC_CRUST_OXIDES[ox]) * k;
+      });
+      // エアリーのアイソスタシー：浮力のつり合いから、マントル上に出る高さ = h(1 - ρc/ρm)
+      surfaceHeight[c] = crustThickness[c] * (1 - crustDensity[c] / params.mantleDensity);
+    }
+    // 高さの基準：面積加重平均が0（= 惑星の平均半径）になるようにずらす
+    let mean = 0, wsum = 0;
+    for (let c = 0; c < n; c++) { mean += surfaceHeight[c] * area[c]; wsum += area[c]; }
+    mean /= wsum;
+    for (let c = 0; c < n; c++) surfaceHeight[c] -= mean;
+  }
+  rng.nextUint32(); // 生成で乱数を1回進めたことを状態に残す（以後の段階で使う乱数列を分けるため）
+
+  const world: WorldState = {
+    engineVersion: ENGINE_VERSION, seed, params, derived, grid, chunks, simTime: 0, rng: rng.state(),
+    area, surfaceHeight, crustThickness, crustDensity, continentality, rockOxides, surfaceState,
+    waterDepth: new Float32Array(n), slope: new Float32Array(n), lastUpdate: new Float32Array(n),
+    seaLevel: null, stats: undefined as unknown as WorldStats
+  };
+  computeSlope(world);
+  fillOceans(world);
+  world.stats.generationMs = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0;
+  return world;
+}
+
+export function smooth(e0: number, e1: number, x: number) {
+  const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0)));
+  return t * t * (3 - 2 * t);
+}
+
+/** 隣接セル間の勾配の最大値を傾斜角にする */
+export function computeSlope(w: WorldState) {
+  const { grid } = w;
+  const R = w.params.planetRadius;
+  const a: Vec3 = [0, 0, 0], b: Vec3 = [0, 0, 0];
+  for (let c = 0; c < grid.cellCount; c++) {
+    a[0] = grid.center[c * 3]; a[1] = grid.center[c * 3 + 1]; a[2] = grid.center[c * 3 + 2];
+    let g = 0;
+    for (let q = 0; q < 4; q++) {
+      const d = grid.neighbors[c * 4 + q];
+      b[0] = grid.center[d * 3]; b[1] = grid.center[d * 3 + 1]; b[2] = grid.center[d * 3 + 2];
+      const dist = angleBetween(a, b) * R;
+      g = Math.max(g, Math.abs(w.surfaceHeight[d] - w.surfaceHeight[c]) / dist);
+    }
+    w.slope[c] = Math.atan(g) * 180 / Math.PI;
+  }
+}
+
+/** 海の体積 V(s) = Σ a_i · max(0, s − z_i) */
+export function oceanVolumeAt(w: WorldState, s: number) {
+  let v = 0;
+  for (let c = 0; c < w.grid.cellCount; c++) { const d = s - w.surfaceHeight[c]; if (d > 0) v += d * w.area[c]; }
+  return v;
+}
+
+/**
+ * 液体の水を地形の低い所から満たし、海面を求める（二分法、体積の相対誤差 1e-9 以下）。
+ * Phase 1-1 では地球全体で一つの水面とする（内陸の閉じた凹地に分かれた湖は Phase 1-5 で扱う）。
+ */
+export function fillOceans(w: WorldState) {
+  const n = w.grid.cellCount;
+  const V = w.derived.liquidWaterMass / RHO_WATER;
+  let zmin = Infinity, zmax = -Infinity, total = 0;
+  for (let c = 0; c < n; c++) { zmin = Math.min(zmin, w.surfaceHeight[c]); zmax = Math.max(zmax, w.surfaceHeight[c]); total += w.area[c]; }
+  let sea: number | null = null;
+  if (V > 0) {
+    let lo = zmin, hi = zmax + V / total; // 上限では必ず V 以上になる
+    for (let it = 0; it < 200; it++) {
+      const mid = (lo + hi) / 2;
+      if (oceanVolumeAt(w, mid) < V) lo = mid; else hi = mid;
+      if (hi - lo < 1e-7) break;
+    }
+    sea = (lo + hi) / 2;
+  }
+  w.seaLevel = sea;
+  let oceanArea = 0, oceanVolume = 0, landArea = 0, landSum = 0, emax = -Infinity, emin = Infinity;
+  const ref = sea ?? 0;
+  for (let c = 0; c < n; c++) {
+    const d = sea === null ? 0 : Math.max(0, sea - w.surfaceHeight[c]);
+    w.waterDepth[c] = d;
+    if (d > 0) { oceanArea += w.area[c]; oceanVolume += d * w.area[c]; }
+    else { landArea += w.area[c]; landSum += (w.surfaceHeight[c] - ref) * w.area[c]; }
+    emax = Math.max(emax, w.surfaceHeight[c] - ref); emin = Math.min(emin, w.surfaceHeight[c] - ref);
+  }
+  w.stats = {
+    totalArea: total, oceanArea, landArea, oceanFraction: oceanArea / total, oceanVolume, waterVolumeTarget: V,
+    waterVolumeError: V > 0 ? Math.abs(oceanVolume - V) / V : 0, meanOceanDepth: oceanArea > 0 ? oceanVolume / oceanArea : 0,
+    maxElevation: emax, minElevation: emin, meanLandElevation: landArea > 0 ? landSum / landArea : 0,
+    generationMs: w.stats?.generationMs ?? 0
+  };
+}
+
+/** 海面（無ければ平均表面）を基準にした標高 [m] */
+export function elevationOf(w: WorldState, c: number) { return w.surfaceHeight[c] - (w.seaLevel ?? 0); }
+
+export function cellLatLon(w: WorldState, c: number) {
+  const g = w.grid.center;
+  return dirToLatLon(g[c * 3], g[c * 3 + 1], g[c * 3 + 2]);
+}
+
+/** 地点の重力ベクトル（球対称近似：中心向き、大きさ g）。地上を歩く段階で使う */
+export function gravityAt(w: WorldState, dir: Vec3): Vec3 {
+  const g = w.derived.gravity;
+  return [-dir[0] * g, -dir[1] * g, -dir[2] * g];
+}

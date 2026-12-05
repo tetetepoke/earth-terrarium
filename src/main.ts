@@ -1,0 +1,174 @@
+import './style.css';
+import * as THREE from 'three';
+import { generateWorld, type WorldState } from './sim/world';
+import { newRecord, restore, encodeFields, physicsHash, type WorldlineRecord } from './sim/history';
+import { createEnvironmentAPI } from './sim/api';
+import { PlanetView } from './render/planet-view';
+import { DEFAULT_DISPLAY, makeRenderSource, type DisplaySettings } from './render/terrain-sampler';
+import type { MapMode } from './render/palette';
+import { Hud } from './ui/hud';
+import { openSetup } from './ui/setup';
+import { fromFileJSON, loadCurrent, packFields, saveCurrent, toFileJSON, unpackFields, type SaveData } from './storage/save-store';
+
+/**
+ * アプリの組み立て。シミュレーション（sim/）・描画（render/）・保存（storage/）・UI（ui/）をつなぐだけで、
+ * 物理の計算はここでは行わない。
+ */
+const canvas = document.getElementById('planet') as HTMLCanvasElement;
+const uiRoot = document.getElementById('ui') as HTMLElement;
+makeStars(document.getElementById('stars') as HTMLElement);
+
+let world: WorldState | null = null;
+let record: WorldlineRecord | null = null;
+let presetId = 'prebiotic';
+let display: DisplaySettings = { ...DEFAULT_DISPLAY };
+let mode: MapMode = 'normal';
+let selected: THREE.Vector3 | null = null;
+
+const view = new PlanetView(canvas);
+const hud = new Hud(uiRoot, {
+  mode(m) { mode = m; view.setMode(m); },
+  north() { view.cam.northUp(); },
+  overview() { view.overview(); },
+  save() { void persist(true); },
+  exportFile() { void exportFile(); },
+  importFile(f) { void importFile(f); },
+  newPlanet() { void createPlanet(true); },
+  display(d) { display = d; view.setDisplay(d); },
+  descend() { if (selected) view.descendTo(selected); },
+  closePoint() { selected = null; view.showMarker(null); }
+}, display);
+
+view.onPick = dir => {
+  if (!dir || !world || !record) return;
+  selected = dir;
+  const api = createEnvironmentAPI(world);
+  hud.showPoint(api.sampleCell(world.grid.cellAt(dir.x, dir.y, dir.z)), record);
+};
+let perfTimer = 0;
+view.onFrame = () => { const now = performance.now(); if (now - perfTimer > 500) { perfTimer = now; hud.updatePerf(view.stats); } };
+view.start();
+
+async function showWorld(w: WorldState, r: WorldlineRecord, savedView?: unknown) {
+  world = w; record = r;
+  view.setPlanet(makeRenderSource(w), display, w.derived.surfacePressure);
+  view.setMode(mode);
+  const v = savedView as { camera?: Parameters<typeof view.cam.fromJSON>[0]; display?: DisplaySettings; presetId?: string } | undefined;
+  if (v?.camera) view.cam.fromJSON(v.camera);
+  hud.updateGlobal(w, r);
+  hud.hidePoint();
+}
+
+async function createPlanet(canCancel: boolean) {
+  const res = await openSetup(uiRoot, { presetId, seed: record?.seed, params: canCancel && world ? world.params : undefined }, canCancel);
+  if (!res) return;
+  presetId = res.presetId;
+  hud.setLoading('惑星を生成しています…');
+  await nextFrame();
+  try {
+    const w = generateWorld(res.seed, res.params);
+    const r = newRecord(w);
+    await showWorld(w, r);
+    await persist(false);
+    hud.toast(`生成しました（${w.grid.cellCount.toLocaleString()} セル・${Math.round(w.stats.generationMs)} ms）`);
+  } catch (e) {
+    console.error(e);
+    hud.toast('生成に失敗しました：' + (e as Error).message, 5000);
+  } finally { hud.setLoading(null); }
+}
+
+async function snapshot(): Promise<SaveData> {
+  if (!world || !record) throw new Error('惑星がありません');
+  record.savedAt = new Date().toISOString();
+  record.simTime = world.simTime;
+  record.rng = world.rng;
+  return { record, fields: await packFields(encodeFields(world)), view: { camera: view.cam.toJSON(), display, presetId } };
+}
+
+async function persist(manual: boolean) {
+  if (!world || !record) return;
+  try {
+    await saveCurrent(await snapshot());
+    if (manual) hud.toast('保存しました 💾');
+  } catch (e) {
+    console.error(e);
+    hud.toast('保存できませんでした：' + (e as Error).message, 5000);
+  }
+}
+
+async function load(data: SaveData, label: string) {
+  hud.setLoading('惑星を復元しています…');
+  await nextFrame();
+  try {
+    const fields = await unpackFields(data.fields);
+    const { world: w, regeneratedMatches } = restore(data.record, fields);
+    const v = data.view as { display?: DisplaySettings; presetId?: string } | undefined;
+    if (v?.display) { display = { ...DEFAULT_DISPLAY, ...v.display }; hud.setDisplay(display); }
+    if (v?.presetId) presetId = v.presetId;
+    await showWorld(w, data.record, data.view);
+    const ok = physicsHash(w) === data.record.snapshots[data.record.snapshots.length - 1]?.hash;
+    hud.toast(`${label}${regeneratedMatches && ok ? '' : '（注意：エンジンの版が異なるため初期状態が一致しません）'}`, regeneratedMatches && ok ? 2200 : 6000);
+  } finally { hud.setLoading(null); }
+}
+
+async function exportFile() {
+  if (!world) return;
+  const text = toFileJSON(await snapshot());
+  const blob = new Blob([text], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `earth-terrarium-${record!.seed}.json`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  hud.toast('保存ファイルを書き出しました');
+}
+
+async function importFile(f: File) {
+  try {
+    const data = fromFileJSON(await f.text());
+    await load(data, '保存ファイルを読み込みました');
+    await persist(false);
+  } catch (e) { hud.toast('読み込めませんでした：' + (e as Error).message, 5000); }
+}
+
+function nextFrame() { return new Promise<void>(r => requestAnimationFrame(() => setTimeout(r, 0))); }
+
+function makeStars(el: HTMLElement) {
+  const c = document.createElement('canvas');
+  const w = 1024, h = 1024;
+  c.width = w; c.height = h;
+  const g = c.getContext('2d')!;
+  let s = 12345;
+  const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 420; i++) {
+    const r = rnd() < 0.08 ? 1.6 : 0.8;
+    g.fillStyle = `rgba(255,255,255,${0.35 + rnd() * 0.6})`;
+    g.beginPath(); g.arc(rnd() * w, rnd() * h, r, 0, Math.PI * 2); g.fill();
+  }
+  el.style.backgroundImage = `url(${c.toDataURL()})`;
+}
+
+// 開発・自動テスト用の参照口（状態を書き換える操作は置かない）
+(window as unknown as { __earthTerrarium: unknown }).__earthTerrarium = {
+  stats: () => view.stats,
+  summary: () => world && { cells: world.grid.cellCount, seaLevel: world.seaLevel, ocean: world.stats.oceanFraction, generationMs: world.stats.generationMs },
+  /** 最も高いセルの方向へ地上視点で降りる */
+  descendToHighest() {
+    if (!world) return;
+    let best = 0;
+    for (let c = 1; c < world.grid.cellCount; c++) if (world.surfaceHeight[c] > world.surfaceHeight[best]) best = c;
+    const g = world.grid.center;
+    const d = new THREE.Vector3(g[best * 3], g[best * 3 + 1], g[best * 3 + 2]);
+    view.showMarker(d); view.descendTo(d);
+  }
+};
+
+// 起動：保存があれば復元、なければ初期設定画面
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') void persist(false); });
+(async () => {
+  try {
+    const saved = await loadCurrent();
+    if (saved) { await load(saved.data, saved.fromPrevious ? '直前の正常な保存から復元しました' : 'おかえりなさい 🌍'); return; }
+  } catch (e) { console.warn('保存の読み込みに失敗', e); }
+  await createPlanet(false);
+})();

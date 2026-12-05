@@ -1,0 +1,42 @@
+# ENVIRONMENT ENGINE SPEC — 各エンジンの責任範囲
+
+毎回プロジェクト全体を読み直さなくて済むよう、エンジンごとに「責任・入力・出力・関連ファイル・状態」をまとめる。
+共通の約束：状態は `WorldState` の TypedArray（SI 単位）、他エンジンの配列を直接書き換えず、収支を報告する。
+
+| エンジン | 責任範囲 | 入力 | 出力（セルの量） | 関連ファイル | 状態 |
+|---|---|---|---|---|---|
+| 格子・座標 | キューブスフィア、緯度経度、セル面積、隣接、頂点補間、チャンク表 | 解像度 N | center, solidAngle, neighbors, chunks | sim/cubesphere.ts, sim/world.ts（buildChunks） | ✅ 1-1 |
+| 惑星パラメーター | 初期条件の保持、従属量（密度・重力・公転周期・日射量・気圧・水の相）の計算、妥当性の警告 | PlanetParams | Derived | sim/planet.ts | ✅ 1-1 |
+| 初期地殻・地形 | 初期の地殻分布（仮定）とアイソスタシーによる表面の高さ | params, seed | continentality, crustThickness, crustDensity, rockOxides, surfaceHeight, surfaceState | sim/world.ts | ✅ 1-1（時間変化は 1-3） |
+| 海面（静的） | 液体の水の体積を地形の凹みに満たし海面を決める | surfaceHeight, liquidWaterMass | seaLevel, waterDepth | sim/world.ts（fillOceans） | ✅ 1-1（水の移動は 1-5） |
+| 歴史保存 | 世界線、スナップショット、イベント、復元、分岐 | WorldState | WorldlineRecord | sim/history.ts, storage/save-store.ts | ✅ 1-1（差分スナップショットは 1-10） |
+| 環境参照API | 生態系・文明エンジン向けの読み取り窓口 | WorldState | CellSample | sim/api.ts | ✅ 1-1 |
+| 天体・重力 | 太陽・月の位置、自転・公転、季節、太陽高度、潮汐力 | params, 時刻 | 太陽方向, 日照量 | sim/celestial.ts（予定） | 1-2 |
+| 熱・エネルギー | 放射収支、熱容量、内部熱、潜熱、熱輸送、エネルギー収支誤差 | 日照量, アルベド, 大気 | surfaceTemp | sim/thermal.ts（予定） | 1-2 |
+| 地殻・地質 | プレート、大陸移動、沈み込み、山脈、火山、地震、岩石の変化 | 地殻の状態, 内部熱 | plateId, 速度, 隆起 | sim/tectonics.ts（予定） | 1-3 |
+| 大気・気象 | 気温・気圧・湿度・風・雲・降水、循環、コリオリ、雨陰 | 熱, 地形, 海 | airTemp, pressure, wind, precip | sim/atmosphere.ts（予定） | 1-4 |
+| 水循環 | 蒸発・凝結・降水・流出・浸透・河川・湖・地下水・氷 | 降水, 地形 | 水の各貯留量, 流量 | sim/hydrology.ts（予定） | 1-5 |
+| 海洋・海流 | 水温・塩分・密度・海流・潮汐・海氷 | 風, 熱, 淡水 | seaTemp, salinity, currents | sim/ocean.ts（予定） | 1-6 |
+| 大気組成・物質循環 | 気体成分、火山ガス、溶解、風化反応、散逸、炭素・硫黄循環 | 火山, 風化, 海 | 組成の変化 | sim/chemistry/（予定） | 1-7 |
+| 風化・侵食・堆積 | 物理・化学風化、侵食、土砂移動、堆積、三角州 | 降水, 流量, 傾斜 | sediment, 地形の変化 | sim/erosion.ts（予定） | 1-8 |
+| 鉱物・地下資源 | 生成条件と結びついた資源の分布 | 地質, 熱水, 堆積 | minerals | sim/resources.ts（予定） | 1-8 |
+| 自然災害 | 噴火・地震・津波・洪水・干ばつ・隕石・気候変動の記録 | 各エンジン | イベント | sim/hazards.ts（予定） | 1-9 |
+
+## エンジン間の因果関係（Phase 1-10 で統合）
+
+- 太陽光 → 海水温上昇 → 蒸発 → 雲 → 降水
+- 降水 → 河川形成 → 侵食 → 堆積 → 地形変化
+- プレート衝突 → 山脈形成 → 風の変化 → 降水分布の変化
+- 火山活動 → 大気組成変化 → 放射収支変化 → 気候変化
+- 気温低下 → 氷の増加 → 反射率上昇 → さらなる寒冷化（アイス・アルベド・フィードバック）
+- 海流変化 → 熱輸送変化 → 地域の気候変化
+- 岩石の風化 → 鉱物の移動 → 海洋の化学組成変化
+
+## 追加の手順（新しいエンジンを足すとき）
+
+1. `sim/<engine>.ts` に状態の配列と `step(world, dt)` を作る（Three.js と DOM を import しない）。
+2. 状態を保存するなら `history.ts` の `SNAPSHOT_FIELDS` に追加し、`ENGINE_VERSION` を上げる。
+3. 環境参照API の `NOT_YET` を実際の値に置き換える。
+4. 収支（保存量の誤差）のテストを `tests/` に追加する。
+5. 表示モードが必要なら `render/palette.ts` に追加する（色は物理量から決める）。
+6. `DATA_SCHEMA.md`・`SIMULATION_MODELS.md`・`DEVELOPMENT_STATUS.md` を更新する。

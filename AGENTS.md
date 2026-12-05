@@ -1,0 +1,49 @@
+# AGENTS.md — EARTH TERRARIUM 開発ルール（Claude・Codex 共通）
+
+## プロジェクト
+
+球体惑星の環境が「法則から自然に形成される」ことをシミュレーションする Web アプリ。
+**見た目はポップで可愛いローポリ、内部は科学的に精密。** 現在は Phase 1（地球環境エンジン）のみを開発する。
+
+- リポジトリ：tetetepoke/earth-terrarium（公開）。GitHub Pages に Actions で公開（main への push で `npm test` → `npm run build` → 公開）。
+- 構成：Vite 6 + TypeScript 5.8 + Three.js 0.174、テストは Vitest。
+- 保存データの名前空間：`earthTerrarium.`（他のプロジェクトの保存と混ぜない）。
+
+## コマンド
+
+| コマンド | 内容 |
+|---|---|
+| `npm run dev` | 開発サーバー |
+| `npm test` | 自動テスト（収支・再現性・境界・保存） |
+| `npm run build` | 型チェック＋本番ビルド |
+| `npm run bench` | 生成とメッシュの処理速度 |
+| `python3 scripts/smoke.py URL OUT` | ブラウザでの動作確認（preview 起動後） |
+
+## ディレクトリと責任
+
+| 場所 | 責任 | 依存してよいもの |
+|---|---|---|
+| src/sim/ | 物理状態と法則（SI 単位、TypedArray） | sim/ 内のみ |
+| src/render/ | 描画（状態を読むだけ） | sim/, three |
+| src/workers/ | メッシュ生成 Worker | render/, sim/ |
+| src/storage/ | 保存（IndexedDB・ファイル） | sim/ の型 |
+| src/ui/ | 画面 | すべて（ただし物理計算はしない） |
+| docs/ | 設計資料（下表） | – |
+
+## ルール
+
+1. 環境を直接配置せず、法則から形成する。仮定（初期条件など）は仮定として明記する。
+2. 簡略化した式・近似は `docs/SIMULATION_MODELS.md` に書く。書いていない式は使わない。出典は `docs/SCIENTIFIC_REFERENCES.md`。
+3. 保存量（水・物質・エネルギー）の収支をテストする。NaN・Infinity・負の量を出さない。
+4. 同じシード・初期条件・エンジン版なら同じ結果。物理状態が変わる変更をしたら `src/sim/version.ts` の `ENGINE_VERSION` を上げ、基準ハッシュのテストを更新する。乱数は `Rng.fromSeed(seed, stream)` を使い、`Math.random` を物理に使わない。
+5. 描画は物理状態を変えない。描画解像度・誇張・細部ノイズを変えても歴史と収支は同じ。
+6. 未実装をダミーで埋めない。未計算は `api.ts` の `NOT_YET` のように null とフェーズ名で表す。
+7. 性能予算（`docs/PERFORMANCE_BUDGET.md`）を超えない。iPhone Safari を基準にする。
+8. 保存形式を変えるときは古い保存を読めるようにするか、版を上げて安全に拒否する。
+9. 既存の正常な機能を作り直さない。差分で直す。
+10. 外部コードはライセンスを確認し、`docs/THIRD_PARTY_LICENSES.md` に記録してから取り込む。
+11. 段階の終わりに報告して止まる。main へのマージ・公開は、ユーザーの指示がある段階の作業として行う。
+
+## 設計資料
+
+MASTER_PLAN / DEVELOPMENT_ROADMAP / ENVIRONMENT_ENGINE_SPEC / ARCHITECTURE / DATA_SCHEMA / VISUAL_STYLE_GUIDE / SCIENTIFIC_REFERENCES / SIMULATION_MODELS / PERFORMANCE_BUDGET / PERFORMANCE_BENCHMARK / TEST_PLAN / DEVELOPMENT_STATUS / EXTERNAL_TECH_RESEARCH / ENGINE_ADOPTION_PLAN / THIRD_PARTY_LICENSES（すべて docs/）、CHANGELOG.md（ルート）。
