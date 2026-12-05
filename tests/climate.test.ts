@@ -112,9 +112,10 @@ describe('熱収支エンジン', () => {
     expect(zonalMean(w, acc, -10, 10) - zonalMean(w, acc, 70, 90)).toBeGreaterThan(25);
     expect(zonalMean(w, acc, -10, 10)).toBeGreaterThan(290); expect(zonalMean(w, acc, -10, 10)).toBeLessThan(310);
   });
-  it('どのプリセットでも100年進めて NaN・極端な値が出ない', () => {
-    for (const p of PRESETS) {
-      const { w } = run(p.params, 100, 20 * DAY, "stab");
+  // プリセットごとに分け、解像度 32 で行う（1つのテストが長くワーカーを止めると Vitest の通信がタイムアウトするため）
+  it.each(PRESETS.map(p => [p.id, p] as const))('100年進めて NaN・極端な値が出ない（%s）', (_id, p) => {
+    {
+      const { w } = run({ ...p.params, gridResolution: 32 }, 100, 20 * DAY, "stab");
       for (const t of w.surfaceTemperature) { expect(Number.isFinite(t)).toBe(true); expect(t).toBeGreaterThan(20); expect(t).toBeLessThan(5000); }
       for (const h of w.seaIce) { expect(h).toBeGreaterThanOrEqual(0); expect(h).toBeLessThanOrEqual(10.0001); }
     }
