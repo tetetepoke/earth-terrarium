@@ -14,7 +14,7 @@ with sync_playwright() as p:
         page.on('console', lambda m: logs.append(f'{m.type}: {m.text}'))
         page.on('pageerror', lambda e: logs.append(f'PAGEERROR: {e}'))
         t0 = time.time()
-        page.goto(url)
+        page.goto(url + '?dev')
         page.wait_for_selector('.setup', timeout=20000)
         page.screenshot(path=f'{out}/{name}-setup.png')
         page.click('[data-preset="modern"]'); time.sleep(0.3)

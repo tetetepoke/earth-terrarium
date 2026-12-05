@@ -36,7 +36,8 @@ const hud = new Hud(uiRoot, {
   newPlanet() { void createPlanet(true); },
   display(d) { display = d; view.setDisplay(d); },
   descend() { if (selected) view.descendTo(selected); },
-  closePoint() { selected = null; view.showMarker(null); }
+  closePoint() { selected = null; view.showMarker(null); },
+  expertChanged() { selected = null; view.showMarker(null); }
 }, display);
 
 view.onPick = dir => {
@@ -60,20 +61,20 @@ async function showWorld(w: WorldState, r: WorldlineRecord, savedView?: unknown)
 }
 
 async function createPlanet(canCancel: boolean) {
-  const res = await openSetup(uiRoot, { presetId, seed: record?.seed, params: canCancel && world ? world.params : undefined }, canCancel);
+  const res = await openSetup(uiRoot, { presetId, seed: record?.seed, params: canCancel && world ? world.params : undefined }, canCancel, hud.expert, v => { hud.expert = v; hud.setExpert(v); });
   if (!res) return;
   presetId = res.presetId;
-  hud.setLoading('惑星を生成しています…');
+  hud.setLoading('惑星が生まれています…');
   await nextFrame();
   try {
     const w = generateWorld(res.seed, res.params);
     const r = newRecord(w);
     await showWorld(w, r);
     await persist(false);
-    hud.toast(`生成しました（${w.grid.cellCount.toLocaleString()} セル・${Math.round(w.stats.generationMs)} ms）`);
+    hud.toast(hud.expert ? `生成しました（${w.grid.cellCount.toLocaleString()} セル・${Math.round(w.stats.generationMs)} ms）` : '惑星が生まれました 🌍');
   } catch (e) {
     console.error(e);
-    hud.toast('生成に失敗しました：' + (e as Error).message, 5000);
+    hud.toast(hud.expert ? '生成に失敗しました：' + (e as Error).message : '惑星をつくれませんでした。もう一度お試しください', 5000);
   } finally { hud.setLoading(null); }
 }
 
@@ -88,11 +89,12 @@ async function snapshot(): Promise<SaveData> {
 async function persist(manual: boolean) {
   if (!world || !record) return;
   try {
+    if (manual) hud.toast('💾 保存しています…', 10000);
     await saveCurrent(await snapshot());
     if (manual) hud.toast('保存しました 💾');
   } catch (e) {
     console.error(e);
-    hud.toast('保存できませんでした：' + (e as Error).message, 5000);
+    hud.toast(hud.expert ? '保存できませんでした：' + (e as Error).message : '保存できませんでした', 5000);
   }
 }
 
@@ -107,7 +109,8 @@ async function load(data: SaveData, label: string) {
     if (v?.presetId) presetId = v.presetId;
     await showWorld(w, data.record, data.view);
     const ok = physicsHash(w) === data.record.snapshots[data.record.snapshots.length - 1]?.hash;
-    hud.toast(`${label}${regeneratedMatches && ok ? '' : '（注意：エンジンの版が異なるため初期状態が一致しません）'}`, regeneratedMatches && ok ? 2200 : 6000);
+    const mismatch = !(regeneratedMatches && ok);
+    hud.toast(`${label}${mismatch && hud.expert ? '（注意：エンジンの版が異なるため初期状態が一致しません）' : ''}`, mismatch && hud.expert ? 6000 : 2200);
   } finally { hud.setLoading(null); }
 }
 

@@ -1,0 +1,117 @@
+import { escapeHtml } from './format';
+
+/**
+ * 「？」ボタンの説明。
+ * simple / effect：小学生にも分かる言葉（いつも表示）
+ * term / unit / formula / note：専門設定のときだけ表示する正式な科学用語・単位・式
+ * status：'ready' = このバージョンの計算に使う、'later' = まだ計算に使っていない（じゅんび中）
+ */
+export interface HelpEntry {
+  icon: string;
+  title: string;
+  simple: string;
+  effect: string;
+  term?: string;
+  unit?: string;
+  formula?: string;
+  note?: string;
+  status?: 'ready' | 'later';
+  phase?: string;
+}
+
+export const HELP: Record<string, HelpEntry> = {
+  // ---- 天体 ----
+  size: { icon: '🌍', title: '惑星の大きさ', simple: '惑星の大きさです。重さもいっしょに変わります（中身のつまり具合は同じまま）。', effect: '大きくすると重力が強くなり、空気が地面を押す力（気圧）も強くなります。', term: '惑星半径 R・惑星質量 M', unit: 'm, kg', formula: 'M = ρ · 4/3 πR³（かんたん設定では密度 ρ を保つ）\ng = GM / R²', status: 'ready' },
+  planetMass: { icon: '⚖️', title: '惑星の重さ', simple: '惑星の重さです。', effect: '重いほど重力が強くなり、ものが強く引っぱられます。', term: '惑星質量 M', unit: 'kg', formula: 'g = GM / R²　ρ = M / (4/3 πR³)', status: 'ready' },
+  planetRadius: { icon: '📐', title: '惑星の半径', simple: '惑星の中心から地面までの長さです。', effect: '同じ重さで大きくすると、重力は弱くなります。', term: '平均半径 R', unit: 'm', formula: 'g = GM / R²', status: 'ready' },
+  sun: { icon: '☀️', title: '太陽の明るさ', simple: '太陽がどれくらい明るく光っているかです。生まれたばかりの太陽は今より暗かったと考えられています。', effect: '明るいほど、惑星が受け取る光（あたたかさのもと）が増えます。', term: '恒星光度 L', unit: 'W（現在の太陽 = 3.828×10²⁶ W）', formula: '日射量 S = L / (4π a² √(1−e²))', note: '気温の計算は次の段階（Phase 1-2）で始まります。今は受け取る光の量だけを計算しています。', status: 'ready' },
+  starMass: { icon: '⭐', title: '太陽の重さ', simple: '太陽の重さです。', effect: '重いほど、惑星が太陽のまわりを回る速さが速くなり、1年が短くなります。', term: '恒星質量 M☉', unit: 'kg', formula: '公転周期 T = 2π √(a³ / G(M☉ + M))', status: 'ready' },
+  distance: { icon: '📏', title: '太陽までの距離', simple: '太陽からどれくらい離れているかです。1 は今の地球と同じ距離です。', effect: '遠いほど光が弱くなり、1年が長くなります。距離が2倍なら光は4分の1。', term: '軌道長半径 a', unit: 'AU（1 AU = 1.496×10¹¹ m）', formula: 'S ∝ L / a²　T ∝ √a³', status: 'ready' },
+  eccentricity: { icon: '🥚', title: '軌道のゆがみ', simple: '太陽のまわりを回る道が、まんまるか、たまご形かです。', effect: 'たまご形ほど、太陽に近い時期と遠い時期の差が大きくなります。', term: '軌道離心率 e', unit: '0〜1', formula: '近日点の日射 L/(4π(a(1−e))²)', status: 'ready' },
+  day: { icon: '🌀', title: '1日の長さ', simple: '惑星が1回まわる（自転する）のにかかる時間です。', effect: '昼と夜の長さが変わります。昼夜のくり返しは次の段階で動き出します。', term: '自転周期（恒星日）', unit: 's', formula: '太陽日 = 1 / (1/P自転 − 1/T公転)', status: 'ready' },
+  tilt: { icon: '🧭', title: '地軸のかたむき', simple: '惑星がどれくらいかたむいて回っているかです。季節のもとになります。', effect: 'かたむきが大きいほど、夏と冬の差が大きくなります。', term: '赤道傾斜角', unit: '度', status: 'later', phase: 'Phase 1-2（季節）' },
+  moonMass: { icon: '🌙', title: '月の重さ', simple: '月の重さです。0 にすると月のない惑星になります。', effect: '重いほど、海を引っぱる力（潮の満ち引き）が強くなります。', term: '衛星質量 m', unit: 'kg', formula: '起潮力 ∝ m / d³', note: '潮の満ち引きの計算は Phase 1-6 で始まります。', status: 'ready' },
+  moonDistance: { icon: '🔭', title: '月までの距離', simple: '惑星から月までの距離です。生まれたばかりの月はずっと近くにあったと考えられています。', effect: '近いほど潮の力が強くなります（距離が半分なら8倍）。', term: '衛星の軌道長半径 d', unit: 'm', formula: '公転周期 2π √(d³ / G(M + m))', status: 'ready' },
+  // ---- 内部 ----
+  coreMassFraction: { icon: '🟠', title: '中心の金属の芯の割合', simple: '惑星の中心にある、鉄でできた芯（核）の重さの割合です。', effect: '大きいほど芯が大きくなります。磁場などの計算に使う予定です。', term: '核の質量分率', unit: '−', formula: '核半径 ≈ (3·f·M / 4π·11000)^⅓', status: 'ready' },
+  continentalCrustThickness: { icon: '🏔️', title: '陸の地面の厚さ', simple: '陸をつくる岩の層（大陸地殻）の厚さです。', effect: '厚いほど、海に対して陸が高くうき上がります。', term: '大陸地殻の厚さ h_c', unit: 'm', formula: 'アイソスタシー：e = h (1 − ρ地殻 / ρマントル)', status: 'ready' },
+  oceanicCrustThickness: { icon: '🌊', title: '海の底の地面の厚さ', simple: '海の底をつくる岩の層（海洋地殻）の厚さです。', effect: '厚いほど海の底が浅くなります。', term: '海洋地殻の厚さ h_o', unit: 'm', formula: 'e = h (1 − ρ地殻 / ρマントル)', status: 'ready' },
+  continentalCrustDensity: { icon: '🪨', title: '陸の岩の重さ', simple: '陸の岩（花こう岩のなかま）1立方メートルあたりの重さです。', effect: '軽いほど、陸が高くうき上がります。', term: '大陸地殻の密度 ρ_c', unit: 'kg/m³', formula: 'e = h (1 − ρ_c / ρ_m)', status: 'ready' },
+  oceanicCrustDensity: { icon: '⚫', title: '海の底の岩の重さ', simple: '海の底の岩（玄武岩のなかま）1立方メートルあたりの重さです。', effect: '重いほど海の底が深くしずみます。', term: '海洋地殻の密度 ρ_o', unit: 'kg/m³', formula: 'e = h (1 − ρ_o / ρ_m)', status: 'ready' },
+  mantleDensity: { icon: '🟤', title: '地面の下の岩の重さ', simple: '地面のずっと下にある岩（マントル）の重さです。地面はこの上にうかんでいます。', effect: '重いほど、上の地面がよくうきます。', term: '上部マントルの密度 ρ_m', unit: 'kg/m³', formula: 'e = h (1 − ρ地殻 / ρ_m)', status: 'ready' },
+  land: { icon: '🏝️', title: '陸のもとの広さ', simple: '陸をつくる軽い岩（大陸地殻）が、惑星のどれくらいをおおっているかです。', effect: '広いほど陸地が増えます。ただし水が多いと、陸のもとがあっても海にしずみます。', term: '大陸地殻の面積分率', unit: '%', formula: '大陸らしさ k = smoothstep(θ−w, θ+w, n(p))\nθ は面積分率が指定値になるよう二分法で決める', note: '陸の位置と形はシードから決まる仮定です（観測で決められないため）。', status: 'ready' },
+  crustThicknessVariation: { icon: '〰️', title: '地面の厚さのムラ', simple: '地面の厚さが場所によってどれくらいちがうかです。', effect: 'ムラが大きいほど、高い所と低い所の差が大きくなります。', term: '地殻厚さの相対変動', unit: '−', formula: 'h = h_o(1+0.3vt) + (h_c(1+1.6vt) − h_o(1+0.3vt))·k', status: 'ready' },
+  internalHeatFlow: { icon: '♨️', title: '中から出てくる熱', simple: '惑星の内側から地面へ出てくる熱の量です。', effect: '多いほど火山や地震が起きやすくなります。', term: '内部熱流量', unit: 'W', status: 'later', phase: 'Phase 1-2 / 1-3' },
+  radiogenicHeat: { icon: '☢️', title: '岩の中で生まれる熱', simple: '岩の中の特別な元素が、少しずつ熱を出しています。', effect: '多いほど惑星の中が冷めにくくなります。', term: '放射性元素による発熱', unit: 'W', status: 'later', phase: 'Phase 1-3' },
+  tectonicActivity: { icon: '🌋', title: '大地の動きの強さ', simple: '大地（プレート）がどれくらい活発に動くかです。', effect: '強いほど山や火山がたくさんでき、陸の形が変わりやすくなります。', term: 'プレート運動の相対強度', unit: '現在の地球 = 1', status: 'later', phase: 'Phase 1-3（地殻・地質）' },
+  // ---- 地表 ----
+  temp: { icon: '🌡️', title: 'はじめの温度', simple: '惑星が生まれたときの地面の温度です。', effect: 'とても熱いと地面が溶けたマグマの海になり、水はすべて湯気（水蒸気）になります。冷えると雨が降って海ができます。', term: '初期地表温度 T_s', unit: 'K（℃ = K − 273.15）', formula: '水蒸気の上限 = p_sat(T) · 4πR² / g\np_sat：Wagner & Pruß (1993) の飽和蒸気圧式', note: '気温が時間とともに変わる計算は Phase 1-2 で始まります。', status: 'ready' },
+  solidusTemperature: { icon: '🫠', title: '地面が溶けはじめる温度', simple: 'この温度より熱いと、地面の岩がどろどろに溶けます。', effect: '低くすると、より低い温度でもマグマの海になります。', term: '表面の固相線温度', unit: 'K', formula: 'T_s ≥ T_固相線 → マグマオーシャン', status: 'ready' },
+  water: { icon: '💧', title: '水の量', simple: '惑星にある水の量です。1 は今の地球と同じ量です。', effect: '多いほど海が広く深くなり、陸がしずみます。', term: '水の総量（地表＋大気）', unit: 'kg（地球 ≈ 1.39×10²¹ kg）', formula: '海の体積 Σ a·max(0, s − z) = 液体の水の質量 / 1025 kg/m³', status: 'ready' },
+  air: { icon: '🌫️', title: '空気の量', simple: '惑星をつつむ空気（水蒸気をのぞく）の量です。1 は今の地球と同じです。', effect: '多いほど、空気が地面を押す力（気圧）が強くなり、水が湯気になりにくくなります。', term: '乾燥大気の質量', unit: 'kg', formula: '地表気圧 P = (M大気 + M水蒸気)·g / 4πR²', status: 'ready' },
+  albedo: { icon: '🪞', title: '光のはね返しやすさ', simple: '太陽の光をどれくらいはね返すかです。雪や雲が多いと白くなってよくはね返します。', effect: '高いほど、惑星があたたまりにくくなります。', term: 'ボンドアルベド A', unit: '0〜1', formula: '放射平衡温度 T_e = (S(1−A) / 4σ)^¼', status: 'ready' },
+  gas: { icon: '🫧', title: '空気の成分', simple: '空気が何でできているかです。生命が生まれる前の空気には、酸素はほとんどありませんでした。', effect: '成分によって空気の重さが変わります。あたため方（温室効果）のちがいは Phase 1-7 で計算します。', term: '乾燥大気のモル分率', unit: '%', formula: '平均分子量 = Σ x_i · M_i', status: 'ready' },
+  seed: { icon: '🎲', title: '惑星のタネ', simple: '陸の形を決める「タネ」の言葉です。同じタネと同じ設定なら、いつでも同じ惑星が生まれます。', effect: 'タネを変えると、陸の形や位置が変わります。', term: '乱数シード', unit: '文字列', formula: 'cyrb128 → sfc32（整数演算のみで再現可能）', status: 'ready' },
+  resolution: { icon: '🔲', title: '計算のこまかさ', simple: '惑星をいくつのマス目に分けて計算するかです。', effect: 'こまかいほど正確ですが、計算と保存が重くなります。', term: 'キューブスフィア格子の解像度 N', unit: 'N×N×6 セル', formula: 'セルの大きさ ≈ (π/2)/N · R', status: 'ready' },
+  composition: { icon: '🧪', title: '惑星の中身の成分', simple: '芯やマントルが、どんな成分でできているかです。', effect: '火山から出る成分や、地下の資源のもとになります。', term: '核・マントル・ケイ酸塩地球の組成', unit: '質量%', note: '地球の値（McDonough & Sun 1995 など）を保存しています。', status: 'later', phase: 'Phase 1-3 / 1-7 / 1-8' },
+  // ---- 観察画面 ----
+  place: { icon: '📍', title: 'この場所のようす', simple: 'タップした場所が、海か陸か、どんな地面かを表しています。', effect: '「ここへ降りる」で、その場所の地面の近くまで近づけます。', term: '地点の環境データ', note: '専門表示にすると、標高・地殻・岩石の成分などの数値を確認できます。まだ計算していない量は「じゅんび中」と表示されます。', status: 'ready' },
+  modeNormal: { icon: '🌍', title: 'いつもの見え方', simple: '岩や砂の色、海の深さで色をつけた、ふつうの見え方です。', effect: '生命が生まれる前なので、草や森はありません。', term: '岩石の種類と標高による着色', status: 'ready' },
+  modeElevation: { icon: '⛰️', title: '高さの地図', simple: '海の深い所から高い山まで、高さで色分けします。', effect: '青いほど深く、白いほど高い場所です。', term: '標高（海面基準）', unit: 'm', status: 'ready' },
+  modeCrust: { icon: '🪨', title: '地面の種類の地図', simple: '陸のもとになる軽い岩（だいだい色）と、海の底の重い岩（青色）を色分けします。', effect: '', term: '大陸地殻／海洋地殻（大陸らしさ k）', status: 'ready' },
+  modeDepth: { icon: '🌊', title: '海の深さの地図', simple: '海の深さで色分けします。陸は灰色です。', effect: '', term: '水深', unit: 'm', status: 'ready' },
+  exaggeration: { icon: '🗻', title: '山の強調', simple: '山や谷の高さを何倍に大きく見せるかです。本当の地球の山は、惑星の大きさにくらべてとても低いのです。', effect: '見た目だけが変わります。計算の結果は変わりません。', term: '鉛直誇張率', status: 'ready' },
+  terrace: { icon: '🧱', title: '段々の見た目', simple: '陸を階段のような段々で表すかどうかです。おもちゃのような見た目になります。', effect: '見た目だけが変わります。', term: 'テラス表示の段差', unit: 'm', status: 'ready' },
+  detail: { icon: '✨', title: '小さなでこぼこ', simple: '計算のマス目より小さい、見た目のためのでこぼこです。', effect: '見た目だけが変わります。海か陸かは計算どおりのままです。', term: '表示専用の細部ノイズ', status: 'ready' }
+};
+
+/** 「？」ボタンの HTML */
+export function helpButton(id: string) {
+  return `<button class="help" data-help="${id}" aria-label="説明">？</button>`;
+}
+
+/** 説明シートを開く（画面下から出る） */
+export function showHelp(id: string, expert: boolean) {
+  const h = HELP[id];
+  if (!h) return;
+  document.querySelector('.help-sheet')?.remove();
+  const sheet = document.createElement('div');
+  sheet.className = 'help-sheet';
+  const later = h.status === 'later';
+  sheet.innerHTML = `
+    <div class="help-card">
+      <div class="help-head"><span class="help-icon">${h.icon}</span><h3>${escapeHtml(h.title)}</h3><button class="x" aria-label="閉じる">✕</button></div>
+      ${later ? `<p class="badge-later">🚧 じゅんび中：今はまだ計算に使っていません（${escapeHtml(h.phase ?? '後の段階')}で使います）</p>` : ''}
+      <p>${escapeHtml(h.simple)}</p>
+      ${h.effect ? `<p class="help-effect"><b>変えるとどうなる？</b><br>${escapeHtml(h.effect)}</p>` : ''}
+      ${expert && (h.term || h.formula) ? `<div class="help-expert">
+        <h4>🔬 専門情報</h4>
+        ${h.term ? `<div><span>科学用語</span><b>${escapeHtml(h.term)}</b></div>` : ''}
+        ${h.unit ? `<div><span>単位</span><b>${escapeHtml(h.unit)}</b></div>` : ''}
+        ${h.formula ? `<div><span>計算式</span><pre>${escapeHtml(h.formula)}</pre></div>` : ''}
+        ${h.note ? `<p class="note">${escapeHtml(h.note)}</p>` : ''}
+      </div>` : h.note && !expert ? '' : ''}
+    </div>`;
+  const close = () => sheet.remove();
+  sheet.addEventListener('click', e => { if (e.target === sheet) close(); });
+  (sheet.querySelector('.x') as HTMLElement).onclick = close;
+  document.getElementById('ui')!.append(sheet);
+}
+
+/** 要素の中の「？」ボタンをまとめて有効にする */
+export function bindHelp(root: HTMLElement, expert: () => boolean) {
+  root.addEventListener('click', e => {
+    const b = (e.target as HTMLElement).closest('[data-help]') as HTMLElement | null;
+    if (!b) return;
+    e.preventDefault(); e.stopPropagation();
+    showHelp(b.dataset.help!, expert());
+  });
+}
+
+/** 専門表示の切り替え（端末に記憶。URL に ?dev を付けると常に専門表示） */
+const KEY = 'earthTerrarium.expertUI';
+export function loadExpert() {
+  if (new URLSearchParams(location.search).has('dev')) return true;
+  try { return localStorage.getItem(KEY) === '1'; } catch { return false; }
+}
+export function saveExpert(v: boolean) { try { localStorage.setItem(KEY, v ? '1' : '0'); } catch { /* 保存できない環境では記憶しない */ } }
