@@ -25,6 +25,9 @@ jobs:
       - run: npm ci
       - run: npm run test
       - run: npm run build
+        env:
+          # Dropbox の App key（公開してよい識別子）。リポジトリの Settings → Variables に DROPBOX_APP_KEY を作ると組み込まれる
+          VITE_DROPBOX_APP_KEY: ${{ vars.DROPBOX_APP_KEY }}
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

@@ -8,6 +8,7 @@
 - リポジトリ：tetetepoke/earth-terrarium（公開）。GitHub Pages に Actions で公開（main への push で `npm test` → `npm run build` → 公開）。
 - 構成：Vite 6 + TypeScript 5.8 + Three.js 0.174、テストは Vitest。
 - 保存データの名前空間：`earthTerrarium.`（他のプロジェクトの保存と混ぜない）。
+- 永続保存は Dropbox のみ（`docs/CLOUD_STORAGE_SPEC.md`）。シミュレーションデータを IndexedDB・LocalStorage・Cache に保存しない。トークン・秘密情報をリポジトリに入れない。
 
 ## コマンド
 
@@ -18,6 +19,7 @@
 | `npm run build` | 型チェック＋本番ビルド |
 | `npm run bench` | 生成とメッシュの処理速度 |
 | `python3 scripts/smoke.py URL OUT` | ブラウザでの動作確認（preview 起動後） |
+| `python3 scripts/cloud_smoke.py URL OUT` | Dropbox 保存のブラウザ確認（API を模擬） |
 
 ## ディレクトリと責任
 
@@ -26,7 +28,7 @@
 | src/sim/ | 物理状態と法則（SI 単位、TypedArray） | sim/ 内のみ |
 | src/render/ | 描画（状態を読むだけ） | sim/, three |
 | src/workers/ | メッシュ生成 Worker | render/, sim/ |
-| src/storage/ | 保存（IndexedDB・ファイル） | sim/ の型 |
+| src/storage/ | 保存（Dropbox・ファイル書き出し） | sim/ の型 |
 | src/ui/ | 画面 | すべて（ただし物理計算はしない） |
 | docs/ | 設計資料（下表） | – |
 
@@ -46,4 +48,4 @@
 
 ## 設計資料
 
-MASTER_PLAN / DEVELOPMENT_ROADMAP / ENVIRONMENT_ENGINE_SPEC / ARCHITECTURE / DATA_SCHEMA / VISUAL_STYLE_GUIDE / SCIENTIFIC_REFERENCES / SIMULATION_MODELS / PERFORMANCE_BUDGET / PERFORMANCE_BENCHMARK / TEST_PLAN / DEVELOPMENT_STATUS / EXTERNAL_TECH_RESEARCH / ENGINE_ADOPTION_PLAN / THIRD_PARTY_LICENSES（すべて docs/）、CHANGELOG.md（ルート）。
+MASTER_PLAN / DEVELOPMENT_ROADMAP / ENVIRONMENT_ENGINE_SPEC / ARCHITECTURE / DATA_SCHEMA / CLOUD_STORAGE_SPEC / VISUAL_STYLE_GUIDE / SCIENTIFIC_REFERENCES / SIMULATION_MODELS / PERFORMANCE_BUDGET / PERFORMANCE_BENCHMARK / TEST_PLAN / DEVELOPMENT_STATUS / EXTERNAL_TECH_RESEARCH / ENGINE_ADOPTION_PLAN / THIRD_PARTY_LICENSES（すべて docs/）、CHANGELOG.md（ルート）。
