@@ -5,7 +5,7 @@ import { newRecord, restore, encodeFields, physicsHash, SNAPSHOT_FIELDS, type Wo
 import { normalizeParams, presetById } from './sim/planet';
 import { fnv1a } from './sim/hash';
 import { celestialAt, equilibriumTide } from './sim/celestial';
-import { SimClient, type SimState } from './sim-client';
+import { SimClient, type SimState, type TerrainUpdate } from './sim-client';
 import { createEnvironmentAPI } from './sim/api';
 import { PlanetView } from './render/planet-view';
 import { DEFAULT_DISPLAY, makeRenderSource, type DisplaySettings } from './render/terrain-sampler';
@@ -78,6 +78,29 @@ sim.onState = (s: SimState) => {
   if (now - lastCard > 1000) { lastCard = now; hud.updateGlobal(world, record, s); if (selected) refreshPoint(false); }
 };
 
+/** 地形が変わった（プレートの移動）：地表の量を写し、描画を作り直し、大きな地震を記録・表示する */
+sim.onTerrain = (t: TerrainUpdate) => {
+  if (!world || !record) return;
+  const w = world;
+  w.surfaceHeight.set(t.surfaceHeight); w.continentality.set(t.continentality); w.crustThickness.set(t.crustThickness); w.crustDensity.set(t.crustDensity);
+  w.slope.set(t.slope); w.waterDepth.set(t.waterDepth); w.plateId.set(t.plateId); w.crustAge.set(t.crustAge); w.rockType.set(t.rockType);
+  w.volcanism.set(t.volcanism); w.seismicity.set(t.seismicity); w.rockOxides.set(t.rockOxides); w.surfaceState.set(t.surfaceState);
+  w.seaLevel = t.seaLevel; w.stats = t.stats;
+  let shown = 0;
+  for (const e of t.events) {
+    record.events.push(e);
+    if (e.kind === 'earthquake' && (e.magnitude ?? 0) >= 8 && e.location && shown < 2) {
+      shown++;
+      const la = e.location.lat * Math.PI / 180, lo = e.location.lon * Math.PI / 180;
+      view.showQuake(new THREE.Vector3(Math.cos(la) * Math.sin(lo), Math.sin(la), Math.cos(la) * Math.cos(lo)), e.magnitude!);
+    }
+  }
+  hud.noteEvents(t.events);
+  if (record.events.length > 500) record.events = [record.events[0], ...record.events.slice(-499)];
+  view.updateTerrain(makeRenderSource(w), display, { plate: w.plateId, volcanism: w.volcanism, seismicity: w.seismicity, age: w.crustAge, rock: w.rockType }, w.grid.center);
+  if (selected) refreshPoint(false);
+};
+
 function refreshPoint(open: boolean) {
   if (!world || !record || !selected) return;
   const api = createEnvironmentAPI(world);
@@ -85,9 +108,21 @@ function refreshPoint(open: boolean) {
   const st = sim.last;
   const extra = st ? {
     insolation: st.insol[c],
-    tide: equilibriumTide(world.params, celestialAt(world.params, world.derived, st.t), [selected.x, selected.y, selected.z])
+    tide: equilibriumTide(world.params, celestialAt(world.params, world.derived, st.t), [selected.x, selected.y, selected.z]),
+    velocity: plateVelocity(st, world.plateId[c], [selected.x, selected.y, selected.z])
   } : undefined;
   hud.showPoint(api.sampleCell(c), record, extra, open);
+}
+
+/** プレートの速度 [m/年]（東向き・北向きの成分）：v = ω × r */
+function plateVelocity(st: SimState, p: number, d: [number, number, number]) {
+  const k = st.geo?.kin;
+  if (!k || p < 0 || p >= k.speed.length || !world) return null;
+  const ax = k.axis[p * 3], ay = k.axis[p * 3 + 1], az = k.axis[p * 3 + 2], om = k.speed[p] * k.factor;
+  const v = [om * (ay * d[2] - az * d[1]), om * (az * d[0] - ax * d[2]), om * (ax * d[1] - ay * d[0])];
+  const east = [d[2], 0, -d[0]], el = Math.hypot(east[0], east[2]) || 1;
+  const north = [-d[1] * d[0], 1 - d[1] * d[1], -d[1] * d[2]], nl = Math.hypot(...north) || 1;
+  return { east: (v[0] * east[0] + v[2] * east[2]) / el, north: (v[0] * north[0] + v[1] * north[1] + v[2] * north[2]) / nl };
 }
 
 view.onPick = dir => {
@@ -263,7 +298,7 @@ function makeStars(el: HTMLElement) {
 
 // ───────── Dropbox 保存 ─────────
 /** 地球環境の領域（environment）のデータ形式の版。encodeFields の形を変えたら上げる */
-const ENV_DOMAIN_VERSION = 1;
+const ENV_DOMAIN_VERSION = 2;  // 2: プレート（plates.*）を追加。1 の地球はプレートを作り直して読み込む
 const LAST_WORLD_KEY = 'earthTerrarium.lastWorldId';  // 最後に開いた地球のID（場所の目印のみ。地球のデータではない）
 const local = (() => { try { return window.localStorage; } catch { return null; } })();
 

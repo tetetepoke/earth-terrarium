@@ -28,8 +28,7 @@
 
 | フェーズ | 候補 | 採用元 | 条件・注意 |
 |---|---|---|---|
-| 1-3 地殻・地質 | プレートの成長・運動・境界の分類、大陸の目標数への成長 | Procedural World Generation（src/gen/stages/plates.ts、MIT） | 生成の一工程を「時間発展するプレート」に作り直す必要がある。コードを取り込む場合は MIT の著作権表示を残し、THIRD_PARTY_LICENSES に記録 |
-| 1-3 | 衝突の種類による標高の与え方 | Red Blob Games 1843（Apache-2.0） | 変更の明示が必要。考え方の参考にとどめる予定 |
+| 1-3 地殻・地質 | （結果）プレート座標系の配列＋オイラー極の回転として自作。外部コードは取り込まなかった | – | 生成の一工程ではなく時間発展が必要で、体積収支を監査できる形にするため |
 | 1-5 水循環 | Priority-Flood による窪地処理、河川グラフ、湖の水収支 | Procedural World Generation（src/gen/hydro/*、MIT）、Barnes et al. (2014) | 水量の保存（収支）を監査できる形にする |
 | 1-8 侵食 | stream power 侵食（E = K·A^m·S^n）、熱的侵食 | Procedural World Generation（src/gen/lem/streamPower.ts、MIT）、Braun & Willett (2013) | 侵食された物質を堆積へ回す質量収支を追加する |
 | 1-4 気象 | 緯度帯の風、水分の移流、地形性降雨と雨陰 | Procedural World Generation（climate、MIT）、Demiurge（climate.ts、MIT） | 経験的な場ではなく、熱収支から気圧・風を導く形に作り直す |

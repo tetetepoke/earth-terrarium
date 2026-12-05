@@ -36,7 +36,13 @@
 | マグマの固化で放出した熱 | magmaLatent | Float64 | J/m² | 1-2 |
 | 反射率（セルごと） | cellAlbedo()（海氷から計算） | 計算 | − | 1-2 |
 | 日射量 | Simulation.insolation（保存しない、時刻から再計算） | Float32 | W/m² | 1-2 |
-| プレートID | – | Int16 予定 | – | 1-3 |
+| プレートID | plateId | Int16 | – | 1-3 |
+| 海洋底の年齢（地殻の年齢） | crustAge | Float32 | 年 | 1-3 |
+| 岩石の種類 | rockType | Uint8 | 0=玄武岩, 1=大陸地殻, 2=火山弧, 3=変成岩 | 1-3 |
+| 火山の活動度 | volcanism | Float32 | 0〜1 | 1-3 |
+| 地震モーメント率 | seismicity | Float32 | N·m/年 | 1-3 |
+| プレート座標系の配列 | plates.owned / thick / cont / age / rock / claimP / claimL | Uint8・Float32・Int32（プレート数×セル数） | – | 1-3 |
+| プレートの情報 | plates.meta（JSON：オイラー極・角速度・ホットスポット・収支・回転） | JSON | – | 1-3 |
 | 気温（大気）・気圧・湿度・風・降水 | – | Float32 予定 | K, Pa, %, m/s, mm/年 | 1-4 |
 | 水量・地下水・氷雪 | – | Float32 予定 | m（水柱） | 1-5 |
 | 海水温・塩分 | – | Float32 予定 | K, ‰ | 1-6 |
@@ -64,7 +70,7 @@
 ```jsonc
 {
   "record": {
-    "format": "earth-terrarium/worldline", "formatVersion": 1, "engineVersion": "1.2.0",
+    "format": "earth-terrarium/worldline", "formatVersion": 1, "engineVersion": "1.3.0",
     "worldlineId": "wl-xxxxxxxx-xxxxxxxx", "parentWorldlineId": null, "branchTime": null,
     "seed": "...", "params": { /* PlanetParams */ }, "simTime": 0, "rng": [u32, u32, u32, u32],
     "createdAt": "ISO8601", "savedAt": "ISO8601",
@@ -82,7 +88,8 @@
 - 描画データ（メッシュ）は保存しない。読み込み時に、初期条件から格子を再生成→スナップショットで物理量を上書き→初期スナップショットのハッシュで再生成結果と照合する。
 
 - スナップショットは「生成時」と「最新の保存時」の2件（差分スナップショットは 1-10）。速さの変更はイベントとして記録。
-- 版 1.1.0 の保存も読める（新しい項目は省略可能。温室効果 τ が無い保存はその場で仮定値を補う）。
+- 版 1.1.0・1.2.0 の保存も読める（新しい項目は省略可能。温室効果 τ が無い保存はその場で仮定値を補う。プレートの配列が無い保存は、読み込んだ地殻からプレートを作り直す）。
+- Dropbox の environment 領域の版：1 = 1.2.0 まで、2 = プレート（plates.*）を追加（1.3.0）。
 
 ## 7. 環境参照API（sim/api.ts）
 

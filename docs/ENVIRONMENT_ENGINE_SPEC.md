@@ -14,7 +14,8 @@
 | 天体・重力 | 太陽・月の位置、自転・公転、季節、太陽高度、平衡潮汐 | params, 時刻 | 太陽方向, 月の方向, 日射量 | sim/celestial.ts, sim/insolation.ts | ✅ 1-2 |
 | 熱・エネルギー | 放射収支、温室効果（灰色大気）、熱容量、内部熱、潜熱（海氷・マグマ）、熱輸送（拡散）、エネルギー収支誤差 | 日射量, アルベド, 大気 | surfaceTemperature, seaIce, magmaLatent | sim/thermal.ts | ✅ 1-2 |
 | 時間進行 | 速さの段階・固定刻み・実速度、Worker での実行 | WorldState | simTime | sim/simulation.ts, workers/sim.worker.ts, sim-client.ts | ✅ 1-2 |
-| 地殻・地質 | プレート、大陸移動、沈み込み、山脈、火山、地震、岩石の変化 | 地殻の状態, 内部熱 | plateId, 速度, 隆起 | sim/tectonics.ts（予定） | 1-3 |
+| 地球内部 | 放射性発熱の減衰、長期冷却、内部熱流量、プレートの速さの係数 | params, 時刻 | 熱流量（熱収支へ）, 速さの係数 | sim/interior.ts | ✅ 1-3 |
+| 地殻・地質 | プレート、大陸移動、海嶺、沈み込み、火山弧、衝突と山脈、ホットスポット、隆起・沈降、岩石、地震、体積収支 | 地殻の状態, 内部熱 | plateId, crustThickness, continentality, crustAge, rockType, volcanism, seismicity, surfaceHeight（アイソスタシー経由）, イベント | sim/tectonics.ts, sim/world.ts（applyIsostasy, thermalSubsidence） | ✅ 1-3 |
 | 大気・気象 | 気温・気圧・湿度・風・雲・降水、循環、コリオリ、雨陰 | 熱, 地形, 海 | airTemp, pressure, wind, precip | sim/atmosphere.ts（予定） | 1-4 |
 | 水循環 | 蒸発・凝結・降水・流出・浸透・河川・湖・地下水・氷 | 降水, 地形 | 水の各貯留量, 流量 | sim/hydrology.ts（予定） | 1-5 |
 | 海洋・海流 | 水温・塩分・密度・海流・潮汐・海氷 | 風, 熱, 淡水 | seaTemp, salinity, currents | sim/ocean.ts（予定） | 1-6 |

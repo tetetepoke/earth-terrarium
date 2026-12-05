@@ -1,5 +1,6 @@
 import { fnv1a } from './hash';
 import { normalizeParams, type PlanetParams } from './planet';
+import { Plates, type PlateMeta } from './tectonics';
 import type { RngState } from './rng';
 import { ENGINE_VERSION, SAVE_FORMAT_VERSION } from './version';
 import { generateWorld, fillOceans, computeSlope, type WorldState } from './world';
@@ -39,7 +40,7 @@ export interface WorldlineRecord {
 }
 
 /** スナップショットに含める物理量（すべて TypedArray） */
-export const SNAPSHOT_FIELDS = ['surfaceHeight', 'crustThickness', 'crustDensity', 'continentality', 'rockOxides', 'surfaceState', 'waterDepth', 'lastUpdate', 'surfaceTemperature', 'seaIce', 'magmaLatent'] as const;
+export const SNAPSHOT_FIELDS = ['surfaceHeight', 'crustThickness', 'crustDensity', 'continentality', 'rockOxides', 'surfaceState', 'waterDepth', 'lastUpdate', 'surfaceTemperature', 'seaIce', 'magmaLatent', 'plateId', 'crustAge', 'rockType', 'volcanism', 'seismicity'] as const;
 export type SnapshotField = typeof SNAPSHOT_FIELDS[number];
 
 export function physicsHash(w: WorldState) {
@@ -81,10 +82,18 @@ export function encodeFields(w: WorldState): Record<string, { type: string; data
     const a = w[f];
     out[f] = { type: a.constructor.name, data: new Uint8Array(a.buffer.slice(a.byteOffset, a.byteOffset + a.byteLength)) };
   }
+  // プレートの状態（プレート座標系の地殻と回転）。物理状態のハッシュには含めない（地表の量から決まるため）
+  const pl = w.plates;
+  if (pl) {
+    for (const [k, a] of [['plates.owned', pl.owned], ['plates.thick', pl.thick], ['plates.cont', pl.cont], ['plates.age', pl.age], ['plates.rock', pl.rock], ['plates.claimP', pl.claimP], ['plates.claimL', pl.claimL]] as const) {
+      out[k] = { type: a.constructor.name, data: new Uint8Array(a.buffer.slice(a.byteOffset, a.byteOffset + a.byteLength)) };
+    }
+    out['plates.meta'] = { type: 'json', data: new TextEncoder().encode(JSON.stringify(pl.meta())) };
+  }
   return out;
 }
 
-const CTORS: Record<string, new (b: ArrayBuffer) => ArrayBufferView> = { Float32Array, Uint8Array, Float64Array, Int32Array };
+const CTORS: Record<string, new (b: ArrayBuffer) => ArrayBufferView> = { Float32Array, Uint8Array, Float64Array, Int32Array, Int16Array };
 
 /**
  * 記録とスナップショットから状態を復元する。
@@ -105,6 +114,19 @@ export function restore(record: WorldlineRecord, fields?: Record<string, { type:
       if (!Ctor || src.data.byteLength !== target.byteLength) throw new Error(`保存データの ${f} の大きさが一致しません`);
       const view = new Ctor(src.data.buffer.slice(src.data.byteOffset, src.data.byteOffset + src.data.byteLength)) as typeof target;
       (target as Float32Array).set(view as Float32Array);
+    }
+    // プレート：保存があれば復元、なければ（古い保存）初期配置のまま
+    const meta = fields['plates.meta'];
+    if (meta && fields['plates.owned']) {
+      const m = JSON.parse(new TextDecoder().decode(meta.data)) as PlateMeta;
+      const n = world.grid.cellCount;
+      const arr = <T extends ArrayBufferView>(k: string, C: new (b: ArrayBuffer) => T, bytes: number) => {
+        const f = fields[k];
+        if (!f || f.data.byteLength !== m.count * n * bytes) throw new Error(`保存データの ${k} の大きさが一致しません`);
+        return new C(f.data.buffer.slice(f.data.byteOffset, f.data.byteOffset + f.data.byteLength));
+      };
+      const claim = (k: string) => { const f = fields[k]; return f && f.data.byteLength === n * 4 ? new Int32Array(f.data.buffer.slice(f.data.byteOffset, f.data.byteOffset + f.data.byteLength)) : undefined; };
+      world.plates = new Plates(world, m, { owned: arr('plates.owned', Uint8Array, 1), thick: arr('plates.thick', Float32Array, 4), cont: arr('plates.cont', Float32Array, 4), age: arr('plates.age', Float32Array, 4), rock: arr('plates.rock', Uint8Array, 1), claimP: claim('plates.claimP'), claimL: claim('plates.claimL') });
     }
     world.simTime = record.simTime;
     world.rng = record.rng;

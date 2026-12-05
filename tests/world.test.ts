@@ -16,9 +16,9 @@ describe('惑星の生成', () => {
     expect(physicsHash(a)).not.toBe(physicsHash(c));
     expect(a.seaLevel).toBe(b.seaLevel);
   });
-  it('基準ハッシュ（エンジン 1.2.0）：生成結果が意図せず変わっていない', () => {
+  it('基準ハッシュ（エンジン 1.3.0）：生成結果が意図せず変わっていない', () => {
     // 生成方法を変えたら ENGINE_VERSION を上げ、この値を更新する
-    expect(physicsHash(generateWorld('golden', { ...modern, gridResolution: 32 }))).toMatchInlineSnapshot(`"38fbce68"`);
+    expect(physicsHash(generateWorld('golden', { ...modern, gridResolution: 32 }))).toMatchInlineSnapshot(`"0693876d"`);
   });
   for (const preset of PRESETS) {
     it(`${preset.name}: NaN・負の水深・負の地殻厚が無く、水の体積が保存される`, () => {

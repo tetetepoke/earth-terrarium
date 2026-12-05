@@ -2,6 +2,7 @@ import { latLonToDir } from './cubesphere';
 import { OXIDES } from './planet';
 import { cellLatLon, elevationOf, type WorldState } from './world';
 import { cellAlbedo } from './thermal';
+import { ROCK_NAMES } from './tectonics';
 
 /**
  * 環境データの参照API。
@@ -27,6 +28,10 @@ export interface CellSample {
   waterDepth: Quantity;
   slope: Quantity;
   plateId: Quantity;
+  crustAge: Quantity;
+  rockType: Quantity<string>;
+  volcanism: Quantity;
+  seismicity: Quantity;
   surfaceTemperature: Quantity;
   airTemperature: Quantity;
   pressure: Quantity;
@@ -65,7 +70,11 @@ export function createEnvironmentAPI(w: WorldState) {
       surfaceState: { value: molten ? '融解' : '固体', unit: '' },
       waterDepth: { value: w.waterDepth[c], unit: 'm' },
       slope: { value: w.slope[c], unit: '度' },
-      plateId: NOT_YET('', 'Phase 1-3 地殻・地質'),
+      plateId: { value: w.plateId[c] >= 0 ? w.plateId[c] : null, unit: '', phase: w.plateId[c] < 0 ? 'マグマオーシャン（プレートなし）' : undefined },
+      crustAge: { value: w.crustAge[c], unit: '年' },
+      rockType: { value: molten ? 'マグマ' : ROCK_NAMES[w.rockType[c]] ?? '—', unit: '' },
+      volcanism: { value: w.volcanism[c], unit: '0〜1' },
+      seismicity: { value: w.seismicity[c], unit: 'N·m/年' },
       surfaceTemperature: { value: w.surfaceTemperature[c], unit: 'K' },
       airTemperature: NOT_YET('K', 'Phase 1-4 大気・気象'),
       pressure: NOT_YET('Pa', 'Phase 1-4 大気・気象'),

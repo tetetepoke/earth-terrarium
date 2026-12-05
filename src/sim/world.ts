@@ -4,6 +4,7 @@ import { derive, OXIDES, CONTINENTAL_CRUST_OXIDES, OCEANIC_CRUST_OXIDES, type De
 import { RHO_WATER } from './constants';
 import { Rng, type RngState } from './rng';
 import { ENGINE_VERSION } from './version';
+import { Plates } from './tectonics';
 
 /**
  * 惑星の物理状態（描画とは独立）。
@@ -46,6 +47,18 @@ export interface WorldState {
   seaIce: Float64Array;
   /** マグマオーシャンの固化で放出した熱の累計 [J/m²]（地殻の形成そのものは Phase 1-3） */
   magmaLatent: Float64Array;
+  /** プレート番号（-1：マグマオーシャンなどで持ち主なし）（Phase 1-3） */
+  plateId: Int16Array;
+  /** 地殻の年齢 [年]（海洋地殻は海嶺でできてからの時間。大陸地殻は 0 のまま扱う） */
+  crustAge: Float32Array;
+  /** 岩石の種類（tectonics.ts の ROCK） */
+  rockType: Uint8Array;
+  /** 火山の活動度 0〜1（海嶺・火山弧・ホットスポットで上がり、時間で下がる） */
+  volcanism: Float32Array;
+  /** 地震モーメント率 [N·m/年]（境界の相対速度から） */
+  seismicity: Float32Array;
+  /** プレートの状態（プレート座標系の地殻）。保存は history.ts の encodeFields で行う */
+  plates?: Plates;
   /** 海面の高さ（基準球から）[m]。液体の水が無ければ null */
   seaLevel: number | null;
   stats: WorldStats;
@@ -134,6 +147,7 @@ export function generateWorld(seed: string, params: PlanetParams): WorldState {
   const rockOxides = new Float32Array(n * OXIDES.length);
   const surfaceHeight = new Float32Array(n);
   const surfaceState = new Uint8Array(n);
+  const crustAge = new Float32Array(n);
 
   const rng = Rng.fromSeed(seed, 'world');
   if (derived.molten) {
@@ -147,6 +161,7 @@ export function generateWorld(seed: string, params: PlanetParams): WorldState {
     const shape = new Noise3(seed, 'continents');
     const warpN = new Noise3(seed, 'continents-warp');
     const thick = new Noise3(seed, 'crust-thickness');
+    const ageN = new Noise3(seed, 'crust-age');
     // 大陸の「もと」になる低周波の場。ドメインワープで形を不規則にする
     const raw = new Float64Array(n);
     for (let c = 0; c < n; c++) {
@@ -181,14 +196,10 @@ export function generateWorld(seed: string, params: PlanetParams): WorldState {
       OXIDES.forEach((ox, q) => {
         rockOxides[c * OXIDES.length + q] = OCEANIC_CRUST_OXIDES[ox] + (CONTINENTAL_CRUST_OXIDES[ox] - OCEANIC_CRUST_OXIDES[ox]) * k;
       });
-      // エアリーのアイソスタシー：浮力のつり合いから、マントル上に出る高さ = h(1 - ρc/ρm)
-      surfaceHeight[c] = crustThickness[c] * (1 - crustDensity[c] / params.mantleDensity);
+      // 海洋地殻の初期の年齢（仮定）：平均 60 Myr ÷ 地殻活動の強さ、場所によって 0.4〜1.6 倍にゆらぐ
+      const an = ageN.fbm(x * 1.9 + 5, y * 1.9, z * 1.9, 4) * 0.5 + 0.5;
+      crustAge[c] = 60e6 / Math.max(0.2, params.tectonicActivity) * (0.4 + 1.2 * an) * (1 - k);
     }
-    // 高さの基準：面積加重平均が0（= 惑星の平均半径）になるようにずらす
-    let mean = 0, wsum = 0;
-    for (let c = 0; c < n; c++) { mean += surfaceHeight[c] * area[c]; wsum += area[c]; }
-    mean /= wsum;
-    for (let c = 0; c < n; c++) surfaceHeight[c] -= mean;
   }
   rng.nextUint32(); // 生成で乱数を1回進めたことを状態に残す（以後の段階で使う乱数列を分けるため）
 
@@ -197,11 +208,14 @@ export function generateWorld(seed: string, params: PlanetParams): WorldState {
     area, surfaceHeight, crustThickness, crustDensity, continentality, rockOxides, surfaceState,
     waterDepth: new Float32Array(n), slope: new Float32Array(n), lastUpdate: new Float32Array(n),
     surfaceTemperature: new Float64Array(n).fill(params.surfaceTemperature), seaIce: new Float64Array(n), magmaLatent: new Float64Array(n),
+    plateId: new Int16Array(n).fill(-1), crustAge, rockType: new Uint8Array(n), volcanism: new Float32Array(n), seismicity: new Float32Array(n),
     // ↑ 熱収支の状態は倍精度（単精度だと丸め誤差がエネルギー収支誤差 約1e-4 になるため）
     seaLevel: null, stats: undefined as unknown as WorldStats
   };
-  computeSlope(world);
-  fillOceans(world);
+  // 表面の高さ：エアリーのアイソスタシー − 海洋底の熱沈降（applyIsostasy の中で海面と傾斜も決まる）
+  applyIsostasy(world);
+  // 初期のプレート配置（仮定：シード付きの重み付きボロノイ分割）
+  world.plates = new Plates(world);
   world.stats.generationMs = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0;
   return world;
 }
@@ -285,4 +299,34 @@ export function cellLatLon(w: WorldState, c: number) {
 export function gravityAt(w: WorldState, dir: Vec3): Vec3 {
   const g = w.derived.gravity;
   return [-dir[0] * g, -dir[1] * g, -dir[2] * g];
+}
+
+/**
+ * 海洋底の熱沈降（Parsons & Sclater 1977）：海嶺からの深さ d(t) = 2500 + 350√t（t < 70 Myr）、
+ * それより古いと d = 6400 − 3200·exp(−t/62.8)（60〜80 Myr は線形につなぐ）。平均年齢 60 Myr を基準（0）にした差を返す [m]。
+ */
+export function thermalSubsidence(ageYears: number) {
+  const t = ageYears / 1e6;
+  // 2つの式は 70 Myr で約80 m ずれるため、60〜80 Myr でなめらかにつなぐ
+  const young = (x: number) => 2500 + 350 * Math.sqrt(x), old = (x: number) => 6400 - 3200 * Math.exp(-x / 62.8);
+  const d = (x: number) => x <= 60 ? young(x) : x >= 80 ? old(x) : young(x) + (old(x) - young(x)) * (x - 60) / 20;
+  return d(Math.max(0, t)) - d(60);
+}
+
+/** アイソスタシー＋海洋底の熱沈降で表面の高さを決め、平均を0に合わせ、傾斜と海面を更新する */
+export function applyIsostasy(w: WorldState, rhoMantle = w.params.mantleDensity) {
+  const n = w.grid.cellCount;
+  let mean = 0, A = 0;
+  for (let c = 0; c < n; c++) {
+    if (w.surfaceState[c] === 1) { w.surfaceHeight[c] = 0; continue; }
+    // エアリーのアイソスタシー：浮力のつり合いから、マントル上に出る高さ = h(1 − ρc/ρm)
+    const e = w.crustThickness[c] * (1 - w.crustDensity[c] / rhoMantle);
+    w.surfaceHeight[c] = e - thermalSubsidence(w.crustAge[c]) * (1 - w.continentality[c]);
+    mean += w.surfaceHeight[c] * w.area[c]; A += w.area[c];
+  }
+  if (A > 0) { mean /= A; for (let c = 0; c < n; c++) if (w.surfaceState[c] !== 1) w.surfaceHeight[c] -= mean; }
+  computeSlope(w);
+  const gen = w.stats?.generationMs ?? 0;
+  fillOceans(w);
+  w.stats.generationMs = gen;
 }

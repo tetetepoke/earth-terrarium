@@ -82,8 +82,21 @@
 | 平衡潮汐 | Lamb, Hydrodynamics；Munk & Cartwright (1966) |
 | 地球の年平均気温の比較 | NOAA NCEI Global Surface Temperature、ERA5（ECMWF） |
 
-## 7. 今後参照する予定
+## 7. Phase 1-3 で使用
+
+| 内容 | 出典 |
+|---|---|
+| 海洋底の深さと年齢の関係（熱沈降） | Parsons & Sclater (1977) J. Geophys. Res. 82, 803 |
+| モーメントマグニチュード | Hanks & Kanamori (1979) J. Geophys. Res. 84, 2348 |
+| 地震モーメント M₀ = μ·A·D | Aki (1966)；Turcotte & Schubert, Geodynamics（3rd ed.） |
+| プレートの速さ（海洋 約5〜10 cm/年、大陸 約2〜3 cm/年） | DeMets, Gordon & Argus (2010) Geophys. J. Int. 181（MORVEL） |
+| プレートを動かす力（スラブの引っ張りが主） | Forsyth & Uyeda (1975) Geophys. J. R. Astr. Soc. 43 |
+| 放射性元素の半減期と地球の発熱 | Turcotte & Schubert（同上）；Jaupart, Labrosse, Lucazeau & Mareschal (2015) Treatise on Geophysics 7 |
+| 海嶺の拡大面積（約3 km²/年）・地殻の生成量 | Parsons (1981)；Cogné & Humler (2004) |
+| 地殻の厚さ（海洋 約7 km、大陸 約35 km、造山帯 最大約70 km） | Turcotte & Schubert（同上）；Laske et al. (2013) CRUST1.0 |
+
+## 8. 今後参照する予定
 
 - エネルギー収支の観測：Trenberth, Fasullo & Kiehl (2009) BAMS 90；CERES EBAF（NASA）。
 - 気候の比較：NOAA の全球気温、ERA5（ECMWF）。
-- プレートテクトニクスと侵食：Braun & Willett (2013) Geomorphology 180–181（stream power）、Barnes et al. (2014) Comput. Geosci. 62（Priority-Flood）。
+- 侵食：Braun & Willett (2013) Geomorphology 180–181（stream power）、Barnes et al. (2014) Comput. Geosci. 62（Priority-Flood）。

@@ -1,6 +1,7 @@
 /// <reference lib="webworker" />
 import { restore, encodeFields, type WorldlineRecord } from '../sim/history';
 import { Simulation, SPEEDS } from '../sim/simulation';
+import { interiorAt } from '../sim/interior';
 
 /**
  * シミュレーションWorker：時間発展をメインスレッドから切り離して進める。
@@ -20,6 +21,8 @@ let last = 0;
 let lastPost = 0;
 let rateWindow: { real: number; sim: number }[] = [];
 let timer: ReturnType<typeof setTimeout> | null = null;
+let lastTerrain = 0;
+let pendingEvents: unknown[] = [];
 
 const post = (msg: unknown, transfer: Transferable[] = []) => (self as unknown as Worker).postMessage(msg, transfer);
 
@@ -31,6 +34,7 @@ self.onmessage = (e: MessageEvent<SimRequest>) => {
     backlog = 0; rateWindow = [];
     last = performance.now();
     sendState(0);
+    sendTerrain();
     schedule();
   } else if (m.type === 'speed') {
     speed = m.id; backlog = 0; rateWindow = [];
@@ -54,17 +58,35 @@ function tick() {
   const tier = SPEEDS.find(s => s.id === speed);
   if (tier) {
     backlog = Math.min(backlog + real * tier.rate, Math.max(tier.dt, 2 * tier.rate));
-    simulated = sim.advance(backlog, tier.dt, 12);
+    simulated = sim.advance(backlog, tier.dt, 12, tier.geo);
+    if (tier.geo) pendingEvents.push(...sim.plates.events);
     backlog -= simulated;
   }
   rateWindow.push({ real, sim: simulated });
   if (rateWindow.length > 60) rateWindow.shift();
+  if (sim.terrainChanged && now - lastTerrain > 700) { sendTerrain(); lastTerrain = now; }
   if (now - lastPost > 125) {
     const r = rateWindow.reduce((a, b) => ({ real: a.real + b.real, sim: a.sim + b.sim }), { real: 0, sim: 0 });
     sendState(r.real > 0 ? r.sim / r.real : 0);
     lastPost = now;
   }
   schedule();
+}
+
+/** 地形が変わったときだけ送る：描画の作り直しと、地点情報のための地表の量 */
+function sendTerrain() {
+  if (!sim) return;
+  sim.terrainChanged = false;
+  const w = sim.world;
+  const pack = <T extends Float32Array | Int16Array | Uint8Array>(a: T) => a.slice() as T;
+  const msg = {
+    type: 'terrain', seaLevel: w.seaLevel, stats: w.stats,
+    surfaceHeight: pack(w.surfaceHeight), continentality: pack(w.continentality), crustThickness: pack(w.crustThickness), crustDensity: pack(w.crustDensity),
+    slope: pack(w.slope), waterDepth: pack(w.waterDepth), plateId: pack(w.plateId), crustAge: pack(w.crustAge), rockType: pack(w.rockType),
+    volcanism: pack(w.volcanism), seismicity: pack(w.seismicity), rockOxides: pack(w.rockOxides), surfaceState: pack(w.surfaceState),
+    events: pendingEvents.splice(0)
+  };
+  post(msg, [msg.surfaceHeight, msg.continentality, msg.crustThickness, msg.crustDensity, msg.slope, msg.waterDepth, msg.plateId, msg.crustAge, msg.rockType, msg.volcanism, msg.seismicity, msg.rockOxides, msg.surfaceState].map(a => a.buffer));
 }
 
 function sendState(actualRate: number) {
@@ -77,6 +99,8 @@ function sendState(actualRate: number) {
     type: 'state', t: sim.t, simTime: w.simTime, speed, actualRate,
     temp, ice, insol,
     sunDir: c.sunDir, moonDir: c.moonDir, moonPhase: c.moonPhase, solarLongitude: c.solarLongitude, declination: c.declination, flux: c.flux,
-    stats: sim.thermal.stats(), audit: sim.thermal.audit, sweeps: sim.thermal.lastSweeps
+    stats: sim.thermal.stats(), audit: sim.thermal.audit, sweeps: sim.thermal.lastSweeps,
+    geo: { budget: sim.plates.budget, last: sim.plates.last, plates: sim.plates.count, heatFlow: sim.thermal.geo * 4 * Math.PI * w.params.planetRadius ** 2,
+      kin: { axis: Array.from(sim.plates.axis), speed: Array.from(sim.plates.speed), factor: interiorAt(w.params, w.derived, w.simTime).tectonicSpeed } }
   }, [temp.buffer, ice.buffer, insol.buffer]);
 }

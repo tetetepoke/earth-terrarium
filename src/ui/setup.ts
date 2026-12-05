@@ -41,6 +41,7 @@ const SIMPLE: Slider[] = [
   { help: 'moonMass', min: 0, max: 3, step: 0.05, get: p => p.moonMass / MOON_E, set: (p, v) => { p.moonMass = v * MOON_E; }, show: v => v === 0 ? '月なし' : `今の月の ${fixed(v, 2)} 倍` },
   { help: 'moonDistance', min: 0.05, max: 2, step: 0.01, get: p => p.moonDistance / MOON_D, set: (p, v) => { p.moonDistance = v * MOON_D; }, show: v => `今の月の ${fixed(v, 2)} 倍の遠さ` },
   { help: 'tilt', min: 0, max: 90, step: 0.5, get: p => p.axialTilt, set: (p, v) => { p.axialTilt = v; }, show: v => v === 0 ? '0°（季節なし）' : `${fixed(v, 1)}°` },
+  { help: 'tectonicActivity', min: 0, max: 3, step: 0.1, get: p => p.tectonicActivity, set: (p, v) => { p.tectonicActivity = v; }, show: v => v === 0 ? '止まっている' : `今の地球の ${fixed(v, 1)} 倍` },
   { help: 'greenhouse', min: -1.5, max: 3, step: 0.05, get: p => Math.log10(Math.max(0.03, p.greenhouseOpticalDepth)), set: (p, v) => { p.greenhouseOpticalDepth = 10 ** v; }, show: v => `地球の ${num(10 ** v / 0.83, 2)} 倍` }
 ];
 

@@ -1,6 +1,8 @@
 import { YEAR } from './constants';
 import { celestialAt, type CelestialState } from './celestial';
 import { dailyMeanInsolation, instantInsolation } from './insolation';
+import { interiorAt } from './interior';
+import { Plates } from './tectonics';
 import { ThermalModel } from './thermal';
 import type { WorldState } from './world';
 
@@ -11,15 +13,20 @@ import type { WorldState } from './world';
  * 刻みが太陽日の 1/4 より短いときは瞬間の日射量（昼と夜が出る）、長いときは日平均を使う。
  * 倍率は目標値で、処理が追いつかないときは刻みを広げずに遅くなる（実際の速さを表示する）。
  */
-export interface SpeedTier { id: string; label: string; rate: number; dt: number }
+export interface SpeedTier { id: string; label: string; rate: number; dt: number; geo?: boolean }
 export const SPEEDS: SpeedTier[] = [
   { id: 'x1', label: '×1', rate: 1, dt: 10 },
   { id: 'x10', label: '×10', rate: 10, dt: 30 },
   { id: 'x100', label: '×100', rate: 100, dt: 120 },
   { id: 'x1000', label: '×1000', rate: 1000, dt: 900 },
   { id: 'day', label: '1日/秒', rate: 86400, dt: 6 * 3600 },
-  { id: 'year', label: '1年/秒', rate: YEAR, dt: 10 * 86400 }
+  { id: 'year', label: '1年/秒', rate: YEAR, dt: 10 * 86400 },
+  // 地質の速さ：プレートが動く。気候は年平均の日射で、ほぼ釣り合った状態として解く（長期近似）
+  { id: 'kyr', label: '1万年/秒', rate: 1e4 * YEAR, dt: 2000 * YEAR, geo: true },
+  { id: 'myr', label: '100万年/秒', rate: 1e6 * YEAR, dt: 250000 * YEAR, geo: true }
 ];
+/** 地質の速さで気候を解くときの時間刻み（海の混合層が釣り合うのに十分な長さ） */
+export const GEO_CLIMATE_DT = 100 * YEAR;
 
 export class Simulation {
   readonly thermal: ThermalModel;
@@ -27,8 +34,13 @@ export class Simulation {
   celestial: CelestialState;
   /** 経過時間 [s] */
   t: number;
+  readonly plates: Plates;
+  private annual: Float32Array | null = null;
+  /** 地形が変わったら true（描画の作り直しの合図） */
+  terrainChanged = false;
 
   constructor(readonly world: WorldState) {
+    this.plates = world.plates ?? (world.plates = new Plates(world));
     this.thermal = new ThermalModel(world);
     this.insolation = new Float32Array(world.grid.cellCount);
     this.t = world.simTime * YEAR;
@@ -53,12 +65,39 @@ export class Simulation {
     return err;
   }
 
+  /** 年平均の日射量（軌道上の36点の日平均を平均。初期条件が変わらない限り一度だけ計算） */
+  annualInsolation() {
+    if (this.annual) return this.annual;
+    const w = this.world, n = w.grid.cellCount, acc = new Float64Array(n), tmp = new Float32Array(n), N = 36;
+    for (let i = 0; i < N; i++) {
+      dailyMeanInsolation(w.grid, celestialAt(w.params, w.derived, (i + 0.5) / N * w.derived.orbitalPeriod), tmp);
+      for (let c = 0; c < n; c++) acc[c] += tmp[c] / N;
+    }
+    return this.annual = Float32Array.from(acc);
+  }
+
+  /** 地質の時間刻みで進める：プレート → 内部熱 → 気候（年平均・長期近似） */
+  stepGeo(dt: number) {
+    const w = this.world;
+    this.plates.step(dt / YEAR);
+    const inner = interiorAt(w.params, w.derived, this.t / YEAR);
+    this.thermal.geo = inner.heatFlow / (4 * Math.PI * w.params.planetRadius ** 2);
+    this.thermal.refreshCaps();
+    // 地質の速さでは年平均の釣り合いに近い状態を追うだけなので反復の許容誤差を緩める（全球のエネルギーは仕上げで厳密に保存）
+    this.thermal.step(Math.min(dt, GEO_CLIMATE_DT), this.annualInsolation(), 1e-5);
+    this.t += dt;
+    w.simTime = this.t / YEAR;
+    this.celestial = celestialAt(w.params, w.derived, this.t);
+    this.insolation.set(this.annualInsolation());
+    this.terrainChanged = true;
+  }
+
   /** 指定した秒数を、刻み dt で進める（途中で maxMs を超えたら止める）。進めた秒数を返す */
-  advance(seconds: number, dt: number, maxMs = Infinity) {
+  advance(seconds: number, dt: number, maxMs = Infinity, geo = false) {
     const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
     let done = 0;
     while (done + dt <= seconds + 1e-9) {
-      this.step(dt);
+      if (geo) this.stepGeo(dt); else this.step(dt);
       done += dt;
       const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
       if (now - t0 > maxMs) break;

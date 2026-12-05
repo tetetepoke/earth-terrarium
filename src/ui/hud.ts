@@ -1,6 +1,6 @@
 import { DAY } from '../sim/constants';
 import type { CellSample, Quantity } from '../sim/api';
-import type { WorldlineRecord } from '../sim/history';
+import type { HistoryEvent, WorldlineRecord } from '../sim/history';
 import type { WorldState } from '../sim/world';
 import type { MapMode } from '../render/palette';
 import type { PerfStats } from '../render/planet-view';
@@ -10,6 +10,8 @@ import { bindHelp, helpButton, loadExpert, saveExpert } from './help';
 import type { SimState } from '../sim-client';
 import { SPEEDS } from '../sim/simulation';
 import { seasonOf } from '../sim/celestial';
+
+export interface PointExtra { insolation: number; tide: number; velocity: { east: number; north: number } | null }
 
 export interface HudHandlers {
   mode(m: MapMode): void;
@@ -35,10 +37,14 @@ const GAS_FRIENDLY: Record<string, string> = { N2: 'ちっ素', O2: '酸素', CO
 const MODES: { id: MapMode; label: string; help: string; expertOnly?: boolean; legend: string; expertLegend: string }[] = [
   { id: 'normal', label: '🌍 いつもの', help: 'modeNormal', legend: '岩や砂の色で表示中（生命が生まれる前なので草や森はありません）', expertLegend: '岩石の種類と標高から着色（植生なし）、白い海＝海氷' },
   { id: 'temperature', label: '🌡️ 気温', help: 'modeTemp', legend: '紫・青＝こおる寒さ　黄＝あたたかい　赤＝とても暑い', expertLegend: '地表温度 −50℃（紫）→ 0℃（水色）→ 15℃（黄）→ 30℃（橙）→ 50℃（赤）' },
+  { id: 'plates', label: '🧩 プレート', help: 'modePlates', legend: '色ごとに別のプレート（大地のかたまり）。境目で山や火山ができます', expertLegend: 'プレート番号ごとの色（境界：海嶺・沈み込み帯・トランスフォーム断層）' },
+  { id: 'geology', label: '🌋 火山と地震', help: 'modeGeology', legend: '赤＝火山が活発な所　黄＝地震が多い所', expertLegend: '赤：火山の活動度　黄：地震モーメント率 10¹⁷〜10²⁰ N·m/年' },
   { id: 'insolation', label: '☀️ 日ざし', help: 'modeSun', legend: '明るいほど太陽の光が強い（暗い所は夜）', expertLegend: '大気上端の瞬間日射量 0 → 1200 W/m²' },
   { id: 'elevation', label: '⛰️ 高さ', help: 'modeElevation', legend: '青いほど深い海、白いほど高い山', expertLegend: '標高（海面基準）深海 → 浅海 → 低地 → 高地' },
   { id: 'crust', label: '🪨 地面の種類', help: 'modeCrust', legend: 'だいだい色＝陸のもとの軽い岩、青＝海の底の重い岩', expertLegend: '海洋地殻（玄武岩質）→ 大陸地殻（花崗岩〜安山岩質）' },
   { id: 'depth', label: '🌊 海の深さ', help: 'modeDepth', legend: '濃い青ほど深い海（陸は灰色）', expertLegend: '水深 0 → 7000 m' },
+  { id: 'crustAge', label: '🕰️ 海底の年齢', help: 'modeAge', expertOnly: true, legend: '', expertLegend: '海洋地殻の年齢 0（赤・海嶺）→ 180 Myr（青）、灰色は大陸地殻' },
+  { id: 'rock', label: '🧱 岩石の種類', help: 'modeRock', expertOnly: true, legend: '', expertLegend: '灰紫：玄武岩　橙：大陸地殻　赤：火山弧の安山岩　紫：変成岩（衝突帯）' },
   { id: 'thickness', label: '📏 地殻の厚さ', help: 'continentalCrustThickness', expertOnly: true, legend: '', expertLegend: '地殻の厚さ 約5 km → 約50 km' },
   { id: 'slope', label: '📐 傾斜', help: 'modeElevation', expertOnly: true, legend: '', expertLegend: '物理セル間の最大傾斜' },
   { id: 'chunks', label: '🔲 チャンク', help: 'resolution', expertOnly: true, legend: '', expertLegend: '物理計算のチャンク（8×8 セル）とセル' }
@@ -63,6 +69,8 @@ export class Hud {
   private speed: string | null = null;
   private lastSpeed = 'x1000';
   private lastState: SimState | null = null;
+  /** 最近の大きな地震（新しい順、最大5件） */
+  private recent: HistoryEvent[] = [];
 
   constructor(private root: HTMLElement, private h: HudHandlers, private display: DisplaySettings) {
     root.innerHTML = `
@@ -73,7 +81,7 @@ export class Hud {
       </div>
       <div class="clock" id="clock"></div>
       <div class="topbar">
-        <div class="logo"><span class="logo-earth">EARTH</span><span class="logo-terr">TERRARIUM</span><small class="expert-only">Phase 1-2 · 地球環境エンジン <i id="build"></i></small></div>
+        <div class="logo"><span class="logo-earth">EARTH</span><span class="logo-terr">TERRARIUM</span><small class="expert-only">Phase 1-3 · 地球環境エンジン <i id="build"></i></small></div>
       </div>
       <button class="save-chip muted" id="saveChip">☁️ 確認中…</button>
       <div class="pause-banner hidden" id="pauseBanner"></div>
@@ -147,18 +155,25 @@ export class Hud {
     this.root.querySelectorAll('[data-speed]').forEach(b => b.classList.toggle('on', (b as HTMLElement).dataset.speed === id));
   }
 
+  noteEvents(events: HistoryEvent[]) {
+    for (const e of events) if (e.kind === 'earthquake') this.recent.unshift(e);
+    this.recent = this.recent.sort((a, b) => b.time - a.time).slice(0, 5);
+  }
+
   /** 時計（何年目・季節・何日目、実際の速さ） */
   updateTime(s: SimState, w: WorldState) {
     this.lastState = s;
     const d = w.derived;
     const year = Math.floor(s.t / d.orbitalPeriod) + 1;
+    const geoTier = SPEEDS.find(x => x.id === s.speed)?.geo;
     const solarDay = Math.abs(d.solarDay);
     const day = Number.isFinite(solarDay) && solarDay > 0 ? Math.floor((s.t % d.orbitalPeriod) / solarDay) + 1 : 0;
     const season = seasonOf(s.solarLongitude);
     const tier = SPEEDS.find(x => x.id === s.speed);
     const slow = tier && s.actualRate > 0 && s.actualRate < tier.rate * 0.8;
     const rate = this.expert ? `実際 ×${num(s.actualRate, 3)}` : slow ? `🐢 計算がおいつかず、実際は ${rateWords(s.actualRate)}` : '';
-    (this.root.querySelector('#clock') as HTMLElement).innerHTML = `🗓️ <b>${year.toLocaleString()}年目</b>　${season.icon} 北半球は${season.name}　${day ? `${day}日目` : ''}${!s.speed ? '　⏸ 止まっています' : ''}${rate ? `<small>${rate}</small>` : ''}`;
+    const body = geoTier || year > 10000 ? `🗓️ <b>${yearWords(year)}目</b>　${geoTier ? '🌍 大地が動いています' : `${season.icon} 北半球は${season.name}`}` : `🗓️ <b>${year.toLocaleString()}年目</b>　${season.icon} 北半球は${season.name}　${day ? `${day}日目` : ''}`;
+    (this.root.querySelector('#clock') as HTMLElement).innerHTML = `${body}${!s.speed ? '　⏸ 止まっています' : ''}${rate ? `<small>${rate}</small>` : ''}`;
   }
 
   /** 画面を広く使うため、パネルは一度に1つだけ開く */
@@ -230,13 +245,14 @@ export class Hud {
       <p class="planet-state">${state}</p>
       ${w.seaLevel === null ? '' : `<div class="sea-bar"><i style="width:${(ocean * 100).toFixed(1)}%"></i></div><div class="sea-legend"><span>🌊 海 ${Math.round(ocean * 100)}%</span><span>🏝️ 陸 ${Math.round((1 - ocean) * 100)}%</span></div>`}
       ${this.lastState ? `${row('🌡️', 'みんなの平均気温', `${Math.round(this.lastState.stats.mean - 273.15)}℃`, 'modeTemp')}${row('🔥', 'いちばん暑い所', `${Math.round(this.lastState.stats.max - 273.15)}℃`)}${row('🧊', 'いちばん寒い所', `${Math.round(this.lastState.stats.min - 273.15)}℃`)}${w.seaLevel !== null ? row('❄️', 'こおった海', `海の ${Math.round(this.lastState.stats.iceFraction * 100)}%`, 'iceInfo') : ''}` : ''}
+      ${this.lastState?.geo ? `${row('🧩', '大地のかたまり（プレート）', `${this.lastState.geo.plates} 枚`, 'modePlates')}${row('🌋', '活発な火山', `${countAbove(w.volcanism, 0.6)} か所`, 'modeGeology')}${row('⛰️', 'いちばん高い山', `${Math.round(s.maxElevation).toLocaleString()} m`, 'modeElevation')}${this.recent[0] ? row('📳', '最近の大きな地震', `M${fixed(this.recent[0].magnitude ?? 0, 1)}`, 'quake') : ''}` : ''}
       ${row('🪶', '重さ（重力）', `地球の ${fixed(d.gravity / 9.82, 2)} 倍`, 'planetMass')}
       ${row('☀️', 'とどく太陽の光', `地球の ${fixed(d.meanInsolation / 1361, 2)} 倍`, 'sun')}
       ${row('🌫️', '空気が押す力', `地球の ${fixed(d.surfacePressure / 101325, d.surfacePressure > 1e6 ? 0 : 2)} 倍`, 'air')}
       ${row('🫧', '空気のおもな成分', gases, 'gas')}
       ${row('🌀', '1日', Number.isFinite(d.solarDay) && d.solarDay > 0 ? `${fixed(d.solarDay / 3600, 1)} 時間` : '—', 'day')}
       ${row('📅', '1年', `${fixed(d.orbitalPeriod / DAY, 0)} 日`, 'distance')}
-      <p class="note">⏳ 昼と夜・季節・気温が、太陽の光から計算されて動いています。雨や風・雲はまだ動きません（じゅんび中）。</p>`;
+      <p class="note">⏳ 昼と夜・季節・気温・大地の動き（プレート・火山・地震）が計算されて動いています。「🌋 1万年/秒」「🗺️ 100万年/秒」で大陸が動くのを見られます。雨や風・雲はまだ動きません（じゅんび中）。</p>`;
   }
 
   private expertGlobal(w: WorldState, record: WorldlineRecord) {
@@ -269,7 +285,14 @@ export class Hud {
       ${row('海面高度（基準球から）', w.seaLevel === null ? '—' : metres(w.seaLevel))}
       ${row('平均水深', w.seaLevel === null ? '—' : metres(s.meanOceanDepth))}
       ${row('最高 / 最低標高', `${metres(s.maxElevation)} / ${metres(s.minElevation)}`)}
-      ${nc('火山活動', 'Phase 1-3')}
+      ${this.lastState?.geo ? (() => { const g = this.lastState!.geo, b = g.budget, T = Math.max(1, b.time);
+        return `${row('内部熱流量', `${num(g.heatFlow / 1e12, 3)} TW`, 'internalHeatFlow')}
+      ${row('プレート / 活動中の火山', `${g.plates} 枚 / ${countAbove(w.volcanism, 0.6)} か所`, 'modePlates')}
+      ${row('海嶺での生成 / 沈み込み（平均）', `${num(b.created / T / 1e9, 3)} / ${num(b.subducted / T / 1e9, 3)} km³/年`, 'plates')}
+      ${row('火山弧での大陸地殻の生成', `${num(b.arc / T / 1e9, 3)} km³/年`, 'volcano')}
+      ${row('海嶺の拡大面積（直近）', `${num(g.last.ridgeArea / Math.max(1, (SPEEDS.find(x => x.id === this.speed)?.dt ?? 1) / 3.15576e7) / 1e6, 3)} km²/年`, 'plates')}
+      ${row('地質の経過時間', `${num(b.time / 1e6, 4)} 百万年（${b.steps} ステップ）`)}
+      ${this.recent.map(e => row(`地震 ${num(e.time, 4)} 年`, `M${fixed(e.magnitude ?? 0, 1)}　${e.location ? latlon(e.location.lat, e.location.lon) : ''}`, 'quake')).join('')}`; })() : nc('火山活動', '時間を進めると計算')}
       ${row('表層', d.molten ? 'マグマオーシャン' : '固体地殻', 'solidusTemperature')}
       ${row('太陽日 / 公転周期', `${Number.isFinite(d.solarDay) ? fixed(d.solarDay / 3600, 1) + ' h' : '—'} / ${fixed(d.orbitalPeriod / DAY, 1)} 日`, 'day')}
       <details><summary>記録</summary>
@@ -283,7 +306,7 @@ export class Hud {
       </details>`;
   }
 
-  showPoint(sample: CellSample, record: WorldlineRecord, extra?: { insolation: number; tide: number }, open = true) {
+  showPoint(sample: CellSample, record: WorldlineRecord, extra?: PointExtra, open = true) {
     if (!open && this.pointPanel.classList.contains('hidden')) return;
     if (open) this.closeOthers(this.pointPanel);
     if (!this.expert) return this.showPlace(sample, extra);
@@ -307,6 +330,9 @@ export class Hud {
       ${row('水深', q(sample.waterDepth as Quantity<number>, v => v > 0 ? metres(v) : '陸（0 m）'))}
       ${row('傾斜（セル間）', q(sample.slope as Quantity<number>, v => `${fixed(v, 2)}°`))}
       ${row('表層', `<b>${escapeHtml(sample.surfaceState.value ?? '')}</b>`)}
+      ${row('プレート', `<b>${sample.plateId.value === null ? 'なし' : '#' + sample.plateId.value}${extra?.velocity ? `　${fixed(Math.hypot(extra.velocity.east, extra.velocity.north) * 100, 1)} cm/年（${dirWords(extra.velocity)}）` : ''}</b>`)}
+      ${row('岩石の種類 / 地殻の年齢', `<b>${escapeHtml(sample.rockType.value ?? '—')} / ${(sample.continentality.value ?? 0) < 0.5 ? num((sample.crustAge.value ?? 0) / 1e6, 3) + ' Myr' : '大陸'}</b>`)}
+      ${row('火山の活動度 / 地震モーメント率', `<b>${fixed(sample.volcanism.value ?? 0, 2)} / ${num(sample.seismicity.value ?? 0, 2)} N·m/年</b>`)}
       ${row('セル / チャンク', `<b>#${sample.id} / #${sample.chunkId}　${num((sample.area.value ?? 0) / 1e6, 3)} km²</b>`)}
       <details><summary>🚧 まだ計算していない量（${pending.length}）</summary>${pending.map(([k, v]) => row(LABEL[k] ?? k, `<b class="muted">${escapeHtml(v.phase!)}</b>`)).join('')}</details>
       <details><summary>過去の変化</summary><p class="note">保存されたスナップショット：${record.snapshots.map(s => `${num(s.time, 4)} 年`).join('、')}。地点ごとの推移グラフは Phase 1-10（歴史保存）で表示します。</p></details>
@@ -317,7 +343,7 @@ export class Hud {
   }
 
   /** かんたん表示：数値は出さず、その場所の様子だけをやさしい言葉で伝える */
-  private showPlace(sample: CellSample, extra?: { insolation: number; tide: number }) {
+  private showPlace(sample: CellSample, extra?: PointExtra) {
     const depth = sample.waterDepth.value ?? 0, elev = sample.elevation.value ?? 0, k = sample.continentality.value ?? 0;
     const [icon, name, line] = sample.surfaceState.value === '融解' ? ['🔥', 'マグマの海', 'どろどろに溶けた岩が広がっています']
       : depth > 2500 ? ['🌊', '深い海', `深さはおよそ ${(depth / 1000).toFixed(1)} km`]
@@ -364,16 +390,25 @@ export class Hud {
   setDisplay(d: DisplaySettings) { this.display = d; }
 }
 
-function placeNow(sample: CellSample, extra?: { insolation: number; tide: number }) {
+function placeNow(sample: CellSample, extra?: PointExtra) {
   const t = sample.surfaceTemperature.value;
   const ice = sample.snowIce.value ?? 0;
   const parts: string[] = [];
+  if (extra?.velocity) parts.push(`🧩 大地が年に約${fixed(Math.hypot(extra.velocity.east, extra.velocity.north) * 100, 0)} cm ${dirWords(extra.velocity)}へ動いています`);
+  if ((sample.volcanism.value ?? 0) > 0.6) parts.push('🌋 火山が活発');
+  if ((sample.seismicity.value ?? 0) > 1e18) parts.push('📳 地震が多い');
   if (t !== null) parts.push(`🌡️ ${Math.round(t - 273.15)}℃ ${t < 263 ? 'こおる寒さ' : t < 283 ? 'すずしい' : t < 300 ? 'あたたかい' : t < 320 ? '暑い' : 'とても暑い'}`);
   if (extra) parts.push(extra.insolation > 0 ? '☀️ いまは昼' : '🌙 いまは夜');
   if (ice > 0.05) parts.push('🧊 海がこおっています');
   return parts.map(p => `<span>${p}</span>`).join('');
 }
-function speedLabel(id: string) { return ({ x1: '×1', x10: '×10', x100: '×100', x1000: '×1000', day: '🚀 1日/秒', year: '⛰️ 1年/秒' } as Record<string, string>)[id] ?? id; }
+function speedLabel(id: string) { return ({ x1: '×1', x10: '×10', x100: '×100', x1000: '×1000', day: '🚀 1日/秒', year: '📅 1年/秒', kyr: '🌋 1万年/秒', myr: '🗺️ 100万年/秒' } as Record<string, string>)[id] ?? id; }
+function yearWords(y: number) { return y >= 1e8 ? `${fixed(y / 1e8, 2)}億年` : y >= 1e4 ? `${Math.floor(y / 1e4).toLocaleString()}万年` : `${y.toLocaleString()}年`; }
+function countAbove(a: ArrayLike<number>, v: number) { let k = 0; for (let i = 0; i < a.length; i++) if (a[i] > v) k++; return k; }
+function dirWords(v: { east: number; north: number }) {
+  const ang = (Math.atan2(v.east, v.north) * 180 / Math.PI + 360) % 360;
+  return ['北', '北東', '東', '南東', '南', '南西', '西', '北西'][Math.round(ang / 45) % 8];
+}
 function rateWords(r: number) { return r >= 86400 * 2 ? `1秒で約${Math.round(r / 86400)}日` : r >= 3600 ? `1秒で約${Math.round(r / 3600)}時間` : `×${Math.round(r)}`; }
 
 function terraceLabel(step: number, expert: boolean) { return step === 0 ? 'なし' : expert ? `${step} m` : step <= 200 ? 'こまかい' : step <= 500 ? 'ふつう' : '大きい'; }

@@ -2,7 +2,7 @@
  * 表示モードごとの配色（ポップなローポリ用、写真風の色は使わない）。
  * 色はすべて物理量から決める。物理量が無いものは色で表現しない。
  */
-export type MapMode = 'normal' | 'elevation' | 'crust' | 'thickness' | 'depth' | 'slope' | 'chunks' | 'temperature' | 'insolation';
+export type MapMode = 'normal' | 'elevation' | 'crust' | 'thickness' | 'depth' | 'slope' | 'chunks' | 'temperature' | 'insolation' | 'plates' | 'geology' | 'crustAge' | 'rock';
 
 export const MAP_MODES: { id: MapMode; label: string; legend: string }[] = [
   { id: 'normal', label: 'ふつう', legend: '岩石の種類と標高から着色（生命誕生前のため植生は無し）' },
@@ -73,6 +73,10 @@ export function surfaceColor(mode: MapMode, a: SurfaceAttrs): RGB {
       return ramp([[0, hex(0xf6f2ff)], [0.5, hex(0xf6d47a)], [2, hex(0xf08a4a)], [6, hex(0xb02a4a)]], a.slope);
     case 'temperature':
     case 'insolation':
+    case 'plates':
+    case 'geology':
+    case 'crustAge':
+    case 'rock':
       return surfaceColor('normal', a); // 動く量はシェーダーで塗る（surface-material.ts）
     case 'chunks': {
       const base = a.chunkParity ? hex(0xf7c6d9) : hex(0xbfe3f7);

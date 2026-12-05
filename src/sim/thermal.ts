@@ -12,7 +12,7 @@ import type { WorldState } from './world';
  * - 熱容量 C：海の混合層 50 m／陸の岩 1 m／マグマ 100 m、いずれも大気の柱の熱容量 cₚ·P/g を加える
  * - 熱輸送：大気と海による南北の熱輸送を拡散で近似（North 1975 型）。D = 0.6 W/m²/K × 地表気圧の比（0.05〜20倍）
  * - 潜熱：海の凍結・融解（氷は最大 10 m、浅い海では水深まで）、マグマオーシャンの固化（固相線で温度を保ち、放出熱を記録）
- * 時間積分：放射を線形化した後退オイラー法（SOR 反復で収束させ、最後に対称な流束で熱輸送を足して全球の熱を厳密に保存）。長い時間刻みでも発散しない。
+ * 時間積分：放射を線形化した後退オイラー法（前処理付き共役勾配法で収束させ、残った全球のエネルギーのずれを熱容量に比例して一様に戻して厳密に保存）。長い時間刻みでも発散しない。
  * 保存則：毎ステップ、蓄熱の変化と正味の加熱の差（エネルギー収支誤差）を記録する。
  */
 export const C_OCEAN = 1025 * 3990 * 50;   // J/m²/K
@@ -45,13 +45,15 @@ export interface ThermalStats { mean: number; min: number; max: number; iceFract
 export class ThermalModel {
   readonly n: number;
   readonly cap: Float64Array;
+  private atmCol = 0;
   readonly nbr: Int32Array;
   readonly g: Float64Array;       // セル i から隣 q への伝導（W/m²/K、i の面積あたり）
   readonly gsum: Float64Array;
-  readonly geo: number;           // W/m²
+  /** 内部からの熱流束 W/m²（地殻・地質エンジンが時間とともに更新する） */
+  geo: number;
   readonly k: number;             // 1/(1+3τ/4)
   audit: EnergyAudit = { absorbed: 0, emitted: 0, geothermal: 0, storageRate: 0, relativeError: 0, steps: 0 };
-  /** 直前のステップの反復回数（性能の監視用） */
+  /** 直前のステップの反復回数（共役勾配法、性能の監視用） */
   lastSweeps = 0;
   private next: Float64Array;
   private rhs: Float64Array;
@@ -61,12 +63,9 @@ export class ThermalModel {
     const grid = w.grid, n = grid.cellCount, p = w.params, d = w.derived;
     this.n = n;
     const area = 4 * Math.PI * p.planetRadius ** 2;
-    const atmCol = CP_AIR * d.surfacePressure / d.gravity;
+    this.atmCol = CP_AIR * d.surfacePressure / d.gravity;
     this.cap = new Float64Array(n);
-    for (let c = 0; c < n; c++) {
-      const base = w.surfaceState[c] === 1 ? C_MAGMA : w.waterDepth[c] > 0 ? C_OCEAN : C_LAND;
-      this.cap[c] = base + atmCol;
-    }
+    this.refreshCaps();
     this.geo = p.internalHeatFlow / area;
     this.k = 1 / (1 + 0.75 * Math.max(0, p.greenhouseOpticalDepth));
     const D = D_EARTH * Math.min(20, Math.max(0.05, d.surfacePressure / 101325));
@@ -90,6 +89,15 @@ export class ThermalModel {
     this.diag = new Float64Array(n);
   }
 
+  /** 海と陸の分布が変わったら熱容量を更新する（地形の変化のあと） */
+  refreshCaps() {
+    const w = this.w;
+    for (let c = 0; c < this.n; c++) {
+      const base = w.surfaceState[c] === 1 ? C_MAGMA : w.waterDepth[c] > 0 ? C_OCEAN : C_LAND;
+      this.cap[c] = base + this.atmCol;
+    }
+  }
+
   albedo(c: number) { return cellAlbedo(this.w.params.surfaceAlbedo, this.w.seaIce[c]); }
 
   /** 蓄えられた熱 H = Σ a (C·T − Lρ·氷 − マグマの放出熱) [J] */
@@ -101,7 +109,7 @@ export class ThermalModel {
   }
 
   /** dt 秒進める。Q は大気上端の日射量 [W/m²]（瞬間値または日平均） */
-  step(dt: number, Q: Float32Array) {
+  step(dt: number, Q: Float32Array, tol = 1e-8) {
     const w = this.w, n = this.n, T = w.surfaceTemperature, k = this.k;
     const H0 = this.storedEnergy();
     let absorbed = 0, emitted = 0, geothermal = 0;
@@ -114,34 +122,23 @@ export class ThermalModel {
       absorbed += sabs * w.area[c];
       geothermal += this.geo * w.area[c];
     }
-    // SOR（過緩和ガウス・ザイデル）で収束するまで反復（最大 80 回、1回の更新が 2e-5 K 未満で終了）
-    const omega = dt <= 3600 ? 1.15 : dt <= 6 * 3600 ? 1.5 : 1.7;
-    let sweeps = 0;
-    for (; sweeps < 80; sweeps++) {
-      let maxd = 0;
-      for (let c = 0; c < n; c++) {
-        let s = this.rhs[c];
-        for (let q = 0; q < 4; q++) s += this.g[c * 4 + q] * this.next[this.nbr[c * 4 + q]];
-        const v = this.next[c] + omega * (s / this.diag[c] - this.next[c]);
-        const dlt = Math.abs(v - this.next[c]);
-        if (dlt > maxd) maxd = dlt;
-        this.next[c] = v;
-      }
-      if (maxd < 2e-5) break;
-    }
-    this.lastSweeps = sweeps + 1;
-    // 保存形式への仕上げ：反復解 T* を使い、熱輸送を対称な流束の形で1回だけ明示的に足す。
-    // 輸送項は隣どうしで正負が打ち消し合うので、反復が完全に収束していなくても全球の熱は厳密に保存される。
+    // 前処理付き共役勾配法（面積をかけると係数行列は対称正定値：a_i g_ij = D(a_i+a_j)/2/θ² が対称）。
+    // 相対残差 1e-8 まで（最大 400 回）。長い時間刻みで熱輸送が支配的になっても収束する。
+    this.lastSweeps = this.solveCG(tol, 400);
+    // 保存のための仕上げ：反復が完全に収束していない分の全球のエネルギーのずれを、熱容量に比例して一様に戻す。
+    // （セルごとに戻すと長い時間刻みで不安定になるため。熱輸送の項は隣どうしで打ち消し合うので全球の和には現れない）
+    let dH = 0, expected = 0, capSum = 0;
     for (let c = 0; c < n; c++) {
       const t = T[c], t3 = t * t * t, ts = this.next[c];
       const olr = k * SIGMA * (t3 * t + 4 * t3 * (ts - t));
-      let tr = 0;
-      for (let q = 0; q < 4; q++) tr += this.g[c * 4 + q] * (this.next[this.nbr[c * 4 + q]] - ts);
       const sabs = (1 - this.albedo(c)) * Q[c];
-      this.rhs[c] = t + dt / this.cap[c] * (sabs + this.geo - olr + tr);
       emitted += olr * w.area[c];
+      expected += (sabs + this.geo - olr) * dt * w.area[c];
+      dH += this.cap[c] * (ts - t) * w.area[c];
+      capSum += this.cap[c] * w.area[c];
     }
-    for (let c = 0; c < n; c++) this.next[c] = this.rhs[c];
+    const delta = (expected - dH) / capSum;
+    for (let c = 0; c < n; c++) this.next[c] += delta;
     // 潜熱（海の凍結・融解、マグマの固化）
     const solidus = w.params.solidusTemperature;
     for (let c = 0; c < n; c++) {
@@ -177,6 +174,48 @@ export class ThermalModel {
     a.steps++;
     w.simTime += dt / YEAR;
     return err;
+  }
+
+  private cgR = new Float64Array(0); private cgZ = new Float64Array(0); private cgP = new Float64Array(0); private cgAp = new Float64Array(0);
+  /** A x = b（A_ii = a_i·diag_i, A_ij = −a_i·g_ij, b_i = a_i·rhs_i）を next を初期値として解く。反復回数を返す */
+  private solveCG(tol: number, maxIt: number) {
+    const n = this.n, a = this.w.area, x = this.next, nbr = this.nbr, g = this.g, diag = this.diag;
+    if (this.cgR.length !== n) { this.cgR = new Float64Array(n); this.cgZ = new Float64Array(n); this.cgP = new Float64Array(n); this.cgAp = new Float64Array(n); }
+    const r = this.cgR, z = this.cgZ, p = this.cgP, Ap = this.cgAp;
+    const mul = (v: Float64Array, out: Float64Array) => {
+      for (let c = 0; c < n; c++) {
+        let s = diag[c] * v[c];
+        for (let q = 0; q < 4; q++) s -= g[c * 4 + q] * v[nbr[c * 4 + q]];
+        out[c] = a[c] * s;
+      }
+    };
+    mul(x, Ap);
+    let bnorm = 0, rz = 0;
+    for (let c = 0; c < n; c++) {
+      const b = a[c] * this.rhs[c];
+      bnorm += b * b;
+      r[c] = b - Ap[c];
+      z[c] = r[c] / (a[c] * diag[c]);
+      p[c] = z[c];
+      rz += r[c] * z[c];
+    }
+    bnorm = Math.sqrt(bnorm);
+    let it = 0;
+    for (; it < maxIt; it++) {
+      let rn = 0;
+      for (let c = 0; c < n; c++) rn += r[c] * r[c];
+      if (Math.sqrt(rn) <= tol * bnorm) break;
+      mul(p, Ap);
+      let pAp = 0;
+      for (let c = 0; c < n; c++) pAp += p[c] * Ap[c];
+      const alpha = rz / pAp;
+      let rzNew = 0;
+      for (let c = 0; c < n; c++) { x[c] += alpha * p[c]; r[c] -= alpha * Ap[c]; z[c] = r[c] / (a[c] * diag[c]); rzNew += r[c] * z[c]; }
+      const beta = rzNew / rz;
+      rz = rzNew;
+      for (let c = 0; c < n; c++) p[c] = z[c] + beta * p[c];
+    }
+    return it;
   }
 
   stats(): ThermalStats {

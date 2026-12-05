@@ -7,13 +7,13 @@ import type { MapMode } from './palette';
 import { FieldTexture, makeSurfaceMaterial } from './surface-material';
 
 /** 動く量で色をつける表示モード（メッシュを作り直さずシェーダーで塗る） */
-export const FIELD_MODES: Partial<Record<MapMode, 1 | 2>> = { temperature: 1, insolation: 2 };
+export const FIELD_MODES: Partial<Record<MapMode, 1 | 2 | 3 | 4 | 5 | 6>> = { temperature: 1, insolation: 2, plates: 3, geology: 4, crustAge: 5, rock: 6 };
 
 export interface SkyState { sunDir: [number, number, number]; moonDir: [number, number, number]; moonPhase: number; hasMoon: boolean }
 
 /**
  * 描画エンジン。シミュレーションの状態は読むだけで、書き換えない。
- * 照明は観察用の表示光（カメラに付いた光）で、物理的な太陽ではない（太陽は Phase 1-2）。
+ * 照明は観察用の表示光（カメラに付いた光）で、物理的な太陽ではない（太陽の位置は setSunlight で別に受け取る）。
  */
 export interface PerfStats extends LodStats { fps: number; frameMs: number; pixelRatio: number; heapMB: number | null; drawCalls: number }
 
@@ -41,6 +41,7 @@ export class PlanetView {
   private sunSprite: THREE.Sprite;
   private moonMesh: THREE.Mesh;
   private sky: SkyState | null = null;
+  private volcanoes: THREE.InstancedMesh;
   /** 天体の太陽で照らす（昼と夜）。速すぎるときは自動で観察用の光にする */
   sunlight = true;
   onPick: (dir: THREE.Vector3 | null) => void = () => {};
@@ -65,6 +66,18 @@ export class PlanetView {
     this.moonMesh = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 1), new THREE.MeshLambertMaterial({ color: 0xd8d0e8, flatShading: true }));
     this.sunSprite.visible = false; this.moonMesh.visible = false;
     this.scene.add(this.sunSprite, this.moonMesh);
+    // 火山の印（ローポリの小さな山、頂上が赤い）
+    const cone = new THREE.ConeGeometry(0.5, 1, 6); cone.translate(0, 0.5, 0);
+    const colors = new Float32Array(cone.attributes.position.count * 3);
+    for (let i = 0; i < cone.attributes.position.count; i++) {
+      const top = cone.attributes.position.getY(i) > 0.7;
+      colors.set(top ? [1, 0.35, 0.15] : [0.55, 0.38, 0.36], i * 3);
+    }
+    cone.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    this.volcanoes = new THREE.InstancedMesh(cone, new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), 150);
+    this.volcanoes.count = 0;
+    this.volcanoes.frustumCulled = false;
+    this.scene.add(this.volcanoes);
     this.atmosphere = makeAtmosphere();
     this.scene.add(this.atmosphere);
     this.marker = makeMarker();
@@ -136,6 +149,54 @@ export class PlanetView {
   }
 
   setSunlight(v: boolean) { this.sunlight = v; this.dirty = true; }
+
+  /** 地形が変わったとき（プレートの移動）：メッシュを作り直し、地質の量と火山の印を更新する */
+  updateTerrain(source: RenderSource, display: DisplaySettings, geo: { plate: ArrayLike<number>; volcanism: ArrayLike<number>; seismicity: ArrayLike<number>; age: ArrayLike<number>; rock: ArrayLike<number> }, centers: Float64Array) {
+    this.source = source;
+    this.sampler = new TerrainSampler(source, display);
+    this.cam.surfaceRadius = d => this.sampler!.surfaceRadiusAt(d);
+    [this.lod.minRadius, this.lod.maxRadius] = this.radiusRange(source, display);
+    this.terrainMat && (this.terrainMat.uniforms.uEmissive.value = source.molten ? 0.9 : 0);
+    this.lod.refresh(source, display);
+    this.field?.updateGeo(geo.plate, geo.volcanism, geo.seismicity, geo.age, geo.rock);
+    // 活動中の火山（陸上・浅い海の火山弧とホットスポット）に小さな山の印を立てる（最大150）
+    const list: number[] = [];
+    for (let c = 0; c < geo.volcanism.length; c++) if (geo.volcanism[c] > 0.6) list.push(c);
+    list.sort((a, b) => geo.volcanism[b] - geo.volcanism[a]);
+    const m = this.volcanoes, tmp = new THREE.Object3D();
+    m.count = Math.min(150, list.length);
+    for (let k = 0; k < m.count; k++) {
+      const c = list[k];
+      const d = new THREE.Vector3(centers[c * 3], centers[c * 3 + 1], centers[c * 3 + 2]);
+      tmp.position.copy(d).multiplyScalar(this.sampler.surfaceRadiusAt([d.x, d.y, d.z]));
+      tmp.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d);
+      tmp.scale.setScalar(5 + geo.volcanism[c] * 4);
+      tmp.updateMatrix();
+      m.setMatrixAt(k, tmp.matrix);
+    }
+    m.instanceMatrix.needsUpdate = true;
+    this.cam.changed = true;
+    this.dirty = true;
+  }
+
+  /** 大きな地震の場所に、広がる輪を数秒間表示する */
+  showQuake(dir: THREE.Vector3, magnitude: number) {
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.8, 1, 24), new THREE.MeshBasicMaterial({ color: 0xffe14a, transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false }));
+    const r = this.sampler ? this.sampler.surfaceRadiusAt([dir.x, dir.y, dir.z]) : DISPLAY_RADIUS;
+    ring.position.copy(dir).multiplyScalar(r + 1);
+    ring.lookAt(dir.clone().multiplyScalar(r * 2));
+    this.scene.add(ring);
+    const t0 = performance.now(), size = 10 + (magnitude - 7) * 12;
+    const anim = () => {
+      const t = (performance.now() - t0) / 2500;
+      if (t >= 1) { this.scene.remove(ring); ring.geometry.dispose(); (ring.material as THREE.Material).dispose(); this.dirty = true; return; }
+      ring.scale.setScalar(size * (0.3 + t));
+      (ring.material as THREE.MeshBasicMaterial).opacity = 0.9 * (1 - t);
+      this.dirty = true;
+      requestAnimationFrame(anim);
+    };
+    anim();
+  }
 
   /** 光の向きと太陽・月の表示位置（太陽と月は向きだけが物理量。距離と大きさは見やすさのための表示） */
   private updateSky() {

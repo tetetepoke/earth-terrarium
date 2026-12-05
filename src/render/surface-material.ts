@@ -8,25 +8,41 @@ import * as THREE from 'three';
  * 物理の値は読むだけで、表示のための計算しかしない。
  */
 export const FIELD_WIDTH = 256;
-export type FieldMode = 0 | 1 | 2; // 0: 頂点色, 1: 気温, 2: 日ざし
+export type FieldMode = 0 | 1 | 2 | 3 | 4 | 5 | 6; // 0 頂点色, 1 気温, 2 日ざし, 3 プレート, 4 火山と地震, 5 海底の年齢, 6 岩石の種類
+
+function floatTexture(w: number, h: number) {
+  const data = new Float32Array(w * h * 4);
+  const t = new THREE.DataTexture(data, w, h, THREE.RGBAFormat, THREE.FloatType);
+  t.minFilter = THREE.NearestFilter; t.magFilter = THREE.NearestFilter; t.needsUpdate = true;
+  return { t, data };
+}
 
 export class FieldTexture {
   readonly texture: THREE.DataTexture;
   readonly data: Float32Array;
+  /** 地質の量：r = プレート番号, g = 火山の活動度, b = log10(地震モーメント率), a = 地殻の年齢（百万年） */
+  readonly geoTexture: THREE.DataTexture;
+  readonly geoData: Float32Array;
   readonly height: number;
   constructor(readonly cells: number) {
     this.height = Math.ceil(cells / FIELD_WIDTH);
-    this.data = new Float32Array(FIELD_WIDTH * this.height * 4);
-    this.texture = new THREE.DataTexture(this.data, FIELD_WIDTH, this.height, THREE.RGBAFormat, THREE.FloatType);
-    this.texture.minFilter = THREE.NearestFilter;
-    this.texture.magFilter = THREE.NearestFilter;
-    this.texture.needsUpdate = true;
+    const a = floatTexture(FIELD_WIDTH, this.height), b = floatTexture(FIELD_WIDTH, this.height);
+    this.texture = a.t; this.data = a.data; this.geoTexture = b.t; this.geoData = b.data;
   }
   /** r = 地表温度 K, g = 海氷 m, b = 日射量 W/m² */
   update(temp: ArrayLike<number>, ice: ArrayLike<number>, insol: ArrayLike<number>) {
     const d = this.data;
     for (let c = 0; c < this.cells; c++) { d[c * 4] = temp[c]; d[c * 4 + 1] = ice[c]; d[c * 4 + 2] = insol[c]; }
     this.texture.needsUpdate = true;
+  }
+  /** 地質の量（a に岩石の種類も入れる：data の a チャンネル） */
+  updateGeo(plate: ArrayLike<number>, volcanism: ArrayLike<number>, seismicity: ArrayLike<number>, ageYears: ArrayLike<number>, rock: ArrayLike<number>) {
+    const d = this.geoData, e = this.data;
+    for (let c = 0; c < this.cells; c++) {
+      d[c * 4] = plate[c]; d[c * 4 + 1] = volcanism[c]; d[c * 4 + 2] = seismicity[c] > 0 ? Math.log10(seismicity[c]) : 0; d[c * 4 + 3] = ageYears[c] / 1e6;
+      e[c * 4 + 3] = rock[c];
+    }
+    this.geoTexture.needsUpdate = true; this.texture.needsUpdate = true;
   }
 }
 
@@ -45,6 +61,7 @@ const vertexShader = /* glsl */`
 
 const fragmentShader = /* glsl */`
   uniform sampler2D uField;
+  uniform sampler2D uGeo;
   uniform vec2 uFieldSize;
   uniform int uMode;
   uniform float uWater;
@@ -78,13 +95,39 @@ const fragmentShader = /* glsl */`
     return ramp4(q / 1200.0, vec3(0.10, 0.12, 0.29), vec3(0.42, 0.35, 0.72), vec3(1.0, 0.71, 0.24), vec3(1.0, 0.96, 0.66));
   }
 
+  vec3 plateColor(float p) {
+    float h = fract(sin(p * 12.9898 + 4.1) * 43758.5453);
+    vec3 c = clamp(abs(mod(h * 6.0 + vec3(0.0, 4.0, 2.0), 6.0) - 3.0) - 1.0, 0.0, 1.0);
+    return mix(vec3(1.0), c, 0.55);
+  }
+  vec3 ageColor(float myr) {
+    return ramp4(myr / 180.0, vec3(1.0, 0.36, 0.42), vec3(1.0, 0.82, 0.35), vec3(0.42, 0.82, 0.62), vec3(0.24, 0.30, 0.70));
+  }
+  vec3 rockColor(float r) {
+    if (r < 0.5) return vec3(0.42, 0.42, 0.56);
+    if (r < 1.5) return vec3(0.95, 0.70, 0.48);
+    if (r < 2.5) return vec3(0.86, 0.42, 0.36);
+    return vec3(0.66, 0.50, 0.80);
+  }
+
   void main() {
     float idx = floor(vCell + 0.5);
     vec2 uv = (vec2(mod(idx, uFieldSize.x), floor(idx / uFieldSize.x)) + 0.5) / uFieldSize;
     vec4 f = texture2D(uField, uv);
+    vec4 q = texture2D(uGeo, uv);
     vec3 base = vColor;
     if (uMode == 1) base = toLinear(tempColor(f.r));
     else if (uMode == 2) base = toLinear(sunColor(f.b));
+    else if (uMode == 3) base = toLinear(q.r < -0.5 ? vec3(1.0, 0.45, 0.2) : plateColor(q.r));
+    else if (uMode == 4) {
+      vec3 g = mix(vec3(0.30, 0.32, 0.42), vec3(0.62, 0.62, 0.70), uWater > 0.5 ? 0.0 : 1.0);
+      float quake = smoothstep(17.0, 20.0, q.b);
+      vec3 c = mix(g, vec3(1.0, 0.86, 0.25), quake * 0.85);
+      c = mix(c, vec3(1.0, 0.30, 0.15), smoothstep(0.15, 0.7, q.g));
+      base = toLinear(c);
+    }
+    else if (uMode == 5) base = toLinear(q.a > 0.01 ? ageColor(q.a) : vec3(0.75, 0.72, 0.70));
+    else if (uMode == 6) base = toLinear(rockColor(f.a));
     else if (uWater > 0.5) base = mix(base, toLinear(vec3(0.93, 0.97, 1.0)), smoothstep(0.0, 0.5, f.g));
 
     vec3 n = normalize(cross(dFdx(vWorld), dFdy(vWorld)));
@@ -107,6 +150,7 @@ export function makeSurfaceMaterial(field: FieldTexture | null, water: boolean) 
     transparent: water, depthWrite: !water,
     uniforms: {
       uField: { value: field?.texture ?? null },
+      uGeo: { value: field?.geoTexture ?? null },
       uFieldSize: { value: new THREE.Vector2(FIELD_WIDTH, field?.height ?? 1) },
       uMode: { value: 0 },
       uWater: { value: water ? 1 : 0 },
