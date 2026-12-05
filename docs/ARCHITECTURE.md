@@ -22,7 +22,8 @@ src/
     planet-view.ts      レンダラー・照明・大気の縁・品質の自動調整・地点選択
     palette.ts          表示モードの配色
   workers/mesh.worker.ts  メッシュ生成 Worker
-  storage/save-store.ts   IndexedDB 保存（gzip 圧縮、最新＋直前）
+  storage/save-store.ts   gzip 圧縮・ファイル書き出し／読み込み・旧 IndexedDB 保存からの移行
+  storage/cloud/          Dropbox 保存エンジン（PKCE 認証・チャンク差分・競合防止。docs/CLOUD_STORAGE_SPEC.md）
   ui/               初期設定画面・情報パネル
   main.ts           組み立てだけ（物理計算はしない）
 ```
@@ -33,7 +34,7 @@ src/
 初期条件(PlanetParams) + シード
         │ generateWorld()               ← 初期状態の生成（時間発展ではない）
         ▼
-WorldState（SoA の TypedArray 群）──► history.ts ──► storage（IndexedDB / ファイル）
+WorldState（SoA の TypedArray 群、RAM のみ）──► history.ts ──► storage/cloud（Dropbox）／ファイル書き出し
         │ makeRenderSource()（セル値→頂点値）
         ▼
 RenderSource ──► mesh.worker（TerrainSampler + buildNodeMesh）──► quadtree ──► Three.js

@@ -47,7 +47,7 @@ with sync_playwright() as p:
         print(name, page.inner_text('#perf'))
         page.click('#tSave'); time.sleep(1.5)
         print(name, 'toast:', page.inner_text('#toast'))
-        # 再読み込みで復元
+        # 再読み込み（Dropbox 未接続ならブラウザ内に保存しないので、初期設定画面に戻るのが正しい。Dropbox の確認は cloud_smoke.py）
         page.reload(); time.sleep(6)
         page.screenshot(path=f'{out}/{name}-reload.png')
         print(name, 'after reload toast:', page.inner_text('#toast'), '| setup visible:', page.is_visible('.setup'))
