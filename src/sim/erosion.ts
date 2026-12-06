@@ -28,6 +28,8 @@ export class Erosion {
   /** 直前の刻みの侵食の速さ [m/年]（表示用） */
   readonly rate: Float32Array;
   budget = { eroded: 0, deposited: 0, lake: 0 };
+  /** 直前のステップでセルにたまった厚さ [m]（鉱床が埋まる深さの計算に使う） */
+  lastDeposit: Float32Array;
   last = { maxRate: 0, meanLandRate: 0 };
 
   constructor(readonly w: WorldState) {
@@ -41,6 +43,7 @@ export class Erosion {
       this.edgeLen[c * 4 + q] = 0.5 * (Math.sqrt(w.area[c]) + Math.sqrt(w.area[j]));
     }
     this.rate = w.erosionRate;
+    this.lastDeposit = new Float32Array(this.n);
   }
 
   /**
@@ -50,6 +53,7 @@ export class Erosion {
   step(dt: number, hyd: Hydrology, plates: Plates) {
     const w = this.w, n = this.n, area = w.area, nb = w.grid.neighbors, sea = w.seaLevel ?? 0;
     const years = dt / YEAR;
+    this.lastDeposit.fill(0);
     if (years <= 0 || w.derived.molten) return 0;
     const land = (c: number) => w.waterDepth[c] <= 0 && w.surfaceState[c] !== 1;
     const h = (c: number) => w.surfaceHeight[c] - sea;
@@ -134,6 +138,7 @@ export class Erosion {
         w.sediment[c] = Math.max(0, w.sediment[c] + d);
       }
     }
+    for (let c = 0; c < n; c++) this.lastDeposit[c] = Math.max(0, dep[c] + hill[c]);
     plates.rebuild();
     this.budget.eroded += eroded; this.budget.deposited += deposited; this.budget.lake += toLake;
     this.last = { maxRate, meanLandRate: landA > 0 ? sumRate / landA : 0 };

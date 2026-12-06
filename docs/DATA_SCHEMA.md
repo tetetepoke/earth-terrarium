@@ -56,6 +56,10 @@
 | 湖の水 | lake | Float32 | kg/m² | 1-5 |
 | 川の流量（診断、保存しない） | discharge | Float32 | kg/s | 1-5 |
 | 海の水の増減 | waterOffset | Float64×2（[0] 累計、[1] 今の海面を計算したときの値） | kg | 1-5 |
+| 元素の量 | elements | Float64×118×9（置き場所8＋開始時の総量） | kg | 1-8 |
+| 鉱床 | deposits（可変長、保存のキー deposits） | Float64×13×件数 | –, 年, m, kg | 1-8 |
+| 気候の見張り | climateState | Float64×8 | K, m, – | 1-9 |
+| 地質の速さの潜熱の追従値 | geoLatent | Float64×(n+1) | W/m² | 1-10 |
 | 災害の状態 | disasterState | Float64×4（エアロゾルの光学的厚さ、刻みの番号、最後の洪水・干ばつの時刻） | –, 回, 年 | 1-9 |
 | 川の流量・降水の平年 | dischargeMean, precip90 | Float32 | kg/s, kg/m²/s | 1-9 |
 | 災害の表示（診断、保存しない） | disasterField | Float32×4 | m, 0〜1, 倍, 0〜1 | 1-9 |
@@ -94,7 +98,7 @@
 ```jsonc
 {
   "record": {
-    "format": "earth-terrarium/worldline", "formatVersion": 1, "engineVersion": "1.9.0",
+    "format": "earth-terrarium/worldline", "formatVersion": 1, "engineVersion": "1.10.0",
     "worldlineId": "wl-xxxxxxxx-xxxxxxxx", "parentWorldlineId": null, "branchTime": null,
     "seed": "...", "params": { /* PlanetParams */ }, "simTime": 0, "rng": [u32, u32, u32, u32],
     "createdAt": "ISO8601", "savedAt": "ISO8601",
@@ -113,7 +117,7 @@
 
 - スナップショットは「生成時」と「最新の保存時」の2件（差分スナップショットは 1-10）。速さの変更はイベントとして記録。
 - 版 1.1.0・1.2.0 の保存も読める（新しい項目は省略可能。温室効果 τ が無い保存はその場で仮定値を補う。プレートの配列が無い保存は、読み込んだ地殻からプレートを作り直す）。
-- Dropbox の environment 領域の版：1 = 1.2.0 まで、2 = プレート（plates.*）を追加（1.3.0）、3 = 水蒸気・土壌の水・降水の年平均（1.4.0）、4 = 雪・氷河・地下水・湖・海の水の増減（1.5.0）、5 = 塩分・流線関数・海流の状態（1.6.0）、6 = 大気の CO₂（1.7.0。変わった組成と乾燥大気の量は params に保存される）、7 = 堆積物（1.8.0）、8 = 災害の状態（1.9.0）。
+- Dropbox の environment 領域の版：1 = 1.2.0 まで、2 = プレート（plates.*）を追加（1.3.0）、3 = 水蒸気・土壌の水・降水の年平均（1.4.0）、4 = 雪・氷河・地下水・湖・海の水の増減（1.5.0）、5 = 塩分・流線関数・海流の状態（1.6.0）、6 = 大気の CO₂（1.7.0。変わった組成と乾燥大気の量は params に保存される）、7 = 堆積物（1.8.0）、8 = 災害の状態（1.9.0）、9 = 元素・鉱床・気候の見張り（1.10.0）。
 
 ## 7. 環境参照API（sim/api.ts）
 

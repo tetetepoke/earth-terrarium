@@ -5,7 +5,8 @@ import { interiorAt } from './interior';
 import { Atmosphere } from './atmosphere';
 import { Hydrology } from './hydrology';
 import { Ocean } from './ocean';
-import { Chemistry } from './chemistry';
+import { Chemistry, W0 } from './chemistry';
+import { Minerals } from './minerals';
 import { Erosion } from './erosion';
 import { Disasters } from './disasters';
 import { Plates } from './tectonics';
@@ -47,9 +48,9 @@ export class Simulation {
   readonly chemistry: Chemistry;
   readonly erosion: Erosion;
   readonly disasters: Disasters;
+  readonly minerals: Minerals;
   private heat: Float64Array;
   private annual: Float32Array | null = null;
-  private geoLatent: Float64Array | null = null;
   /** 地形が変わったら true（描画の作り直しの合図） */
   terrainChanged = false;
 
@@ -64,6 +65,9 @@ export class Simulation {
     this.chemistry = new Chemistry(world);
     this.erosion = new Erosion(world);
     this.disasters = new Disasters(world, this.plates);
+    this.minerals = new Minerals(world, this.plates);
+    const [exch, atm] = this.co2Pools();
+    if (!this.minerals.initialized) this.minerals.init(exch, atm); else this.minerals.syncCarbon(exch, atm);
     this.updateInteriorHeat();
     this.thermal.setOpticalDepth(this.chemistry.tau);
     this.heat = new Float64Array(world.grid.cellCount);
@@ -89,6 +93,7 @@ export class Simulation {
     this.stepDisasters(dt, false);
     const err = this.thermal.step(dt, this.insolation, 1e-8, this.heat);
     this.ocean.step(dt, this.atmosphere, this.thermal.cap);
+    this.watchClimate(dt, false);
     this.t += dt;
     w.simTime = this.t / YEAR;
     this.celestial = celestialAt(w.params, w.derived, this.t);
@@ -103,9 +108,19 @@ export class Simulation {
     this.thermal.geo = interiorAt(w.params, w.derived, w.simTime).heatFlow / (4 * Math.PI * w.params.planetRadius ** 2);
   }
 
-  /** 大気の CO₂ を進め、温室効果と（変わったら）気圧に依存する量を更新する */
-  private stepChemistry(dt: number) {
+  /** 大気＋海の CO₂ と、そのうち大気の CO₂ [kg] */
+  private co2Pools(): [number, number] {
+    const atm = this.world.carbon[0];
+    return [atm / this.chemistry.atmosphereShare(), atm];
+  }
+
+  /** 大気の CO₂ を進め、温室効果と（変わったら）気圧に依存する量を更新する。元素の数え方にも炭素の出入りを渡す */
+  private stepChemistry(dt: number, geo = false) {
     this.chemistry.step(dt);
+    if (!geo) {
+      const years = dt / YEAR, [exch, atm] = this.co2Pools();
+      this.minerals.carbonOnly(this.chemistry.outgassing * years, this.chemistry.weathering * years, exch, atm);
+    }
     this.thermal.setOpticalDepth(this.chemistry.tau);
     if (this.chemistry.pressureChanged) { this.thermal.setPressure(); this.atmosphere.refreshPressure(); }
   }
@@ -113,12 +128,22 @@ export class Simulation {
   /** 災害を起こし、エアロゾルの冷却を熱に加える。衝突で地形が変わったら流れの向き・熱容量・海を更新する */
   private stepDisasters(dt: number, geo: boolean) {
     const f = this.disasters.step(dt, geo);
-    if (f !== 0) for (let c = 0; c < this.heat.length; c++) this.heat[c] += f;
+    const eh = this.disasters.extraHeat;
+    for (let c = 0; c < this.heat.length; c++) this.heat[c] += f + eh[c];
     if (this.disasters.cratered) {
       this.disasters.cratered = false;
       this.hydrology.rebuild(); this.thermal.refreshCaps(); this.ocean.updateMask(); this.disasters.refresh();
       this.terrainChanged = true;
     }
+  }
+
+  /** 気候の大きな変化（寒冷化・温暖化・氷河期・海面）を見張る */
+  private watchClimate(dt: number, geo: boolean) {
+    const w = this.world;
+    let ice = 0;
+    for (let c = 0; c < w.grid.cellCount; c++) ice += w.glacier[c] * w.area[c];
+    const f = w.carbon[1] > 1 ? 5.35 * Math.log(Math.max(1e-3, w.carbon[0]) / w.carbon[1]) : 0;
+    this.disasters.climate(dt, geo, f, ice, w.waterOffset[0] / 1025 / Math.max(1, w.stats.oceanArea));
   }
 
   /** 潜熱（大気の蒸発・凝結＋雪の凝固・融解）を合わせる。海面が変わったら熱容量を更新する */
@@ -142,20 +167,31 @@ export class Simulation {
   /** 地質の時間刻みで進める：プレート → 内部熱 → 気候（年平均・長期近似） */
   stepGeo(dt: number) {
     const w = this.world;
+    const b = this.plates.budget;
+    const b0 = { created: b.created, subducted: b.subducted, cont: b.subductedContinental, arc: b.arc, hot: b.hotspot };
     this.plates.step(dt / YEAR);
+    const subductedArea = this.plates.last.subductedArea;
     const inner = interiorAt(w.params, w.derived, this.t / YEAR);
     this.thermal.geo = inner.heatFlow / (4 * Math.PI * w.params.planetRadius ** 2);
     this.thermal.refreshCaps();
     // 地質の速さでは年平均の釣り合いに近い状態を追うだけなので反復の許容誤差を緩める（全球のエネルギーは仕上げで厳密に保存）
     this.hydrology.rebuild();
-    this.stepChemistry(dt);
+    this.stepChemistry(dt, true);
     // 地質の速さでは水蒸気を2日ぶん進め（3時間だと雨が一度に降ったり降らなかったりと揺れるため）、降水の平均も刻みをまたいで平滑化する
     this.atmosphere.step(Math.min(dt, GEO_CLIMATE_DT), this.thermal.cap, 0.2, 2 * 86400);
     // 陸の水も1ステップ100年ぶんだけ進める（長期近似）
     this.hydrology.step(Math.min(dt, GEO_CLIMATE_DT), this.atmosphere);
     this.afterWater();
     // 侵食・堆積：地殻の厚さを変えて作り直す（地形が変わるので流れの向き・海のセル・熱容量も更新）
-    if (this.erosion.step(dt, this.hydrology, this.plates) > 0) { this.hydrology.rebuild(); this.thermal.refreshCaps(); }
+    const eroded = this.erosion.step(dt, this.hydrology, this.plates);
+    if (eroded > 0) { this.hydrology.rebuild(); this.thermal.refreshCaps(); }
+    // 元素・鉱物：プレート・侵食・炭素の出入りから元素を移し、鉱床をつくる・動かす
+    const years = dt / YEAR, [exch, atm] = this.co2Pools();
+    this.minerals.step(dt, {
+      created: b.created - b0.created, subducted: b.subducted - b0.subducted, subductedCont: b.subductedContinental - b0.cont, arc: b.arc - b0.arc, hotspot: b.hotspot - b0.hot,
+      eroded, subductedArea, outgassedCO2: this.chemistry.outgassing * years, weatheredCO2: this.chemistry.weathering * years,
+      co2Exchangeable: exch, co2Atmosphere: atm, weatherFactor: this.chemistry.weathering / W0, deposit: this.erosion.lastDeposit
+    });
     // 災害：プレートが動いたので境界の地震モーメント率を作り直し、天体の衝突だけを起こす
     this.disasters.refresh();
     this.stepDisasters(dt, true);
@@ -167,10 +203,11 @@ export class Simulation {
     this.ocean.step(Math.min(dt, GEO_CLIMATE_DT), this.atmosphere, this.thermal.cap, false);
     // 100年の刻みでは温度がほぼ釣り合いまで一度に動くため、蒸発の温度依存が刻みごとに振動しないよう
     // 潜熱の加熱を刻みをまたいでゆっくり追わせる（不足緩和 0.15。熱収支のエネルギーは厳密に保存される）
-    const lat = this.heat;
-    if (!this.geoLatent) this.geoLatent = Float64Array.from(lat);
-    else for (let c = 0; c < lat.length; c++) this.geoLatent[c] += 0.15 * (lat[c] - this.geoLatent[c]);
-    this.thermal.step(Math.min(dt, GEO_CLIMATE_DT), this.annualInsolation(), 1e-5, this.geoLatent);
+    const lat = this.heat, gl = w.geoLatent, n = lat.length;
+    if (gl[n] !== 1) { gl.set(lat); gl[n] = 1; }
+    else for (let c = 0; c < n; c++) gl[c] += 0.15 * (lat[c] - gl[c]);
+    this.thermal.step(Math.min(dt, GEO_CLIMATE_DT), this.annualInsolation(), 1e-5, gl.subarray(0, n));
+    this.watchClimate(dt, true);
     this.t += dt;
     w.simTime = this.t / YEAR;
     this.celestial = celestialAt(w.params, w.derived, this.t);

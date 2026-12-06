@@ -4,6 +4,7 @@ import { interiorAt } from './interior';
 import { MU, RECURRENCE, ROCK, type Plates } from './tectonics';
 import type { HistoryEvent } from './history';
 import type { WorldState } from './world';
+import { L_V, moistCycleActive, saturatedColumn } from './atmosphere';
 
 /**
  * 災害エンジン（Phase 1-9）。地震・津波・火山の噴火・洪水・干ばつ・天体の衝突を、法則と統計から起こす。
@@ -23,13 +24,24 @@ import type { WorldState } from './world';
  * - 天体の衝突：直径 d 以上の天体が落ちる頻度 N(>d) = 10⁻⁶·(d/1 km)⁻² /年（地球の推定の概数）、速さ 20 km/s・45°
  *     クレーターの直径は Collins, Melosh & Marcus (2005) の式。陸では地殻を掘って周りに放出物を積む（体積を保存）
  *     海に落ちると津波（地震のエネルギー効率 10⁻⁴ で同じ規模の地震とみなす）。塵・硫酸のエアロゾル τ_a += 100·(d/10 km)³
- * 地質の速さでは、天体の衝突だけを起こす（地震はプレートのエンジン、噴火・洪水・干ばつは年より短い現象のため）。
+ * - 熱帯低気圧（1年/秒以下）：最大の強さ（ポテンシャル強度）V² = (C_k/C_d)·(T_s − T_o)/T_o·(L_v·q*(T_s)·(1 − RH) + c_p·1 K)
+ *     （Bister & Emanuel 1998 の簡略形。C_k/C_d = 0.9、上空の流出の温度 T_o = 200 K、海と空気の温度差 1 K：仮定）
+ *     発生の起きやすさ GPI = |10⁵ f|^1.5·(RH/0.5)³·(V/70)³·(1 + 0.1·10)⁻²（Emanuel & Nolan 2004。上空の風のずれは計算しないので 10 m/s とした）
+ *     海面水温 26℃ 以上・緯度 5° 以上の海で、1年の発生数 = K_TC·Σ GPI·面積。K_TC は現在の地球の設定で年 約85個になる値（GPI の式そのものが
+ *     観測の発生数に合わせて作られた経験式のため。気温・湿度などの状態は補正しない）。一生で最も強いときの風速は V × (0〜1 の一様乱数)（Emanuel 2000）、17 m/s 未満は数えない
+ *     進路は西へ進んでから極へ向きを変える（約12セル）。上陸した所では、気柱の水蒸気から最大 150 mm を雨として土に降らせ、潜熱を大気に加える
+ * - 暴風雨（温帯低気圧、1年/秒以下）：南北の温度差から発達の速さ（イーディーの成長率）σ = 0.31·g·|∂T/∂y|/(N·T)、N = 0.012 /s
+ *     中緯度（30〜70°）で、1年の数 = K_ET·Σ σ·面積（現在の地球で強いもの 年 約80個になる値：仮定）。上陸した所に最大 60 mm の雨
+ * 地質の速さでは、天体の衝突だけを起こす（地震はプレートのエンジン、噴火・洪水・干ばつ・嵐は年より短い現象のため）。
  */
 export const BETA_GR = 2 / 3;
 export const MW_MIN_EVENT = 6.5;
 export const AOD_DECAY = YEAR;
 export const AOD_FORCING = -25;    // W/m² per τ_a
 export const G0 = 9.81;
+/** 熱帯低気圧の発生数の係数 [1/年 per (GPI·m²)]・温帯の暴風雨の係数 [1/年 per (1/s·m²)]（説明は上） */
+export const K_TC = 5.4e-10;
+export const K_ET = 9.4e-8;
 
 const m0OfMw = (mw: number) => Math.pow(10, 1.5 * mw + 9.1);
 const mwOfM0 = (m0: number) => (2 / 3) * (Math.log10(m0) - 9.1);
@@ -43,6 +55,9 @@ export class Disasters {
   private cumVolc = new Float64Array(0);
   private volcCells: number[] = [];
   events: HistoryEvent[] = [];
+  /** 嵐の雨の潜熱 [W/m²]（セルごと、このステップ） */
+  readonly extraHeat: Float64Array;
+  stormStats = { tc: 0, tcMajor: 0, tcLandfall: 0, maxTC: 0, et: 0, rateTC: 0, rateET: 0, maxPI: 0 };
   /** 直近の統計（表示用） */
   last = { quakes: 0, maxMw: 0, eruptions: 0, maxVEI: 0, forcing: 0, momentRate: 0, rateM65: 0 };
 
@@ -50,6 +65,7 @@ export class Disasters {
     this.n = w.grid.cellCount;
     this.momentRate = new Float64Array(this.n);
     this.subduction = new Uint8Array(this.n);
+    this.extraHeat = new Float64Array(this.n);
     this.refresh();
   }
 
@@ -133,7 +149,9 @@ export class Disasters {
       this.eruptions(rng, years);
       // 洪水・干ばつ：1日より長い刻みでは、川の流量・降水が3時間の様子を引き伸ばしたもので揺れが大きいため判定しない
       if (dt <= 86400) this.floodsDroughts(dt); else { w.disasterField.forEach((_, i) => { if (i % 4 === 1 || i % 4 === 2) w.disasterField[i] = 0; }); }
-    }
+      this.extraHeat.fill(0);
+      if (moistCycleActive(w)) this.storms(rng, dt);
+    } else this.extraHeat.fill(0);
     this.impacts(rng, years, geo);
     // エアロゾル：時定数1年で減る
     st[0] *= Math.exp(-dt / AOD_DECAY);
@@ -255,6 +273,143 @@ export class Disasters {
     }
   }
 
+  /** 熱帯低気圧と温帯の暴風雨 */
+  private storms(rng: Rng, dt: number) {
+    const w = this.w, n = this.n, g = w.grid, years = dt / YEAR;
+    const Om = 2 * Math.PI / Math.max(3600, Math.abs(w.params.rotationPeriod));
+    const gpi = new Float64Array(n), pi = new Float32Array(n), eady = new Float64Array(n);
+    let sumG = 0, sumE = 0, maxPI = 0;
+    const ps = w.derived.surfacePressure, grav = w.derived.gravity, R = w.params.planetRadius;
+    for (let c = 0; c < n; c++) {
+      const y = g.center[c * 3 + 1], lat = Math.asin(y), alat = Math.abs(lat) * 180 / Math.PI;
+      const T = w.surfaceTemperature[c];
+      const f = 2 * Om * y;
+      if (w.waterDepth[c] > 0 && w.seaIce[c] < 0.5 && T >= 299.15 && alat >= 5 && alat <= 40) {
+        const rh = Math.min(1, w.vapor[c] / Math.max(1e-6, saturatedColumn(T)));
+        const es = 611.2 * Math.exp(17.67 * (T - 273.15) / (T - 29.65));
+        const qs = 0.622 * es / ps;
+        const V2 = 0.9 * (T - 200) / 200 * (L_V * qs * (1 - rh) + 1004);
+        const V = Math.sqrt(Math.max(0, V2));
+        pi[c] = V; if (V > maxPI) maxPI = V;
+        const G = Math.pow(Math.abs(1e5 * f), 1.5) * Math.pow(rh / 0.5, 3) * Math.pow(V / 70, 3) / 4;
+        gpi[c] = G * w.area[c]; sumG += gpi[c];
+      }
+      if (alat >= 30 && alat <= 70) {
+        // 南北の温度勾配（北と南の隣の差）
+        let dTdy = 0, best = 0;
+        for (let q = 0; q < 4; q++) {
+          const j = g.neighbors[c * 4 + q], dy = (Math.asin(g.center[j * 3 + 1]) - lat) * R;
+          if (Math.abs(dy) > best) { best = Math.abs(dy); dTdy = (w.surfaceTemperature[j] - T) / dy; }
+        }
+        const sigma = 0.31 * grav * Math.abs(dTdy) / (0.012 * T);
+        eady[c] = sigma * w.area[c]; sumE += eady[c];
+      }
+    }
+    this.stormStats.maxPI = maxPI;
+    const rateTC = K_TC * sumG, rateET = K_ET * sumE;
+    this.stormStats.rateTC = rateTC; this.stormStats.rateET = rateET;
+    const cumG = new Float64Array(n), cumE = new Float64Array(n);
+    let a = 0, b = 0; for (let c = 0; c < n; c++) { a += gpi[c]; cumG[c] = a; b += eady[c]; cumE[c] = b; }
+    const nTC = Math.min(40, this.poisson(rng, rateTC * years));
+    for (let i = 0; i < nTC && sumG > 0; i++) {
+      const c = this.pick(cumG, rng.next());
+      const V = pi[c] * rng.next();
+      if (V < 17) continue;
+      this.stormStats.tc++;
+      const cat = V >= 70 ? 5 : V >= 58 ? 4 : V >= 50 ? 3 : V >= 43 ? 2 : V >= 33 ? 1 : 0;
+      if (cat >= 3) this.stormStats.tcMajor++;
+      this.stormStats.maxTC = Math.max(this.stormStats.maxTC, V);
+      const land = this.track(c, 12, true, 150 * Math.min(1, V / 50), dt);
+      if (land >= 0) {
+        this.stormStats.tcLandfall++;
+        if (cat >= 3) this.events.push({ time: w.simTime, kind: 'cyclone', cause: '暖かい海の水蒸気が渦を発達させた', location: this.loc(land), magnitude: cat, detail: { wind: Math.round(V), potential: Math.round(pi[c]), sst: Math.round((w.surfaceTemperature[c] - 273.15) * 10) / 10, origin: this.loc(c) } });
+        w.disasterField[land * 4 + 3] = Math.max(w.disasterField[land * 4 + 3], 0.6);
+      }
+    }
+    const nET = Math.min(60, this.poisson(rng, rateET * years));
+    for (let i = 0; i < nET && sumE > 0; i++) {
+      const c = this.pick(cumE, rng.next());
+      this.stormStats.et++;
+      const land = this.track(c, 10, false, 60, dt);
+      const sigmaDay = eady[c] / w.area[c] * 86400;
+      if (land >= 0 && sigmaDay > 1.2) {
+        this.events.push({ time: w.simTime, kind: 'storm', cause: '南北の大きな温度差で低気圧が急に発達した', location: this.loc(land), magnitude: Math.round(sigmaDay * 10) / 10, detail: { growthPerDay: Math.round(sigmaDay * 100) / 100 } });
+        w.disasterField[land * 4 + 3] = Math.max(w.disasterField[land * 4 + 3], 0.4);
+      }
+    }
+  }
+
+  /**
+   * 嵐の進路をたどり、上陸した陸のセルに雨を降らせる（気柱の水蒸気 → 土。潜熱は大気へ）。
+   * 熱帯低気圧は西へ6セル進んでから極と東へ、温帯低気圧は東へ進む。最初に上陸したセルを返す（なければ −1）
+   */
+  private track(c0: number, steps: number, tropical: boolean, rainMax: number, dt: number) {
+    const w = this.w, g = w.grid;
+    let c = c0, landfall = -1;
+    for (let s = 0; s < steps; s++) {
+      const x = g.center[c * 3], y = g.center[c * 3 + 1], z = g.center[c * 3 + 2];
+      // 東 = (z, 0, −x)/r、北 = (−x·y, 1 − y², −z·y)/r
+      const r = Math.max(1e-6, Math.hypot(x, z));
+      const east = [z / r, 0, -x / r], north = [-x * y / r, r, -z * y / r];
+      const pole = y >= 0 ? 1 : -1;
+      const wE = tropical ? (s < steps / 2 ? -1 : 0.6) : 1, wN = tropical ? (s < steps / 2 ? 0.25 : 1) * pole : 0.2 * pole;
+      let best = c, bestDot = -Infinity;
+      for (let q = 0; q < 4; q++) {
+        const j = g.neighbors[c * 4 + q];
+        const dx = g.center[j * 3] - x, dy = g.center[j * 3 + 1] - y, dz = g.center[j * 3 + 2] - z;
+        const dot = (dx * east[0] + dz * east[2]) * wE + (dx * north[0] + dy * north[1] + dz * north[2]) * wN;
+        if (dot > bestDot) { bestDot = dot; best = j; }
+      }
+      c = best;
+      if (w.waterDepth[c] <= 0 && w.surfaceState[c] !== 1) {
+        if (landfall < 0) landfall = c;
+        const rain = Math.min(rainMax, w.vapor[c] * 0.8);
+        if (rain > 0) {
+          w.vapor[c] -= rain; w.soilWater[c] += rain;
+          this.extraHeat[c] += L_V * rain / dt;
+        }
+        if (tropical && s > 0 && landfall >= 0 && rainMax > 0) rainMax *= 0.6; // 上陸すると弱まる
+      }
+    }
+    return landfall;
+  }
+
+  /**
+   * 気候の大きな変化を見張る（どの速さでも）：全球平均気温・陸の氷・海面を、ゆっくり動く基準と比べる。
+   * 基準の時定数：地質の速さ 200万年、それ以外 30年（気温は1年の移動平均で比べる）。
+   * - 大規模な寒冷化・温暖化：基準より 2 K 以上の変化（記録したら基準を今の値にする）
+   * - 氷河期：陸の氷が 5×10¹⁸ kg（グリーンランドの約2倍）を超えたら始まり、2×10¹⁸ kg を下回ったら終わり（地質学では大陸の氷床がある時代を氷河時代と呼ぶ）
+   * - 海面の上昇・低下：基準から 10 m 以上
+   * 原因は、同じ時間の CO₂ の放射強制力の変化・エアロゾル・陸の氷のうち大きいもので書く
+   */
+  climate(dt: number, geo: boolean, co2Forcing: number, landIce: number, seaLevel: number) {
+    const w = this.w, st = w.climateState, n = this.n;
+    let s = 0, a = 0;
+    for (let c = 0; c < n; c++) { s += w.surfaceTemperature[c] * w.area[c]; a += w.area[c]; }
+    const T = s / a;
+    if (st[7] !== 1) { st[0] = T; st[1] = T; st[2] = seaLevel; st[3] = landIce > 5e18 ? 1 : 0; st[4] = co2Forcing; st[7] = 1; return; }
+    const kT = geo ? 1 : 1 - Math.exp(-dt / YEAR);
+    st[0] += (T - st[0]) * kT;
+    const tauRef = geo ? 2e6 * YEAR : 30 * YEAR;
+    const kR = 1 - Math.exp(-dt / tauRef);
+    const dT = st[0] - st[1];
+    const cause = (warm: boolean) => {
+      const dF = co2Forcing - st[4], aer = this.last.forcing;
+      const parts: [number, string][] = [[warm ? dF : -dF, '二酸化炭素の増減（温室効果）'], [warm ? 0 : -aer, '火山の灰・天体の衝突のちり'], [warm ? (st[3] === 1 && landIce < 5e18 ? 1 : 0) : (landIce > 5e18 ? 1 : 0), '氷と雪が日ざしをはね返す変化']];
+      parts.sort((x, y) => y[0] - x[0]);
+      return parts[0][0] > 0 ? parts[0][1] : '大陸の移動・海と大気の流れの変化';
+    };
+    if (dT <= -2) { this.events.push({ time: w.simTime, kind: 'cooling', cause: cause(false), magnitude: Math.round(dT * 10) / 10, detail: { meanC: Math.round((st[0] - 273.15) * 10) / 10 } }); st[1] = st[0]; st[4] = co2Forcing; }
+    else if (dT >= 2) { this.events.push({ time: w.simTime, kind: 'warming', cause: cause(true), magnitude: Math.round(dT * 10) / 10, detail: { meanC: Math.round((st[0] - 273.15) * 10) / 10 } }); st[1] = st[0]; st[4] = co2Forcing; }
+    else { st[1] += (st[0] - st[1]) * kR; st[4] += (co2Forcing - st[4]) * kR; }
+    if (st[3] === 0 && landIce > 5e18) { st[3] = 1; this.events.push({ time: w.simTime, kind: 'iceAgeStart', cause: cause(false), magnitude: Math.round(landIce / 1e18 * 10) / 10, detail: { iceTt: Math.round(landIce / 1e15) } }); }
+    else if (st[3] === 1 && landIce < 2e18) { st[3] = 0; this.events.push({ time: w.simTime, kind: 'iceAgeEnd', cause: cause(true), magnitude: Math.round(landIce / 1e18 * 10) / 10, detail: { iceTt: Math.round(landIce / 1e15) } }); }
+    const dS = seaLevel - st[2];
+    if (Math.abs(dS) >= 10) { this.events.push({ time: w.simTime, kind: dS > 0 ? 'seaRise' : 'seaFall', cause: dS > 0 ? '陸の氷がとけた・海の水が増えた' : '陸に氷がたまった', magnitude: Math.round(dS * 10) / 10 }); st[2] = seaLevel; }
+    else st[2] += (seaLevel - st[2]) * kR * 0; // 海面の基準は記録したときだけ動かす
+    return T;
+  }
+
   private impacts(rng: Rng, years: number, geo: boolean) {
     const dmin = geo ? 1 : 0.1; // km
     const lambda = 1e-6 * Math.pow(dmin, -2) * years;
@@ -327,7 +482,7 @@ export class Disasters {
     const w = this.w;
     let drought = 0;
     for (let c = 0; c < this.n; c++) if (w.disasterField[c * 4 + 1] > 0) drought += w.area[c];
-    return { ...this.last, aerosol: w.disasterState[0], droughtArea: drought };
+    return { ...this.last, aerosol: w.disasterState[0], droughtArea: drought, storms: this.stormStats, glacial: w.climateState[3] === 1 };
   }
 }
 

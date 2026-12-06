@@ -40,11 +40,11 @@ export interface WorldlineRecord {
 }
 
 /** スナップショットに含める物理量（すべて TypedArray） */
-export const SNAPSHOT_FIELDS = ['surfaceHeight', 'crustThickness', 'crustDensity', 'continentality', 'rockOxides', 'surfaceState', 'waterDepth', 'lastUpdate', 'surfaceTemperature', 'seaIce', 'magmaLatent', 'plateId', 'crustAge', 'rockType', 'volcanism', 'seismicity', 'vapor', 'soilWater', 'precipMean', 'snow', 'glacier', 'groundwater', 'lake', 'waterOffset', 'salinity', 'streamfunction', 'oceanState', 'curlSum', 'carbon', 'sediment', 'disasterState', 'dischargeMean', 'precip90'] as const;
+export const SNAPSHOT_FIELDS = ['surfaceHeight', 'crustThickness', 'crustDensity', 'continentality', 'rockOxides', 'surfaceState', 'waterDepth', 'lastUpdate', 'surfaceTemperature', 'seaIce', 'magmaLatent', 'plateId', 'crustAge', 'rockType', 'volcanism', 'seismicity', 'vapor', 'soilWater', 'precipMean', 'snow', 'glacier', 'groundwater', 'lake', 'waterOffset', 'salinity', 'streamfunction', 'oceanState', 'curlSum', 'carbon', 'sediment', 'disasterState', 'dischargeMean', 'precip90', 'elements', 'geoLatent', 'climateState'] as const;
 export type SnapshotField = typeof SNAPSHOT_FIELDS[number];
 
 export function physicsHash(w: WorldState) {
-  return fnv1a(SNAPSHOT_FIELDS.map(f => w[f]));
+  return fnv1a([...SNAPSHOT_FIELDS.map(f => w[f]), w.deposits]);
 }
 
 export function newWorldlineId(seed: string) {
@@ -83,6 +83,7 @@ export function encodeFields(w: WorldState): Record<string, { type: string; data
     out[f] = { type: a.constructor.name, data: new Uint8Array(a.buffer.slice(a.byteOffset, a.byteOffset + a.byteLength)) };
   }
   // プレートの状態（プレート座標系の地殻と回転）。物理状態のハッシュには含めない（地表の量から決まるため）
+  out['deposits'] = { type: 'Float64Array', data: new Uint8Array(w.deposits.buffer.slice(w.deposits.byteOffset, w.deposits.byteOffset + w.deposits.byteLength)) };
   const pl = w.plates;
   if (pl) {
     for (const [k, a] of [['plates.owned', pl.owned], ['plates.thick', pl.thick], ['plates.cont', pl.cont], ['plates.age', pl.age], ['plates.rock', pl.rock], ['plates.claimP', pl.claimP], ['plates.claimL', pl.claimL]] as const) {
@@ -128,6 +129,8 @@ export function restore(record: WorldlineRecord, fields?: Record<string, { type:
       const claim = (k: string) => { const f = fields[k]; return f && f.data.byteLength === n * 4 ? new Int32Array(f.data.buffer.slice(f.data.byteOffset, f.data.byteOffset + f.data.byteLength)) : undefined; };
       world.plates = new Plates(world, m, { owned: arr('plates.owned', Uint8Array, 1), thick: arr('plates.thick', Float32Array, 4), cont: arr('plates.cont', Float32Array, 4), age: arr('plates.age', Float32Array, 4), rock: arr('plates.rock', Uint8Array, 1), claimP: claim('plates.claimP'), claimL: claim('plates.claimL') });
     }
+    const dep = fields['deposits'];
+    if (dep && dep.data.byteLength % 8 === 0) world.deposits = new Float64Array(dep.data.buffer.slice(dep.data.byteOffset, dep.data.byteOffset + dep.data.byteLength));
     world.simTime = record.simTime;
     world.rng = record.rng;
     computeSlope(world);

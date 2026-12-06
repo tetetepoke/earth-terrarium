@@ -42,6 +42,7 @@ export class PlanetView {
   private moonMesh: THREE.Mesh;
   private sky: SkyState | null = null;
   private volcanoes: THREE.InstancedMesh;
+  private gems: THREE.InstancedMesh;
   private arrows: THREE.InstancedMesh;
   private arrowCells: number[] = [];
   private mode: MapMode = 'normal';
@@ -83,6 +84,10 @@ export class PlanetView {
     this.volcanoes.count = 0;
     this.volcanoes.frustumCulled = false;
     this.scene.add(this.volcanoes);
+    // 鉱床の印（ローポリの宝石。資源の地図のときだけ表示）
+    this.gems = new THREE.InstancedMesh(new THREE.OctahedronGeometry(0.5, 0), new THREE.MeshLambertMaterial({ flatShading: true }), 600);
+    this.gems.count = 0; this.gems.frustumCulled = false; this.gems.visible = false;
+    this.scene.add(this.gems);
     // 風の矢印（平たいローポリの矢印。風モードのときだけ表示）
     this.arrows = new THREE.InstancedMesh(makeArrow(), new THREE.MeshBasicMaterial({ color: 0x1d2a55, side: THREE.DoubleSide }), 1600);
     this.arrows.count = 0; this.arrows.frustumCulled = false; this.arrows.visible = false;
@@ -149,6 +154,7 @@ export class PlanetView {
     this.lod.setMode(fm ? 'normal' : mode);
     this.mode = mode;
     this.arrows.visible = mode === 'wind' || mode === 'current';
+    this.gems.visible = mode === 'resources';
     (this.arrows.material as THREE.MeshBasicMaterial).color.set(mode === 'current' ? 0xf4f8ff : 0x1d2a55);
     this.arrows.count = 0;
     this.dirty = true;
@@ -243,6 +249,40 @@ export class PlanetView {
     }
     m.instanceMatrix.needsUpdate = true;
     this.cam.changed = true;
+    this.dirty = true;
+  }
+
+  /**
+   * 鉱床の印：list は [セル, 種類, できた時刻, 最後, 深さ, 厚さ, 金属×6] × 件数。
+   * 地表から 1 km 以内の鉱床で、金属の量が多いものから最大600個。色は種類（銅＝オレンジ、熱水＝青緑、砂金＝黄、塩＝白、アルミ＝赤茶）
+   */
+  updateDeposits(list: Float32Array, centers: Float64Array) {
+    if (!this.sampler) return;
+    const COLORS = [0xff8a3d, 0x2fc6b3, 0xffd400, 0xf4f4f4, 0xb5523b];
+    const items: [number, number, number][] = [];
+    for (let j = 0; j < list.length; j += 12) {
+      if (list[j + 4] > 1000) continue;
+      let m = 0; for (let k = 0; k < 6; k++) m += list[j + 6 + k];
+      const t = list[j + 1];
+      // 種類ごとに量の桁が違うので、種類の代表の量で割って比べる
+      const scale = [1e9, 1e8, 1e7, 1e15, 1e12][t] ?? 1e9;
+      items.push([list[j], t, m / scale]);
+    }
+    items.sort((a, b) => b[2] - a[2]);
+    const g = this.gems, tmp = new THREE.Object3D(), col = new THREE.Color();
+    g.count = Math.min(600, items.length);
+    for (let k = 0; k < g.count; k++) {
+      const [c, t, v] = items[k];
+      const d = new THREE.Vector3(centers[c * 3], centers[c * 3 + 1], centers[c * 3 + 2]);
+      tmp.position.copy(d).multiplyScalar(this.sampler.surfaceRadiusAt([d.x, d.y, d.z]) + 2);
+      tmp.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d);
+      tmp.scale.setScalar(3 + Math.min(5, Math.log10(1 + v) * 2));
+      tmp.updateMatrix();
+      g.setMatrixAt(k, tmp.matrix);
+      g.setColorAt(k, col.setHex(COLORS[t] ?? 0xffffff));
+    }
+    g.instanceMatrix.needsUpdate = true;
+    if (g.instanceColor) g.instanceColor.needsUpdate = true;
     this.dirty = true;
   }
 

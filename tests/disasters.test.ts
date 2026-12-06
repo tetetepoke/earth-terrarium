@@ -7,6 +7,7 @@ import { resourceIndex, resourceField, RESOURCE_KEYS } from '../src/sim/resource
 import { createEnvironmentAPI } from '../src/sim/api';
 import { ROCK } from '../src/sim/tectonics';
 import { DAY, YEAR } from '../src/sim/constants';
+import { Rng } from '../src/sim/rng';
 
 const modern = { ...presetById('modern')!.params, gridResolution: 32 };
 const meanT = (w: ReturnType<typeof generateWorld>) => { let s = 0, a = 0; for (let c = 0; c < w.grid.cellCount; c++) { s += w.surfaceTemperature[c] * w.area[c]; a += w.area[c]; } return s / a; };
@@ -96,5 +97,45 @@ describe('災害', () => {
     expect(physicsHash(b)).toBe(physicsHash(a));
     const ea = sa.disasters.drainEvents().map(e => `${e.kind}${e.magnitude}`), eb = sb.disasters.drainEvents().map(e => `${e.kind}${e.magnitude}`);
     expect(eb).toEqual(ea);
+  });
+  it('熱帯低気圧：暖かい海で発生し、上陸すると水蒸気が雨になって土にたまる（水の総量は変わらない）', () => {
+    const w = generateWorld('tc', { ...modern, gridResolution: 32 });
+    const sim = new Simulation(w);
+    while (w.simTime < 2) sim.step(10 * DAY);
+    const water = () => { let s = 0; for (let c = 0; c < w.grid.cellCount; c++) s += (w.vapor[c] + w.soilWater[c]) * w.area[c]; return s; };
+    const before = water();
+    const d = sim.disasters as unknown as { storms: (r: unknown, dt: number) => void; track: (c: number, s: number, t: boolean, r: number, dt: number) => number };
+    // 暖かい海のセルから進路をたどる（雨を降らせても気柱＋土の水は保存）
+    let c0 = -1;
+    for (let c = 0; c < w.grid.cellCount; c++) if (w.waterDepth[c] > 0 && Math.abs(w.grid.center[c * 3 + 1]) < 0.4 && Math.abs(w.grid.center[c * 3 + 1]) > 0.1) { c0 = c; break; }
+    d.track(c0, 12, true, 150, 10 * DAY);
+    expect(Math.abs(water() - before) / before).toBeLessThan(1e-9);
+    // 熱帯の海を夏の暖かさ（28℃前後）にして1年ぶん発生させる（N=32 の現在の地球は数年かけて暖まるため）
+    for (let c = 0; c < w.grid.cellCount; c++) if (w.waterDepth[c] > 0 && Math.abs(w.grid.center[c * 3 + 1]) < 0.5) w.surfaceTemperature[c] = Math.max(w.surfaceTemperature[c], 301);
+    const s0 = sim.disasters.stormStats.tc;
+    for (let i = 0; i < 36; i++) d.storms(Rng.fromSeed('tc', `${i}`), 10 * DAY);
+    const s = sim.disasters.stormStats;
+    expect(s.tc - s0).toBeGreaterThan(10);   // 1年で十数個以上
+    expect(s.maxPI).toBeGreaterThan(40); expect(s.maxPI).toBeLessThan(170); // ポテンシャル強度（観測 約60〜85 m/s。ここでは空気を暖めずに海だけ暖めたので大きめ）
+    // 海が冷たい惑星では発生しない
+    for (let c = 0; c < w.grid.cellCount; c++) w.surfaceTemperature[c] = Math.min(w.surfaceTemperature[c], 290);
+    const before2 = sim.disasters.stormStats.tc;
+    d.storms(Rng.fromSeed('x', 'y'), 10 * DAY);
+    expect(sim.disasters.stormStats.tc).toBe(before2);
+    expect(sim.disasters.stormStats.rateTC).toBe(0);
+  });
+  it('気候の大きな変化を記録する：寒冷化・温暖化・氷河期のはじまりとおわり・海面の変化', () => {
+    const w = generateWorld('cl', { ...modern, gridResolution: 16 });
+    const sim = new Simulation(w);
+    const dis = sim.disasters;
+    dis.climate(1e6 * YEAR, true, 0, 0, 0);
+    for (let c = 0; c < w.grid.cellCount; c++) w.surfaceTemperature[c] -= 3;
+    dis.climate(1e5 * YEAR, true, -4, 6e18, -15);
+    const kinds = dis.drainEvents().map(e => e.kind);
+    expect(kinds).toContain('cooling'); expect(kinds).toContain('iceAgeStart'); expect(kinds).toContain('seaFall');
+    for (let c = 0; c < w.grid.cellCount; c++) w.surfaceTemperature[c] += 3;
+    dis.climate(1e5 * YEAR, true, 0, 1e18, 0);
+    const k2 = dis.drainEvents().map(e => e.kind);
+    expect(k2).toContain('warming'); expect(k2).toContain('iceAgeEnd'); expect(k2).toContain('seaRise');
   });
 });

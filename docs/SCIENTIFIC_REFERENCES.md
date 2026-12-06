@@ -160,7 +160,24 @@
 | 衝突クレーターの大きさ・エネルギー | Collins, Melosh & Marcus (2005) Meteorit. Planet. Sci. 40 |
 | 小天体の衝突頻度 | Brown et al. (2002) Nature 420 |
 
-## 14. 今後参照する予定
+## 14. 元素・鉱物と嵐（エンジン 1.10.0）で使用
+
+| 内容 | 出典 |
+|---|---|
+| マントル＋地殻（BSE）の組成 | McDonough & Sun (1995) Chem. Geol. 120 |
+| 大陸地殻の組成 | Rudnick & Gao (2003) Treatise on Geochemistry 3 |
+| 中央海嶺玄武岩の組成 | Gale et al. (2013) G³ 14 |
+| 海水の組成 | Li (2000) A Compendium of Geochemistry；Pilson (2013) |
+| 川の溶存/懸濁の比 | Gaillardet, Dupré, Louvat & Allègre (1999) Chem. Geol. 159 |
+| 海の滞留時間 | Broecker & Peng (1982) Tracers in the Sea |
+| 熱水の金属の流量 | Elderfield & Schultz (1996) Annu. Rev. Earth Planet. Sci. 24 |
+| 海底熱水鉱床の総量 | Hannington et al. (2011) Geology 39 |
+| 火山のガス（N・S・Cl） | Fischer (2008) Geochem. J. 42；Halmer et al. (2002) |
+| 熱帯低気圧のポテンシャル強度 | Bister & Emanuel (1998) Meteorol. Atmos. Phys. 65；Emanuel (2000) MWR 128 |
+| 熱帯低気圧の発生指数 | Emanuel & Nolan (2004) |
+| 温帯低気圧の成長率 | Eady (1949) Tellus 1；Lindzen & Farrell (1980) |
+
+## 15. 今後参照する予定
 
 - エネルギー収支の観測：Trenberth, Fasullo & Kiehl (2009) BAMS 90；CERES EBAF（NASA）。
 - 気候の比較：NOAA の全球気温、ERA5（ECMWF）。

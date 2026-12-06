@@ -68,6 +68,11 @@ export class Plates {
   budget: TectonicBudget;
   /** 直近ステップの統計 */
   last = { ridgeArea: 0, subductedArea: 0, collisions: 0, quakes: 0, maxMw: 0, magma: 0 };
+  /** このステップで大陸衝突により上のプレートへ移った格子の組 [i, ti, …]（鉱床を一緒に動かすため） */
+  merges: number[] = [];
+  /** このステップで新しい海洋地殻ができたセル・火山弧の地殻が加わったセル */
+  ridgeCells: number[] = [];
+  arcCells: number[] = [];
   events: HistoryEvent[] = [];
   /** 各セルの持ち主（プレートと、そのプレート座標系のセル）。ちらつき防止に使うので保存する */
   claimP: Int32Array; claimL: Int32Array;
@@ -122,6 +127,7 @@ export class Plates {
     const factor = interior.tectonicSpeed;
     const molten = w.surfaceState.reduce((s, v) => s + v, 0) > n / 2;
     this.last = { ridgeArea: 0, subductedArea: 0, collisions: 0, quakes: 0, maxMw: 0, magma: 0 };
+    this.merges.length = 0; this.ridgeCells.length = 0; this.arcCells.length = 0;
     this.events = [];
     const solidify = this.solidify();
     if (molten) { this.budget.time += dt; if (solidify) this.rebuild(); return; }
@@ -175,6 +181,7 @@ export class Plates {
         created += w.params.oceanicCrustThickness * area[L];
         this.last.ridgeArea += area[c];
         w.volcanism[c] = Math.max(w.volcanism[c], 0.4);
+        this.ridgeCells.push(c);
         top = p; topL = L;
       } else if (claims.length > 1) {
         const ti = top * n + topL;
@@ -196,6 +203,7 @@ export class Plates {
             if (this.rock[ti] === ROCK.BASALT) this.rock[ti] = ROCK.ARC;
             arc += dh * area[topL];
             w.volcanism[c] = 1;
+            this.arcCells.push(c);
           } else {
             // 大陸衝突：厚さを上へ移す
             const vol = this.thick[i] * area[L];
@@ -205,6 +213,7 @@ export class Plates {
             this.thick[ti] = hTop + addH;
             this.rock[ti] = ROCK.METAMORPHIC;
             this.owned[i] = 0;
+            this.merges.push(i, ti);
             this.last.collisions++;
           }
         }
@@ -241,6 +250,13 @@ export class Plates {
     const q = this.quat, o = p * 4;
     // 逆回転（共役）で地表の点をプレート座標系へ
     const v = qrot(q[o], -q[o + 1], -q[o + 2], -q[o + 3], centers[c * 3], centers[c * 3 + 1], centers[c * 3 + 2]);
+    return this.w.grid.cellAt(v[0], v[1], v[2]);
+  }
+
+  /** プレート p の座標系のセル L が、今ある地表のセル */
+  cellOf(p: number, L: number) {
+    const q = this.quat, o = p * 4, g = this.w.grid.center;
+    const v = qrot(q[o], q[o + 1], q[o + 2], q[o + 3], g[L * 3], g[L * 3 + 1], g[L * 3 + 2]);
     return this.w.grid.cellAt(v[0], v[1], v[2]);
   }
 

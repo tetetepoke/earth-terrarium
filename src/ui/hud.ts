@@ -12,7 +12,8 @@ import type { SimState } from '../sim-client';
 import { SPEEDS } from '../sim/simulation';
 import { seasonOf } from '../sim/celestial';
 
-export interface PointExtra { insolation: number; tide: number; velocity: { east: number; north: number } | null }
+export interface DepositAtPoint { name: string; key: string; masses: Record<string, number>; formed: number; last: number; depth: number }
+export interface PointExtra { insolation: number; tide: number; velocity: { east: number; north: number } | null; deposits?: DepositAtPoint[] }
 
 export interface HudHandlers {
   mode(m: MapMode): void;
@@ -44,7 +45,7 @@ const MODES: { id: MapMode; label: string; help: string; expertOnly?: boolean; l
   { id: 'current', label: '🌊 海流', help: 'modeCurrent', legend: '矢印が海の水の流れる向き。明るい色ほど速い流れ', expertLegend: '風成循環の表層流（Stommel の式、輸送 ÷ 500 m）0 → 0.08 m/s' },
   { id: 'salinity', label: '🧂 塩分', help: 'modeSalinity', expertOnly: true, legend: '', expertLegend: '海面の塩分 32（水色）→ 38 psu（赤）' },
   { id: 'erosion', label: '🏜️ 削れる・たまる', help: 'erosion', legend: '赤＝川や斜面で大地が削られている所　黄＝岩くずがたまった所（三角州・大陸棚・湖の底）', expertLegend: '侵食の速さ 0.005 → 0.5 mm/年（赤）、堆積物の厚さ 10 → 2000 m（黄）。地質の速さでだけ計算' },
-  { id: 'resources', label: '⛏️ 資源', help: 'resources', legend: 'オレンジ＝銅　黄＝金・すず　白＝塩　赤茶＝アルミ（鉱床ができやすい場所）', expertLegend: '有望度 0.25 → 0.7 で色が濃くなる（最も高い種類の色）。量は計算しない' },
+  { id: 'resources', label: '⛏️ 資源', help: 'resources', legend: '色＝鉱床ができやすい場所（オレンジ＝銅　黄＝金・すず　白＝塩　赤茶＝アルミ）　宝石＝できた鉱床（青緑＝海底の熱水）', expertLegend: '有望度 0.25 → 0.7 で色が濃くなる（最も高い種類の色）。量は計算しない' },
   { id: 'disasters', label: '🚨 災害', help: 'disasters', legend: '赤＝津波が来た海岸　オレンジ＝噴火・衝突　茶＝干ばつ　青＝洪水', expertLegend: '直近の津波の高さ 0.3 → 5 m、干ばつの強さ、洪水（流量 ÷ 平年 2 → 6）、噴火・衝突の印（30日で薄れる）' },
   { id: 'pressure', label: '🌀 気圧', help: 'modePressure', expertOnly: true, legend: '', expertLegend: '海面更正気圧の偏差 −12（青・低気圧）→ +12 hPa（赤・高気圧）' },
   { id: 'plates', label: '🧩 プレート', help: 'modePlates', legend: '色ごとに別のプレート（大地のかたまり）。境目で山や火山ができます', expertLegend: 'プレート番号ごとの色（境界：海嶺・沈み込み帯・トランスフォーム断層）' },
@@ -92,7 +93,7 @@ export class Hud {
       </div>
       <div class="clock" id="clock"></div>
       <div class="topbar">
-        <div class="logo"><span class="logo-earth">EARTH</span><span class="logo-terr">TERRARIUM</span><small class="expert-only">Phase 1-9 · 地球環境エンジン <i id="build"></i></small></div>
+        <div class="logo"><span class="logo-earth">EARTH</span><span class="logo-terr">TERRARIUM</span><small class="expert-only">Phase 1-10 · 地球環境エンジン <i id="build"></i></small></div>
       </div>
       <button class="save-chip muted" id="saveChip">☁️ 確認中…</button>
       <div class="pause-banner hidden" id="pauseBanner"></div>
@@ -262,6 +263,7 @@ export class Hud {
       ${this.lastState?.hydroStats && this.lastState.atmStats?.moistActive ? `${row('🏞️', 'いちばん大きな川', `1秒に ${Math.round(this.lastState.hydroStats.maxDischarge).toLocaleString()} トンの水`, 'modeWater')}${row('🏔️', '雪や氷でおおわれた陸', `陸の ${Math.round(this.lastState.hydroStats.snowArea / Math.max(1, w.stats.landArea) * 100)}%`, 'snow')}${row('🌊', '海面の高さの変化', `${this.lastState.hydroStats.seaLevelChange >= 0 ? '+' : ''}${fixed(this.lastState.hydroStats.seaLevelChange, 2)} m`, 'seaLevel')}` : ''}
       ${this.disasterLog.length ? row('🚨', '最近の災害', disasterWords(this.disasterLog[0]), 'disasters') : ''}
       ${(this.lastState?.disasterStats?.aerosol ?? 0) > 0.01 ? row('🌋', '火山の灰・ちり', `空がかすんで少し寒くなっています（日ざしが ${Math.round(-this.lastState!.disasterStats.forcing)} W/m² 弱い）`, 'disasters') : ''}
+      ${(this.lastState?.mineralStats?.deposits ?? 0) > 0 ? row('⛏️', 'できた鉱床', `${this.lastState!.mineralStats.deposits.toLocaleString()} か所（銅 ${tonWords(this.lastState!.mineralStats.oreTotals.Cu ?? 0)}・金 ${tonWords(this.lastState!.mineralStats.oreTotals.Au ?? 0)}）`, 'minerals') : ''}
       ${this.lastState?.chemStats ? row('🫧', '空気の二酸化炭素', co2Words(this.lastState.chemStats), 'co2') : ''}
       ${this.lastState?.oceanStats?.active ? row('🌊', '大きな海流のうず', `いちばん強いうずで 1秒に約${Math.round(Math.max(this.lastState.oceanStats.gyreMax, -this.lastState.oceanStats.gyreMin) * 100).toLocaleString()}万トンの水`, 'modeCurrent') : ''}
       ${this.lastState?.geo ? `${row('🧩', '大地のかたまり（プレート）', `${this.lastState.geo.plates} 枚`, 'modePlates')}${row('🌋', '活発な火山', `${countAbove(w.volcanism, 0.6)} か所`, 'modeGeology')}${row('⛰️', 'いちばん高い山', `${Math.round(s.maxElevation).toLocaleString()} m`, 'modeElevation')}${this.recent[0] ? row('📳', '最近の大きな地震', `M${fixed(this.recent[0].magnitude ?? 0, 1)}`, 'quake') : ''}` : ''}
@@ -337,6 +339,14 @@ export class Hud {
       ${row('噴火（VEI 3 以上）/ 最大', `${d.eruptions} 回 / VEI ${d.maxVEI}`, 'disasters')}
       ${row('成層圏のエアロゾル τ / 放射強制力', `${fixed(d.aerosol, 4)} / ${fixed(d.forcing, 2)} W/m²`, 'disasters')}
       ${this.disasterLog.map(e => row(`${disasterIcon(e.kind)} ${num(e.time, 6)} 年`, `${disasterWords(e)}　${e.location ? latlon(e.location.lat, e.location.lon) : ''}`, 'disasters')).join('')}`; })() : ''}
+      ${this.lastState?.mineralStats?.initialized ? (() => { const m = this.lastState!.mineralStats;
+        const RES = ['マントル', '海洋地殻', '大陸地殻', '堆積物', '海水', '大気', '鉱床'];
+        const where = (sym: string) => { const v = m.reservoirs[sym]; if (!v) return '—'; const tot = v.slice(1, 7).reduce((a, b) => a + b, 0); if (tot <= 0) return '—';
+          return v.slice(1, 7).map((x, i) => [x / tot, RES[i + 1]] as [number, string]).filter(([f]) => f >= 0.005).sort((a, b) => b[0] - a[0]).slice(0, 3).map(([f, r]) => `${r} ${pct(f)}`).join('・'); };
+        const JA: Record<string, string> = { Na: 'ナトリウム', Cl: '塩素', Ca: 'カルシウム', C: '炭素', N: '窒素', S: '硫黄', Cu: '銅', Au: '金' };
+        return `${row('元素の総量の誤差（118元素の最大）', `${num(m.error, 2)}`, 'minerals')}
+      ${row('鉱床の数（斑岩銅 / 熱水 / 漂砂 / 蒸発岩 / ボーキサイト）', m.counts.join(' / '), 'minerals')}
+      ${Object.keys(JA).map(k => row(`${JA[k]}のある場所（マントル以外）`, where(k), 'minerals')).join('')}`; })() : ''}
       ${this.lastState?.erosionStats ? (() => { const e = this.lastState!.erosionStats;
         return `${row('侵食の速さ（陸の平均 / 最大）', `${fixed(e.meanLandRate * 1000, 4)} / ${fixed(e.maxRate * 1000, 3)} mm/年`, 'erosion')}
       ${row('削った岩 / たまった岩（湖へ）', `${num(e.budget.eroded, 3)} / ${num(e.budget.deposited, 3)}（${num(e.budget.lake, 3)}） m³`, 'erosion')}`; })() : ''}
@@ -385,6 +395,7 @@ export class Hud {
       ${(sample.waterDepth.value ?? 0) > 0 ? `${row('海水温 / 塩分', `${q(sample.seaTemperature as Quantity<number>, v => `${fixed(v - 273.15, 1)}℃`)} ${q(sample.salinity as Quantity<number>, v => `${fixed(v, 2)} psu`)}`)}
       ${row('海流', sample.current.value ? `<b>${fixed(sample.current.value.speed * 100, 1)} cm/s（${dirWordsDeg(sample.current.value.direction)}へ）</b>` : '<b>—</b>')}
       ${row('海水の密度', q(sample.seawaterDensity as Quantity<number>, v => `${fixed(v, 2)} kg/m³`))}` : `${row('堆積物の厚さ', q(sample.sediment as Quantity<number>, v => `${fixed(v, 0)} m`))}
+      ${extra?.deposits?.length ? extra.deposits.map(d => row(`⛏️ ${d.name}`, `<b>${depositMetals(d)}</b><small>　深さ ${fixed(d.depth / 1000, 2)} km・${ageWords(this.lastState?.simTime ?? 0, d.formed)}にでき始めた</small>`)).join('') : ''}
       ${sample.minerals.value ? row('鉱床の有望度（銅・金すず・塩・アルミ）', `<b>${RESOURCE_KEYS.map(k => fixed(sample.minerals.value![k], 2)).join(' / ')}</b>`) : ''}
       ${row('土壌の水分 / 地下水', `${q(sample.soilMoisture as Quantity<number>, v => `${fixed(v, 0)} mm`)} ${q(sample.groundwater as Quantity<number>, v => `${fixed(v, 0)} mm`)}`)}
       ${row('積雪（水当量）/ 氷河の厚さ', `${q(sample.snowIce as Quantity<number>, v => `${fixed(v, 0)} mm`)} ${q(sample.glacier as Quantity<number>, v => `${fixed(v, 0)} m`)}`)}
@@ -463,7 +474,9 @@ function placeNow(sample: CellSample, extra?: PointExtra) {
   if ((sample.seismicity.value ?? 0) > 1e18) parts.push('📳 地震が多い');
   const rain = sample.precipitation.value, wd = sample.wind.value;
   const mineral = sample.minerals.value;
-  if (mineral) for (const k of RESOURCE_KEYS) if (mineral[k] >= 0.5) parts.push(`⛏️ ${RESOURCE_NAMES[k].split('（')[0]}の鉱床ができやすい`);
+  const deps = extra?.deposits ?? [];
+  for (const d of deps.slice(0, 2)) parts.push(`⛏️ ${d.name}（${depositMetals(d)}）${d.depth > 50 ? `が地下 ${d.depth >= 1000 ? fixed(d.depth / 1000, 1) + ' km' : Math.round(d.depth) + ' m'} に` : 'が地表に'}あります`);
+  if (mineral && !deps.length) for (const k of RESOURCE_KEYS) if (mineral[k] >= 0.5) parts.push(`⛏️ ${RESOURCE_NAMES[k].split('（')[0]}の鉱床ができやすい`);
   const land = (sample.waterDepth.value ?? 0) <= 0;
   if (land && (sample.glacier.value ?? 0) > 1) parts.push(`🏔️ 氷河（厚さ約${Math.round(sample.glacier.value ?? 0)} m）`);
   else if (land && (sample.snowIce.value ?? 0) > 5) parts.push('⛄ 雪が積もっています');
@@ -485,8 +498,8 @@ function dirWords(v: { east: number; north: number }) {
   const ang = (Math.atan2(v.east, v.north) * 180 / Math.PI + 360) % 360;
   return ['北', '北東', '東', '南東', '南', '南西', '西', '北西'][Math.round(ang / 45) % 8];
 }
-const DISASTER_KINDS = ['earthquake', 'tsunami', 'eruption', 'flood', 'drought', 'impact'];
-function disasterIcon(k: string) { return ({ earthquake: '📳', tsunami: '🌊', eruption: '🌋', flood: '🌧️', drought: '🏜️', impact: '☄️' } as Record<string, string>)[k] ?? '⚠️'; }
+const DISASTER_KINDS = ['earthquake', 'tsunami', 'eruption', 'flood', 'drought', 'impact', 'cyclone', 'storm', 'cooling', 'warming', 'iceAgeStart', 'iceAgeEnd', 'seaRise', 'seaFall'];
+function disasterIcon(k: string) { return ({ earthquake: '📳', tsunami: '🌊', eruption: '🌋', flood: '🌧️', drought: '🏜️', impact: '☄️', cyclone: '🌀', storm: '⛈️', cooling: '🥶', warming: '🥵', iceAgeStart: '🧊', iceAgeEnd: '🌤️', seaRise: '🌊', seaFall: '🏖️' } as Record<string, string>)[k] ?? '⚠️'; }
 function disasterWords(e: HistoryEvent) {
   const d = (e.detail ?? {}) as Record<string, number | null>;
   switch (e.kind) {
@@ -496,6 +509,14 @@ function disasterWords(e: HistoryEvent) {
     case 'flood': return `🌧️ 洪水（川の水がふだんの ${e.magnitude} 倍）`;
     case 'drought': return `🏜️ 干ばつ（約${d.areaMillionKm2}00万 km²）`;
     case 'impact': return `☄️ 天体の衝突（直径 ${e.magnitude} km${d.craterKm ? `、クレーター ${d.craterKm} km` : ''}）`;
+    case 'cyclone': return `🌀 強い熱帯低気圧が上陸（カテゴリー${e.magnitude}、風速 約${d.wind} m/秒）`;
+    case 'storm': return `⛈️ 暴風雨（低気圧が急に発達）`;
+    case 'cooling': return `🥶 大規模な寒冷化（${e.magnitude} ℃、原因：${e.cause}）`;
+    case 'warming': return `🥵 大規模な温暖化（+${e.magnitude} ℃、原因：${e.cause}）`;
+    case 'iceAgeStart': return `🧊 氷河期のはじまり（陸の氷 ${e.magnitude}×10¹⁸ kg）`;
+    case 'iceAgeEnd': return `🌤️ 氷河期のおわり`;
+    case 'seaRise': return `🌊 海面が上がった（+${e.magnitude} m）`;
+    case 'seaFall': return `🏖️ 海面が下がった（${e.magnitude} m）`;
     default: return e.kind;
   }
 }
@@ -509,3 +530,21 @@ function rateWords(r: number) { return r >= 86400 * 2 ? `1秒で約${Math.round(
 
 function terraceLabel(step: number, expert: boolean) { return step === 0 ? 'なし' : expert ? `${step} m` : step <= 200 ? 'こまかい' : step <= 500 ? 'ふつう' : '大きい'; }
 function detailLabel(v: number) { return v === 0 ? 'なし' : v < 0.6 ? 'すこし' : v < 1.1 ? 'ふつう' : 'たくさん'; }
+
+const METAL_JA: Record<string, string> = { Cu: '銅', Mo: 'モリブデン', Au: '金', Ag: '銀', Zn: '亜鉛', Fe: '鉄', S: '硫黄', Sn: 'すず', Na: 'ナトリウム', Cl: '塩素', K: 'カリウム', Ca: 'カルシウム', Al: 'アルミ' };
+/** 鉱床の金属の量を、多い順に2つまで「銅 12万トン・金 30トン」のように */
+export function depositMetals(d: DepositAtPoint) {
+  return Object.entries(d.masses).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).slice(0, 2).map(([k, v]) => `${METAL_JA[k] ?? k} ${tonWords(v)}`).join('・');
+}
+export function tonWords(kg: number) {
+  const t = kg / 1000;
+  if (t >= 1e12) return `${fixed(t / 1e12, 1)}兆トン`;
+  if (t >= 1e8) return `${fixed(t / 1e8, 1)}億トン`;
+  if (t >= 1e4) return `${fixed(t / 1e4, 1)}万トン`;
+  if (t >= 1) return `${Math.round(t)}トン`;
+  return `${Math.round(kg)} kg`;
+}
+function ageWords(now: number, then: number) {
+  const a = Math.max(0, now - then);
+  return a >= 1e8 ? `${fixed(a / 1e8, 1)}億年前` : a >= 1e4 ? `${fixed(a / 1e4, 0)}万年前` : `${Math.round(a)}年前`;
+}

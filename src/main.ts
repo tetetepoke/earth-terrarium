@@ -1,4 +1,6 @@
 import { resourceField } from './sim/resources';
+import { DEPOSIT_TYPES } from './sim/minerals';
+import type { DepositAtPoint } from './ui/hud';
 import type { HistoryEvent } from './sim/history';
 import './style.css';
 import * as THREE from 'three';
@@ -70,6 +72,8 @@ function setSpeed(id: string | null) {
 }
 
 let lastHud = 0, lastCard = 0, lastDirty = 0;
+/** 鉱床の一覧（Worker から約2回/秒） */
+let deposits = new Float32Array(0);
 sim.onState = (s: SimState) => {
   if (!world || !record) return;
   for (let c = 0; c < world.grid.cellCount; c++) { world.surfaceTemperature[c] = s.temp[c]; world.seaIce[c] = s.ice[c]; }
@@ -88,6 +92,8 @@ sim.onState = (s: SimState) => {
     resField = resourceField(world, resField);
     view.updateResources(resField);
     view.updateDisasters(a.disaster);
+    deposits = a.deposits;
+    view.updateDeposits(deposits, world.grid.center);
   }
   const now = performance.now();
   if (now - lastHud > 240) { lastHud = now; hud.updateTime(s, world); }
@@ -115,9 +121,24 @@ function refreshPoint(open: boolean) {
   const extra = st ? {
     insolation: st.insol[c],
     tide: equilibriumTide(world.params, celestialAt(world.params, world.derived, st.t), [selected.x, selected.y, selected.z]),
-    velocity: plateVelocity(st, world.plateId[c], [selected.x, selected.y, selected.z])
+    velocity: plateVelocity(st, world.plateId[c], [selected.x, selected.y, selected.z]),
+    deposits: depositsAt(c)
   } : undefined;
   hud.showPoint(api.sampleCell(c), record, extra, open);
+}
+
+/** セル c にある鉱床（地表から近い順） */
+function depositsAt(c: number): DepositAtPoint[] {
+  const out: DepositAtPoint[] = [];
+  for (let j = 0; j < deposits.length; j += 12) {
+    if (deposits[j] !== c) continue;
+    const t = DEPOSIT_TYPES[deposits[j + 1]];
+    if (!t) continue;
+    const masses: Record<string, number> = {};
+    t.els.forEach((s, k) => { masses[s] = deposits[j + 6 + k]; });
+    out.push({ name: t.name, key: t.key, masses, formed: deposits[j + 2], last: deposits[j + 3], depth: deposits[j + 4] });
+  }
+  return out.sort((a, b) => a.depth - b.depth);
 }
 
 /** プレートの速度 [m/年]（東向き・北向きの成分）：v = ω × r */
@@ -304,7 +325,7 @@ function makeStars(el: HTMLElement) {
 
 // ───────── Dropbox 保存 ─────────
 /** 地球環境の領域（environment）のデータ形式の版。encodeFields の形を変えたら上げる */
-const ENV_DOMAIN_VERSION = 8;  // 2: プレート、3: 水蒸気・土壌・降水、4: 陸の水、5: 塩分・海流、6: 大気の CO₂、7: 堆積物、8: 災害の状態。古い版の地球は足りない量を生成時の値で補って読み込む
+const ENV_DOMAIN_VERSION = 9;  // 2: プレート、3: 水蒸気・土壌・降水、4: 陸の水、5: 塩分・海流、6: 大気の CO₂、7: 堆積物、8: 災害の状態、9: 元素・鉱床・気候の見張り。古い版の地球は足りない量を生成時の値で補って読み込む
 const LAST_WORLD_KEY = 'earthTerrarium.lastWorldId';  // 最後に開いた地球のID（場所の目印のみ。地球のデータではない）
 const local = (() => { try { return window.localStorage; } catch { return null; } })();
 
@@ -447,7 +468,7 @@ function handleEvents(events: HistoryEvent[]) {
   let shown = 0;
   for (const e of events) {
     record.events.push(e);
-    const big = (e.kind === 'earthquake' && (e.magnitude ?? 0) >= 8) || e.kind === 'impact' || (e.kind === 'eruption' && (e.magnitude ?? 0) >= 6) || e.kind === 'tsunami';
+    const big = (e.kind === 'earthquake' && (e.magnitude ?? 0) >= 8) || e.kind === 'impact' || (e.kind === 'eruption' && (e.magnitude ?? 0) >= 6) || e.kind === 'tsunami' || (e.kind === 'cyclone' && (e.magnitude ?? 0) >= 4);
     if (big && e.location && shown < 2) {
       shown++;
       const la = e.location.lat * Math.PI / 180, lo = e.location.lon * Math.PI / 180;
