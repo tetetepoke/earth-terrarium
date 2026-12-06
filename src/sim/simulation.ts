@@ -5,7 +5,7 @@ import { interiorAt } from './interior';
 import { Atmosphere } from './atmosphere';
 import { Hydrology } from './hydrology';
 import { Ocean, seawaterDensity } from './ocean';
-import { Chemistry, W0 } from './chemistry';
+import { Chemistry, W0, co2Forcing } from './chemistry';
 import { Minerals } from './minerals';
 import { Erosion } from './erosion';
 import { Disasters } from './disasters';
@@ -235,7 +235,7 @@ export class Simulation {
     const w = this.world;
     let ice = 0;
     for (let c = 0; c < w.grid.cellCount; c++) ice += w.glacier[c] * w.area[c];
-    const f = w.carbon[1] > 1 ? 5.35 * Math.log(Math.max(1e-3, w.carbon[0]) / w.carbon[1]) : 0;
+    const f = co2Forcing(this.chemistry.pCO2);
     this.disasters.climate(dt, geo, f, ice, w.waterOffset[0] / 1025 / Math.max(1, w.stats.oceanArea));
   }
 
@@ -289,6 +289,8 @@ export class Simulation {
     this.updateLocalRadiation();
     // 陸の水も1ステップ100年ぶんだけ進める（長期近似）
     this.hydrology.step(Math.min(dt, GEO_CLIMATE_DT), this.atmosphere);
+    // 残りの年数ぶん氷床を進める（Phase 1-10：刻みの長さで氷の量が変わらないように）
+    this.hydrology.advanceIce(dt - Math.min(dt, GEO_CLIMATE_DT));
     this.afterWater();
     // 侵食・堆積：地殻の厚さを変えて作り直す（地形が変わるので流れの向き・海のセル・熱容量も更新）
     const eroded = this.erosion.step(dt, this.hydrology, this.plates);

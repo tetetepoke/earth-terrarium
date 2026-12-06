@@ -147,24 +147,33 @@ export class Erosion {
     // 4. プレートの地殻に反映（まだプレートが一度も動いていない世界では、セルとプレートの対応を先に作る）
     const pn = plates.n;
     for (let c = 0; c < n; c++) if (plates.claimP[c] < 0 && w.surfaceState[c] !== 1) { plates.rebuild(); break; }
+    // 体積を保存：削った量（実際に削れた分）と同じ体積だけをためる。セルの面積とプレートの格子の面積の違いも直す（Phase 1-10）
+    const owner = (c: number) => { const p = plates.claimP[c], L = plates.claimL[c]; if (p < 0) return -1; const i = p * pn + L; return plates.owned[i] ? i : -1; };
+    let removed = 0, wanted = 0;
     for (let c = 0; c < n; c++) {
       const d = hill[c] + dep[c] - river[c];
-      if (d === 0) continue;
-      const p = plates.claimP[c], L = plates.claimL[c];
-      if (p < 0) continue;
-      const i = p * pn + L;
-      if (!plates.owned[i]) continue;
-      if (d > 0) {
-        // 堆積：岩くずは陸（大陸）から来るので、大陸らしさを体積で混ぜ、岩石は堆積岩に
-        const k0 = plates.cont[i], t0 = plates.thick[i];
-        plates.cont[i] = (k0 * t0 + 0.9 * d) / (t0 + d);
-        plates.thick[i] = t0 + d;
-        if (d > 50) { plates.rock[i] = ROCK.SEDIMENT; w.rockType[c] = ROCK.SEDIMENT; }
-        w.sediment[c] += d;
-      } else {
-        plates.thick[i] = Math.max(0, plates.thick[i] + d);
-        w.sediment[c] = Math.max(0, w.sediment[c] + d);
-      }
+      if (d >= 0) { if (d > 0 && owner(c) >= 0) wanted += d * w.area[c]; continue; }
+      const i = owner(c);
+      if (i < 0) continue;
+      const L = plates.claimL[c];
+      const dl = Math.max(-plates.thick[i], d * w.area[c] / w.area[L]);
+      plates.thick[i] += dl;
+      removed += -dl * w.area[L];
+      w.sediment[c] = Math.max(0, w.sediment[c] + d);
+    }
+    const scale = wanted > 0 ? removed / wanted : 0;
+    for (let c = 0; c < n; c++) {
+      const d = (hill[c] + dep[c] - river[c]) * scale;
+      if (d <= 0) continue;
+      const i = owner(c);
+      if (i < 0) continue;
+      const dl = d * w.area[c] / w.area[plates.claimL[c]];
+      // 堆積：岩くずは陸（大陸）から来るので、大陸らしさを体積で混ぜ、岩石は堆積岩に
+      const k0 = plates.cont[i], t0 = plates.thick[i];
+      plates.cont[i] = (k0 * t0 + 0.9 * dl) / (t0 + dl);
+      plates.thick[i] = t0 + dl;
+      if (d > 50) { plates.rock[i] = ROCK.SEDIMENT; w.rockType[c] = ROCK.SEDIMENT; }
+      w.sediment[c] += d;
     }
     for (let c = 0; c < n; c++) this.lastDeposit[c] = Math.max(0, dep[c] + hill[c]);
     plates.rebuild();

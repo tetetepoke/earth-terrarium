@@ -193,6 +193,11 @@
 | 太陽の明るさの進化 | Gough (1981) Solar Physics 74 |
 | 川の水理幾何 | Leopold & Maddock (1953) USGS PP 252 |
 | 蛇行の波長 | Leopold & Wolman (1960) GSA Bull. 71 |
+| 塑性体の氷床の形 | Nye (1951) Proc. R. Soc. A 207；Paterson (1994) The Physics of Glaciers |
+| 濃い CO₂ の放射強制力 | Byrne & Goldblatt (2014) GRL 41 |
+| CH₄ の放射強制力 | Myhre et al. (1998) GRL 25 |
+| 温室効果の内訳 | Schmidt et al. (2010) JGR 115 |
+| 付加体・沈み込み浸食 | Scholl & von Huene (2007) GSA Mem. 200；Clift & Vannucchi (2004) Rev. Geophys. 42 |
 
 ## 16. 今後参照する予定
 

@@ -25,6 +25,8 @@ export const L_FUSION_W = 3.34e5;       // J/kg
 export const DDF_SNOW = 3 / 86400;       // kg/m²/s/K
 export const DDF_ICE = 7 / 86400;
 export const SNOW_TO_ICE = 1000;         // kg/m²
+/** 塑性体の氷床の降伏応力 [Pa]（Paterson 1994 の 50〜150 kPa の下の方） */
+export const NYE_TAU = 5e4;
 export const ICE_DIFFUSIVITY = 2.4e7 / YEAR; // m²/s
 export const RHO_ICE_GLACIER = 917;
 export const GW_FRACTION = 0.3;
@@ -51,6 +53,7 @@ export class Hydrology {
   constructor(readonly w: WorldState) {
     const n = w.grid.cellCount, g = w.grid, R = w.params.planetRadius;
     this.n = n;
+    this.iceAccum = new Float64Array(n); this.iceMelt = new Float64Array(n);
     this.filled = new Float64Array(n); this.receiver = new Int32Array(n); this.order = new Int32Array(n);
     this.latent = new Float64Array(n);
     this.dist = new Float64Array(n * 4); this.edgeLen = new Float64Array(n * 4);
@@ -145,18 +148,44 @@ export class Hydrology {
       }
       extra -= (k - 1) * atm.landP[c] * area[c];
       let rain = 0, snowfall = 0, melt = 0;
+      if (dt >= YEAR) {
+        // 1年以上の刻み（地質の速さ）：年平均の気温だけでは夏の融解が無くなり雪がたまりすぎるので、季節の気温の変化
+        // T(t) = T_年 + A·cos(2πt) を仮定して、正の積算温度（PDD）と、雪になる割合を解析的に求める（Phase 1-10）。
+        // 季節の振幅（半分）A = 3 + 12·|sin φ|（陸）、3 + 4·|sin φ|（海に近い所を想定した値：陸の 0.3 倍の振れ）K
+        // （観測：赤道 約1 K、グリーンランド・シベリア 約25〜40 K の年較差の概数）
+        const sl = Math.abs(w.grid.center[c * 3 + 1]);
+        const A = 3 + 12 * sl;
+        const tm = ta - 273.15;
+        let pddFrac: number, coldFrac: number; // PDD = pddFrac·A·年、雪の割合
+        if (tm >= A) { pddFrac = tm / A; coldFrac = 0; }
+        else if (tm <= -A) { pddFrac = 0; coldFrac = 1; }
+        else { const ac = Math.acos(-tm / A); pddFrac = (tm * ac + Math.sqrt(A * A - tm * tm)) / (Math.PI * A); coldFrac = 1 - ac / Math.PI; }
+        const pddKs = pddFrac * A * dt; // K·s
+        snowfall = P * coldFrac; rain = P - snowfall;
+        w.snow[c] += snowfall;
+        const potS = DDF_SNOW * pddKs;
+        const m = Math.min(w.snow[c], potS);
+        w.snow[c] -= m; melt += m;
+        const potIce = DDF_ICE * pddKs * (1 - m / Math.max(1e-30, potS));
+        this.iceMelt[c] = DDF_ICE * pddKs / dt;
+        if (w.glacier[c] > 0) { const mi = Math.min(w.glacier[c], potIce); w.glacier[c] -= mi; melt += mi; }
+      } else {
       if (ta < 273.15) { w.snow[c] += P; snowfall = P; } else rain = P;
-      P = 0;
       if (ta > 273.15) {
         const pot = DDF_SNOW * (ta - 273.15) * dt;
         const m = Math.min(w.snow[c], pot);
         w.snow[c] -= m; melt += m;
-        if (w.snow[c] <= 0 && w.glacier[c] > 0) {
-          const mi = Math.min(w.glacier[c], DDF_ICE * (ta - 273.15) * dt * (1 - m / Math.max(1e-30, pot)));
-          w.glacier[c] -= mi; melt += mi;
-        }
+        if (w.snow[c] <= 0) {
+          // 氷が無くても「融かせる量」は記録する（長い刻みで氷が広がった所の融解に使う）
+          const potIce = DDF_ICE * (ta - 273.15) * dt * (1 - m / Math.max(1e-30, pot));
+          this.iceMelt[c] = potIce / dt;
+          if (w.glacier[c] > 0) { const mi = Math.min(w.glacier[c], potIce); w.glacier[c] -= mi; melt += mi; }
+        } else this.iceMelt[c] = 0;
+      } else this.iceMelt[c] = 0;
       }
-      if (w.snow[c] > SNOW_TO_ICE) { w.glacier[c] += w.snow[c] - SNOW_TO_ICE; w.snow[c] = SNOW_TO_ICE; }
+      P = 0;
+      this.iceAccum[c] = 0;
+      if (w.snow[c] > SNOW_TO_ICE) { this.iceAccum[c] = (w.snow[c] - SNOW_TO_ICE) / dt; w.glacier[c] += w.snow[c] - SNOW_TO_ICE; w.snow[c] = SNOW_TO_ICE; }
       w.soilWater[c] += rain + melt;
       let over = 0;
       if (w.soilWater[c] > SOIL_MAX) { over = w.soilWater[c] - SOIL_MAX; w.soilWater[c] = SOIL_MAX; }
@@ -194,8 +223,13 @@ export class Hydrology {
     const flux = atm.lastOceanExchange + toOcean + calved + extra;
     w.waterOffset[0] += flux;
     this.budget.toOcean += toOcean; this.budget.calving += calved;
-    // 海面：一定量以上変わったら計算し直す
     this.seaChanged = false;
+    this.refillIfNeeded();
+  }
+
+  /** 海面：一定量以上変わったら計算し直す */
+  private refillIfNeeded() {
+    const w = this.w;
     if (Math.abs(w.waterOffset[0] - w.waterOffset[1]) > REFILL_MASS) {
       w.waterOffset[1] = w.waterOffset[0];
       const gen = w.stats.generationMs;
@@ -204,6 +238,51 @@ export class Hydrology {
       this.rebuild();
       this.seaChanged = true;
     }
+  }
+
+  /** 直前の刻みでの、氷になった雪の量と、融かせる氷の量 [kg/m²/s]（長い刻みの氷床の計算に使う） */
+  readonly iceAccum: Float64Array = new Float64Array(0);
+  readonly iceMelt: Float64Array = new Float64Array(0);
+
+  /**
+   * 地質の速さの長い刻み（Phase 1-10）：気候は直前の100年の計算のまま、残りの年数ぶん氷床だけを進める。
+   * dH/dt = 涵養（氷になる雪）− 融解。ただし氷の厚さは、氷床の縁からの距離 x で決まる「塑性体の氷床」の厚さ
+   *   H_max = √(2·τ₀·x / (ρ_氷·g))、τ₀ = 5×10⁴ Pa（Nye 1951；Paterson の氷河の物理。南極なら x ≈ 2000 km で約4.7 km）
+   * を超えない（超えた分は流れて縁で融けるか海に分離したとして海へ戻す）。縁 = 涵養より融解が多いセル・海に接するセル。
+   * 増えた氷の水は海から取り、戻した分は海へ（水の総量は保存）。
+   * これまでは1刻みあたり100年分しか氷床を進めなかったため、刻みの長さで氷の量が大きく変わっていた
+   */
+  advanceIce(seconds: number) {
+    const w = this.w, n = this.n, area = w.area, nb = w.grid.neighbors;
+    if (seconds <= 0) return 0;
+    let any = false;
+    for (let c = 0; c < n; c++) if (this.iceAccum[c] > 0 || w.glacier[c] > 0) { any = true; break; }
+    if (!any) return 0;
+    // 縁からの距離（m）
+    const dist = new Float64Array(n).fill(Infinity), queue: number[] = [];
+    for (let c = 0; c < n; c++) {
+      const accum = this.isLand(c) && this.iceAccum[c] - this.iceMelt[c] > 0;
+      if (!accum) { dist[c] = 0; queue.push(c); }
+    }
+    for (let qi = 0; qi < queue.length; qi++) {
+      const c = queue[qi];
+      for (let q = 0; q < 4; q++) { const j = nb[c * 4 + q], d = dist[c] + this.dist[c * 4 + q]; if (d < dist[j]) { dist[j] = d; queue.push(j); } }
+    }
+    const g = w.derived.gravity;
+    let gained = 0, returned = 0;
+    for (let c = 0; c < n; c++) {
+      if (!this.isLand(c)) continue;
+      const b = this.iceAccum[c] - (w.glacier[c] > 0 || this.iceAccum[c] > 0 ? this.iceMelt[c] : 0);
+      const cap = Math.sqrt(2 * NYE_TAU * Math.max(0, dist[c]) / (RHO_ICE_GLACIER * g)) * RHO_ICE_GLACIER; // kg/m²
+      let nh = Math.max(0, w.glacier[c] + b * seconds);
+      if (nh > cap && b > 0) { returned += (nh - Math.max(cap, w.glacier[c])) * area[c]; nh = Math.max(cap, w.glacier[c]); }
+      gained += (nh - w.glacier[c]) * area[c];
+      w.glacier[c] = nh;
+    }
+    w.waterOffset[0] -= gained;
+    this.budget.calving += returned;
+    this.refillIfNeeded();
+    return gained;
   }
 
   /** 氷河の流れ。返り値は海へ流れ出た氷 [kg] */

@@ -1,7 +1,7 @@
 import { MOLAR_MASS, YEAR } from './constants';
 import { derive } from './planet';
 import { interiorAt } from './interior';
-import { LAPSE } from './atmosphere';
+import { LAPSE, moistCycleActive } from './atmosphere';
 import { elevationOf, type WorldState } from './world';
 
 /**
@@ -149,6 +149,8 @@ export class Chemistry {
   /** CO₂ の放射強制力から温室効果の光学的厚さを決める */
   updateTau() {
     const w = this.w, p = w.params, d = w.derived;
+    if (!d.molten && moistCycleActive(w)) return this.tau = compositionTau(this.pCO2, this.ch4Ppm());
+    // 水蒸気の濃い大気（水蒸気が乾燥大気の 5% 以上）・マグマの惑星：初期条件の τ₀ から CO₂ の変化だけを足す（従来の式）
     const C = Math.max(1e-3, w.carbon[0]), C0 = Math.max(1e-3, w.carbon[1]);
     const dF = C0 > 1 ? 5.35 * Math.log(C / C0) : 0;
     const area = 4 * Math.PI * p.planetRadius ** 2;
@@ -157,6 +159,9 @@ export class Chemistry {
     this.tau = Math.max(0, tau0 + dF * (1 + 0.75 * tau0) / (0.75 * Math.max(1, Sabs)));
     return this.tau;
   }
+
+  /** CH₄ の濃度 [ppm]（初期条件の組成。いまは変化させない） */
+  ch4Ppm() { return (this.w.params.atmosphereComposition.CH4 ?? 0) * 1e6; }
 
   /** CO₂ のモル分率（いまの CO₂ の質量から） */
   co2MoleFraction() {
@@ -176,4 +181,27 @@ export class Chemistry {
       surfacePressure: w.derived.surfacePressure, dryMass: total, share: this.atmosphereShare(), outgassedTotal: w.carbon[2]
     };
   }
+}
+
+/**
+ * 大気組成からの温室効果の光学的厚さ（Phase 1-10）。水蒸気の循環が働く大気（全球平均の水蒸気が乾燥大気の 5% 未満）で使う。
+ * 現在の地球（CO₂ の質量から求めた分圧 64.6 Pa＝420 ppm）で外向き放射の割合 k = 1/(1 + 0.75·0.83) = 0.616（観測：外向き 240 W/m² ÷ 地表の放射 390 W/m²）を基準に、
+ *   k = 0.616 − (F_CO₂(p) − F_CO₂(64.6 Pa) + F_CH₄) / 390 W/m²
+ * F_CO₂ は CO₂ の放射強制力：x = p/64.6 Pa として、x ≤ 1 は 5.32·ln x、x > 1 は 5.32·ln x + 0.39·(ln x)²（濃い CO₂ で対数より強くなる：
+ * Byrne & Goldblatt 2014 の形）。CO₂ の温室効果の合計は 0 未満にならない（現在の地球の CO₂ の分 約32 W/m²：Schmidt et al. 2010 の割合の概数）。
+ * F_CH₄ = 0.036·(√M − √1.9)（M は ppb。Myhre et al. 1998、最大 30 W/m²）。H₂ の衝突誘起吸収・N₂ の気圧による幅の広がりは未実装。
+ * 水蒸気の量の変化は、Simulation の水蒸気のフィードバック（Δτ = 0.17·ln(W̄/20)）で加える。
+ * 以前は初期条件ごとの τ₀（推定地表温度に合わせた仮定）から CO₂ の対数の変化だけを足していたため、CO₂ が大きく減っても温室効果が残った。
+ */
+export const CO2_REF_PA = 64.6; // 現在の地球の CO₂ の質量 × g ÷ 面積（420 ppm × 44/29 × 101325 Pa）
+export const F_CO2_REF = 32;
+export function co2Forcing(pPa: number) {
+  const x = Math.max(1e-12, pPa / CO2_REF_PA), l = Math.log(x);
+  return x <= 1 ? 5.32 * l : 5.32 * l + 0.39 * l * l;
+}
+export function compositionTau(pCO2: number, ch4ppm: number) {
+  const fc = Math.max(-F_CO2_REF, co2Forcing(pCO2)); // CO₂ の温室効果の合計（F_CO2_REF + fc）は 0 以上
+  const fm = Math.min(30, Math.max(0, 0.036 * (Math.sqrt(ch4ppm * 1000) - Math.sqrt(1.9))));
+  const k = Math.min(0.95, Math.max(0.05, 1 / (1 + 0.75 * 0.83) - (fc + fm) / 390));
+  return (1 / k - 1) / 0.75;
 }

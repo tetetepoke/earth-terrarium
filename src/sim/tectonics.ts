@@ -30,6 +30,8 @@ export const ROCK_NAMES = ['玄武岩（海洋地殻）', '花崗岩〜安山岩
 
 export const V_OCEANIC = 0.06;     // m/年（海洋プレート：沈み込むスラブに引かれて速い）
 export const V_CONTINENTAL = 0.025; // m/年（大陸が大きいプレートは遅い）
+/** 沈み込む大陸性の成分のうち付加体として残る割合 */
+export const ACCRETION = 0.3;
 export const ARC_RATE = 0.4e-3;     // m/年（火山弧で加わる地殻の厚さ。世界の火山弧の生産量 約2〜3 km³/年 から）
 export const HOTSPOT_RATE = 0.5e-3; // m/年
 export const MAX_CRUST = 75000;     // m
@@ -190,9 +192,16 @@ export class Plates {
           const i = p * n + L;
           if (!this.owned[i]) continue;
           if (this.cont[i] < 0.5) {
-            // 沈み込み
-            subducted += this.thick[i] * area[L];
-            this.budget.subductedContinental += this.thick[i] * this.cont[i] * area[L];
+            // 沈み込み。沈み込む地殻にのった大陸性の成分（堆積物など）の 30% は削り取られて上のプレートに付く（付加体：
+            // Scholl & von Huene 2007・Clift & Vannucchi 2004 の、海溝に入る堆積物のうち付加される割合の世界平均の概数：Phase 1-10）
+            const acc = ACCRETION * this.thick[i] * this.cont[i] * area[L];
+            subducted += this.thick[i] * area[L] - acc;
+            this.budget.subductedContinental += this.thick[i] * this.cont[i] * area[L] - acc;
+            if (acc > 0) {
+              const dha = acc / area[topL];
+              this.cont[ti] = (this.cont[ti] * this.thick[ti] + 0.9 * dha) / (this.thick[ti] + dha);
+              this.thick[ti] += dha;
+            }
             this.owned[i] = 0;
             this.last.subductedArea += area[c];
             subductCells.push(c);
