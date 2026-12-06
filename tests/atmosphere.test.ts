@@ -12,7 +12,7 @@ function run(params = modern, years = 5, dt = 10 * DAY, seed = 'atm') {
   const w = generateWorld(seed, params);
   const sim = new Simulation(w);
   const atm = sim.atmosphere;
-  const water0 = atm.vaporMass() + atm.soilMass();
+  const water0 = atm.vaporMass() + sim.hydrology.landWater() + w.waterOffset[0];
   let maxErr = 0;
   while (w.simTime < years) maxErr = Math.max(maxErr, sim.step(dt));
   return { w, sim, atm, water0, maxErr };
@@ -42,10 +42,9 @@ describe('大気・気象エンジン', () => {
   });
 
   const r = run();
-  it('水の総量（水蒸気＋土壌の水＋海の増減）が保存される（誤差 1e-6 未満）', () => {
-    const b = r.atm.budget;
-    const now = r.atm.vaporMass() + r.atm.soilMass();
-    expect(Math.abs(now - r.water0 + b.oceanChange) / r.water0).toBeLessThan(1e-6);
+  it('水の総量（水蒸気＋陸の水＋海の増減）が保存される（誤差 1e-6 未満）', () => {
+    const now = r.atm.vaporMass() + r.sim.hydrology.landWater() + r.w.waterOffset[0];
+    expect(Math.abs(now - r.water0) / (r.atm.vaporMass() + r.sim.hydrology.landWater())).toBeLessThan(1e-6);
   });
   it('潜熱を含めてもエネルギー収支の誤差は流量の 1e-4 未満', () => {
     expect(r.maxErr).toBeLessThan(1e-4);

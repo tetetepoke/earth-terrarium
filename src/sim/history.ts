@@ -40,7 +40,7 @@ export interface WorldlineRecord {
 }
 
 /** スナップショットに含める物理量（すべて TypedArray） */
-export const SNAPSHOT_FIELDS = ['surfaceHeight', 'crustThickness', 'crustDensity', 'continentality', 'rockOxides', 'surfaceState', 'waterDepth', 'lastUpdate', 'surfaceTemperature', 'seaIce', 'magmaLatent', 'plateId', 'crustAge', 'rockType', 'volcanism', 'seismicity', 'vapor', 'soilWater', 'precipMean'] as const;
+export const SNAPSHOT_FIELDS = ['surfaceHeight', 'crustThickness', 'crustDensity', 'continentality', 'rockOxides', 'surfaceState', 'waterDepth', 'lastUpdate', 'surfaceTemperature', 'seaIce', 'magmaLatent', 'plateId', 'crustAge', 'rockType', 'volcanism', 'seismicity', 'vapor', 'soilWater', 'precipMean', 'snow', 'glacier', 'groundwater', 'lake', 'waterOffset'] as const;
 export type SnapshotField = typeof SNAPSHOT_FIELDS[number];
 
 export function physicsHash(w: WorldState) {

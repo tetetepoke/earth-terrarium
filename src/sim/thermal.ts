@@ -6,7 +6,7 @@ import type { WorldState } from './world';
  * 熱・エネルギーエンジン（地表の熱収支）。
  *
  * セルごとに  C dT/dt = (1−A)Q + F内部 − OLR(T) + 熱輸送  を解く。
- * - 吸収日射：(1−A)Q。A は惑星のボンドアルベド（雲を含む）、海氷の上では 0.6 まで上がる（アイス・アルベド・フィードバック）
+ * - 吸収日射：(1−A)Q。A は惑星のボンドアルベド（雲を含む）、海氷・陸の雪と氷河の上では 0.6 まで上がる（アイス・アルベド・フィードバック）
  * - 外向き赤外放射：灰色大気（エディントン近似）OLR = σT⁴ / (1 + 3τ/4)
  * - 内部熱：内部熱流量 ÷ 表面積（一様）
  * - 熱容量 C：海の混合層 50 m／陸の岩 1 m／マグマ 100 m、いずれも大気の柱の熱容量 cₚ·P/g を加える
@@ -30,6 +30,19 @@ export const D_EARTH = 0.4;                 // W/m²/K（潜熱は大気エン�
 /** セルの反射率：惑星のボンドアルベドに、海氷による増加を加える（氷 0.5 m で 0.6 に達する） */
 export function cellAlbedo(base: number, ice: number) {
   return ice > 0 ? base + (Math.max(base, ALBEDO_ICE) - base) * Math.min(1, ice / 0.5) : base;
+}
+
+/**
+ * セルの反射率：海は海氷、陸は積雪・氷河で上がる。
+ * 陸の雪は、雲と大気が地表の反射率の変化を半分ほど隠す（惑星の反射率の地表への感度 約0.5, Donohoe & Battisti 2011）として、
+ * 水当量 50 kg/m² で base + 0.5·(0.6 − base) に達する（惑星の反射率 base には今の地球の雪氷の分も平均として含まれるため控えめにする）。
+ */
+export const SNOW_MASKING = 0.5;
+export function surfaceAlbedo(w: WorldState, c: number) {
+  const base = w.params.surfaceAlbedo;
+  if (w.waterDepth[c] > 0) return cellAlbedo(base, w.seaIce[c]);
+  const swe = (w.snow?.[c] ?? 0) + (w.glacier?.[c] ?? 0);
+  return swe > 0 ? base + SNOW_MASKING * (Math.max(base, ALBEDO_ICE) - base) * Math.min(1, swe / 50) : base;
 }
 
 export interface EnergyAudit {
@@ -99,7 +112,7 @@ export class ThermalModel {
     }
   }
 
-  albedo(c: number) { return cellAlbedo(this.w.params.surfaceAlbedo, this.w.seaIce[c]); }
+  albedo(c: number) { return surfaceAlbedo(this.w, c); }
 
   /** 蓄えられた熱 H = Σ a (C·T − Lρ·氷 − マグマの放出熱) [J] */
   storedEnergy() {

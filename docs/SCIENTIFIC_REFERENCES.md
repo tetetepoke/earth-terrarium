@@ -107,7 +107,16 @@
 | 熱の南北輸送に占める潜熱の割合 | Trenberth & Caron (2001) J. Climate 14, 3433 |
 | 年降水量・可降水量の比較 | GPCP（Adler et al. 2003）、ERA5 |
 
-## 9. 今後参照する予定
+## 9. Phase 1-5 で使用
+
+| 内容 | 出典 |
+|---|---|
+| 窪地の処理（Priority-Flood+ε） | Barnes, Lehman & Mulla (2014) Comput. Geosci. 62, 117（考え方のみ。コードは自作） |
+| 度日法の係数（雪 約3、氷 約7 mm/日/K） | Hock (2003) J. Hydrol. 282, 104 |
+| 惑星の反射率の地表への感度（約0.5） | Donohoe & Battisti (2011) J. Climate 24, 4402 |
+| 河川流量の比較（アマゾン川 約2×10⁵ m³/s） | Dai & Trenberth (2002) J. Hydrometeorol. 3 |
+
+## 10. 今後参照する予定
 
 - エネルギー収支の観測：Trenberth, Fasullo & Kiehl (2009) BAMS 90；CERES EBAF（NASA）。
 - 気候の比較：NOAA の全球気温、ERA5（ECMWF）。

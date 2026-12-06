@@ -50,7 +50,12 @@
 | 地上風（診断、保存しない） | wind | Float32×3（球面の接線ベクトル） | m/s | 1-4 |
 | 雲量・直前の降水率（診断、保存しない） | cloud, precipitation | Float32 | 0〜1, kg/m²/s | 1-4 |
 | 地上気温・相対湿度 | API で計算（T_s − Γ·標高、W/W_sat） | 計算 | K, % | 1-4 |
-| 水量・地下水・氷雪 | – | Float32 予定 | m（水柱） | 1-5 |
+| 積雪（水当量） | snow | Float32 | kg/m² | 1-5 |
+| 氷河・氷床（水当量） | glacier | Float32 | kg/m² | 1-5 |
+| 地下水 | groundwater | Float32 | kg/m² | 1-5 |
+| 湖の水 | lake | Float32 | kg/m² | 1-5 |
+| 川の流量（診断、保存しない） | discharge | Float32 | kg/s | 1-5 |
+| 海の水の増減 | waterOffset | Float64×2（[0] 累計、[1] 今の海面を計算したときの値） | kg | 1-5 |
 | 海水温・塩分 | – | Float32 予定 | K, ‰ | 1-6 |
 | 鉱物資源量・堆積物量 | – | 予定 | kg / m | 1-8 |
 
@@ -76,7 +81,7 @@
 ```jsonc
 {
   "record": {
-    "format": "earth-terrarium/worldline", "formatVersion": 1, "engineVersion": "1.4.0",
+    "format": "earth-terrarium/worldline", "formatVersion": 1, "engineVersion": "1.5.0",
     "worldlineId": "wl-xxxxxxxx-xxxxxxxx", "parentWorldlineId": null, "branchTime": null,
     "seed": "...", "params": { /* PlanetParams */ }, "simTime": 0, "rng": [u32, u32, u32, u32],
     "createdAt": "ISO8601", "savedAt": "ISO8601",
@@ -95,7 +100,7 @@
 
 - スナップショットは「生成時」と「最新の保存時」の2件（差分スナップショットは 1-10）。速さの変更はイベントとして記録。
 - 版 1.1.0・1.2.0 の保存も読める（新しい項目は省略可能。温室効果 τ が無い保存はその場で仮定値を補う。プレートの配列が無い保存は、読み込んだ地殻からプレートを作り直す）。
-- Dropbox の environment 領域の版：1 = 1.2.0 まで、2 = プレート（plates.*）を追加（1.3.0）、3 = 水蒸気・土壌の水・降水の年平均（1.4.0）。
+- Dropbox の environment 領域の版：1 = 1.2.0 まで、2 = プレート（plates.*）を追加（1.3.0）、3 = 水蒸気・土壌の水・降水の年平均（1.4.0）、4 = 雪・氷河・地下水・湖・海の水の増減（1.5.0）。
 
 ## 7. 環境参照API（sim/api.ts）
 

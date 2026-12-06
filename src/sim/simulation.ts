@@ -3,6 +3,7 @@ import { celestialAt, type CelestialState } from './celestial';
 import { dailyMeanInsolation, instantInsolation } from './insolation';
 import { interiorAt } from './interior';
 import { Atmosphere } from './atmosphere';
+import { Hydrology } from './hydrology';
 import { Plates } from './tectonics';
 import { ThermalModel } from './thermal';
 import type { WorldState } from './world';
@@ -37,6 +38,8 @@ export class Simulation {
   t: number;
   readonly plates: Plates;
   readonly atmosphere: Atmosphere;
+  readonly hydrology: Hydrology;
+  private heat: Float64Array;
   private annual: Float32Array | null = null;
   private geoLatent: Float64Array | null = null;
   /** 地形が変わったら true（描画の作り直しの合図） */
@@ -48,6 +51,8 @@ export class Simulation {
     this.atmosphere = new Atmosphere(world);
     this.atmosphere.setRadiativeEquilibrium(this.annualInsolation(), this.thermal.k);
     this.atmosphere.diagnose();
+    this.hydrology = new Hydrology(world);
+    this.heat = new Float64Array(world.grid.cellCount);
     this.insolation = new Float32Array(world.grid.cellCount);
     this.t = world.simTime * YEAR;
     this.celestial = celestialAt(world.params, world.derived, this.t);
@@ -63,13 +68,22 @@ export class Simulation {
     if (daily) dailyMeanInsolation(w.grid, mid, this.insolation);
     else instantInsolation(w.grid, mid, this.insolation);
     this.atmosphere.step(dt, this.thermal.cap);
-    const err = this.thermal.step(dt, this.insolation, 1e-8, this.atmosphere.latent);
+    this.hydrology.step(dt, this.atmosphere);
+    this.afterWater();
+    const err = this.thermal.step(dt, this.insolation, 1e-8, this.heat);
     this.t += dt;
     w.simTime = this.t / YEAR;
     this.celestial = celestialAt(w.params, w.derived, this.t);
     // 表示用：今の瞬間の日射量（日平均で進めたときも、表示は今の昼夜）
     if (daily) instantInsolation(w.grid, this.celestial, this.insolation);
     return err;
+  }
+
+  /** 潜熱（大気の蒸発・凝結＋雪の凝固・融解）を合わせる。海面が変わったら熱容量を更新する */
+  private afterWater() {
+    const a = this.atmosphere.latent, h = this.hydrology.latent;
+    for (let c = 0; c < this.heat.length; c++) this.heat[c] = a[c] + h[c];
+    if (this.hydrology.seaChanged) { this.thermal.refreshCaps(); this.terrainChanged = true; }
   }
 
   /** 年平均の日射量（軌道上の36点の日平均を平均。初期条件が変わらない限り一度だけ計算） */
@@ -91,10 +105,14 @@ export class Simulation {
     this.thermal.geo = inner.heatFlow / (4 * Math.PI * w.params.planetRadius ** 2);
     this.thermal.refreshCaps();
     // 地質の速さでは年平均の釣り合いに近い状態を追うだけなので反復の許容誤差を緩める（全球のエネルギーは仕上げで厳密に保存）
+    this.hydrology.rebuild();
     this.atmosphere.step(Math.min(dt, GEO_CLIMATE_DT), this.thermal.cap);
+    // 陸の水も1ステップ100年ぶんだけ進める（長期近似）
+    this.hydrology.step(Math.min(dt, GEO_CLIMATE_DT), this.atmosphere);
+    this.afterWater();
     // 100年の刻みでは温度がほぼ釣り合いまで一度に動くため、蒸発の温度依存が刻みごとに振動しないよう
     // 潜熱の加熱を刻みをまたいでゆっくり追わせる（不足緩和 0.15。熱収支のエネルギーは厳密に保存される）
-    const lat = this.atmosphere.latent;
+    const lat = this.heat;
     if (!this.geoLatent) this.geoLatent = Float64Array.from(lat);
     else for (let c = 0; c < lat.length; c++) this.geoLatent[c] += 0.15 * (lat[c] - this.geoLatent[c]);
     this.thermal.step(Math.min(dt, GEO_CLIMATE_DT), this.annualInsolation(), 1e-5, this.geoLatent);

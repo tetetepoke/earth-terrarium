@@ -1,7 +1,7 @@
 import { latLonToDir } from './cubesphere';
 import { OXIDES } from './planet';
 import { cellLatLon, elevationOf, type WorldState } from './world';
-import { cellAlbedo } from './thermal';
+import { surfaceAlbedo } from './thermal';
 import { ROCK_NAMES } from './tectonics';
 import { LAPSE, moistCycleActive, saturatedColumn } from './atmosphere';
 import { YEAR } from './constants';
@@ -42,6 +42,9 @@ export interface CellSample {
   precipitation: Quantity;
   cloud: Quantity;
   soilMoisture: Quantity;
+  riverDischarge: Quantity;
+  lakeDepth: Quantity;
+  glacier: Quantity;
   groundwater: Quantity;
   seaTemperature: Quantity;
   salinity: Quantity;
@@ -77,6 +80,7 @@ export function createEnvironmentAPI(w: WorldState) {
     const k = w.continentality[c];
     const ta = w.surfaceTemperature[c] - (w.waterDepth[c] > 0 ? 0 : LAPSE * Math.max(0, elevationOf(w, c)));
     const ws = saturatedColumn(ta);
+    const land = w.waterDepth[c] <= 0 && !molten;
     return {
       id: c, chunkId: w.chunks.ofCell[c], lat, lon,
       area: { value: w.area[c], unit: 'm²' },
@@ -103,11 +107,14 @@ export function createEnvironmentAPI(w: WorldState) {
       precipitation: moist ? { value: w.precipMean[c] * YEAR, unit: 'mm/年（1年の移動平均）' } : NOT_YET('mm/年', DRY),
       cloud: moist ? { value: w.cloud[c], unit: '0〜1' } : NOT_YET('', DRY),
       soilMoisture: w.waterDepth[c] > 0 || molten ? { value: null, unit: 'mm', phase: molten ? '融解中' : '海' } : { value: w.soilWater[c], unit: 'mm（最大 150）' },
-      groundwater: NOT_YET('m', 'Phase 1-5 水循環'),
+      groundwater: land ? { value: w.groundwater[c], unit: 'mm（水柱）' } : { value: null, unit: 'mm', phase: molten ? '融解中' : '海' },
+      riverDischarge: land ? { value: w.discharge[c] / 1000, unit: 'm³/s' } : { value: null, unit: 'm³/s', phase: '海' },
+      lakeDepth: land ? { value: w.lake[c] / 1000, unit: 'm' } : { value: null, unit: 'm', phase: '海' },
+      glacier: land ? { value: w.glacier[c] / 917, unit: 'm（氷の厚さ）' } : { value: null, unit: 'm', phase: '海' },
       seaTemperature: NOT_YET('K', 'Phase 1-6 海洋'),
       salinity: NOT_YET('‰', 'Phase 1-6 海洋'),
-      snowIce: w.waterDepth[c] > 0 ? { value: w.seaIce[c], unit: 'm（海氷）' } : NOT_YET('m', 'Phase 1-5 水循環（陸の雪・氷河）'),
-      albedo: { value: cellAlbedo(w.params.surfaceAlbedo, w.seaIce[c]), unit: '' },
+      snowIce: w.waterDepth[c] > 0 ? { value: w.seaIce[c], unit: 'm（海氷）' } : { value: w.snow[c], unit: 'mm（積雪の水当量）' },
+      albedo: { value: surfaceAlbedo(w, c), unit: '' },
       minerals: NOT_YET('', 'Phase 1-8 鉱物・資源'),
       sediment: NOT_YET('m', 'Phase 1-8 風化・侵食'),
       lastUpdate: { value: w.lastUpdate[c], unit: '年' }

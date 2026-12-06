@@ -39,6 +39,7 @@ const MODES: { id: MapMode; label: string; help: string; expertOnly?: boolean; l
   { id: 'temperature', label: '🌡️ 気温', help: 'modeTemp', legend: '紫・青＝こおる寒さ　黄＝あたたかい　赤＝とても暑い', expertLegend: '地表温度 −50℃（紫）→ 0℃（水色）→ 15℃（黄）→ 30℃（橙）→ 50℃（赤）' },
   { id: 'rain', label: '🌧️ 雨', help: 'modeRain', legend: '茶色＝雨がほとんど降らない砂漠　緑＝ほどよく降る　青＝とても雨が多い', expertLegend: '年降水量（1年の移動平均）10 → 4000 mm/年（対数）' },
   { id: 'wind', label: '🌬️ 風', help: 'modeWind', legend: '矢印が風の吹く向き。黄色・赤ほど強い風', expertLegend: '地上風（気圧傾度・コリオリ・摩擦のつり合い）0 → 15 m/s、矢印は風下の向き' },
+  { id: 'water', label: '💧 川と湖', help: 'modeWater', legend: '青い線＝川　水色＝湖　白＝雪や氷河　緑＝しめった土　茶＝かわいた土', expertLegend: '川の流量 30 → 30000 m³/s（対数）、湖の深さ、積雪＋氷河（水当量）、土壌の水分 0 → 150 mm' },
   { id: 'pressure', label: '🌀 気圧', help: 'modePressure', expertOnly: true, legend: '', expertLegend: '海面更正気圧の偏差 −12（青・低気圧）→ +12 hPa（赤・高気圧）' },
   { id: 'plates', label: '🧩 プレート', help: 'modePlates', legend: '色ごとに別のプレート（大地のかたまり）。境目で山や火山ができます', expertLegend: 'プレート番号ごとの色（境界：海嶺・沈み込み帯・トランスフォーム断層）' },
   { id: 'geology', label: '🌋 火山と地震', help: 'modeGeology', legend: '赤＝火山が活発な所　黄＝地震が多い所', expertLegend: '赤：火山の活動度　黄：地震モーメント率 10¹⁷〜10²⁰ N·m/年' },
@@ -84,7 +85,7 @@ export class Hud {
       </div>
       <div class="clock" id="clock"></div>
       <div class="topbar">
-        <div class="logo"><span class="logo-earth">EARTH</span><span class="logo-terr">TERRARIUM</span><small class="expert-only">Phase 1-4 · 地球環境エンジン <i id="build"></i></small></div>
+        <div class="logo"><span class="logo-earth">EARTH</span><span class="logo-terr">TERRARIUM</span><small class="expert-only">Phase 1-5 · 地球環境エンジン <i id="build"></i></small></div>
       </div>
       <button class="save-chip muted" id="saveChip">☁️ 確認中…</button>
       <div class="pause-banner hidden" id="pauseBanner"></div>
@@ -249,6 +250,7 @@ export class Hud {
       ${w.seaLevel === null ? '' : `<div class="sea-bar"><i style="width:${(ocean * 100).toFixed(1)}%"></i></div><div class="sea-legend"><span>🌊 海 ${Math.round(ocean * 100)}%</span><span>🏝️ 陸 ${Math.round((1 - ocean) * 100)}%</span></div>`}
       ${this.lastState ? `${row('🌡️', 'みんなの平均気温', `${Math.round(this.lastState.stats.mean - 273.15)}℃`, 'modeTemp')}${row('🔥', 'いちばん暑い所', `${Math.round(this.lastState.stats.max - 273.15)}℃`)}${row('🧊', 'いちばん寒い所', `${Math.round(this.lastState.stats.min - 273.15)}℃`)}${w.seaLevel !== null ? row('❄️', 'こおった海', `海の ${Math.round(this.lastState.stats.iceFraction * 100)}%`, 'iceInfo') : ''}` : ''}
       ${this.lastState?.atmStats ? (this.lastState.atmStats.moistActive ? `${row('🌧️', '雨の量（平均）', `1年に ${Math.round(this.lastState.atmStats.precipitation).toLocaleString()} mm`, 'modeRain')}${row('☁️', '雲が空をおおう割合', `${Math.round(this.lastState.atmStats.cloud * 100)}%`, 'cloud')}${row('🌬️', '風の強さ（平均）', `${fixed(this.lastState.atmStats.wind, 1)} m/秒`, 'modeWind')}` : row('🌫️', '雨', 'まだ降りません（熱い水蒸気の空）', 'modeRain')) : ''}
+      ${this.lastState?.hydroStats && this.lastState.atmStats?.moistActive ? `${row('🏞️', 'いちばん大きな川', `1秒に ${Math.round(this.lastState.hydroStats.maxDischarge).toLocaleString()} トンの水`, 'modeWater')}${row('🏔️', '雪や氷でおおわれた陸', `陸の ${Math.round(this.lastState.hydroStats.snowArea / Math.max(1, w.stats.landArea) * 100)}%`, 'snow')}${row('🌊', '海面の高さの変化', `${this.lastState.hydroStats.seaLevelChange >= 0 ? '+' : ''}${fixed(this.lastState.hydroStats.seaLevelChange, 2)} m`, 'seaLevel')}` : ''}
       ${this.lastState?.geo ? `${row('🧩', '大地のかたまり（プレート）', `${this.lastState.geo.plates} 枚`, 'modePlates')}${row('🌋', '活発な火山', `${countAbove(w.volcanism, 0.6)} か所`, 'modeGeology')}${row('⛰️', 'いちばん高い山', `${Math.round(s.maxElevation).toLocaleString()} m`, 'modeElevation')}${this.recent[0] ? row('📳', '最近の大きな地震', `M${fixed(this.recent[0].magnitude ?? 0, 1)}`, 'quake') : ''}` : ''}
       ${row('🪶', '重さ（重力）', `地球の ${fixed(d.gravity / 9.82, 2)} 倍`, 'planetMass')}
       ${row('☀️', 'とどく太陽の光', `地球の ${fixed(d.meanInsolation / 1361, 2)} 倍`, 'sun')}
@@ -256,7 +258,7 @@ export class Hud {
       ${row('🫧', '空気のおもな成分', gases, 'gas')}
       ${row('🌀', '1日', Number.isFinite(d.solarDay) && d.solarDay > 0 ? `${fixed(d.solarDay / 3600, 1)} 時間` : '—', 'day')}
       ${row('📅', '1年', `${fixed(d.orbitalPeriod / DAY, 0)} 日`, 'distance')}
-      <p class="note">⏳ 昼と夜・季節・気温・大地の動き（プレート・火山・地震）・風・雲・雨が計算されて動いています。「🌧️ 雨」「🌬️ 風」で、雨の多い所・砂漠や風の向きを見られます。川や湖はまだです（じゅんび中）。</p>`;
+      <p class="note">⏳ 昼と夜・季節・気温・大地の動き（プレート・火山・地震）・風・雲・雨・川・湖・雪・氷河が計算されて動いています。「🌧️ 雨」「🌬️ 風」「💧 川と湖」で、砂漠や風の向き、川の流れを見られます。海流はまだです（じゅんび中）。</p>`;
   }
 
   private expertGlobal(w: WorldState, record: WorldlineRecord) {
@@ -303,6 +305,12 @@ export class Hud {
       ${row('平均風速 / 移流の小刻み', `${fixed(a.wind, 2)} m/s / ${a.substeps} 回`, 'modeWind')}
       ${row('熱帯収束帯 / ハドレー循環の幅', `${fixed(c.itcz, 1)}° / ±${fixed(c.hadley, 1)}°（Held & Hou）`, 'modePressure')}
       ${row('蒸発 / 降水 / 川で海へ（累計の平均）', `${num(b.evaporation / T / w.stats.totalArea * 86400, 3)} / ${num(b.precipitation / T / w.stats.totalArea * 86400, 3)} / ${num(b.runoff / T / w.stats.totalArea * 86400, 3)} mm/日`, 'rain')}` : row('水の循環', '未計算（水蒸気が大気の5%以上：薄い水蒸気の近似が成り立たない）', 'rain'); })() : ''}
+      ${this.lastState?.hydroStats ? (() => { const h = this.lastState!.hydroStats, b = h.budget;
+        return `${row('積雪 / 氷河・氷床（水当量）', `${num(h.snow, 3)} / ${num(h.ice, 3)} kg`, 'snow')}
+      ${row('湖 / 地下水 / 土壌の水', `${num(h.lake, 3)} / ${num(h.groundwater, 3)} / ${num(h.soil, 3)} kg`, 'modeWater')}
+      ${row('最大の川の流量', `${num(h.maxDischarge, 3)} m³/s`, 'modeWater')}
+      ${row('海面の変化（陸の水の増減による）', `${fixed(h.seaLevelChange, 3)} m（海岸線の再計算 ${b.refills} 回）`, 'seaLevel')}
+      ${row('川で海へ / 氷河の分離（累計）', `${num(b.toOcean, 3)} / ${num(b.calving, 3)} kg`, 'modeWater')}`; })() : ''}
       ${row('表層', d.molten ? 'マグマオーシャン' : '固体地殻', 'solidusTemperature')}
       ${row('太陽日 / 公転周期', `${Number.isFinite(d.solarDay) ? fixed(d.solarDay / 3600, 1) + ' h' : '—'} / ${fixed(d.orbitalPeriod / DAY, 1)} 日`, 'day')}
       <details><summary>記録</summary>
@@ -325,7 +333,7 @@ export class Hud {
     const row = (label: string, html: string) => `<div class="row"><span>${label}</span>${html}</div>`;
     const ox = sample.rockOxides.value ?? {};
     const pending = (Object.entries(sample) as [string, Quantity<unknown>][]).filter(([, v]) => v && typeof v === 'object' && 'value' in v && v.value === null && v.phase);
-    const LABEL: Record<string, string> = { cloud: '雲量', soilMoisture: '土壌の水分', plateId: 'プレートID', surfaceTemperature: '地表温度', airTemperature: '気温', pressure: '気圧', humidity: '湿度', wind: '風向・風速', precipitation: '降水量', groundwater: '地下水量', seaTemperature: '海水温', salinity: '塩分濃度', snowIce: '氷雪量', albedo: '反射率', minerals: '鉱物資源量', sediment: '堆積物量', crustThickness: '地殻の厚さ' };
+    const LABEL: Record<string, string> = { riverDischarge: '川の流量', lakeDepth: '湖の深さ', glacier: '氷河', cloud: '雲量', soilMoisture: '土壌の水分', plateId: 'プレートID', surfaceTemperature: '地表温度', airTemperature: '気温', pressure: '気圧', humidity: '湿度', wind: '風向・風速', precipitation: '降水量', groundwater: '地下水量', seaTemperature: '海水温', salinity: '塩分濃度', snowIce: '氷雪量', albedo: '反射率', minerals: '鉱物資源量', sediment: '堆積物量', crustThickness: '地殻の厚さ' };
     this.pointPanel.innerHTML = `
       <div class="point-head"><h3>📍 ${latlon(sample.lat, sample.lon)}</h3>${helpButton('place')}<button class="x" id="pClose">✕</button></div>
       ${row('標高', q(sample.elevation as Quantity<number>, metres))}
@@ -340,7 +348,9 @@ export class Hud {
       ${row('風', sample.wind.value ? `<b>${fixed(sample.wind.value.speed, 1)} m/s（${dirWordsDeg(sample.wind.value.direction)}の風）</b>` : '<b>—</b>')}
       ${row('相対湿度 / 雲量', `${q(sample.humidity as Quantity<number>, v => `${fixed(v, 0)}%`)} ${q(sample.cloud as Quantity<number>, v => pct(v))}`)}
       ${row('降水量', q(sample.precipitation as Quantity<number>, v => `${num(v, 3)} mm/年`))}
-      ${(sample.waterDepth.value ?? 0) > 0 ? '' : row('土壌の水分', q(sample.soilMoisture as Quantity<number>, v => `${fixed(v, 0)} mm`))}
+      ${(sample.waterDepth.value ?? 0) > 0 ? '' : `${row('土壌の水分 / 地下水', `${q(sample.soilMoisture as Quantity<number>, v => `${fixed(v, 0)} mm`)} ${q(sample.groundwater as Quantity<number>, v => `${fixed(v, 0)} mm`)}`)}
+      ${row('積雪（水当量）/ 氷河の厚さ', `${q(sample.snowIce as Quantity<number>, v => `${fixed(v, 0)} mm`)} ${q(sample.glacier as Quantity<number>, v => `${fixed(v, 0)} m`)}`)}
+      ${row('川の流量 / 湖の深さ', `${q(sample.riverDischarge as Quantity<number>, v => `${num(v, 3)} m³/s`)} ${q(sample.lakeDepth as Quantity<number>, v => `${fixed(v, 1)} m`)}`)}`}
       ${(sample.waterDepth.value ?? 0) > 0 ? row('海氷', q(sample.snowIce as Quantity<number>, v => `${fixed(v, 2)} m`)) : ''}
       ${extra && (sample.waterDepth.value ?? 0) > 0 ? row('平衡潮汐（理論値）', `<b>${extra.tide >= 0 ? '+' : ''}${fixed(extra.tide, 2)} m</b>`) : ''}
       ${row('水深', q(sample.waterDepth as Quantity<number>, v => v > 0 ? metres(v) : '陸（0 m）'))}
@@ -414,11 +424,16 @@ function placeNow(sample: CellSample, extra?: PointExtra) {
   if ((sample.volcanism.value ?? 0) > 0.6) parts.push('🌋 火山が活発');
   if ((sample.seismicity.value ?? 0) > 1e18) parts.push('📳 地震が多い');
   const rain = sample.precipitation.value, wd = sample.wind.value;
+  const land = (sample.waterDepth.value ?? 0) <= 0;
+  if (land && (sample.glacier.value ?? 0) > 1) parts.push(`🏔️ 氷河（厚さ約${Math.round(sample.glacier.value ?? 0)} m）`);
+  else if (land && (sample.snowIce.value ?? 0) > 5) parts.push('⛄ 雪が積もっています');
+  if (land && (sample.lakeDepth.value ?? 0) > 0.3) parts.push('🏞️ 湖があります');
+  if (land && (sample.riverDischarge.value ?? 0) > 300) parts.push(`🌊 大きな川（1秒に約${Math.round(sample.riverDischarge.value ?? 0).toLocaleString()} トン）`);
   if (rain !== null) parts.push(rain < 250 ? '🏜️ 雨がほとんど降らない' : rain < 600 ? '🌤️ 雨が少なめ' : rain < 1800 ? '🌦️ ほどよく雨が降る' : '🌧️ とても雨が多い');
   if (wd && wd.speed > 0.5) parts.push(`🌬️ ${dirWordsDeg(wd.direction)}から${wd.speed > 8 ? '強い' : wd.speed > 3 ? '' : 'そよ'}風`);
   if (t !== null) parts.push(`🌡️ ${Math.round(t - 273.15)}℃ ${t < 263 ? 'こおる寒さ' : t < 283 ? 'すずしい' : t < 300 ? 'あたたかい' : t < 320 ? '暑い' : 'とても暑い'}`);
   if (extra) parts.push(extra.insolation > 0 ? '☀️ いまは昼' : '🌙 いまは夜');
-  if (ice > 0.05) parts.push('🧊 海がこおっています');
+  if (!land && ice > 0.05) parts.push('🧊 海がこおっています');
   return parts.map(p => `<span>${p}</span>`).join('');
 }
 function speedLabel(id: string) { return ({ x1: '×1', x10: '×10', x100: '×100', x1000: '×1000', day: '🚀 1日/秒', year: '📅 1年/秒', kyr: '🌋 1万年/秒', myr: '🗺️ 100万年/秒' } as Record<string, string>)[id] ?? id; }

@@ -19,7 +19,7 @@ import { elevationOf, type WorldState } from './world';
  *   ・地表が沸点より熱い場所に落ちた雨はすぐに蒸発し直す（降水 0 として扱う）
  * - 雲量：相対湿度から Sundqvist (1989) の式  c = 1 − √((1−RH)/(1−0.6))（RH > 0.6）
  * - 潜熱：蒸発で地表から L·E を奪い、降水の凝結熱 L·P はハドレー循環の範囲なら熱帯全体に、外側は同じ緯度帯に一様に配る（弱い温度勾配の近似）→ 熱収支エンジンに W/m² として渡す（L = 2.5×10⁶ J/kg で一定）
- * - 陸の水：土壌の水分（最大 150 mm）に降水を入れ、あふれた分は海へ流れる（川・湖・地下水は Phase 1-5）
+ * - 陸の水：陸の降水量・蒸発量を水循環エンジン（hydrology.ts）に渡す。蒸発は湖面・土壌から引く
  *
  * 水蒸気が大気の質量の5%以上ある高温の大気では、薄い水蒸気の近似が成り立たないため水の循環を計算しない（未計算と表示）。
  * 長い時間刻み（3時間より長い）では、水蒸気を3時間ぶんだけ進め、その間の平均の降水・蒸発の速さを刻み全体に使う（長期近似）。
@@ -60,6 +60,9 @@ export class Atmosphere {
   /** 熱帯収束帯の緯度・ハドレー循環の幅 [度]・南北の温度差 [K]（表示と説明用） */
   circulation = { itcz: 0, hadley: 30, ferrel: 60, deltaT: 0, amplitude: 0 };
   lastSubsteps = 0;
+  /** 直前の刻みの陸の降水・蒸発の量 [kg/m²]（dtA の間）、海との水のやりとり [kg]（降水 − 蒸発）、水蒸気を進めた時間 [s] */
+  readonly landP: Float64Array; readonly landE: Float64Array;
+  lastOceanExchange = 0; lastDtA = 0;
   /**
    * 水の循環を計算できる条件か：水蒸気が大気の質量の 5% 未満（薄い水蒸気の近似が成り立つ）。
    * 超えるとき（高温・高圧の水蒸気の多い大気）は蒸発・降水を計算せず「未計算」と表示する。
@@ -96,6 +99,7 @@ export class Atmosphere {
     }
     this.airTemperature = new Float32Array(n); this.saturation = new Float32Array(n);
     this.evaporation = new Float32Array(n); this.latent = new Float64Array(n);
+    this.landP = new Float64Array(n); this.landE = new Float64Array(n);
     const d = w.derived;
     this.boil = boilingPoint(d.surfacePressure);
     this.omega = 2 * Math.PI / w.params.rotationPeriod;
@@ -201,7 +205,7 @@ export class Atmosphere {
     this.diagnose();
     const dryColumn = this.w.params.dryAtmosphereMass / (4 * Math.PI * this.w.params.planetRadius ** 2);
     this.moistActive = this.vaporMass() / (4 * Math.PI * this.w.params.planetRadius ** 2) < 0.05 * dryColumn;
-    if (!this.moistActive) { this.latent.fill(0); this.w.precipitation.fill(0); this.evaporation.fill(0); this.lastSubsteps = 0; return Math.min(dt, ATM_DT_MAX); }
+    if (!this.moistActive) { this.latent.fill(0); this.w.precipitation.fill(0); this.evaporation.fill(0); this.landP.fill(0); this.landE.fill(0); this.lastOceanExchange = 0; this.lastDtA = Math.min(dt, ATM_DT_MAX); this.lastSubsteps = 0; return this.lastDtA; }
     const w = this.w, n = this.n, nb = w.grid.neighbors, area = w.area, W = w.vapor, soil = w.soilWater;
     const dtA = Math.min(dt, ATM_DT_MAX);
     const T = w.surfaceTemperature, d = w.derived;
@@ -236,10 +240,11 @@ export class Atmosphere {
         const lim = 0.5 * heatCapacity[c] * R_V * ts * ts / (L_V * L_V * qsS[c] * Math.min(dt, 30 * 86400));
         if (coefE[c] > lim) coefE[c] = lim;
       }
-      beta[c] = w.waterDepth[c] > 0 ? (w.seaIce[c] > 0.05 ? 0.3 : 1) : -1; // −1 = 陸（土壌から）
+      beta[c] = w.waterDepth[c] > 0 ? (w.seaIce[c] > 0.05 ? 0.3 : 1) : -1; // −1 = 陸（湖・土壌から）
     }
     const Pacc = new Float64Array(n), Eacc = new Float64Array(n);
-    let runoff = 0;
+    this.landP.fill(0); this.landE.fill(0);
+    const lake = w.lake;
     for (let s = 0; s < sub; s++) {
       // 移流（流束形式：隣どうしでやり取りするので全球の水は厳密に保存）
       for (let c = 0; c < n; c++) for (let q = 0; q < 4; q++) {
@@ -256,7 +261,13 @@ export class Atmosphere {
           const qa = W[c] / hv[c] / this.rhoAir;
           let e = coefE[c] * Math.max(0, qsS[c] - qa) * h;
           if (beta[c] >= 0) e *= beta[c];
-          else { e *= Math.min(1, soil[c] / SOIL_MAX); e = Math.min(e, soil[c]); soil[c] -= e; }
+          else {
+            // 陸：湖があれば湖面から（β = 1）、なければ土壌の湿り具合に応じて土壌から。雪・氷河の上は昇華を小さく（β = 0.2）
+            const b = lake[c] > 0 ? 1 : (w.snow[c] + w.glacier[c] > 1 ? 0.2 : Math.min(1, soil[c] / SOIL_MAX));
+            e = Math.min(e * b, lake[c] + soil[c]);
+            const fromLake = Math.min(e, lake[c]); lake[c] -= fromLake; soil[c] -= e - fromLake;
+            this.landE[c] += e;
+          }
           W[c] += e; Eacc[c] += e;
         }
         // 降水
@@ -271,7 +282,7 @@ export class Atmosphere {
           }
           if (p > 0) {
             W[c] -= p; Pacc[c] += p;
-            if (beta[c] < 0) { soil[c] += p; if (soil[c] > SOIL_MAX) { runoff += (soil[c] - SOIL_MAX) * area[c]; soil[c] = SOIL_MAX; } }
+            if (beta[c] < 0) this.landP[c] += p; // 陸の降水は水循環エンジンが雪・土壌・川に分ける
           }
         }
         if (W[c] < 0) W[c] = 0;
@@ -312,7 +323,8 @@ export class Atmosphere {
       if (beta[c] >= 0) oceanIn += (Pacc[c] - Eacc[c]) * area[c];
     }
     const b = this.budget;
-    b.evaporation += ev; b.precipitation += pr; b.runoff += runoff; b.oceanChange += oceanIn + runoff; b.time += dtA;
+    b.evaporation += ev; b.precipitation += pr; b.oceanChange += oceanIn; b.time += dtA;
+    this.lastOceanExchange = oceanIn; this.lastDtA = dtA;
     // 雲・飽和量を新しい水蒸気で更新
     for (let c = 0; c < n; c++) {
       const ws = this.saturation[c];

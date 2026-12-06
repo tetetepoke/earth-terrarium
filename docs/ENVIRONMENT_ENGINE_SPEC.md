@@ -17,7 +17,7 @@
 | 地球内部 | 放射性発熱の減衰、長期冷却、内部熱流量、プレートの速さの係数 | params, 時刻 | 熱流量（熱収支へ）, 速さの係数 | sim/interior.ts | ✅ 1-3 |
 | 地殻・地質 | プレート、大陸移動、海嶺、沈み込み、火山弧、衝突と山脈、ホットスポット、隆起・沈降、岩石、地震、体積収支 | 地殻の状態, 内部熱 | plateId, crustThickness, continentality, crustAge, rockType, volcanism, seismicity, surfaceHeight（アイソスタシー経由）, イベント | sim/tectonics.ts, sim/world.ts（applyIsostasy, thermalSubsidence） | ✅ 1-3 |
 | 大気・気象 | 気温・気圧・風・水蒸気・蒸発・降水・雲・雨陰・潜熱、土壌の水分（バケツ） | 地表温度, 地形, 海氷 | vapor, soilWater, precipMean, pressure, wind, cloud, precipitation, 潜熱（熱収支へ） | sim/atmosphere.ts | ✅ 1-4 |
-| 水循環 | 蒸発・凝結・降水・流出・浸透・河川・湖・地下水・氷 | 降水, 地形 | 水の各貯留量, 流量 | sim/hydrology.ts（予定） | 1-5 |
+| 水循環 | 雪・氷河・土壌・地下水・川・湖・海面の変化・凝固熱、水の総量の保存 | 陸の降水・蒸発（大気）, 地上気温, 地形 | snow, glacier, groundwater, lake, discharge, waterOffset, 海面（fillOceans）, 潜熱（熱収支へ） | sim/hydrology.ts | ✅ 1-5 |
 | 海洋・海流 | 水温・塩分・密度・海流・潮汐・海氷 | 風, 熱, 淡水 | seaTemp, salinity, currents | sim/ocean.ts（予定） | 1-6 |
 | 大気組成・物質循環 | 気体成分、火山ガス、溶解、風化反応、散逸、炭素・硫黄循環 | 火山, 風化, 海 | 組成の変化 | sim/chemistry/（予定） | 1-7 |
 | 風化・侵食・堆積 | 物理・化学風化、侵食、土砂移動、堆積、三角州 | 降水, 流量, 傾斜 | sediment, 地形の変化 | sim/erosion.ts（予定） | 1-8 |

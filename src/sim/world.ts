@@ -69,6 +69,14 @@ export interface WorldState {
   wind: Float32Array;
   cloud: Float32Array;
   precipitation: Float32Array;
+  /** 陸の水（Phase 1-5）：積雪・氷河（水当量 kg/m²）、地下水 kg/m²、湖の水 kg/m²、川の流量（診断、kg/s） */
+  snow: Float32Array;
+  glacier: Float32Array;
+  groundwater: Float32Array;
+  lake: Float32Array;
+  discharge: Float32Array;
+  /** [0] 生成時から海に加わった（＋）・海から出た（−）水の量 [kg]（陸の氷や湖にたまると海面が下がる）、[1] 今の海面を計算したときの [0] */
+  waterOffset: Float64Array;
   /** プレートの状態（プレート座標系の地殻）。保存は history.ts の encodeFields で行う */
   plates?: Plates;
   /** 海面の高さ（基準球から）[m]。液体の水が無ければ null */
@@ -222,6 +230,7 @@ export function generateWorld(seed: string, params: PlanetParams): WorldState {
     surfaceTemperature: new Float64Array(n).fill(params.surfaceTemperature), seaIce: new Float64Array(n), magmaLatent: new Float64Array(n),
     plateId: new Int16Array(n).fill(-1), crustAge, rockType: new Uint8Array(n), volcanism: new Float32Array(n), seismicity: new Float32Array(n),
     vapor: new Float32Array(n), soilWater: new Float32Array(n), precipMean: new Float32Array(n),
+    snow: new Float32Array(n), glacier: new Float32Array(n), groundwater: new Float32Array(n), lake: new Float32Array(n), discharge: new Float32Array(n), waterOffset: new Float64Array(2),
     pressure: new Float32Array(n).fill(derived.surfacePressure), wind: new Float32Array(n * 3), cloud: new Float32Array(n), precipitation: new Float32Array(n),
     // ↑ 熱収支の状態は倍精度（単精度だと丸め誤差がエネルギー収支誤差 約1e-4 になるため）
     seaLevel: null, stats: undefined as unknown as WorldStats
@@ -273,7 +282,8 @@ export function oceanVolumeAt(w: WorldState, s: number) {
  */
 export function fillOceans(w: WorldState) {
   const n = w.grid.cellCount;
-  const V = w.derived.liquidWaterMass / RHO_WATER;
+  // 海の水 = 初期条件の液体の水 ＋ その後に海へ出入りした水（陸の氷・湖・地下水にたまった分は海から減る）
+  const V = Math.max(0, w.derived.liquidWaterMass + (w.waterOffset?.[1] ?? 0)) / RHO_WATER;
   let zmin = Infinity, zmax = -Infinity, total = 0;
   for (let c = 0; c < n; c++) { zmin = Math.min(zmin, w.surfaceHeight[c]); zmax = Math.max(zmax, w.surfaceHeight[c]); total += w.area[c]; }
   let sea: number | null = null;
