@@ -88,6 +88,8 @@ export interface WorldState {
   sediment: Float32Array;
   /** 侵食の速さ [m/年]（診断、保存しない。地質の速さの直前の刻み） */
   erosionRate: Float32Array;
+  /** 海面の値（保存用）：[0] 海面、[1] 1 = 値あり（復元しても海面が丸め誤差で変わらないように） */
+  seaLevelState: Float64Array;
   /** 気候の大きな変化の見張り（Phase 1-9）：[0] 1年平均の全球気温 K、[1] 基準の気温、[2] 基準の海面 m、[3] 氷河期なら1、[4] 基準の CO₂ の放射強制力、[7] 初期化済み */
   climateState: Float64Array;
   /** 元素の量（Phase 1-8 後半）：118元素 × 9（置き場所8つ＋開始時の総量）[kg]。sim/minerals.ts */
@@ -232,13 +234,25 @@ export function generateWorld(seed: string, params: PlanetParams): WorldState {
     for (let it = 0; it < 60; it++) { const mid = (lo + hi) / 2; if (fractionAt(mid) > target) lo = mid; else hi = mid; }
     const th = target <= 0 ? Infinity : target >= 1 ? -Infinity : (lo + hi) / 2;
     const v = params.crustThicknessVariation;
+    // 大陸の縁（受動的縁辺）は大陸が割れたときに引き伸ばされて薄い（McKenzie 1978 の伸張係数 β）。
+    // 海洋地殻からの距離 d で β = 1 + (β_max − 1)·max(0, 1 − d/W)、β_max = 2.5・W = 350 km（観測される縁辺の幅 100〜400 km の範囲：仮定）
+    const kOf = (c: number) => target <= 0 ? 0 : target >= 1 ? 1 : smooth(th - width, th + width, raw[c]);
+    const marginDist = new Float64Array(n).fill(Infinity);
+    const queue: number[] = [];
+    for (let c = 0; c < n; c++) if (kOf(c) < 0.5) { marginDist[c] = 0; queue.push(c); }
+    const step = 2 * Math.PI * params.planetRadius / (4 * grid.N);
+    for (let qi = 0; qi < queue.length; qi++) {
+      const c = queue[qi];
+      for (let q = 0; q < 4; q++) { const j = grid.neighbors[c * 4 + q]; if (marginDist[j] === Infinity) { marginDist[j] = marginDist[c] + step; queue.push(j); } }
+    }
     for (let c = 0; c < n; c++) {
       const x = grid.center[c * 3], y = grid.center[c * 3 + 1], z = grid.center[c * 3 + 2];
-      const k = target <= 0 ? 0 : target >= 1 ? 1 : smooth(th - width, th + width, raw[c]);
+      const k = kOf(c);
       continentality[c] = k;
       // 地殻の厚さの不均一：大陸は大きく（造山帯のような厚い地殻）、海洋は小さく揺らぐ
       const t = thick.fbm(x * 2.3, y * 2.3, z * 2.3, 5, 2, 0.55);
-      const hc = params.continentalCrustThickness * (1 + v * t * 1.6);
+      const beta = 1 + 1.5 * Math.max(0, 1 - marginDist[c] / 350e3);
+      const hc = params.continentalCrustThickness * (1 + v * t * 1.6) / beta;
       const ho = params.oceanicCrustThickness * (1 + v * 0.3 * t);
       crustThickness[c] = Math.max(1000, ho + (hc - ho) * k);
       crustDensity[c] = params.oceanicCrustDensity + (params.continentalCrustDensity - params.oceanicCrustDensity) * k;
@@ -260,7 +274,7 @@ export function generateWorld(seed: string, params: PlanetParams): WorldState {
     plateId: new Int16Array(n).fill(-1), crustAge, rockType: new Uint8Array(n), volcanism: new Float32Array(n), seismicity: new Float32Array(n),
     vapor: new Float32Array(n), soilWater: new Float32Array(n), precipMean: new Float32Array(n),
     snow: new Float32Array(n), glacier: new Float32Array(n), groundwater: new Float32Array(n), lake: new Float32Array(n), discharge: new Float32Array(n), waterOffset: new Float64Array(2),
-    salinity: new Float32Array(n), current: new Float32Array(n * 3), streamfunction: new Float64Array(n), oceanState: new Float64Array(3), curlSum: new Float64Array(n), carbon: new Float64Array(3), sediment: new Float32Array(n), erosionRate: new Float32Array(n), disasterState: new Float64Array(4), climateState: new Float64Array(8), elements: new Float64Array(118 * 9), geoLatent: new Float64Array(n + 1), deposits: new Float64Array(0), dischargeMean: new Float32Array(n), precip90: new Float32Array(n), disasterField: new Float32Array(n * 4), riverMouth: new Float64Array(n),
+    salinity: new Float32Array(n), current: new Float32Array(n * 3), streamfunction: new Float64Array(n), oceanState: new Float64Array(3), curlSum: new Float64Array(n), carbon: new Float64Array(3), sediment: new Float32Array(n), erosionRate: new Float32Array(n), disasterState: new Float64Array(4), climateState: new Float64Array(8), seaLevelState: new Float64Array(2), elements: new Float64Array(118 * 9), geoLatent: new Float64Array(n + 1), deposits: new Float64Array(0), dischargeMean: new Float32Array(n), precip90: new Float32Array(n), disasterField: new Float32Array(n * 4), riverMouth: new Float64Array(n),
     pressure: new Float32Array(n).fill(derived.surfacePressure), wind: new Float32Array(n * 3), cloud: new Float32Array(n), precipitation: new Float32Array(n),
     // ↑ 熱収支の状態は倍精度（単精度だと丸め誤差がエネルギー収支誤差 約1e-4 になるため）
     seaLevel: null, stats: undefined as unknown as WorldStats
@@ -301,10 +315,20 @@ export function computeSlope(w: WorldState) {
   }
 }
 
-/** 海の体積 V(s) = Σ a_i · max(0, s − z_i) */
-export function oceanVolumeAt(w: WorldState, s: number) {
+/**
+ * 水の重さによる沈み込みの倍率 k = ρm/(ρm − ρw)（Phase 1-10）。海水がのると海底はアイソスタシーで沈み、
+ * 水がないときの高さ z より下の深さが k 倍になる：水深 W = k·(海面 − z)。
+ */
+export function waterLoadFactor(w: WorldState) { return w.params.mantleDensity / Math.max(1, w.params.mantleDensity - RHO_WATER); }
+
+/** 海の体積 V(s) = Σ a_i · k · max(0, s − z_i)（z は水がないときの高さ） */
+export function oceanVolumeAt(w: WorldState, s: number, dry?: ArrayLike<number>) {
+  const k = waterLoadFactor(w);
   let v = 0;
-  for (let c = 0; c < w.grid.cellCount; c++) { const d = s - w.surfaceHeight[c]; if (d > 0) v += d * w.area[c]; }
+  for (let c = 0; c < w.grid.cellCount; c++) {
+    const z = dry ? dry[c] : w.surfaceHeight[c] + w.waterDepth[c] * (1 - 1 / k); // 省略時は今の高さと水深から水がないときの高さを戻す
+    const d = s - z; if (d > 0) v += k * d * w.area[c];
+  }
   return v;
 }
 
@@ -316,27 +340,55 @@ export function fillOceans(w: WorldState) {
   const n = w.grid.cellCount;
   // 海の水 = 初期条件の液体の水 ＋ その後に海へ出入りした水（陸の氷・湖・地下水にたまった分は海から減る）
   const V = Math.max(0, w.derived.liquidWaterMass + (w.waterOffset?.[1] ?? 0)) / RHO_WATER;
+  // 水がないときの高さ：今の海底の高さ + 今の水深 × (1 − 1/k)（前回の水の重さによる沈みを戻す。同じ地形なら何度呼んでも同じ結果）
+  const k = waterLoadFactor(w);
+  const dry = new Float64Array(n);
+  for (let c = 0; c < n; c++) dry[c] = w.surfaceHeight[c] + w.waterDepth[c] * (1 - 1 / k);
   let zmin = Infinity, zmax = -Infinity, total = 0;
-  for (let c = 0; c < n; c++) { zmin = Math.min(zmin, w.surfaceHeight[c]); zmax = Math.max(zmax, w.surfaceHeight[c]); total += w.area[c]; }
+  for (let c = 0; c < n; c++) { zmin = Math.min(zmin, dry[c]); zmax = Math.max(zmax, dry[c]); total += w.area[c]; }
   let sea: number | null = null;
   if (V > 0) {
     let lo = zmin, hi = zmax + V / total; // 上限では必ず V 以上になる
     for (let it = 0; it < 200; it++) {
       const mid = (lo + hi) / 2;
-      if (oceanVolumeAt(w, mid) < V) lo = mid; else hi = mid;
+      if (oceanVolumeAt(w, mid, dry) < V) lo = mid; else hi = mid;
       if (hi - lo < 1e-7) break;
     }
     sea = (lo + hi) / 2;
   }
   w.seaLevel = sea;
+  if (w.seaLevelState) { w.seaLevelState[0] = sea ?? 0; w.seaLevelState[1] = sea === null ? 0 : 1; }
   let oceanArea = 0, oceanVolume = 0, landArea = 0, landSum = 0, emax = -Infinity, emin = Infinity;
   const ref = sea ?? 0;
   for (let c = 0; c < n; c++) {
-    const d = sea === null ? 0 : Math.max(0, sea - w.surfaceHeight[c]);
-    w.waterDepth[c] = d;
+    w.waterDepth[c] = sea === null ? 0 : k * Math.max(0, sea - dry[c]);
+    w.surfaceHeight[c] = w.waterDepth[c] > 0 ? sea! - w.waterDepth[c] : dry[c];
+    const d = w.waterDepth[c]; // 保存される値（Float32）で数える（復元したときと同じ統計になるように）
     if (d > 0) { oceanArea += w.area[c]; oceanVolume += d * w.area[c]; }
     else { landArea += w.area[c]; landSum += (w.surfaceHeight[c] - ref) * w.area[c]; }
     emax = Math.max(emax, w.surfaceHeight[c] - ref); emin = Math.min(emin, w.surfaceHeight[c] - ref);
+  }
+  w.stats = {
+    totalArea: total, oceanArea, landArea, oceanFraction: oceanArea / total, oceanVolume, waterVolumeTarget: V,
+    waterVolumeError: V > 0 ? Math.abs(oceanVolume - V) / V : 0, meanOceanDepth: oceanArea > 0 ? oceanVolume / oceanArea : 0,
+    maxElevation: emax, minElevation: emin, meanLandElevation: landArea > 0 ? landSum / landArea : 0,
+    generationMs: w.stats?.generationMs ?? 0
+  };
+}
+
+/** 復元のとき：保存された高さと水深をそのまま使い、海面と統計だけを作り直す（fillOceans の丸め誤差で状態が変わらないように） */
+export function restoreOceanStats(w: WorldState) {
+  const n = w.grid.cellCount;
+  let sea: number | null = w.seaLevelState?.[1] === 1 ? w.seaLevelState[0] : null;
+  if (sea === null) { fillOceans(w); return; }
+  w.seaLevel = sea;
+  const V = Math.max(0, w.derived.liquidWaterMass + (w.waterOffset?.[1] ?? 0)) / RHO_WATER;
+  let total = 0, oceanArea = 0, oceanVolume = 0, landArea = 0, landSum = 0, emax = -Infinity, emin = Infinity;
+  for (let c = 0; c < n; c++) {
+    const a = w.area[c], d = w.waterDepth[c];
+    total += a;
+    if (d > 0) { oceanArea += a; oceanVolume += d * a; } else { landArea += a; landSum += (w.surfaceHeight[c] - sea) * a; }
+    emax = Math.max(emax, w.surfaceHeight[c] - sea); emin = Math.min(emin, w.surfaceHeight[c] - sea);
   }
   w.stats = {
     totalArea: total, oceanArea, landArea, oceanFraction: oceanArea / total, oceanVolume, waterVolumeTarget: V,
@@ -374,13 +426,15 @@ export function thermalSubsidence(ageYears: number) {
 
 /** アイソスタシー＋海洋底の熱沈降で表面の高さを決め、平均を0に合わせ、傾斜と海面を更新する */
 export function applyIsostasy(w: WorldState, rhoMantle = w.params.mantleDensity) {
-  const n = w.grid.cellCount;
+  const n = w.grid.cellCount, k = waterLoadFactor(w);
   let mean = 0, A = 0;
+  w.waterDepth.fill(0); // 新しい高さは水がないときの値（水は fillOceans で入れ直す）
   for (let c = 0; c < n; c++) {
     if (w.surfaceState[c] === 1) { w.surfaceHeight[c] = 0; continue; }
     // エアリーのアイソスタシー：浮力のつり合いから、マントル上に出る高さ = h(1 − ρc/ρm)
     const e = w.crustThickness[c] * (1 - w.crustDensity[c] / rhoMantle);
-    w.surfaceHeight[c] = e - thermalSubsidence(w.crustAge[c]) * (1 - w.continentality[c]);
+    // 熱沈降の式（観測の水深）は水の重さを含むので、水がないときの量に直す（÷ k。水の重さは fillOceans でのせる）
+    w.surfaceHeight[c] = e - thermalSubsidence(w.crustAge[c]) * (1 - w.continentality[c]) / k;
     mean += w.surfaceHeight[c] * w.area[c]; A += w.area[c];
   }
   if (A > 0) { mean /= A; for (let c = 0; c < n; c++) if (w.surfaceState[c] !== 1) w.surfaceHeight[c] -= mean; }

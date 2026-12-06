@@ -413,6 +413,41 @@ export class CloudSaveEngine {
    * 地球を開く。最新のコミットが壊れていれば、保持している古いコミットを新しい順に試す。
    * 別の端末が使用中（期限内）なら takeOver を指定しない限り 'locked' で止まる。
    */
+  /** 見出しだけを読む（観察モードで新しい保存があるかを確かめる）。無ければ null */
+  async peekHead(worldId: string): Promise<{ latestSeq: number; simTime: number; updatedAt: string; writer: string; lease: Lease | null } | null> {
+    try {
+      const r = await this.retry(() => this.need().download(headPath(worldId)));
+      const h = parse<WorldHead>(r.data);
+      return { latestSeq: h.heads[h.activeWorldline] ?? h.latestSeq, simTime: h.simTime, updatedAt: h.updatedAt, writer: h.writer?.deviceLabel ?? '', lease: h.lease };
+    } catch (e) { if ((e as CloudError).code === 'not_found') return null; throw e; }
+  }
+
+  /**
+   * 観察モード：使用中の印をつけずに読み込む（読むだけ。保存はできない）。
+   * 他の端末（PC 計算など）が計算中でも読める
+   */
+  async openReadOnly(worldId: string, opt: { seq?: number } = {}): Promise<OpenResult> {
+    const b = this.need();
+    const r = await this.retry(() => b.download(headPath(worldId)));
+    let head = parse<WorldHead>(r.data);
+    if (!(await verifyIntegrity(head))) head = await this.reconstructHead(b, worldId, head);
+    const order = opt.seq !== undefined ? [opt.seq] : [head.heads[head.activeWorldline], ...[...head.recent, ...head.pinned].map(e => e.seq).sort((a, z) => z - a)];
+    const skipped: string[] = [];
+    for (const seq of [...new Set(order.filter(s => Number.isFinite(s)))]) {
+      try {
+        const commit = await this.loadCommit(b, worldId, seq);
+        const payload = await this.loadPayload(b, worldId, commit);
+        payload.name = head.name;
+        return { payload, seq, kind: commit.kind, createdAt: commit.createdAt, skipped };
+      } catch (e) {
+        const c = (e as CloudError).code;
+        if (c !== 'corrupt' && c !== 'not_found' && !(e instanceof SyntaxError)) throw e;
+        skipped.push(`コミット #${seq} を読めません：${(e as Error).message}`);
+      }
+    }
+    throw new CloudError(`読み込める保存がありません（${skipped.join(' / ')}）`, 'corrupt');
+  }
+
   async open(worldId: string, opt: { takeOver?: boolean; seq?: number; domains?: string[] } = {}): Promise<OpenResult> {
     const b = this.need();
     if (this.saving) await this.saving.catch(() => {});

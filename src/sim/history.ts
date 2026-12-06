@@ -3,7 +3,7 @@ import { normalizeParams, type PlanetParams } from './planet';
 import { Plates, type PlateMeta } from './tectonics';
 import type { RngState } from './rng';
 import { ENGINE_VERSION, SAVE_FORMAT_VERSION } from './version';
-import { generateWorld, fillOceans, computeSlope, type WorldState } from './world';
+import { generateWorld, restoreOceanStats, computeSlope, type WorldState } from './world';
 
 /**
  * 歴史保存の基盤。
@@ -37,10 +37,12 @@ export interface WorldlineRecord {
   savedAt: string;
   snapshots: SnapshotMeta[];
   events: HistoryEvent[];
+  /** 地球の歴史の時系列（sim/timeline.ts。古い保存には無い） */
+  timeline?: import('./timeline').Timeline;
 }
 
 /** スナップショットに含める物理量（すべて TypedArray） */
-export const SNAPSHOT_FIELDS = ['surfaceHeight', 'crustThickness', 'crustDensity', 'continentality', 'rockOxides', 'surfaceState', 'waterDepth', 'lastUpdate', 'surfaceTemperature', 'seaIce', 'magmaLatent', 'plateId', 'crustAge', 'rockType', 'volcanism', 'seismicity', 'vapor', 'soilWater', 'precipMean', 'snow', 'glacier', 'groundwater', 'lake', 'waterOffset', 'salinity', 'streamfunction', 'oceanState', 'curlSum', 'carbon', 'sediment', 'disasterState', 'dischargeMean', 'precip90', 'elements', 'geoLatent', 'climateState'] as const;
+export const SNAPSHOT_FIELDS = ['surfaceHeight', 'crustThickness', 'crustDensity', 'continentality', 'rockOxides', 'surfaceState', 'waterDepth', 'lastUpdate', 'surfaceTemperature', 'seaIce', 'magmaLatent', 'plateId', 'crustAge', 'rockType', 'volcanism', 'seismicity', 'vapor', 'soilWater', 'precipMean', 'snow', 'glacier', 'groundwater', 'lake', 'waterOffset', 'salinity', 'streamfunction', 'oceanState', 'curlSum', 'carbon', 'sediment', 'disasterState', 'dischargeMean', 'precip90', 'elements', 'geoLatent', 'climateState', 'seaLevelState'] as const;
 export type SnapshotField = typeof SNAPSHOT_FIELDS[number];
 
 export function physicsHash(w: WorldState) {
@@ -135,7 +137,7 @@ export function restore(record: WorldlineRecord, fields?: Record<string, { type:
     world.rng = record.rng;
     computeSlope(world);
     const gen = world.stats.generationMs;
-    fillOceans(world);
+    restoreOceanStats(world);
     world.stats.generationMs = gen;
   }
   return { world, regeneratedMatches };

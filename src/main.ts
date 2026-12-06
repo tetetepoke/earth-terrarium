@@ -1,13 +1,14 @@
 import { resourceField } from './sim/resources';
+import { ENV_DOMAIN_VERSION, stampRecord } from './storage/world-payload';
+import { addEvents, addMap, addPoint, emptyTimeline } from './sim/timeline';
 import { DEPOSIT_TYPES } from './sim/minerals';
 import type { DepositAtPoint } from './ui/hud';
 import type { HistoryEvent } from './sim/history';
 import './style.css';
 import * as THREE from 'three';
 import { generateWorld, type WorldState } from './sim/world';
-import { newRecord, restore, encodeFields, physicsHash, SNAPSHOT_FIELDS, type WorldlineRecord } from './sim/history';
+import { newRecord, restore, encodeFields, physicsHash, branch, SNAPSHOT_FIELDS, type WorldlineRecord } from './sim/history';
 import { normalizeParams, presetById } from './sim/planet';
-import { fnv1a } from './sim/hash';
 import { celestialAt, equilibriumTide } from './sim/celestial';
 import { SimClient, type SimState, type TerrainUpdate } from './sim-client';
 import { createEnvironmentAPI } from './sim/api';
@@ -23,6 +24,10 @@ import { DropboxBackend } from './storage/cloud/dropbox-client';
 import type { WorldPayload } from './storage/cloud/format';
 import { pauseDecision, readMemory } from './storage/cloud/memory-guard';
 import { CloudPanel, statusText } from './ui/cloud-panel';
+import { TimelinePanel } from './ui/timeline-panel';
+import { generateRegion } from './sim/regional';
+import { helpButton } from './ui/help';
+import { escapeHtml } from './ui/format';
 
 /**
  * アプリの組み立て。シミュレーション（sim/）・描画（render/）・保存（storage/）・UI（ui/）をつなぐだけで、
@@ -46,6 +51,11 @@ const sim = new SimClient();
 
 const view = new PlanetView(canvas);
 const hud = new Hud(uiRoot, {
+  history() { if (record && world) { record.simTime = world.simTime; timelinePanel.open(record, cloud.listCommits()); } },
+  observe() { cloudPanel.open(); hud.toast(cloud.status.connected ? '見たい地球の「👀 見る」を押してください' : 'Dropbox に接続すると、保存された地球を見られます', 4000); },
+  turbo() { setTurbo(appMode !== 'turbo'); },
+  pcEngine() { showPcEngine(); },
+  region() { if (world && selected) showRegion(world.grid.cellAt(selected.x, selected.y, selected.z)); },
   mode(m) { mode = m; view.setMode(m); },
   north() { view.cam.northUp(); },
   overview() { view.overview(); },
@@ -63,6 +73,7 @@ const hud = new Hud(uiRoot, {
 }, display);
 
 function setSpeed(id: string | null) {
+  if (observing && id !== null && recomputeTarget === null) { hud.toast('👀 観察モードでは計算しません（「この端末で計算する」で切り替え）', 3500); hud.setSpeed(null); return; }
   speed = id;
   sim.setSpeed(simulationPause ? null : id);  // メモリ不足で一時停止中は進めない
   if (world && record) record.events.push({ time: world.simTime, kind: 'speed', cause: 'ユーザーの操作', detail: { speed: id } });
@@ -72,6 +83,8 @@ function setSpeed(id: string | null) {
 }
 
 let lastHud = 0, lastCard = 0, lastDirty = 0;
+/** 次の保存で歴史の時系列に加える出来事 */
+const pendingTimelineEvents: HistoryEvent[] = [];
 /** 鉱床の一覧（Worker から約2回/秒） */
 let deposits = new Float32Array(0);
 sim.onState = (s: SimState) => {
@@ -95,6 +108,19 @@ sim.onState = (s: SimState) => {
     deposits = a.deposits;
     view.updateDeposits(deposits, world.grid.center);
   }
+  if (recomputeTarget !== null && s.simTime >= recomputeTarget) {
+    const t = recomputeTarget; recomputeTarget = null;
+    setSpeed(null); setTurbo(false);
+    hud.setModeBanner(`👀 計算し直した ${fmtYears(t)} ごろの地球を見ています（保存していません。もとの歴史は変わりません）`, [['🔙 いまの地球に戻る', () => void stopObserve(true)]]);
+  }
+  // 歴史の時系列（RAM。保存のときに一緒に Dropbox へ）：約5秒ごと、時刻が進んでいれば1点
+  if (s.tlPoint && performance.now() - lastTimeline > 5000 && !observing) {
+    lastTimeline = performance.now();
+    const tl = record.timeline ?? (record.timeline = emptyTimeline());
+    const lastT = tl.points[tl.points.length - 1]?.t ?? -1;
+    if (s.tlPoint.t > lastT) { addPoint(tl, s.tlPoint); addMap(tl, world, Math.max(1e5, world.simTime / 200)); addEvents(tl, pendingTimelineEvents.splice(0)); if (timelinePanel.isOpen) { record.simTime = world.simTime; timelinePanel.update(record, cloud.listCommits()); } }
+  }
+  if (appMode === 'turbo' && performance.now() - lastTurboBanner > 1000) { lastTurboBanner = performance.now(); turboBanner(s); }
   const now = performance.now();
   if (now - lastHud > 240) { lastHud = now; hud.updateTime(s, world); }
   if (now - lastCard > 1000) { lastCard = now; hud.updateGlobal(world, record, s); if (selected) refreshPoint(false); }
@@ -198,12 +224,12 @@ async function captureState() {
   if (!world || !record) throw new Error('惑星がありません');
   const snap = await sim.snapshot();
   const fields = snap?.fields ?? encodeFields(world);
-  record.savedAt = new Date().toISOString();
-  record.simTime = snap?.simTime ?? world.simTime;
-  record.rng = snap?.rng ?? world.rng;
-  const meta = { time: record.simTime, hash: fnv1a(SNAPSHOT_FIELDS.map(f => fields[f].data)), fields: [...SNAPSHOT_FIELDS] };
-  record.snapshots = [record.snapshots[0], ...(record.simTime > 0 ? [meta] : [])].filter(Boolean);
-  if (record.events.length > 500) record.events = [record.events[0], ...record.events.slice(-499)];
+  stampRecord(record, snap?.simTime ?? world.simTime, snap?.rng ?? world.rng, fields);
+  // 歴史の時系列：Worker が送った最新の1点と、今の大陸の地図・この間の出来事
+  const tl = record.timeline ?? (record.timeline = emptyTimeline());
+  if (sim.last?.tlPoint) addPoint(tl, sim.last.tlPoint);
+  addMap(tl, world, Math.max(1e5, world.simTime / 200));
+  addEvents(tl, pendingTimelineEvents.splice(0));
   return { record, fields, view: { camera: view.cam.toJSON(), display, presetId, speed } };
 }
 
@@ -215,6 +241,7 @@ async function snapshot(): Promise<SaveData> {
 /** Dropbox に保存する。未接続なら接続画面を開く（ブラウザ内には保存しない） */
 async function persist(kind: 'manual' | 'snapshot' | 'backup', label?: string) {
   if (!world || !record) return;
+  if (observing) { hud.toast('👀 観察中の地球は保存しません（「別の世界線」にすると保存できます）', 4000); return; }
   if (!cloud.status.connected) { cloudPanel.open(); hud.toast('Dropbox に接続すると保存できます（いまは未保存です）', 4000); return; }
   try {
     await cloud.save(kind, label);
@@ -233,6 +260,7 @@ function worldName() {
 
 /** RAM 上の状態から、保存エンジンに渡すデータを作る */
 async function cloudPayload(): Promise<WorldPayload> {
+  if (observing) throw new Error('観察中の地球は保存しません');
   const c = await captureState();
   return {
     name: cloud.status.worldName ?? worldName(), worldlineId: c.record.worldlineId, simTime: c.record.simTime, record: c.record,
@@ -325,7 +353,6 @@ function makeStars(el: HTMLElement) {
 
 // ───────── Dropbox 保存 ─────────
 /** 地球環境の領域（environment）のデータ形式の版。encodeFields の形を変えたら上げる */
-const ENV_DOMAIN_VERSION = 9;  // 2: プレート、3: 水蒸気・土壌・降水、4: 陸の水、5: 塩分・海流、6: 大気の CO₂、7: 堆積物、8: 災害の状態、9: 元素・鉱床・気候の見張り。古い版の地球は足りない量を生成時の値で補って読み込む
 const LAST_WORLD_KEY = 'earthTerrarium.lastWorldId';  // 最後に開いた地球のID（場所の目印のみ。地球のデータではない）
 const local = (() => { try { return window.localStorage; } catch { return null; } })();
 
@@ -340,6 +367,150 @@ function deviceInfo() {
 const auth = new DropboxAuth();
 const cloud = new CloudSaveEngine({ ...deviceInfo(), isOnline: () => navigator.onLine });
 cloud.setProvider(cloudPayload);
+
+// ───────── 3つのモード（👀 観察・🌍 ふつう・🚀 高速計算）と 📜 地球の歴史 ─────────
+let appMode: 'normal' | 'observe' | 'turbo' = 'normal';
+/** 観察中の地球（読むだけ。計算も保存もしない） */
+let observing: { id: string; seq: number; past: boolean; timer: number } | null = null;
+/** 保存していない年代を見るときの目標の年（ここまで計算したら止める） */
+let recomputeTarget: number | null = null;
+let lastTurboBanner = 0, lastTimeline = 0;
+const fmtYears = (y: number) => Math.abs(y) >= 1e8 ? `${(y / 1e8).toFixed(2)}億年` : Math.abs(y) >= 1e4 ? `${(y / 1e4).toFixed(1)}万年` : `${y.toFixed(1)}年`;
+const timelinePanel = new TimelinePanel(uiRoot, {
+  viewCommit(seq) { const id = observing?.id ?? cloud.currentWorldId; if (id) void startObserve(id, seq); },
+  recompute(seq, t) { const id = observing?.id ?? cloud.currentWorldId; if (id) void startObserve(id, seq).then(ok => { if (ok) { recomputeTarget = t; setSpeed(t - (world?.simTime ?? 0) > 1e6 ? 'myr' : 'kyr'); setTurbo(true); } }); },
+  branch(seq) { const id = observing?.id ?? cloud.currentWorldId; if (id) void branchFrom(id, seq); }
+});
+
+/** 観察モード：Dropbox の地球を読むだけで開く。past = 過去の保存地点（新しい保存を追いかけない） */
+async function startObserve(id: string, seq?: number) {
+  if (!observing && !confirmDiscard()) return false;
+  hud.setLoading('Dropbox から読み込んでいます（見るだけ）…');
+  try {
+    const r = await cloud.openReadOnly(id, { seq });
+    if (!observing) await cloud.close();
+    if (observing) clearInterval(observing.timer);
+    cloud.setAutoSave(false);
+    setTurbo(false);
+    observing = { id, seq: r.seq, past: seq !== undefined, timer: 0 };
+    appMode = 'observe';
+    await applyPayload(r.payload, seq !== undefined ? `👀 保存 #${r.seq} の地球を見ています` : '👀 観察モード');
+    setSpeed(null);
+    observeBanner(r.payload.name, r.payload.simTime);
+    if (!observing.past) observing.timer = window.setInterval(() => void pollObserve(), 60000);
+    return true;
+  } catch (e) { hud.toast('読み込めませんでした：' + (e as Error).message, 6000); return false; }
+  finally { hud.setLoading(null); }
+}
+function observeBanner(name: string, simTime: number) {
+  if (!observing) return;
+  const o = observing;
+  hud.setModeBanner(o.past ? `👀 過去の地球（保存 #${o.seq}・${fmtYears(simTime)}）を見ています。もとの歴史は変わりません` : `👀 観察モード：「${escapeHtml(name)}」（${fmtYears(simTime)}）。計算はほかの端末に任せ、1分ごとに新しい保存を確かめます`,
+    o.past ? [['🔙 いまの地球に戻る', () => void stopObserve(true)], ['🌿 ここから別の世界線', () => void branchFrom(o.id, o.seq)]]
+      : [['🔄 最新にする', () => void pollObserve(true)], ['💻 この端末で計算する', () => void stopObserve(false)]]);
+}
+async function pollObserve(force = false) {
+  if (!observing || observing.past) return;
+  try {
+    const h = await cloud.peekHead(observing.id);
+    if (h && (force || h.latestSeq !== observing.seq)) {
+      const r = await cloud.openReadOnly(observing.id);
+      observing.seq = r.seq;
+      const cam = view.cam.toJSON();
+      await applyPayload({ ...r.payload, view: { ...(r.payload.view as object ?? {}), camera: cam } }, `🔄 新しい保存（${fmtYears(r.payload.simTime)}）を読み込みました`);
+      setSpeed(null);
+      observeBanner(r.payload.name, r.payload.simTime);
+    }
+  } catch (e) { console.warn('観察の更新に失敗', e); }
+}
+/** 観察をやめる。backToNow = 過去の地球から、保存の最新へ戻る（読むだけのまま） */
+async function stopObserve(backToNow: boolean) {
+  if (!observing) return;
+  const id = observing.id;
+  if (backToNow) { observing.past = false; recomputeTarget = null; await startObserve(id); return; }
+  if (!confirm('この端末で計算を続けますか？パソコンで計算中なら、その計算とぶつからないようパソコン側を止めてください。')) return;
+  clearInterval(observing.timer);
+  observing = null; appMode = 'normal';
+  hud.setModeBanner(null);
+  cloud.setAutoSave(true);
+  await openCloudWorld(id, { takeOver: true, force: true });
+}
+/** 保存地点から別の世界線として続ける（もとの世界線は Dropbox にそのまま残る） */
+async function branchFrom(id: string, seq: number) {
+  hud.setLoading('別の世界線をつくっています…');
+  try {
+    const r = await cloud.openReadOnly(id, { seq });
+    const rec = branch(r.payload.record as WorldlineRecord, r.payload.simTime);
+    if (observing) { clearInterval(observing.timer); observing = null; }
+    if (cloud.currentWorldId) await cloud.close();
+    appMode = 'normal';
+    hud.setModeBanner(null);
+    cloud.setAutoSave(true);
+    await applyPayload({ ...r.payload, record: rec }, '🌿 別の世界線として続けます（保存すると新しい地球になります）');
+    cloud.detachWorld(`${r.payload.name}（別の世界線）`);
+  } catch (e) { hud.toast('つくれませんでした：' + (e as Error).message, 6000); }
+  finally { hud.setLoading(null); }
+}
+/** 高速計算モード：3D の表示を止めて、この端末の性能で速く計算する */
+function setTurbo(on: boolean) {
+  if (on && observing && recomputeTarget === null) { hud.toast('👀 観察モードでは計算しません', 3000); return; }
+  if (!on && appMode !== 'turbo') { sim.setTurbo(false); view.setPaused(false); return; }
+  appMode = on ? 'turbo' : observing ? 'observe' : 'normal';
+  sim.setTurbo(on);
+  view.setPaused(on);
+  if (on) { if (!speed) setSpeed('myr'); if (sim.last) turboBanner(sim.last); }
+  else if (!observing) hud.setModeBanner(null);
+}
+function turboBanner(s: SimState) {
+  hud.setModeBanner(`🚀 高速計算モード：3D の表示を止めて計算しています　<b>${fmtYears(s.simTime)}</b>　速さ ${fmtYears(s.actualRate / 31557600)}/秒${recomputeTarget !== null ? `　目標 ${fmtYears(recomputeTarget)}` : ''}`,
+    [['🌍 表示にもどる', () => setTurbo(false)]]);
+}
+/** 🔍 くわしい地形：選んだセルのまわりを細かい格子で作って、上から見た図にする（全球の状態は変えない） */
+function showRegion(c: number) {
+  if (!world) return;
+  const r = generateRegion(world, c, 129);
+  const el = document.createElement('section');
+  el.className = 'panel pc-panel';
+  const km = (r.spacing * (r.size - 1) / 1000).toFixed(0);
+  el.innerHTML = `<div class="tl-head"><h3>🔍 くわしい地形 ${helpButton('region')}</h3><button class="x" aria-label="閉じる">✕</button></div>
+    <canvas width="${r.size}" height="${r.size}" class="tl-map region-map"></canvas>
+    <p class="note">1辺 約${km} km（1点 約${Math.round(r.spacing)} m）・平均の標高 ${Math.round(r.meanHeight)} m（全球のセルと同じ）
+    ${r.river ? `<br>🏞️ 川：1秒に約${Math.round(r.river.discharge).toLocaleString()} トン・幅 約${Math.round(r.river.width)} m・深さ 約${r.river.depth.toFixed(1)} m・蛇行の度合い ${r.river.sinuosity.toFixed(2)}` : ''}
+    ${r.caves.length ? `<br>🕳️ 洞窟の入口の候補 ${r.caves.length} か所（石灰岩などの堆積岩と雨の多さから）` : ''}
+    <br>色：茶色＝岩の大地、黄土色＝堆積物、青＝海・湖・川、黒い点＝洞窟の入口。細かい起伏は地形の統計に似せた推定で、実際の地形の再現ではありません。</p>`;
+  uiRoot.appendChild(el);
+  (el.querySelector('.x') as HTMLElement).onclick = () => el.remove();
+  const cv = el.querySelector('canvas') as HTMLCanvasElement, g = cv.getContext('2d')!, img = g.createImageData(r.size, r.size), S = r.size;
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const i = y * S + x, h = r.height[i];
+    const gx = (r.height[Math.min(S - 1, x + 1) + y * S] - r.height[Math.max(0, x - 1) + y * S]) / (2 * r.spacing);
+    const gy = (r.height[x + Math.min(S - 1, y + 1) * S] - r.height[x + Math.max(0, y - 1) * S]) / (2 * r.spacing);
+    const shade = Math.max(0.35, Math.min(1.25, 0.85 + (-gx + gy) * 6));
+    let col: number[];
+    if (r.water[i] === 1) col = [40, 90 + Math.max(-60, h / 60), 170];
+    else if (r.water[i] === 2) col = [70, 140, 210];
+    else if (r.water[i] === 3) col = [90, 160, 230];
+    else { const sed = r.rock[i] === 4; const t = Math.min(1, Math.max(0, h / 3000)); col = sed ? [196, 170, 120] : [150 - 30 * t, 120 - 20 * t, 95 - 10 * t]; col = col.map(v => v * shade); }
+    img.data.set([col[0], col[1], col[2], 255], i * 4);
+  }
+  for (const cave of r.caves) for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) img.data.set([10, 10, 10, 255], ((cave.y + dy) * S + cave.x + dx) * 4);
+  g.putImageData(img, 0, 0);
+}
+
+/** 💻 パソコンで計算する：PC 計算エンジンのダウンロードと使い方 */
+function showPcEngine() {
+  const el = document.createElement('section');
+  el.className = 'panel pc-panel';
+  el.innerHTML = `<div class="tl-head"><h3>💻 パソコンで計算する</h3><button class="x" aria-label="閉じる">✕</button></div>
+    <p>パソコン（Windows）を地球の計算専用の機械にして、ブラウザを閉じても計算を続けます。結果は Dropbox に保存され、iPhone の「👀 観察モード」で見られます。</p>
+    <ol class="pc-steps"><li><a href="./earth-terrarium-pc.zip" download>📦 PC 計算エンジンをダウンロード</a>して「すべて展開」</li>
+    <li><b>start-earth-pc.bat</b> をダブルクリック（Node.js が無ければ自動で入れます）</li>
+    <li>CPU とメモリの上限を答え、Dropbox の「許可」を押して、表示されたコードを貼り付け</li>
+    <li>計算する地球と、何年まで計算するかを選ぶ（例：10億年 = 1e9）</li></ol>
+    <p class="note">CAD/CAM などを同時に使うなら CPU は 30〜50% がおすすめです。p で一時停止、q で保存して終了。くわしくは ZIP の中の README.txt を見てください。</p>`;
+  uiRoot.appendChild(el);
+  (el.querySelector('.x') as HTMLElement).onclick = () => el.remove();
+}
 let legacyPending = false;
 
 
@@ -358,6 +529,7 @@ const cloudPanel = new CloudPanel(uiRoot, cloud, {
   },
   save(kind, label) { void persist(kind, label); },
   openWorld(id, opt) { void openCloudWorld(id, opt); },
+  watchWorld(id) { void startObserve(id); },
   async restoreBackup(id, path) {
     if (!confirmDiscard()) return;
     try { await applyPayload(await cloud.restoreBackup(id, path), 'バックアップから復元しました（まだ保存されていません）'); }
@@ -466,6 +638,8 @@ document.addEventListener('visibilitychange', () => {
 function handleEvents(events: HistoryEvent[]) {
   if (!record) return;
   let shown = 0;
+  pendingTimelineEvents.push(...events);
+  if (pendingTimelineEvents.length > 5000) pendingTimelineEvents.splice(0, pendingTimelineEvents.length - 5000);
   for (const e of events) {
     record.events.push(e);
     const big = (e.kind === 'earthquake' && (e.magnitude ?? 0) >= 8) || e.kind === 'impact' || (e.kind === 'eruption' && (e.magnitude ?? 0) >= 6) || e.kind === 'tsunami' || (e.kind === 'cyclone' && (e.magnitude ?? 0) >= 4);

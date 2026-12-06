@@ -16,7 +16,9 @@
 |---|---|
 | `npm run dev` | 開発サーバー |
 | `npm test` | 自動テスト（収支・再現性・境界・保存） |
-| `npm run build` | 型チェック＋本番ビルド |
+| `npm run build` | 型チェック＋本番ビルド＋PC 計算エンジンの ZIP（dist/earth-terrarium-pc.zip） |
+| `npx vite-node scripts/long-run.mts -- <preset> <年> <N> <out.json>` | 長期計算の検証（docs/LONG_TERM_SIMULATION_REPORT.md） |
+| `npx vite-node scripts/compare-timescales.mts` | 詳細の刻みと長期の刻みの比べ |
 | `npm run bench` | 生成とメッシュの処理速度 |
 | `python3 scripts/smoke.py URL OUT` | ブラウザでの動作確認（preview 起動後） |
 | `python3 scripts/cloud_smoke.py URL OUT` | Dropbox 保存のブラウザ確認（API を模擬） |
@@ -30,6 +32,7 @@
 | src/workers/ | メッシュ生成 Worker | render/, sim/ |
 | src/storage/ | 保存（Dropbox・ファイル書き出し） | sim/ の型 |
 | src/ui/ | 画面 | すべて（ただし物理計算はしない） |
+| pc/ | PC 計算エンジン（Node.js。3D なし） | sim/, storage/（DOM・three は使わない） |
 | docs/ | 設計資料（下表） | – |
 
 ## ルール
@@ -44,8 +47,11 @@
 8. 保存形式を変えるときは古い保存を読めるようにするか、版を上げて安全に拒否する。
 9. 既存の正常な機能を作り直さない。差分で直す。
 10. 外部コードはライセンスを確認し、`docs/THIRD_PARTY_LICENSES.md` に記録してから取り込む。
-11. 段階の終わりに報告して止まる。main へのマージ・公開は、ユーザーの指示がある段階の作業として行う。
+11. 段階の終わりに報告して止まる（ユーザーが「続けて進めて」と指示したときは、科学的な矛盾・重大な不具合・ユーザーの操作が必要なときだけ止まる）。main へのマージ・公開は、ユーザーの指示がある段階の作業として行う。
+
+12. 認証情報（Dropbox のトークンなど）はリポジトリに置かない。PC 計算エンジンの接続情報は利用者のパソコンの中（%APPDATA%\EARTH TERRARIUM）だけ。
+13. 実装済み・検証済み・未検証・未実装を docs で区別して書く。
 
 ## 設計資料
 
-MASTER_PLAN / DEVELOPMENT_ROADMAP / ENVIRONMENT_ENGINE_SPEC / ARCHITECTURE / DATA_SCHEMA / CLOUD_STORAGE_SPEC / VISUAL_STYLE_GUIDE / SCIENTIFIC_REFERENCES / SIMULATION_MODELS / PERFORMANCE_BUDGET / PERFORMANCE_BENCHMARK / TEST_PLAN / DEVELOPMENT_STATUS / EXTERNAL_TECH_RESEARCH / ENGINE_ADOPTION_PLAN / THIRD_PARTY_LICENSES（すべて docs/）、CHANGELOG.md（ルート）。
+MASTER_PLAN / DEVELOPMENT_ROADMAP / ENVIRONMENT_ENGINE_SPEC / ARCHITECTURE / DATA_SCHEMA / CLOUD_STORAGE_SPEC / VISUAL_STYLE_GUIDE / SCIENTIFIC_REFERENCES / SIMULATION_MODELS / PERFORMANCE_BUDGET / PERFORMANCE_BENCHMARK / TEST_PLAN / DEVELOPMENT_STATUS / EXTERNAL_TECH_RESEARCH / ENGINE_ADOPTION_PLAN / THIRD_PARTY_LICENSES / PC_COMPUTE_ENGINE / LONG_TERM_SIMULATION_REPORT（すべて docs/）、CHANGELOG.md（ルート）。

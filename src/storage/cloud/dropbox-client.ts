@@ -1,5 +1,6 @@
 import { CloudError, type CloudBackend, type EntryMeta, type SpaceUsage, type WriteMode } from './backend';
-import type { DropboxAuth } from './dropbox-auth';
+/** アクセストークンを返すもの（ブラウザの DropboxAuth・PC 計算エンジンの NodeDropboxAuth） */
+export interface TokenSource { token(forceRefresh?: boolean): Promise<string> }
 
 /**
  * Dropbox API v2 を fetch で直接呼ぶ実装（SDK は使わない）。
@@ -16,7 +17,7 @@ type DbxMeta = { '.tag': 'file' | 'folder' | 'deleted'; name: string; path_displ
 const toMeta = (m: DbxMeta): EntryMeta => ({ path: m.path_display ?? m.path_lower ?? '', name: m.name, folder: m['.tag'] === 'folder', rev: m.rev, size: m.size, serverModified: m.server_modified });
 
 export class DropboxBackend implements CloudBackend {
-  constructor(private auth: DropboxAuth, private fetchFn: typeof fetch = (...a) => fetch(...a)) {}
+  constructor(private auth: TokenSource, private fetchFn: typeof fetch = (...a) => fetch(...a)) {}
 
   private async call(url: string, init: (token: string) => RequestInit): Promise<Response> {
     for (let attempt = 0; ; attempt++) {

@@ -1,4 +1,4 @@
-import { G } from './constants';
+import { G, L_SUN, M_SUN, YEAR } from './constants';
 import { latLonToDir, type Vec3 } from './cubesphere';
 import type { Derived, PlanetParams } from './planet';
 
@@ -59,7 +59,7 @@ export function celestialAt(p: PlanetParams, d: Derived, t: number): CelestialSt
   const theta = 2 * Math.PI * t / p.rotationPeriod + Math.PI;
   const subsolarLon = wrapPi(ra - theta);
   const sunDir = latLonToDir(dec * 180 / Math.PI, subsolarLon * 180 / Math.PI);
-  const flux = p.starLuminosity / (4 * Math.PI * r * r);
+  const flux = p.starLuminosity * luminosityFactor(p, t / YEAR) / (4 * Math.PI * r * r);
   // 月（黄道面上の円軌道）：t = 0 で新月
   let moonDir: Vec3 = [0, 0, 1], phase = 0;
   if (p.moonMass > 0) {
@@ -95,3 +95,19 @@ export function seasonOf(lambda: number): { name: string; icon: string } {
 
 export function wrap(x: number) { const t = 2 * Math.PI; return ((x % t) + t) % t; }
 function wrapPi(x: number) { const w = wrap(x + Math.PI) - Math.PI; return w; }
+
+/**
+ * 恒星の進化による明るさの変化（Phase 1-10、46億年の長期計算のため）。太陽に似た恒星（質量が太陽の 0.8〜1.2 倍）だけ。
+ * Gough (1981)：L(t) = L☉ / (1 + 0.4·(1 − t/4.57 Gyr))。初期条件の明るさ L₀ から開始時の恒星の年齢 a₀ を逆算し、
+ * そこから simYears 進んだ明るさとの比を返す（他の恒星は 1 ＝ 変えない）
+ */
+export function luminosityFactor(p: PlanetParams, simYears: number) {
+  const m = p.starMass / M_SUN;
+  if (m < 0.8 || m > 1.2 || !(simYears > 0)) return 1;
+  simYears = Math.round(simYears / 100) * 100; // 100年単位（保存→復元で時刻の丸めが違っても同じ値になるように）
+  const ratio = L_SUN / p.starLuminosity; // = 1 + 0.4(1 − a₀/t☉)
+  const a0 = Math.min(1.5, Math.max(0, 1 - (ratio - 1) / 0.4)) * SUN_AGE;
+  const L = (age: number) => 1 / (1 + 0.4 * (1 - Math.min(age, 1.6 * SUN_AGE) / SUN_AGE));
+  return L(a0 + simYears) / L(a0);
+}
+export const SUN_AGE = 4.57e9;

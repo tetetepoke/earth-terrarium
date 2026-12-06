@@ -37,7 +37,8 @@ export const DRAG_OCEAN = 1.5e-5; // 1/s
 export const DRAG_LAND = 3e-5;
 export const WIND_MAX = 30;       // m/s
 export const ATM_DT_MAX = 3 * 3600;
-export const P_AMP = 0.03;        // 地上気圧の南北の型の振幅 = P_AMP × 地表気圧 × Δ（現在の地球で ±約4 hPa になるよう調整した値）
+export const K_EDDY = 1.5e6;      // m²/s（中緯度の渦による水蒸気の拡散係数）      // m²/s（中緯度の渦による水蒸気の拡散係数）
+export const P_AMP = 0.07;        // 地上気圧の南北の型の振幅 = P_AMP × 地表気圧 × Δ（現在の地球で ±約10 hPa：東西平均の海面気圧の観測 赤道 1011・亜熱帯 1018・亜寒帯 990〜1010 hPa の平均的な振幅。Phase 1-10 で ±4 hPa から変更）
 export const THERMAL_BETA = 0.125; // 熱的低気圧：境界層の厚さ 1 km ÷ 大気のスケールハイト 8 km
 const BANDS = 36;
 
@@ -116,8 +117,9 @@ export class Atmosphere {
   diagnose() {
     const w = this.w, n = this.n, T = w.surfaceTemperature, d = w.derived;
     let Tm = 0, A = 0;
-    const bandT = new Float64Array(BANDS);
+    const bandT = new Float64Array(BANDS), bandO = new Float64Array(BANDS), bandOA = new Float64Array(BANDS);
     for (let c = 0; c < n; c++) {
+      if (w.waterDepth[c] > 0) { bandO[this.band[c]] += T[c] * w.area[c]; bandOA[this.band[c]] += w.area[c]; }
       const land = w.waterDepth[c] <= 0;
       const ta = T[c] - (land ? LAPSE * Math.max(0, elevationOf(w, c)) : 0);
       this.airTemperature[c] = ta;
@@ -128,15 +130,18 @@ export class Atmosphere {
     Tm /= A;
     for (let b = 0; b < BANDS; b++) bandT[b] = this.bandArea[b] > 0 ? bandT[b] / this.bandArea[b] : Tm;
     this.rhoAir = d.surfacePressure * Math.max(1e-3, d.meanMolarMass) / (R_GAS * Tm);
-    // 熱帯収束帯：±30°の中で、東西平均の温度が熱帯の平均を上回る分の重心の緯度（暖かい側へ寄るが、最も暖かい帯へ飛び移らない）
+    // 熱帯収束帯：±30°の中で、東西平均の温度が熱帯の平均を上回る分の重心の緯度（暖かい側へ寄るが、最も暖かい帯へ飛び移らない）。
+    // 温度は海の多い帯では海面水温を使う（熱帯収束帯は海面水温の高い所に沿う。陸は季節の温まり方が大きく、重心が動きすぎるため：Phase 1-10）
+    const itT = new Float64Array(BANDS);
+    for (let b = 0; b < BANDS; b++) itT[b] = bandOA[b] > 0.2 * this.bandArea[b] ? bandO[b] / bandOA[b] : bandT[b];
     let tm = 0, ta2 = 0;
-    for (let b = 0; b < BANDS; b++) { const la = ((b + 0.5) / BANDS - 0.5) * 180; if (Math.abs(la) < 30) { tm += bandT[b] * this.bandArea[b]; ta2 += this.bandArea[b]; } }
+    for (let b = 0; b < BANDS; b++) { const la = ((b + 0.5) / BANDS - 0.5) * 180; if (Math.abs(la) < 30) { tm += itT[b] * this.bandArea[b]; ta2 += this.bandArea[b]; } }
     tm = ta2 > 0 ? tm / ta2 : Tm;
     let num = 0, den0 = 0;
     for (let b = 0; b < BANDS; b++) {
       const la = ((b + 0.5) / BANDS - 0.5) * 180;
       if (Math.abs(la) >= 30) continue;
-      const e = Math.max(0, bandT[b] - tm) * this.bandArea[b];
+      const e = Math.max(0, itT[b] - tm) * this.bandArea[b];
       num += la * e; den0 += e;
     }
     const itcz = den0 > 0 ? num / den0 : 0;
@@ -204,6 +209,25 @@ export class Atmosphere {
    * dt 秒進める。水蒸気・土壌の水分を更新し、潜熱の加熱率（this.latent）と降水率（w.precipitation）を決める。
    * 降水・蒸発は刻みの中で数回に分けて計算する（移流の安定条件：1回の移動が隣のセルまでの 1/4 以下）。
    */
+  private kEdge: Float64Array | null = null;
+  /** 辺ごとの K·辺の長さ/距離 [m²/s × m/m]。1刻みの拡散の安定のため、面積で割った値の最大も使う */
+  private eddyK() {
+    if (this.kEdge) return this.kEdge;
+    const w = this.w, n = this.n, nb = w.grid.neighbors, g = w.grid.center, area = w.area;
+    const kd = new Float64Array(n * 4);
+    const Kof = (c: number) => { const lat = Math.abs(Math.asin(g[c * 3 + 1])) * 180 / Math.PI; return K_EDDY * Math.exp(-(((lat - 45) / 20) ** 2)); };
+    this.kEdgeRate = new Float64Array(n * 4);
+    for (let c = 0; c < n; c++) for (let q = 0; q < 4; q++) {
+      const j = nb[c * 4 + q];
+      const dist = 0.5 * (Math.sqrt(area[c]) + Math.sqrt(area[j]));
+      kd[c * 4 + q] = 0.5 * (Kof(c) + Kof(j)) * this.edgeLen[c * 4 + q] / dist;
+    }
+    // 安定条件用：K·辺/距離 ÷ 面積（1/s）に置き換えた配列を返す代わりに、ここでは最大値の計算に使う値を別に持つ
+    for (let i = 0; i < kd.length; i++) { const c = Math.floor(i / 4), j = nb[i]; this.kEdgeRate[i] = kd[i] / Math.min(area[c], area[j]); }
+    return this.kEdge = kd;
+  }
+  private kEdgeRate: Float64Array = new Float64Array(0);
+
   step(dt: number, heatCapacity?: Float64Array, meanWeight?: number, moistWindow = ATM_DT_MAX) {
     this.diagnose();
     const dryColumn = this.w.params.dryAtmosphereMass / (4 * Math.PI * this.w.params.planetRadius ** 2);
@@ -223,7 +247,12 @@ export class Atmosphere {
       un[c * 4 + q] = u;
       cmax = Math.max(cmax, Math.abs(u) * this.edgeLen[c * 4 + q] / Math.min(area[c], area[j]));
     }
-    const sub = Math.max(1, Math.ceil(cmax * dtA / 0.25));
+    // 中緯度の渦（温帯低気圧）による水蒸気の運搬を、濃い所から薄い所への拡散で表す（Phase 1-10）。
+    // K(φ) = K_EDDY·exp(−((|φ| − 45°)/20°)²)、K_EDDY = 1.5×10⁶ m²/s（湿った静的エネルギーの拡散係数 約10⁶ m²/s：Frierson et al. 2007 の範囲）
+    const kd = this.eddyK();
+    let dmax = 0;
+    for (let i = 0; i < this.kEdgeRate.length; i++) if (this.kEdgeRate[i] > dmax) dmax = this.kEdgeRate[i];
+    const sub = Math.max(1, Math.ceil(cmax * dtA / 0.25), Math.ceil(dmax * dtA / 0.2));
     const h = dtA / sub;
     this.lastSubsteps = sub;
     // 蒸発の係数（刻みの中では一定）
@@ -256,6 +285,15 @@ export class Atmosphere {
         const u = un[c * 4 + q];
         if (u === 0) continue;
         const F = u * this.edgeLen[c * 4 + q] * h * (u > 0 ? W[c] : W[j]); // kg（c → j が正）
+        W[c] -= F / area[c]; W[j] += F / area[j];
+      }
+      // 渦の拡散（流束形式で全球の水を保存）
+      for (let c = 0; c < n; c++) for (let q = 0; q < 4; q++) {
+        const j = nb[c * 4 + q];
+        if (j < c) continue;
+        const k = kd[c * 4 + q];
+        if (k <= 0) continue;
+        const F = k * (W[c] - W[j]) * h; // kg
         W[c] -= F / area[c]; W[j] += F / area[j];
       }
       for (let c = 0; c < n; c++) {

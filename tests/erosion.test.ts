@@ -40,13 +40,14 @@ describe('風化・侵食・堆積エンジン', () => {
   });
   it('アイソスタシー：削った厚さより地表の下がり方は小さい（下から押し上げられる）', () => {
     const { w, sim } = spunUp();
-    const before = Float64Array.from(w.surfaceHeight), thick = Float64Array.from(w.crustThickness), sea0 = w.seaLevel!;
+    const before = Float64Array.from(w.surfaceHeight), thick = Float64Array.from(w.crustThickness);
     sim.erosion.step(2e6 * YEAR, sim.hydrology, w.plates!);
     let checked = 0;
     for (let c = 0; c < w.grid.cellCount; c++) {
       const dT = thick[c] - w.crustThickness[c];
       if (dT > 10 && w.waterDepth[c] <= 0) {
-        const dz = (before[c] - sea0) - (w.surfaceHeight[c] - w.seaLevel!);
+        // 海面は岩くずが海を埋める分だけ上がるので、海面ではなく地表の高さそのもの（全球の平均が基準）で比べる
+        const dz = before[c] - w.surfaceHeight[c];
         expect(dz).toBeLessThan(dT);
         checked++;
       }

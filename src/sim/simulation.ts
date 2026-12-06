@@ -1,10 +1,10 @@
 import { YEAR } from './constants';
-import { celestialAt, type CelestialState } from './celestial';
+import { celestialAt, luminosityFactor, type CelestialState } from './celestial';
 import { dailyMeanInsolation, instantInsolation } from './insolation';
 import { interiorAt } from './interior';
 import { Atmosphere } from './atmosphere';
 import { Hydrology } from './hydrology';
-import { Ocean } from './ocean';
+import { Ocean, seawaterDensity } from './ocean';
 import { Chemistry, W0 } from './chemistry';
 import { Minerals } from './minerals';
 import { Erosion } from './erosion';
@@ -34,6 +34,12 @@ export const SPEEDS: SpeedTier[] = [
 ];
 /** 地質の速さで気候を解くときの時間刻み（海の混合層が釣り合うのに十分な長さ） */
 export const GEO_CLIMATE_DT = 100 * YEAR;
+/** 水蒸気・雲の放射の基準（説明は updateLocalRadiation） */
+export const W_REF = 20;
+export const K_MOC = 1.2e10;
+export const C_REF = 0.25;
+/** 水蒸気（＋気温減率）のフィードバックの係数・雲の係数 */
+export const WV_K = 0.17, CL_K = 0; // 雲の放射のずれは、このモデルの雲量が観測と合わないため使わない（0）。仕組みは残す
 
 export class Simulation {
   readonly thermal: ThermalModel;
@@ -58,7 +64,7 @@ export class Simulation {
     this.plates = world.plates ?? (world.plates = new Plates(world));
     this.thermal = new ThermalModel(world);
     this.atmosphere = new Atmosphere(world);
-    this.atmosphere.setRadiativeEquilibrium(this.annualInsolation(), this.thermal.k);
+    this.atmosphere.setRadiativeEquilibrium(this.annualBase(), this.thermal.k); // 開始時の明るさの分布（時刻によらない形。保存→復元しても同じ）
     this.atmosphere.diagnose();
     this.hydrology = new Hydrology(world);
     this.ocean = new Ocean(world);
@@ -88,9 +94,12 @@ export class Simulation {
     this.updateInteriorHeat();
     this.stepChemistry(dt);
     this.atmosphere.step(dt, this.thermal.cap);
+    this.updateLocalRadiation();
     this.hydrology.step(dt, this.atmosphere);
     this.afterWater();
     this.stepDisasters(dt, false);
+    const mh = this.moc();
+    for (let c = 0; c < this.heat.length; c++) this.heat[c] += mh[c];
     const err = this.thermal.step(dt, this.insolation, 1e-8, this.heat);
     this.ocean.step(dt, this.atmosphere, this.thermal.cap);
     this.watchClimate(dt, false);
@@ -137,6 +146,90 @@ export class Simulation {
     }
   }
 
+  /**
+   * 水蒸気と雲の放射（Phase 1-10）。全球の温室効果 τ₀ と反射率は、現在の地球の平均の水蒸気と雲を含む値なので、
+   * その平均からのずれだけを加える（水蒸気・雲のフィードバック）。
+   *   Δτ = 0.17·ln(W̄/W_REF) + 0.35·(C̄ − C_REF)、Δα = 0.21·(C̄ − C_REF)（W̄・C̄ は全球平均の水蒸気量と雲量）
+   * 係数：水蒸気＋気温減率のフィードバック 約1.3 W/m²/K（IPCC AR6。気温減率は1層の大気では表せないので合わせた値）と、
+   * 水蒸気の 7%/K の増加、τ に対する外向き放射の感度（約 −111 W/m²）から 0.17。セルごとの水蒸気で変えると極が強く冷えすぎるため全球平均で使う。
+   * 雲の効果：短波 −47 W/m²・長波 +26 W/m²（雲量 0.67 のとき、Loeb et al. 2009）を雲量あたりに直して、短波は反射率 0.21、長波は τ 0.35。
+   * W_REF = 20 kg/m²・C_REF = 0.25 は、このモデルの現在の地球の全球平均の水蒸気量と雲量（τ₀ の基準の状態）
+   */
+  private updateLocalRadiation() {
+    const w = this.world, n = w.grid.cellCount;
+    if (!this.atmosphere.moistActive) { this.thermal.setLocalRadiation(null, null); return; }
+    if (!this.dTau) { this.dTau = new Float64Array(n); this.dAlb = new Float64Array(n); }
+    let Wm = 0, Cm = 0, A = 0;
+    for (let c = 0; c < n; c++) { Wm += w.vapor[c] * w.area[c]; Cm += w.cloud[c] * w.area[c]; A += w.area[c]; }
+    const wv = WV_K * Math.log(Math.max(0.05, Wm / A) / W_REF);
+    // 雲も全球平均のずれだけを使う（このモデルの雲量の分布は観測より偏りが大きく、場所ごとに使うと熱帯が冷えすぎるため）
+    const dc = Cm / A - C_REF;
+    for (let c = 0; c < n; c++) {
+      this.dTau[c] = Math.max(-0.6, Math.min(3, wv + CL_K * 0.35 * dc));
+      this.dAlb![c] = CL_K * 0.21 * dc;
+    }
+    this.thermal.setLocalRadiation(this.dTau, this.dAlb);
+  }
+  private dTau: Float64Array | null = null;
+  private dAlb: Float64Array | null = null;
+
+  /**
+   * 深層の循環（熱塩循環、Phase 1-10）：Stommel (1961) の箱モデル。半球ごとに、低緯度（0〜30°）と高緯度（50〜75°）の海の表面の
+   * 平均の密度の差から、沈み込みの強さ ψ = K_MOC·max(0, ρ_高 − ρ_低)/ρ₀ を決め、熱 Q = ρc_p·ψ·(T_低 − T_高) を低緯度から高緯度の海へ運ぶ
+   * （全球の熱は保存）。K_MOC = 1.2×10¹⁰ m³/s は現在の地球の密度差（約1.5 kg/m³）で ψ ≈ 18 Sv（北大西洋の沈み込み 約17 Sv）になる値（仮定）。
+   * 深層の水の動き（湧昇の場所・深層の温度）は計算しない
+   */
+  private moc() {
+    const w = this.world, n = w.grid.cellCount, g = w.grid.center;
+    const out = this.mocHeat ?? (this.mocHeat = new Float64Array(n));
+    out.fill(0);
+    this.mocPsi = [0, 0];
+    if (w.derived.molten || (w.stats.oceanVolume ?? 0) <= 0) return out;
+    for (let hemi = 0; hemi < 2; hemi++) {
+      let aL = 0, tL = 0, sL = 0, aH = 0, tH = 0, sH = 0;
+      for (let c = 0; c < n; c++) {
+        if (w.waterDepth[c] <= 0) continue;
+        const y = g[c * 3 + 1];
+        if ((hemi === 0) !== (y >= 0)) continue;
+        const lat = Math.abs(Math.asin(y)) * 180 / Math.PI, a = w.area[c];
+        if (lat < 30) { aL += a; tL += w.surfaceTemperature[c] * a; sL += w.salinity[c] * a; }
+        else if (lat >= 50 && lat <= 75) { aH += a; tH += w.surfaceTemperature[c] * a; sH += w.salinity[c] * a; }
+      }
+      if (aL <= 0 || aH <= 0) continue;
+      tL /= aL; sL /= aL; tH /= aH; sH /= aH;
+      const dRho = seawaterDensity(Math.max(271, tH), sH) - seawaterDensity(tL, sL);
+      // 南極の周りのように、ある緯度で海が地球をぐるりと一周していると、東西の岸がないため南北の地衡流（上層の戻りの流れ）が
+      // 支えられず、表層の暖かい水を高緯度へ運ぶ循環は弱い（ドレーク海峡の効果：Toggweiler & Samuels 1995）。その場合は 0.2 倍
+      const psi = K_MOC * Math.max(0, dRho) / 1025 * (this.oceanRing(hemi) ? 0.2 : 1);
+      this.mocPsi[hemi] = psi;
+      const Q = 1025 * 3990 * psi * Math.max(0, tL - tH); // W
+      for (let c = 0; c < n; c++) {
+        if (w.waterDepth[c] <= 0) continue;
+        const y = g[c * 3 + 1];
+        if ((hemi === 0) !== (y >= 0)) continue;
+        const lat = Math.abs(Math.asin(y)) * 180 / Math.PI;
+        if (lat < 30) out[c] -= Q / aL; else if (lat >= 50 && lat <= 75) out[c] += Q / aH;
+      }
+    }
+    return out;
+  }
+  private mocHeat: Float64Array | null = null;
+  /** 半球の緯度 40〜65° のどこかに、陸のセルが1つもない 2.5° の帯（海が地球を一周している所）があるか */
+  private oceanRing(hemi: number) {
+    const w = this.world, g = w.grid.center, n = w.grid.cellCount;
+    const landInBand = new Uint8Array(10);
+    for (let c = 0; c < n; c++) {
+      const y = g[c * 3 + 1];
+      if ((hemi === 0) !== (y >= 0)) continue;
+      const lat = Math.abs(Math.asin(y)) * 180 / Math.PI;
+      if (lat < 40 || lat >= 65) continue;
+      if (w.waterDepth[c] <= 0) landInBand[Math.floor((lat - 40) / 2.5)] = 1;
+    }
+    return landInBand.some(v => v === 0);
+  }
+  /** 深層の循環の強さ [m³/s]（北半球、南半球） */
+  mocPsi: [number, number] = [0, 0];
+
   /** 気候の大きな変化（寒冷化・温暖化・氷河期・海面）を見張る */
   private watchClimate(dt: number, geo: boolean) {
     const w = this.world;
@@ -153,8 +246,22 @@ export class Simulation {
     if (this.hydrology.seaChanged) { this.thermal.refreshCaps(); this.ocean.updateMask(); this.ocean.solve(); this.terrainChanged = true; }
   }
 
-  /** 年平均の日射量（軌道上の36点の日平均を平均。初期条件が変わらない限り一度だけ計算） */
+  /**
+   * 年平均の日射量（軌道上の36点の日平均を平均。形は一度だけ計算し、恒星の明るさの変化（luminosityFactor）をかける）
+   */
   annualInsolation() {
+    const f = luminosityFactor(this.world.params, (this.t ?? this.world.simTime * YEAR) / YEAR);
+    const base = this.annualBase();
+    if (!this.annualScaled || this.annualFactor !== f) {
+      this.annualScaled = this.annualScaled ?? new Float32Array(base.length);
+      for (let c = 0; c < base.length; c++) this.annualScaled[c] = base[c] * f;
+      this.annualFactor = f;
+    }
+    return this.annualScaled;
+  }
+  private annualScaled: Float32Array | null = null;
+  private annualFactor = NaN;
+  private annualBase() {
     if (this.annual) return this.annual;
     const w = this.world, n = w.grid.cellCount, acc = new Float64Array(n), tmp = new Float32Array(n), N = 36;
     for (let i = 0; i < N; i++) {
@@ -179,6 +286,7 @@ export class Simulation {
     this.stepChemistry(dt, true);
     // 地質の速さでは水蒸気を2日ぶん進め（3時間だと雨が一度に降ったり降らなかったりと揺れるため）、降水の平均も刻みをまたいで平滑化する
     this.atmosphere.step(Math.min(dt, GEO_CLIMATE_DT), this.thermal.cap, 0.2, 2 * 86400);
+    this.updateLocalRadiation();
     // 陸の水も1ステップ100年ぶんだけ進める（長期近似）
     this.hydrology.step(Math.min(dt, GEO_CLIMATE_DT), this.atmosphere);
     this.afterWater();
@@ -198,8 +306,8 @@ export class Simulation {
     // 海流：海岸線が動くので毎回解き直し、熱の輸送は加熱率として熱収支に渡す（塩分は最大30日ぶん進める）
     this.ocean.updateMask();
     this.ocean.solve(40);
-    const oh = this.ocean.computeHeatTendency(this.thermal.cap);
-    for (let c = 0; c < this.heat.length; c++) this.heat[c] += oh[c];
+    const oh = this.ocean.computeHeatTendency(this.thermal.cap), mh = this.moc();
+    for (let c = 0; c < this.heat.length; c++) this.heat[c] += oh[c] + mh[c];
     this.ocean.step(Math.min(dt, GEO_CLIMATE_DT), this.atmosphere, this.thermal.cap, false);
     // 100年の刻みでは温度がほぼ釣り合いまで一度に動くため、蒸発の温度依存が刻みごとに振動しないよう
     // 潜熱の加熱を刻みをまたいでゆっくり追わせる（不足緩和 0.15。熱収支のエネルギーは厳密に保存される）

@@ -1,0 +1,59 @@
+import { fnv1a } from '../sim/hash';
+import { encodeFields, restore, SNAPSHOT_FIELDS, type WorldlineRecord } from '../sim/history';
+import { normalizeParams } from '../sim/planet';
+import { addEvents, addMap, addPoint, emptyTimeline, samplePoint } from '../sim/timeline';
+import type { Simulation } from '../sim/simulation';
+import type { WorldState } from '../sim/world';
+import type { WorldPayload } from './cloud/format';
+
+/**
+ * 保存データ（Dropbox の environment 領域）と RAM の地球の変換。ブラウザ（main.ts）と PC 計算エンジン（pc/）で共通。
+ * 地球環境の領域（environment）のデータ形式の版。encodeFields の形を変えたら上げる
+ * 2: プレート、3: 水蒸気・土壌・降水、4: 陸の水、5: 塩分・海流、6: 大気の CO₂、7: 堆積物、8: 災害の状態、9: 元素・鉱床・気候の見張り、10: 海面の値。
+ * 古い版の地球は足りない量を生成時の値で補って読み込む
+ */
+export const ENV_DOMAIN_VERSION = 10;
+
+/** 記録に今の時刻・乱数・最新のスナップショットの見出しを書く（保存の直前に呼ぶ） */
+export function stampRecord(record: WorldlineRecord, simTime: number, rng: WorldlineRecord['rng'], fields: Record<string, { type: string; data: Uint8Array }>) {
+  record.savedAt = new Date().toISOString();
+  record.simTime = simTime;
+  record.rng = rng;
+  const meta = { time: simTime, hash: fnv1a(SNAPSHOT_FIELDS.map(f => fields[f].data)), fields: [...SNAPSHOT_FIELDS] };
+  record.snapshots = [record.snapshots[0], ...(simTime > 0 ? [meta] : [])].filter(Boolean);
+  if (record.events.length > 500) record.events = [record.events[0], ...record.events.slice(-499)];
+  return record;
+}
+
+/** 歴史の時系列に今の地球の1点（と大陸の地図）を加える */
+export function recordTimeline(record: WorldlineRecord, sim: Simulation, newEvents: WorldlineRecord['events'] = []) {
+  const w = sim.world;
+  const tl = record.timeline ?? (record.timeline = emptyTimeline());
+  const ch = sim.chemistry.stats(), ms = sim.minerals.stats();
+  const comp = ch.composition as Record<string, number> | undefined;
+  addPoint(tl, samplePoint(w, { co2Ppm: ch.co2Ppm, o2: comp?.O2 ?? 0, precip: sim.atmosphere.stats().precipitation, heatFlowW: sim.thermal.geo * 4 * Math.PI * w.params.planetRadius ** 2, deposits: ms.deposits, cuKg: ms.oreTotals.Cu ?? 0 }));
+  addMap(tl, w, Math.max(1e5, w.simTime / 200));
+  addEvents(tl, newEvents);
+}
+
+export function payloadOf(name: string, record: WorldlineRecord, fields: Record<string, { type: string; data: Uint8Array }>, view?: unknown): WorldPayload {
+  return { name, worldlineId: record.worldlineId, simTime: record.simTime, record, view, domains: { environment: { version: ENV_DOMAIN_VERSION, fields } } };
+}
+
+/** PC など Worker を使わない場所での保存データ（RAM の地球からそのまま作る） */
+export function payloadFromWorld(name: string, record: WorldlineRecord, w: WorldState, view?: unknown) {
+  const fields = encodeFields(w);
+  stampRecord(record, w.simTime, w.rng, fields);
+  return payloadOf(name, record, fields, view);
+}
+
+/** 保存データ → RAM の地球 */
+export function worldFromPayload(p: WorldPayload) {
+  const env = p.domains.environment;
+  if (!env) throw new Error('地球環境のデータがありません');
+  if (env.version > ENV_DOMAIN_VERSION) throw new Error('新しい版のアプリで保存された地球です。アプリを更新してください');
+  const record = p.record as WorldlineRecord;
+  record.params = normalizeParams(record.params);
+  const { world, regeneratedMatches } = restore(record, env.fields);
+  return { world, record, regeneratedMatches };
+}

@@ -177,7 +177,24 @@
 | 熱帯低気圧の発生指数 | Emanuel & Nolan (2004) |
 | 温帯低気圧の成長率 | Eady (1949) Tellus 1；Lindzen & Farrell (1980) |
 
-## 15. 今後参照する予定
+## 15. Phase 1-10（科学的精度の改善）で使用
+
+| 内容 | 出典 |
+|---|---|
+| 大陸の縁の引き伸ばし | McKenzie (1978) EPSL 40 |
+| アイソスタシーと水の重さ | Turcotte & Schubert (2002) Geodynamics |
+| 渦による湿った静的エネルギーの拡散 | Frierson, Held & Zurita-Gotor (2007) J. Atmos. Sci. 64 |
+| 熱塩循環の箱モデル | Stommel (1961) Tellus 13 |
+| 水蒸気・気温減率のフィードバック | IPCC AR6 WG1 第7章 (2021) |
+| 雲の放射の効果 | Loeb et al. (2009) J. Climate 22 |
+| 氷河の侵食則 | Humphrey & Raymond (1994) J. Glaciol. 40 |
+| 世界の川の土砂 | Milliman & Syvitski (1992) J. Geol. 100 |
+| ドレーク海峡（海が一周する緯度帯）の効果 | Toggweiler & Samuels (1995) Deep-Sea Res. 42 |
+| 太陽の明るさの進化 | Gough (1981) Solar Physics 74 |
+| 川の水理幾何 | Leopold & Maddock (1953) USGS PP 252 |
+| 蛇行の波長 | Leopold & Wolman (1960) GSA Bull. 71 |
+
+## 16. 今後参照する予定
 
 - エネルギー収支の観測：Trenberth, Fasullo & Kiehl (2009) BAMS 90；CERES EBAF（NASA）。
 - 気候の比較：NOAA の全球気温、ERA5（ECMWF）。

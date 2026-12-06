@@ -1,3 +1,4 @@
+import { samplePoint } from '../sim/timeline';
 /// <reference lib="webworker" />
 import { restore, encodeFields, type WorldlineRecord } from '../sim/history';
 import { Simulation, SPEEDS } from '../sim/simulation';
@@ -12,7 +13,8 @@ import { interiorAt } from '../sim/interior';
 export type SimRequest =
   | { type: 'init'; record: WorldlineRecord; fields: Record<string, { type: string; data: Uint8Array }> }
   | { type: 'speed'; id: string | null }
-  | { type: 'snapshot'; reqId: number };
+  | { type: 'snapshot'; reqId: number }
+  | { type: 'turbo'; on: boolean };
 
 let sim: Simulation | null = null;
 let speed: string | null = null;
@@ -22,6 +24,8 @@ let lastPost = 0;
 let rateWindow: { real: number; sim: number }[] = [];
 let timer: ReturnType<typeof setTimeout> | null = null;
 let lastTerrain = 0;
+/** 高速計算モード：1回の計算の時間を長くし、時刻の速さの制限をなくす（描画は止まっている） */
+let turbo = false;
 let pendingEvents: unknown[] = [];
 let stateCount = 0;
 
@@ -41,6 +45,8 @@ self.onmessage = (e: MessageEvent<SimRequest>) => {
     speed = m.id; backlog = 0; rateWindow = [];
     last = performance.now();
     sendState(0);
+  } else if (m.type === 'turbo') {
+    turbo = m.on; backlog = 0; rateWindow = [];
   } else if (m.type === 'snapshot' && sim) {
     const fields = encodeFields(sim.world);
     post({ type: 'snapshot', reqId: m.reqId, fields, simTime: sim.world.simTime, rng: sim.world.rng }, Object.values(fields).map(f => f.data.buffer));
@@ -58,16 +64,16 @@ function tick() {
   let simulated = 0;
   const tier = SPEEDS.find(s => s.id === speed);
   if (tier) {
-    backlog = Math.min(backlog + real * tier.rate, Math.max(tier.dt, 2 * tier.rate));
-    simulated = sim.advance(backlog, tier.dt, 12, tier.geo);
+    backlog = turbo ? tier.dt * 1000 : Math.min(backlog + real * tier.rate, Math.max(tier.dt, 2 * tier.rate));
+    simulated = sim.advance(backlog, tier.dt, turbo ? 250 : 12, tier.geo);
     if (tier.geo) pendingEvents.push(...sim.plates.events);
     pendingEvents.push(...sim.disasters.drainEvents());
-    backlog -= simulated;
+    backlog = turbo ? 0 : backlog - simulated;
   }
   rateWindow.push({ real, sim: simulated });
   if (rateWindow.length > 60) rateWindow.shift();
-  if (sim.terrainChanged && now - lastTerrain > 700) { sendTerrain(); lastTerrain = now; }
-  if (now - lastPost > 125) {
+  if (sim.terrainChanged && now - lastTerrain > (turbo ? 5000 : 700)) { sendTerrain(); lastTerrain = now; }
+  if (now - lastPost > (turbo ? 1000 : 125)) {
     const r = rateWindow.reduce((a, b) => ({ real: a.real + b.real, sim: a.sim + b.sim }), { real: 0, sim: 0 });
     sendState(r.real > 0 ? r.sim / r.real : 0);
     lastPost = now;
@@ -91,6 +97,11 @@ function sendTerrain() {
   post(msg, [msg.surfaceHeight, msg.continentality, msg.crustThickness, msg.crustDensity, msg.slope, msg.waterDepth, msg.plateId, msg.crustAge, msg.rockType, msg.volcanism, msg.seismicity, msg.rockOxides, msg.surfaceState].map(a => a.buffer));
 }
 
+function timelinePoint(s: Simulation) {
+  const w = s.world, ch = s.chemistry.stats(), ms = s.minerals.stats();
+  return samplePoint(w, { co2Ppm: ch.co2Ppm, o2: (ch.composition as Record<string, number>).O2 ?? 0, precip: s.atmosphere.stats().precipitation, heatFlowW: s.thermal.geo * 4 * Math.PI * w.params.planetRadius ** 2, deposits: ms.deposits, cuKg: ms.oreTotals.Cu ?? 0 });
+}
+
 function sendState(actualRate: number) {
   if (!sim) return;
   const w = sim.world, n = w.grid.cellCount;
@@ -109,6 +120,6 @@ function sendState(actualRate: number) {
     stats: sim.thermal.stats(), audit: sim.thermal.audit, sweeps: sim.thermal.lastSweeps,
     geo: { budget: sim.plates.budget, last: sim.plates.last, plates: sim.plates.count, heatFlow: sim.thermal.geo * 4 * Math.PI * w.params.planetRadius ** 2,
       kin: { axis: Array.from(sim.plates.axis), speed: Array.from(sim.plates.speed), factor: interiorAt(w.params, w.derived, w.simTime).tectonicSpeed } },
-    atm, atmStats: { ...sim.atmosphere.stats(), budget: sim.atmosphere.budget }, hydroStats: sim.hydrology.stats(), oceanStats: sim.ocean.stats(), chemStats: sim.chemistry.stats(), erosionStats: sim.erosion.stats(), disasterStats: sim.disasters.stats(), mineralStats: sim.minerals.stats(), events: sim.terrainChanged ? [] : pendingEvents.splice(0), waterOffset: w.waterOffset[0]
+    atm, atmStats: { ...sim.atmosphere.stats(), budget: sim.atmosphere.budget }, hydroStats: sim.hydrology.stats(), oceanStats: sim.ocean.stats(), chemStats: sim.chemistry.stats(), erosionStats: sim.erosion.stats(), disasterStats: sim.disasters.stats(), mineralStats: sim.minerals.stats(), tlPoint: sendAtm ? timelinePoint(sim) : undefined, mocPsi: sim.mocPsi, events: sim.terrainChanged ? [] : pendingEvents.splice(0), waterOffset: w.waterOffset[0]
   }, [temp.buffer, ice.buffer, insol.buffer, ...(atm ? Object.values(atm).map(a => a.buffer) : [])]);
 }

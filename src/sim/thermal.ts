@@ -25,7 +25,7 @@ export const L_FUSION = 3.34e5;             // J/kg
 export const RHO_ICE = 917;                 // kg/m³
 export const ICE_MAX = 10;                  // m
 export const ALBEDO_ICE = 0.6;
-export const D_EARTH = 0.4;                 // W/m²/K（潜熱は大気エンジンが別に運ぶので、乾燥静的エネルギーと海の分＝全体 0.6 の約2/3）
+export const D_EARTH = 0.3;                 // W/m²/K（潜熱は大気エンジン、深層の循環（約1 PW）は熱塩循環の箱モデルが別に運ぶので、乾燥静的エネルギー（約2 PW）と残りの海の分（約1 PW）＝全体 5.5 PW・0.6 W/m²/K の約半分。Phase 1-10 で 0.4 から変更）
 
 /** セルの反射率：惑星のボンドアルベドに、海氷による増加を加える（氷 0.5 m で 0.6 に達する） */
 export function cellAlbedo(base: number, ice: number) {
@@ -82,6 +82,8 @@ export class ThermalModel {
     this.refreshCaps();
     this.geo = p.internalHeatFlow / area;
     this.k = 1 / (1 + 0.75 * Math.max(0, p.greenhouseOpticalDepth));
+    this.tauBase = Math.max(0, p.greenhouseOpticalDepth);
+    this.kc = new Float64Array(n).fill(this.k);
     const D = D_EARTH * Math.min(20, Math.max(0.05, d.surfacePressure / 101325));
     this.nbr = grid.neighbors;
     this.g = new Float64Array(n * 4);
@@ -104,7 +106,22 @@ export class ThermalModel {
   }
 
   /** 温室効果の光学的厚さを変える */
-  setOpticalDepth(tau: number) { this.k = 1 / (1 + 0.75 * Math.max(0, tau)); }
+  setOpticalDepth(tau: number) { this.tauBase = Math.max(0, tau); this.k = 1 / (1 + 0.75 * this.tauBase); this.updateLocal(); }
+  private tauBase = 0;
+  /** セルごとの光学的厚さの増減（水蒸気・雲）と反射率の増減（雲）。setLocalRadiation で設定 */
+  private dTau: Float64Array | null = null;
+  private dAlb: Float64Array | null = null;
+  /** セルごとの k = 1/(1 + 0.75τ) */
+  private kc: Float64Array;
+  /**
+   * 水蒸気と雲の放射（Phase 1-10）：dTau はセルごとの光学的厚さの増減、dAlb は反射率の増減。
+   * 全球の τ（CO₂ と大気組成から）に加える。null なら一様
+   */
+  setLocalRadiation(dTau: Float64Array | null, dAlb: Float64Array | null) { this.dTau = dTau; this.dAlb = dAlb; this.updateLocal(); }
+  private updateLocal() {
+    if (!this.kc) return;
+    for (let c = 0; c < this.n; c++) this.kc[c] = 1 / (1 + 0.75 * Math.max(0, this.tauBase + (this.dTau ? this.dTau[c] : 0)));
+  }
 
   /** 地表気圧が変わったら、大気の柱の熱容量と熱輸送の係数を計算し直す */
   setPressure() {
@@ -135,7 +152,7 @@ export class ThermalModel {
     }
   }
 
-  albedo(c: number) { return surfaceAlbedo(this.w, c); }
+  albedo(c: number) { const a = surfaceAlbedo(this.w, c) + (this.dAlb ? this.dAlb[c] : 0); return a < 0.03 ? 0.03 : a > 0.9 ? 0.9 : a; }
 
   /** 蓄えられた熱 H = Σ a (C·T − Lρ·氷 − マグマの放出熱) [J] */
   storedEnergy() {
@@ -147,11 +164,11 @@ export class ThermalModel {
 
   /** dt 秒進める。Q は大気上端の日射量 [W/m²]（瞬間値または日平均） */
   step(dt: number, Q: Float32Array, tol = 1e-8, extra?: Float64Array) {
-    const w = this.w, n = this.n, T = w.surfaceTemperature, k = this.k;
+    const w = this.w, n = this.n, T = w.surfaceTemperature, kc = this.kc;
     const H0 = this.storedEnergy();
     let absorbed = 0, emitted = 0, geothermal = 0, latentIn = 0;
     for (let c = 0; c < n; c++) {
-      const t = T[c], t3 = t * t * t;
+      const t = T[c], t3 = t * t * t, k = kc[c];
       const sabs = (1 - this.albedo(c)) * Q[c];
       this.diag[c] = this.cap[c] / dt + 4 * k * SIGMA * t3 + this.gsum[c];
       this.rhs[c] = this.cap[c] / dt * t + sabs + this.geo + (extra ? extra[c] : 0) - k * SIGMA * t3 * t + 4 * k * SIGMA * t3 * t;
@@ -167,7 +184,7 @@ export class ThermalModel {
     // （セルごとに戻すと長い時間刻みで不安定になるため。熱輸送の項は隣どうしで打ち消し合うので全球の和には現れない）
     let dH = 0, expected = 0, capSum = 0;
     for (let c = 0; c < n; c++) {
-      const t = T[c], t3 = t * t * t, ts = this.next[c];
+      const t = T[c], t3 = t * t * t, ts = this.next[c], k = kc[c];
       const olr = k * SIGMA * (t3 * t + 4 * t3 * (ts - t));
       const sabs = (1 - this.albedo(c)) * Q[c];
       emitted += olr * w.area[c];

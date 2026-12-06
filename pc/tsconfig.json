@@ -1,0 +1,5 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": { "types": ["node", "vite/client"], "lib": ["ES2022", "DOM"] },
+  "include": ["./*.ts", "../src/sim", "../src/storage/cloud", "../src/storage/world-payload.ts", "../src/storage/save-store.ts", "../src/vite-env.d.ts"]
+}

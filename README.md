@@ -2,18 +2,19 @@
 
 **見た目はポップで可愛く、内部は科学的に精密な地球。**
 
-生命のいない原始の惑星から、環境が自然に形成される法則をシミュレーションするプロジェクト。現在は Phase 1-1（球体地球・基盤）。
+生命のいない原始の惑星から、環境が自然に形成される法則をシミュレーションするプロジェクト。現在は **Phase 1-10（地球環境エンジンの統合・検証）**。生命はまだいません（Phase 2）。
 
 ▶ https://tetetepoke.github.io/earth-terrarium/
 
-## できること（Phase 1-1）
+## できること
 
-- 初期条件（質量・半径・太陽・軌道・地殻・水・大気など）を決めて、生命のいない惑星を生成
-- ローポリの球体惑星を 360° 回転、宇宙から地上付近までズーム
-- 地点をタップして標高・地殻・岩石組成・水深などを確認（まだ計算していない量は「未計算」と表示）
-- 標高・地殻・水深・傾斜・チャンクなどの表示モード
-- Dropbox への保存・読み込み（自動保存・スナップショット・バックアップ・複数端末の競合防止）。ブラウザ内には保存しない
-  - はじめに Dropbox の設定が必要です → [docs/CLOUD_STORAGE_SPEC.md の「はじめにやること」](docs/CLOUD_STORAGE_SPEC.md)
+- 初期条件から生命のいない惑星を生成し、ローポリの球体で観察（宇宙〜地上付近）
+- 地球環境エンジン：天体と日射（恒星の明るさの進化つき）・熱収支・プレートテクトニクス・大気と気象・水循環・海流と深層循環・大気化学（炭素）・風化と侵食・118元素と鉱床・災害（地震・津波・噴火・台風・暴風雨・洪水・干ばつ・天体衝突・氷河期など）
+- 3つのモード：🌍 ふつう（表示しながら計算）／👀 観察（Dropbox の地球を見るだけ）／🚀 高速計算（3D を止めて計算）
+- 📜 地球の歴史：気温・海面・CO₂・陸の氷などのグラフ、大陸の移動、大きな出来事、保存地点（過去を見る・保存していない年代を計算し直して見る・別の世界線）
+- 🔍 くわしい地形：選んだ場所のまわりを約1.2 km の格子で（全球の計算とは分離）
+- Dropbox への保存（差分・スナップショット・圧縮・破損検出・再試行・競合防止）。ブラウザ内には保存しない → [docs/CLOUD_STORAGE_SPEC.md](docs/CLOUD_STORAGE_SPEC.md)
+- 💻 PC 計算エンジン：Windows のパソコンを計算専用にして、ブラウザを閉じても計算を続ける → [docs/PC_COMPUTE_ENGINE.md](docs/PC_COMPUTE_ENGINE.md)
 
 ## 操作
 
@@ -28,13 +29,14 @@
 
 ```bash
 npm install
-npm run dev     # 開発サーバー
-npm test        # 自動テスト
-npm run build   # 本番ビルド
+npm run dev       # 開発サーバー
+npm test          # 自動テスト
+npm run build     # 本番ビルド（PC 計算エンジンの ZIP も作る）
+npx vite-node scripts/long-run.mts -- early-ocean 4.6e9 32 out.json   # 長期計算の検証
 ```
 
-開発ルールは [AGENTS.md](AGENTS.md)、現在の状態は [docs/DEVELOPMENT_STATUS.md](docs/DEVELOPMENT_STATUS.md)。
+開発ルールは [AGENTS.md](AGENTS.md)、現在の状態は [docs/DEVELOPMENT_STATUS.md](docs/DEVELOPMENT_STATUS.md)、長期計算の検証は [docs/LONG_TERM_SIMULATION_REPORT.md](docs/LONG_TERM_SIMULATION_REPORT.md)。
 
 ## ライセンスと謝辞
 
-依存ライブラリは three.js（MIT）。設計の参考にした外部プロジェクトは [docs/THIRD_PARTY_LICENSES.md](docs/THIRD_PARTY_LICENSES.md) に記録している。
+依存ライブラリは three.js（MIT）。開発用に esbuild（MIT、Vite に同梱）・@types/node（MIT）。設計の参考にした外部プロジェクトは [docs/THIRD_PARTY_LICENSES.md](docs/THIRD_PARTY_LICENSES.md)。

@@ -30,6 +30,11 @@ export interface HudHandlers {
   expertChanged(expert: boolean): void;
   speed(id: string | null): void;
   sunlight(v: boolean): void;
+  history(): void;
+  observe(): void;
+  turbo(): void;
+  pcEngine(): void;
+  region(): void;
 }
 
 const GAS_SHORT: Record<string, string> = { N2: 'N₂', O2: 'O₂', CO2: 'CO₂', Ar: 'Ar', CH4: 'CH₄', H2: 'H₂', CO: 'CO', SO2: 'SO₂', NH3: 'NH₃', He: 'He', H2O: 'H₂O' };
@@ -83,6 +88,7 @@ export class Hud {
   /** 最近の大きな地震（新しい順、最大5件） */
   private recent: HistoryEvent[] = [];
   private disasterLog: HistoryEvent[] = [];
+  private modeBanner!: HTMLElement;
 
   constructor(private root: HTMLElement, private h: HudHandlers, private display: DisplaySettings) {
     root.innerHTML = `
@@ -97,6 +103,7 @@ export class Hud {
       </div>
       <button class="save-chip muted" id="saveChip">☁️ 確認中…</button>
       <div class="pause-banner hidden" id="pauseBanner"></div>
+      <div class="mode-banner hidden" id="modeBanner"></div>
       <button class="chip-btn info-toggle" id="infoToggle"></button>
       <section class="panel global hidden" id="global"></section>
       <section class="panel point hidden" id="point"></section>
@@ -108,6 +115,7 @@ export class Hud {
         <button id="tNorth" aria-label="北を上に">🧭</button>
         <button id="tOverview" aria-label="惑星全体を見る">🌍</button>
         <button id="tDisplay" aria-label="見た目の設定">🎨</button>
+        <button id="tHistory" aria-label="地球の歴史">📜</button>
         <button id="tCloud" aria-label="Dropbox 保存">☁️</button>
         <button id="tSave" aria-label="Dropbox に保存">💾</button>
         <button id="tMenu" aria-label="メニュー">☰</button>
@@ -115,6 +123,9 @@ export class Hud {
       <div class="menu hidden" id="menu">
         <button id="mNew">🪐 新しい惑星をつくる</button>
         <button id="mCloud">☁️ Dropbox（保存・読み込み）</button>
+        <button id="mObserve">👀 観察モード（計算中の地球を見る）</button>
+        <button id="mTurbo">🚀 高速計算モード（3D を止めて速く）</button>
+        <button id="mPc">💻 パソコンで計算する</button>
         <button id="mExpert"></button>
         <button id="mSun"></button>
         <button id="mExport">📤 惑星をファイルに保存</button>
@@ -148,6 +159,11 @@ export class Hud {
     $('mNew').onclick = () => { menu.classList.add('hidden'); h.newPlanet(); };
     $('mExpert').onclick = () => { menu.classList.add('hidden'); this.setExpert(!this.expert); };
     $('mCloud').onclick = () => { menu.classList.add('hidden'); h.cloud(); };
+    $('mObserve').onclick = () => { menu.classList.add('hidden'); h.observe(); };
+    $('mTurbo').onclick = () => { menu.classList.add('hidden'); h.turbo(); };
+    $('mPc').onclick = () => { menu.classList.add('hidden'); h.pcEngine(); };
+    $('tHistory').onclick = () => h.history();
+    this.modeBanner = $('modeBanner');
     $('mExport').onclick = () => { menu.classList.add('hidden'); h.exportFile(); };
     ($('mImport') as HTMLInputElement).onchange = e => { const f = (e.target as HTMLInputElement).files?.[0]; menu.classList.add('hidden'); if (f) h.importFile(f); };
     $('mPerf').onclick = () => { menu.classList.add('hidden'); this.perf.classList.toggle('hidden'); };
@@ -411,10 +427,12 @@ export class Hud {
       ${row('セル / チャンク', `<b>#${sample.id} / #${sample.chunkId}　${num((sample.area.value ?? 0) / 1e6, 3)} km²</b>`)}
       <details><summary>🚧 まだ計算していない量（${pending.length}）</summary>${pending.map(([k, v]) => row(LABEL[k] ?? k, `<b class="muted">${escapeHtml(v.phase!)}</b>`)).join('')}</details>
       <details><summary>過去の変化</summary><p class="note">保存されたスナップショット：${record.snapshots.map(s => `${num(s.time, 4)} 年`).join('、')}。地点ごとの推移グラフは Phase 1-10（歴史保存）で表示します。</p></details>
-      <button class="primary wide" id="pDescend">⬇️ ここへ降りる</button>`;
+      <button class="primary wide" id="pDescend">⬇️ ここへ降りる</button>
+      <button class="wide" id="pRegion">🔍 くわしい地形を見る</button>`;
     this.pointPanel.classList.remove('hidden');
     (this.pointPanel.querySelector('#pClose') as HTMLElement).onclick = () => { this.pointPanel.classList.add('hidden'); this.h.closePoint(); };
     (this.pointPanel.querySelector('#pDescend') as HTMLElement).onclick = () => this.h.descend();
+    (this.pointPanel.querySelector('#pRegion') as HTMLElement).onclick = () => this.h.region();
   }
 
   /** かんたん表示：数値は出さず、その場所の様子だけをやさしい言葉で伝える */
@@ -429,10 +447,12 @@ export class Hud {
     this.pointPanel.innerHTML = `
       <div class="place"><span class="place-icon">${icon}</span><div><b>${name}</b><small>${line}</small></div>${helpButton('place')}<button class="x" id="pClose" aria-label="閉じる">✕</button></div>
       <div class="place-now">${placeNow(sample, extra)}</div>
-      <button class="primary wide" id="pDescend">⬇️ ここへ降りる</button>`;
+      <button class="primary wide" id="pDescend">⬇️ ここへ降りる</button>
+      <button class="wide" id="pRegion">🔍 くわしい地形を見る</button>`;
     this.pointPanel.classList.remove('hidden');
     (this.pointPanel.querySelector('#pClose') as HTMLElement).onclick = () => { this.pointPanel.classList.add('hidden'); this.h.closePoint(); };
     (this.pointPanel.querySelector('#pDescend') as HTMLElement).onclick = () => this.h.descend();
+    (this.pointPanel.querySelector('#pRegion') as HTMLElement).onclick = () => this.h.region();
   }
 
   hidePoint() { this.pointPanel.classList.add('hidden'); }
@@ -462,6 +482,13 @@ export class Hud {
     this.pauseBanner.textContent = reason ? '⏸ ' + reason : '';
   }
   setMode(m: MapMode) { this.mode = m; this.updateLegend(); }
+  /** 観察モード・高速計算モードの帯。buttons は [文字, 押したとき] */
+  setModeBanner(html: string | null, buttons: [string, () => void][] = []) {
+    this.modeBanner.classList.toggle('hidden', html === null);
+    this.modeBanner.innerHTML = html === null ? '' : `<div>${html}</div><div class="mode-banner-buttons">${buttons.map((b, i) => `<button data-mb="${i}">${b[0]}</button>`).join('')}</div>`;
+    this.modeBanner.querySelectorAll<HTMLButtonElement>('[data-mb]').forEach(b => b.onclick = () => buttons[+b.dataset.mb!][1]());
+    this.root.classList.toggle('observing', html !== null && html.includes('👀'));
+  }
   setDisplay(d: DisplaySettings) { this.display = d; }
 }
 

@@ -4,7 +4,7 @@ import { interiorAt } from './interior';
 import { MU, RECURRENCE, ROCK, type Plates } from './tectonics';
 import type { HistoryEvent } from './history';
 import type { WorldState } from './world';
-import { L_V, moistCycleActive, saturatedColumn } from './atmosphere';
+import { L_V, SOIL_MAX, moistCycleActive, saturatedColumn } from './atmosphere';
 
 /**
  * 災害エンジン（Phase 1-9）。地震・津波・火山の噴火・洪水・干ばつ・天体の衝突を、法則と統計から起こす。
@@ -363,7 +363,7 @@ export class Disasters {
       c = best;
       if (w.waterDepth[c] <= 0 && w.surfaceState[c] !== 1) {
         if (landfall < 0) landfall = c;
-        const rain = Math.min(rainMax, w.vapor[c] * 0.8);
+        const rain = Math.min(rainMax, w.vapor[c] * 0.8, Math.max(0, SOIL_MAX - w.soilWater[c])); // 土にしみ込める分まで（残りは気柱に残る）
         if (rain > 0) {
           w.vapor[c] -= rain; w.soilWater[c] += rain;
           this.extraHeat[c] += L_V * rain / dt;

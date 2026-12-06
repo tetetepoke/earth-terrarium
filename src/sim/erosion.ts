@@ -1,4 +1,5 @@
 import { YEAR } from './constants';
+import { ICE_DIFFUSIVITY } from './hydrology';
 import type { Hydrology } from './hydrology';
 import type { Plates } from './tectonics';
 import { ROCK } from './tectonics';
@@ -18,7 +19,7 @@ import type { WorldState } from './world';
  *
  * 地質の速さ（1万年/秒・100万年/秒）でだけ計算する（1年/秒以下では 1 年に 1 mm 未満で、見えないため）。
  */
-export const K_STREAM = 2e-3;       // m/年 / (m³/s)^0.5
+export const K_STREAM = 3e-4;       // m/年 / (m³/s)^0.5（Phase 1-10：水の重さで海が深く大陸が高くなったため、世界の川が海へ運ぶ土砂 約19 Gt/年＝約7 km³/年（Milliman & Syvitski 1992）に合う値に 2e-3 から変更）
 export const KAPPA_HILL = 2000;     // m²/年
 export const FROZEN_FACTOR = 0.25;
 
@@ -81,6 +82,26 @@ export class Erosion {
       this.rate[c] = dz / years;
       maxRate = Math.max(maxRate, this.rate[c]); sumRate += this.rate[c] * area[c]; landA += area[c];
     }
+    // 1b. 氷河の侵食（Phase 1-10）：E = K_G·u_b（Humphrey & Raymond 1994、K_G = 10⁻⁴）。底の滑り速さ u_b は氷の流れ
+    //     （水循環エンジンと同じ拡散係数 D）から u = D·|∇(地表 + 氷)|/H。最大 5 mm/年
+    for (let c = 0; c < n; c++) {
+      if (!land(c) || w.glacier[c] < 100) continue;
+      const H = w.glacier[c] / 917;
+      const sc = h(c) + H;
+      let slope = 0;
+      for (let q = 0; q < 4; q++) {
+        const j = nb[c * 4 + q];
+        const sj = land(j) ? h(j) + w.glacier[j] / 917 : 0;
+        slope = Math.max(slope, (sc - sj) / this.dist[c * 4 + q]);
+      }
+      const u = ICE_DIFFUSIVITY * YEAR * slope / Math.max(10, H); // m/年
+      const E = Math.min(5e-3, 1e-4 * u);
+      const dz = Math.max(0, Math.min(E * years, w.crustThickness[c] - river[c] - 1000));
+      if (dz <= 0) continue;
+      river[c] += dz; eroded += dz * area[c];
+      this.rate[c] += dz / years;
+      maxRate = Math.max(maxRate, this.rate[c]);
+    }
     // 2. 斜面の拡散（陸どうし。高い方から低い方へ）
     for (let c = 0; c < n; c++) {
       if (!land(c)) continue;
@@ -111,7 +132,14 @@ export class Erosion {
       const r = hyd.receiver[c];
       if (r >= 0 && land(r)) sed[r] += sed[c];
       else if (r >= 0) deposited += this.depositOcean(r, sed[c], dep);
-      else { dep[c] += sed[c] / area[c]; deposited += sed[c]; } // 出口のない窪地の底
+      else {
+        // 出口のない窪地の底：窪地の深さの半分まではここにため、あふれた分は周りのセルへ広げる（1つのセルに積み上がり続けないように：Phase 1-10）
+        const keep = Math.min(sed[c], Math.max(0, capM * 0.5 * area[c] - dep[c] * area[c]));
+        dep[c] += keep / area[c];
+        const rest = sed[c] - keep;
+        if (rest > 0) { for (let q = 0; q < 4; q++) { const j = nb[c * 4 + q]; dep[j] += rest / 4 / area[j]; } }
+        deposited += sed[c];
+      }
       sed[c] = 0;
     }
     // 流れの向きを作り直す前に地形が変わり、処理順に入っていないセルに届いた岩くずは、その場にためる（体積を失わない）
@@ -152,13 +180,23 @@ export class Erosion {
   }
 
   /** 河口の海のセルと、その隣の海のセルに岩くずを配る（半分を河口、残りを隣に等分） */
+  /**
+   * 河口の海に岩くずをためる。1つのセルにためられるのは、そのセルの水深（の 0.8 倍）までで（堆積する空間：Phase 1-10）、
+   * あふれた分は沖の海のセルへ順に広げる（大陸棚・三角州が沖へ育つ）。それでも余れば河口のセルにためる（体積は失わない）
+   */
   private depositOcean(c: number, vol: number, dep: Float64Array) {
     const w = this.w, nb = w.grid.neighbors, area = w.area;
-    const sea: number[] = [];
-    for (let q = 0; q < 4; q++) { const j = nb[c * 4 + q]; if (w.waterDepth[j] > 0) sea.push(j); }
-    const mine = sea.length > 0 ? 0.5 * vol : vol;
-    dep[c] += mine / area[c];
-    for (const j of sea) dep[j] += (vol - mine) / sea.length / area[j];
+    let left = vol;
+    const seen = new Set<number>([c]);
+    const queue = [c];
+    for (let qi = 0; qi < queue.length && left > 0 && qi < 400; qi++) {
+      const k = queue[qi];
+      const room = Math.max(0, 0.8 * w.waterDepth[k] - dep[k]) * area[k];
+      const put = Math.min(left, room);
+      if (put > 0) { dep[k] += put / area[k]; left -= put; }
+      for (let q = 0; q < 4; q++) { const j = nb[k * 4 + q]; if (!seen.has(j) && w.waterDepth[j] > 0) { seen.add(j); queue.push(j); } }
+    }
+    if (left > 0) dep[c] += left / area[c];
     return vol;
   }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { generateWorld, oceanVolumeAt } from '../src/sim/world';
+import { generateWorld, oceanVolumeAt, waterLoadFactor } from '../src/sim/world';
 import { presetById, PRESETS, cloneParams } from '../src/sim/planet';
 import { physicsHash, newRecord, restore, encodeFields, branch } from '../src/sim/history';
 import { createEnvironmentAPI } from '../src/sim/api';
@@ -16,9 +16,9 @@ describe('惑星の生成', () => {
     expect(physicsHash(a)).not.toBe(physicsHash(c));
     expect(a.seaLevel).toBe(b.seaLevel);
   });
-  it('基準ハッシュ（エンジン 1.10.0）：生成結果が意図せず変わっていない', () => {
+  it('基準ハッシュ（エンジン 1.12.0）：生成結果が意図せず変わっていない', () => {
     // 生成方法を変えたら ENGINE_VERSION を上げ、この値を更新する
-    expect(physicsHash(generateWorld('golden', { ...modern, gridResolution: 32 }))).toMatchInlineSnapshot(`"2446379a"`);
+    expect(physicsHash(generateWorld('golden', { ...modern, gridResolution: 32 }))).toMatchInlineSnapshot(`"cfa0af78"`);
   });
   for (const preset of PRESETS) {
     it(`${preset.name}: NaN・負の水深・負の地殻厚が無く、水の体積が保存される`, () => {
@@ -51,10 +51,11 @@ describe('惑星の生成', () => {
     expect(w.stats.meanOceanDepth).toBeGreaterThan(2500);
     expect(w.stats.meanOceanDepth).toBeLessThan(5000);
   });
-  it('平均表面の高さは0（基準球）', () => {
+  it('水がないときの表面の高さの平均は0（基準球。海底は水の重さで沈む分だけ下がる）', () => {
     const w = generateWorld('mean', modern);
+    const k = waterLoadFactor(w);
     let s = 0;
-    for (let c = 0; c < w.grid.cellCount; c++) s += w.surfaceHeight[c] * w.area[c];
+    for (let c = 0; c < w.grid.cellCount; c++) s += (w.surfaceHeight[c] + w.waterDepth[c] * (1 - 1 / k)) * w.area[c];
     expect(Math.abs(s / w.stats.totalArea)).toBeLessThan(0.5);
   });
 });

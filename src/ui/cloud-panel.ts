@@ -14,6 +14,7 @@ export interface CloudPanelActions {
   disconnect(): void;
   save(kind: 'manual' | 'snapshot' | 'backup', label?: string): void;
   openWorld(worldId: string, opt?: { takeOver?: boolean; seq?: number }): void;
+  watchWorld(worldId: string): void;
   restoreBackup(worldId: string, path: string): void;
   resolveConflict(how: 'overwrite' | 'copy' | 'reload'): void;
   newPlanet(): void;
@@ -160,7 +161,7 @@ export class CloudPanel {
           <div><b>${escapeHtml(w.name)}</b><br><small>${fmtTime(w.updatedAt)}・${num(w.simTime, 3)} 年${w.writer ? '・' + escapeHtml(w.writer) : ''}</small>
           ${w.leaseByOther ? `<br><small class="warn-text">🔒 ${escapeHtml(w.leaseByOther.deviceLabel)}で使用中</small>` : ''}
           ${w.broken ? `<br><small class="warn-text">⚠️ ${escapeHtml(w.broken)}</small>` : ''}</div>
-          ${w.worldId === s.worldId ? '<small>表示中</small>' : `<button class="mini" data-open="${escapeHtml(w.worldId)}" ${w.leaseByOther ? 'data-lock="1"' : ''}>開く</button>`}
+          <span>${w.worldId === s.worldId ? '<small>表示中</small>' : `<button class="mini" data-open="${escapeHtml(w.worldId)}" ${w.leaseByOther ? 'data-lock="1"' : ''}>開く</button>`} <button class="mini" data-watch="${escapeHtml(w.worldId)}" title="計算せずに見るだけ">👀 見る</button></span>
         </div>`).join('')}
       <button class="wide" id="cNew">🪐 新しい地球をつくる</button>`;
     const lockedTake = s.phase === 'locked' ? `<div class="alert"><b>${escapeHtml(s.otherDevice ?? '別の端末')}で使用中です。</b><p class="note">相手が保存中だと、どちらかの変更が競合になります。</p><button class="wide danger" id="cTake">それでもこの端末で開く</button></div>` : '';
@@ -201,6 +202,7 @@ export class CloudPanel {
       if (b.dataset.lock && !confirm('別の端末で使用中です。この端末で開きますか？')) return;
       this.a.openWorld(id, { takeOver: !!b.dataset.lock });
     });
+    this.el.querySelectorAll<HTMLButtonElement>('[data-watch]').forEach(b => b.onclick = () => { this.close(); this.a.watchWorld(b.dataset.watch!); });
     this.el.querySelectorAll<HTMLButtonElement>('[data-seq]').forEach(b => b.onclick = () => this.a.openWorld(this.engine.currentWorldId!, { seq: +b.dataset.seq!, takeOver: true }));
     this.el.querySelectorAll<HTMLButtonElement>('[data-backup]').forEach(b => b.onclick = () => this.a.restoreBackup(this.engine.currentWorldId!, b.dataset.backup!));
   }

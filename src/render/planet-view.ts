@@ -254,14 +254,14 @@ export class PlanetView {
 
   /**
    * 鉱床の印：list は [セル, 種類, できた時刻, 最後, 深さ, 厚さ, 金属×6] × 件数。
-   * 地表から 1 km 以内の鉱床で、金属の量が多いものから最大600個。色は種類（銅＝オレンジ、熱水＝青緑、砂金＝黄、塩＝白、アルミ＝赤茶）
+   * 地下 5 km 以内の鉱床で、金属の量が多いものから最大600個。色は種類（銅＝オレンジ、熱水＝青緑、砂金＝黄、塩＝白、アルミ＝赤茶）
    */
   updateDeposits(list: Float32Array, centers: Float64Array) {
     if (!this.sampler) return;
     const COLORS = [0xff8a3d, 0x2fc6b3, 0xffd400, 0xf4f4f4, 0xb5523b];
     const items: [number, number, number][] = [];
     for (let j = 0; j < list.length; j += 12) {
-      if (list[j + 4] > 1000) continue;
+      if (list[j + 4] > 5000) continue; // 地下 5 km より深いものは印にしない
       let m = 0; for (let k = 0; k < 6; k++) m += list[j + 6 + k];
       const t = list[j + 1];
       // 種類ごとに量の桁が違うので、種類の代表の量で割って比べる
@@ -276,7 +276,7 @@ export class PlanetView {
       const d = new THREE.Vector3(centers[c * 3], centers[c * 3 + 1], centers[c * 3 + 2]);
       tmp.position.copy(d).multiplyScalar(this.sampler.surfaceRadiusAt([d.x, d.y, d.z]) + 2);
       tmp.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d);
-      tmp.scale.setScalar(3 + Math.min(5, Math.log10(1 + v) * 2));
+      tmp.scale.setScalar(5 + Math.min(6, Math.log10(1 + v) * 2));
       tmp.updateMatrix();
       g.setMatrixAt(k, tmp.matrix);
       g.setColorAt(k, col.setHex(COLORS[t] ?? 0xffffff));
@@ -336,6 +336,11 @@ export class PlanetView {
   }
 
   start() { this.lastFrame = performance.now(); this.loop(); }
+  /** 高速計算モード：3D の描画を止める（再開すると元どおり描く） */
+  setPaused(paused: boolean) {
+    if (paused) { cancelAnimationFrame(this.raf); this.raf = 0; }
+    else if (!this.raf) { this.dirty = true; this.start(); }
+  }
 
   private loop = () => {
     this.raf = requestAnimationFrame(this.loop);
