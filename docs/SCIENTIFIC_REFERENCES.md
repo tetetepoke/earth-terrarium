@@ -116,7 +116,18 @@
 | 惑星の反射率の地表への感度（約0.5） | Donohoe & Battisti (2011) J. Climate 24, 4402 |
 | 河川流量の比較（アマゾン川 約2×10⁵ m³/s） | Dai & Trenberth (2002) J. Hydrometeorol. 3 |
 
-## 10. 今後参照する予定
+## 10. Phase 1-6 で使用
+
+| 内容 | 出典 |
+|---|---|
+| 風成循環と西岸強化 | Stommel (1948) Trans. AGU 29, 202 |
+| 内部の釣り合い（スヴェルドラップ） | Sverdrup (1947) PNAS 33, 318 |
+| 風応力のバルク係数 | Large & Pond (1981) J. Phys. Oceanogr. 11 |
+| 海水の線形の状態方程式の係数 | Vallis, Atmospheric and Oceanic Fluid Dynamics (2nd ed.) |
+| 中規模の渦による水平混合（10³〜10⁴ m²/s） | Abernathey & Marshall (2013) J. Geophys. Res. 118 |
+| 海の南北の熱輸送（1〜2 PW）・海面塩分の分布 | Trenberth & Caron (2001)；World Ocean Atlas |
+
+## 11. 今後参照する予定
 
 - エネルギー収支の観測：Trenberth, Fasullo & Kiehl (2009) BAMS 90；CERES EBAF（NASA）。
 - 気候の比較：NOAA の全球気温、ERA5（ECMWF）。

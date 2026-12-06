@@ -4,6 +4,7 @@ import { dailyMeanInsolation, instantInsolation } from './insolation';
 import { interiorAt } from './interior';
 import { Atmosphere } from './atmosphere';
 import { Hydrology } from './hydrology';
+import { Ocean } from './ocean';
 import { Plates } from './tectonics';
 import { ThermalModel } from './thermal';
 import type { WorldState } from './world';
@@ -39,6 +40,7 @@ export class Simulation {
   readonly plates: Plates;
   readonly atmosphere: Atmosphere;
   readonly hydrology: Hydrology;
+  readonly ocean: Ocean;
   private heat: Float64Array;
   private annual: Float32Array | null = null;
   private geoLatent: Float64Array | null = null;
@@ -52,6 +54,7 @@ export class Simulation {
     this.atmosphere.setRadiativeEquilibrium(this.annualInsolation(), this.thermal.k);
     this.atmosphere.diagnose();
     this.hydrology = new Hydrology(world);
+    this.ocean = new Ocean(world);
     this.heat = new Float64Array(world.grid.cellCount);
     this.insolation = new Float32Array(world.grid.cellCount);
     this.t = world.simTime * YEAR;
@@ -71,6 +74,7 @@ export class Simulation {
     this.hydrology.step(dt, this.atmosphere);
     this.afterWater();
     const err = this.thermal.step(dt, this.insolation, 1e-8, this.heat);
+    this.ocean.step(dt, this.atmosphere, this.thermal.cap);
     this.t += dt;
     w.simTime = this.t / YEAR;
     this.celestial = celestialAt(w.params, w.derived, this.t);
@@ -83,7 +87,7 @@ export class Simulation {
   private afterWater() {
     const a = this.atmosphere.latent, h = this.hydrology.latent;
     for (let c = 0; c < this.heat.length; c++) this.heat[c] = a[c] + h[c];
-    if (this.hydrology.seaChanged) { this.thermal.refreshCaps(); this.terrainChanged = true; }
+    if (this.hydrology.seaChanged) { this.thermal.refreshCaps(); this.ocean.updateMask(); this.ocean.solve(); this.terrainChanged = true; }
   }
 
   /** 年平均の日射量（軌道上の36点の日平均を平均。初期条件が変わらない限り一度だけ計算） */
@@ -110,6 +114,12 @@ export class Simulation {
     // 陸の水も1ステップ100年ぶんだけ進める（長期近似）
     this.hydrology.step(Math.min(dt, GEO_CLIMATE_DT), this.atmosphere);
     this.afterWater();
+    // 海流：海岸線が動くので毎回解き直し、熱の輸送は加熱率として熱収支に渡す（塩分は最大30日ぶん進める）
+    this.ocean.updateMask();
+    this.ocean.solve(40);
+    const oh = this.ocean.computeHeatTendency(this.thermal.cap);
+    for (let c = 0; c < this.heat.length; c++) this.heat[c] += oh[c];
+    this.ocean.step(Math.min(dt, GEO_CLIMATE_DT), this.atmosphere, this.thermal.cap, false);
     // 100年の刻みでは温度がほぼ釣り合いまで一度に動くため、蒸発の温度依存が刻みごとに振動しないよう
     // 潜熱の加熱を刻みをまたいでゆっくり追わせる（不足緩和 0.15。熱収支のエネルギーは厳密に保存される）
     const lat = this.heat;

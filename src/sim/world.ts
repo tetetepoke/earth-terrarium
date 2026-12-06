@@ -75,6 +75,14 @@ export interface WorldState {
   groundwater: Float32Array;
   lake: Float32Array;
   discharge: Float32Array;
+  /** 海（Phase 1-6）：塩分 psu、表層の流速 m/s（3成分、診断）、流線関数 m³/s、[0] 最後に海流を解いた時刻・[1] 海の経過時間 s・[2] 風の回転を積算した時間 s、河口に届いた川の水 kg（刻みの中だけ） */
+  salinity: Float32Array;
+  current: Float32Array;
+  streamfunction: Float64Array;
+  oceanState: Float64Array;
+  /** 風の回転の時間積分（次に海流を解くまでの間）[N/m³·s]、oceanState[2] がその時間 */
+  curlSum: Float64Array;
+  riverMouth: Float64Array;
   /** [0] 生成時から海に加わった（＋）・海から出た（−）水の量 [kg]（陸の氷や湖にたまると海面が下がる）、[1] 今の海面を計算したときの [0] */
   waterOffset: Float64Array;
   /** プレートの状態（プレート座標系の地殻）。保存は history.ts の encodeFields で行う */
@@ -231,6 +239,7 @@ export function generateWorld(seed: string, params: PlanetParams): WorldState {
     plateId: new Int16Array(n).fill(-1), crustAge, rockType: new Uint8Array(n), volcanism: new Float32Array(n), seismicity: new Float32Array(n),
     vapor: new Float32Array(n), soilWater: new Float32Array(n), precipMean: new Float32Array(n),
     snow: new Float32Array(n), glacier: new Float32Array(n), groundwater: new Float32Array(n), lake: new Float32Array(n), discharge: new Float32Array(n), waterOffset: new Float64Array(2),
+    salinity: new Float32Array(n), current: new Float32Array(n * 3), streamfunction: new Float64Array(n), oceanState: new Float64Array(3), curlSum: new Float64Array(n), riverMouth: new Float64Array(n),
     pressure: new Float32Array(n).fill(derived.surfacePressure), wind: new Float32Array(n * 3), cloud: new Float32Array(n), precipitation: new Float32Array(n),
     // ↑ 熱収支の状態は倍精度（単精度だと丸め誤差がエネルギー収支誤差 約1e-4 になるため）
     seaLevel: null, stats: undefined as unknown as WorldStats
@@ -241,6 +250,8 @@ export function generateWorld(seed: string, params: PlanetParams): WorldState {
   world.plates = new Plates(world);
   // 初期の大気の水蒸気（相対湿度 0.7）と土壌の水分（陸で 75 mm＝容量の半分。どちらも仮定）
   initialVapor(world);
+  // 海の塩分：一様に 35 psu（現在の地球の平均。初期の海の塩分は不明なので全プリセットで同じ仮定）
+  for (let c = 0; c < n; c++) world.salinity[c] = world.waterDepth[c] > 0 ? 35 : 0;
   for (let c = 0; c < n; c++) world.soilWater[c] = world.waterDepth[c] > 0 || world.surfaceState[c] === 1 ? 0 : SOIL_MAX / 2;
   world.stats.generationMs = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0;
   return world;

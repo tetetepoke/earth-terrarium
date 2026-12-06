@@ -35,7 +35,7 @@ export interface HydroBudget { toOcean: number; calving: number; longStepExtra: 
 
 export class Hydrology {
   readonly n: number;
-  /** 窪地を埋めた後の表面の高さ [m]（海面基準）と流れの行き先（−1 = 海、−2 = 出口のない窪地の底） */
+  /** 窪地を埋めた後の表面の高さ [m]（海面基準）と流れの行き先（海のセルの番号＝河口、−2 = 出口のない窪地の底） */
   readonly filled: Float64Array;
   readonly receiver: Int32Array;
   /** 上流から下流の順の逆（処理順） */
@@ -86,7 +86,7 @@ export class Hydrology {
     const done = new Uint8Array(n);
     this.receiver.fill(-1);
     let anyOcean = false;
-    for (let c = 0; c < n; c++) if (!this.isLand(c)) { done[c] = 1; this.filled[c] = Math.min(0, h(c)); anyOcean = true; for (let q = 0; q < 4; q++) { const j = nb[c * 4 + q]; if (this.isLand(j) && !done[j]) { done[j] = 1; this.filled[j] = Math.max(h(j), 0); this.receiver[j] = -1; heap.push(j, this.filled[j]); } } }
+    for (let c = 0; c < n; c++) if (!this.isLand(c)) { done[c] = 1; this.filled[c] = Math.min(0, h(c)); anyOcean = true; for (let q = 0; q < 4; q++) { const j = nb[c * 4 + q]; if (this.isLand(j) && !done[j]) { done[j] = 1; this.filled[j] = Math.max(h(j), 0); this.receiver[j] = c; heap.push(j, this.filled[j]); } } }
     if (!anyOcean) {
       // 海がない惑星：いちばん低いセルを出口のない窪地の底にする
       let lo = 0; for (let c = 1; c < n; c++) if (h(c) < h(lo)) lo = c;
@@ -185,7 +185,8 @@ export class Hydrology {
       if (cap >= 0 && this.receiver[c] !== -2 && w.lake[c] > cap) { q += (w.lake[c] - cap) * area[c]; w.lake[c] = cap; }
       w.discharge[c] = q / dt;
       const r = this.receiver[c];
-      if (r >= 0 && this.isLand(r)) water[r] += q; else if (r !== -2) toOcean += q;
+      if (r >= 0 && this.isLand(r)) water[r] += q;
+      else if (r !== -2) { toOcean += q; if (r >= 0) w.riverMouth[r] += q; }
     }
     const flux = atm.lastOceanExchange + toOcean + calved + extra;
     w.waterOffset[0] += flux;

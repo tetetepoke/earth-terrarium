@@ -8,7 +8,7 @@ import * as THREE from 'three';
  * 物理の値は読むだけで、表示のための計算しかしない。
  */
 export const FIELD_WIDTH = 256;
-export type FieldMode = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10; // 0 頂点色, 1 気温, 2 日ざし, 3 プレート, 4 火山と地震, 5 海底の年齢, 6 岩石の種類, 7 雨, 8 気圧, 9 風, 10 川と湖
+export type FieldMode = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12; // 11 海流, 12 塩分 / 0 頂点色, 1 気温, 2 日ざし, 3 プレート, 4 火山と地震, 5 海底の年齢, 6 岩石の種類, 7 雨, 8 気圧, 9 風, 10 川と湖
 
 function floatTexture(w: number, h: number) {
   const data = new Float32Array(w * h * 4);
@@ -29,12 +29,21 @@ export class FieldTexture {
   /** 陸の水：r = 積雪＋氷河 kg/m², g = 湖の深さ m, b = log10(川の流量 m³/s), a = 土壌の水分 mm */
   readonly hydroTexture: THREE.DataTexture;
   readonly hydroData: Float32Array;
+  /** 海：r = 海流の速さ m/s, g = 塩分 psu */
+  readonly oceanTexture: THREE.DataTexture;
+  readonly oceanData: Float32Array;
   readonly height: number;
   constructor(readonly cells: number) {
     this.height = Math.ceil(cells / FIELD_WIDTH);
     const a = floatTexture(FIELD_WIDTH, this.height), b = floatTexture(FIELD_WIDTH, this.height), c = floatTexture(FIELD_WIDTH, this.height);
     this.texture = a.t; this.data = a.data; this.geoTexture = b.t; this.geoData = b.data; this.atmTexture = c.t; this.atmData = c.data;
     const d = floatTexture(FIELD_WIDTH, this.height); this.hydroTexture = d.t; this.hydroData = d.data;
+    const o = floatTexture(FIELD_WIDTH, this.height); this.oceanTexture = o.t; this.oceanData = o.data;
+  }
+  updateOcean(current: ArrayLike<number>, salinity: ArrayLike<number>) {
+    const d = this.oceanData;
+    for (let c = 0; c < this.cells; c++) { d[c * 4] = Math.hypot(current[c * 3], current[c * 3 + 1], current[c * 3 + 2]); d[c * 4 + 1] = salinity[c]; }
+    this.oceanTexture.needsUpdate = true;
   }
   updateWater(snow: ArrayLike<number>, glacier: ArrayLike<number>, lake: ArrayLike<number>, discharge: ArrayLike<number>, soil: ArrayLike<number>) {
     const d = this.hydroData;
@@ -86,6 +95,7 @@ const fragmentShader = /* glsl */`
   uniform sampler2D uGeo;
   uniform sampler2D uAtm;
   uniform sampler2D uHydro;
+  uniform sampler2D uOcean;
   uniform float uCloud;         // 雲の見え方（0 = 出さない、カメラが近いと薄くする）
   uniform vec2 uFieldSize;
   uniform int uMode;
@@ -154,6 +164,7 @@ const fragmentShader = /* glsl */`
     vec4 q = texture2D(uGeo, uv);
     vec4 a = texture2D(uAtm, uv);
     vec4 hy = texture2D(uHydro, uv);
+    vec4 oc = texture2D(uOcean, uv);
     vec3 base = vColor;
     if (uMode == 1) base = toLinear(tempColor(f.r));
     else if (uMode == 2) base = toLinear(sunColor(f.b));
@@ -170,6 +181,8 @@ const fragmentShader = /* glsl */`
     else if (uMode == 7) base = toLinear(rainColor(a.r));
     else if (uMode == 8) base = toLinear(pressureColor(a.b));
     else if (uMode == 9) base = toLinear(windColor(a.a));
+    else if (uMode == 11) base = toLinear(uWater > 0.5 ? ramp4(oc.r / 0.08, vec3(0.18, 0.30, 0.55), vec3(0.20, 0.55, 0.80), vec3(0.45, 0.85, 0.80), vec3(0.98, 0.90, 0.55)) : vec3(0.80, 0.78, 0.74));
+    else if (uMode == 12) base = toLinear(uWater > 0.5 ? ramp4((oc.g - 32.0) / 6.0, vec3(0.45, 0.70, 0.95), vec3(0.65, 0.88, 0.85), vec3(0.98, 0.90, 0.55), vec3(0.95, 0.55, 0.40)) : vec3(0.80, 0.78, 0.74));
     else if (uMode == 10) {
       vec3 c = uWater > 0.5 ? vec3(0.80, 0.88, 0.95) : mix(vec3(0.85, 0.72, 0.52), vec3(0.55, 0.78, 0.50), clamp(hy.a / 150.0, 0.0, 1.0));
       if (uWater < 0.5) {
@@ -212,6 +225,7 @@ export function makeSurfaceMaterial(field: FieldTexture | null, water: boolean) 
       uGeo: { value: field?.geoTexture ?? null },
       uAtm: { value: field?.atmTexture ?? null },
       uHydro: { value: field?.hydroTexture ?? null },
+      uOcean: { value: field?.oceanTexture ?? null },
       uCloud: { value: 1 },
       uFieldSize: { value: new THREE.Vector2(FIELD_WIDTH, field?.height ?? 1) },
       uMode: { value: 0 },

@@ -7,7 +7,7 @@ import type { MapMode } from './palette';
 import { FieldTexture, makeSurfaceMaterial } from './surface-material';
 
 /** 動く量で色をつける表示モード（メッシュを作り直さずシェーダーで塗る） */
-export const FIELD_MODES: Partial<Record<MapMode, 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10>> = { temperature: 1, insolation: 2, plates: 3, geology: 4, crustAge: 5, rock: 6, rain: 7, pressure: 8, wind: 9, water: 10 };
+export const FIELD_MODES: Partial<Record<MapMode, 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12>> = { temperature: 1, insolation: 2, plates: 3, geology: 4, crustAge: 5, rock: 6, rain: 7, pressure: 8, wind: 9, water: 10, current: 11, salinity: 12 };
 
 export interface SkyState { sunDir: [number, number, number]; moonDir: [number, number, number]; moonPhase: number; hasMoon: boolean }
 
@@ -148,7 +148,9 @@ export class PlanetView {
     if (this.waterMat) this.waterMat.uniforms.uOpacity.value = fm ? 1 : 0.9;
     this.lod.setMode(fm ? 'normal' : mode);
     this.mode = mode;
-    this.arrows.visible = mode === 'wind';
+    this.arrows.visible = mode === 'wind' || mode === 'current';
+    (this.arrows.material as THREE.MeshBasicMaterial).color.set(mode === 'current' ? 0xf4f8ff : 0x1d2a55);
+    this.arrows.count = 0;
     this.dirty = true;
   }
 
@@ -161,8 +163,21 @@ export class PlanetView {
   /** 大気の量（降水・雲・気圧・風）を表示に反映する。雲が null なら雲は出さない（水の循環が未計算の大気） */
   updateAtmosphere(precipMean: ArrayLike<number>, cloud: ArrayLike<number> | null, pressure: ArrayLike<number>, wind: ArrayLike<number>, ps: number, centers: Float64Array) {
     this.field?.updateAtm(precipMean, cloud, pressure, wind, ps);
-    if (this.mode === 'wind' && this.sampler) {
-      const n = precipMean.length;
+    if (this.mode === 'wind') this.placeArrows(wind, centers, null, 10);
+    this.dirty = true;
+  }
+
+  /** 海流（海流モードのときは矢印）と塩分 */
+  updateOcean(current: ArrayLike<number>, salinity: ArrayLike<number>, depth: ArrayLike<number>, centers: Float64Array) {
+    this.field?.updateOcean(current, salinity);
+    if (this.mode === 'current') this.placeArrows(current, centers, depth, 0.03);
+    this.dirty = true;
+  }
+
+  /** 間引いたセルに矢印を置く（長さは速さ / full で決める）。depth があれば海のセルだけ */
+  private placeArrows(wind: ArrayLike<number>, centers: Float64Array, depth: ArrayLike<number> | null, full: number) {
+    if (this.sampler) {
+      const n = centers.length / 3;
       if (this.arrowCells.length === 0) {
         // 間引いたセル（各面で4セルおきに1つ）
         const N = Math.round(Math.sqrt(n / 6)), step = Math.max(1, Math.round(N / 16));
@@ -175,10 +190,10 @@ export class PlanetView {
         Y.set(centers[c * 3], centers[c * 3 + 1], centers[c * 3 + 2]);
         Z.set(wind[c * 3], wind[c * 3 + 1], wind[c * 3 + 2]);
         const s = Z.length();
-        if (s < 0.3) continue;
+        if (s < 0.03 * full || (depth && depth[c] <= 0)) continue;
         Z.divideScalar(s);
         X.crossVectors(Y, Z).normalize();
-        const len = 16 + Math.min(1, s / 10) * 30;
+        const len = 20 + Math.min(1, s / full) * 32;
         P.copy(Y).multiplyScalar(this.sampler.surfaceRadiusAt([Y.x, Y.y, Y.z]) + 8);
         tmp.makeBasis(X.multiplyScalar(len * 0.55), Y, Z.multiplyScalar(len)).setPosition(P);
         m.setMatrixAt(k++, tmp);

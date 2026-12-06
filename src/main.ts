@@ -76,10 +76,11 @@ sim.onState = (s: SimState) => {
   if (s.atm) {
     const a = s.atm;
     world.precipMean.set(a.precipMean); world.cloud.set(a.cloud); world.pressure.set(a.pressure); world.wind.set(a.wind); world.vapor.set(a.vapor); world.soilWater.set(a.soilWater);
-    world.snow.set(a.snow); world.glacier.set(a.glacier); world.lake.set(a.lake); world.groundwater.set(a.groundwater); world.discharge.set(a.discharge);
+    world.snow.set(a.snow); world.glacier.set(a.glacier); world.lake.set(a.lake); world.groundwater.set(a.groundwater); world.discharge.set(a.discharge); world.current.set(a.current); world.salinity.set(a.salinity);
     world.waterOffset[0] = s.waterOffset;
     view.updateAtmosphere(a.precipMean, s.atmStats.moistActive ? a.cloud : null, a.pressure, a.wind, world.derived.surfacePressure, world.grid.center);
     view.updateWater(a.snow, a.glacier, a.lake, a.discharge, a.soilWater);
+    view.updateOcean(a.current, a.salinity, world.waterDepth, world.grid.center);
   }
   const now = performance.now();
   if (now - lastHud > 240) { lastHud = now; hud.updateTime(s, world); }
@@ -306,7 +307,7 @@ function makeStars(el: HTMLElement) {
 
 // ───────── Dropbox 保存 ─────────
 /** 地球環境の領域（environment）のデータ形式の版。encodeFields の形を変えたら上げる */
-const ENV_DOMAIN_VERSION = 4;  // 2: プレート、3: 水蒸気・土壌の水・降水の年平均、4: 雪・氷河・地下水・湖・海の水の増減。古い版の地球は足りない量を生成時の値で補って読み込む
+const ENV_DOMAIN_VERSION = 5;  // 2: プレート、3: 水蒸気・土壌・降水、4: 陸の水、5: 塩分・海流の流線関数。古い版の地球は足りない量を生成時の値で補って読み込む
 const LAST_WORLD_KEY = 'earthTerrarium.lastWorldId';  // 最後に開いた地球のID（場所の目印のみ。地球のデータではない）
 const local = (() => { try { return window.localStorage; } catch { return null; } })();
 

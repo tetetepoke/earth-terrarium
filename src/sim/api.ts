@@ -5,6 +5,7 @@ import { surfaceAlbedo } from './thermal';
 import { ROCK_NAMES } from './tectonics';
 import { LAPSE, moistCycleActive, saturatedColumn } from './atmosphere';
 import { YEAR } from './constants';
+import { seawaterDensity } from './ocean';
 
 /**
  * 環境データの参照API。
@@ -48,6 +49,8 @@ export interface CellSample {
   groundwater: Quantity;
   seaTemperature: Quantity;
   salinity: Quantity;
+  current: Quantity<{ speed: number; direction: number }>;
+  seawaterDensity: Quantity;
   snowIce: Quantity;
   albedo: Quantity;
   minerals: Quantity;
@@ -58,14 +61,17 @@ export interface CellSample {
 const NOT_YET = (unit: string, phase: string): Quantity<never> => ({ value: null, unit, phase });
 
 /** 風の速さと、吹いてくる方角（北 = 0°、東 = 90°） */
-function windOf(w: WorldState, c: number) {
+function windOf(w: WorldState, c: number) { return flowOf(w.wind, w, c, true); }
+/** 接線ベクトルの速さと方角。from = true なら吹いてくる方角、false なら流れていく方角 */
+function flowOf(v: Float32Array, w: WorldState, c: number, from: boolean) {
   const d = w.grid.center, x = d[c * 3], y = d[c * 3 + 1], z = d[c * 3 + 2];
-  const vx = w.wind[c * 3], vy = w.wind[c * 3 + 1], vz = w.wind[c * 3 + 2];
+  const vx = v[c * 3], vy = v[c * 3 + 1], vz = v[c * 3 + 2];
   const r = Math.hypot(x, z) || 1;
   const east = (vx * z - vz * x) / r;
   const north = vy * r - (vx * x + vz * z) * y / r;
   const speed = Math.hypot(vx, vy, vz);
-  return { speed, direction: (Math.atan2(-east, -north) * 180 / Math.PI + 360) % 360 };
+  const s = from ? -1 : 1;
+  return { speed, direction: (Math.atan2(s * east, s * north) * 180 / Math.PI + 360) % 360 };
 }
 
 export function createEnvironmentAPI(w: WorldState) {
@@ -81,6 +87,7 @@ export function createEnvironmentAPI(w: WorldState) {
     const ta = w.surfaceTemperature[c] - (w.waterDepth[c] > 0 ? 0 : LAPSE * Math.max(0, elevationOf(w, c)));
     const ws = saturatedColumn(ta);
     const land = w.waterDepth[c] <= 0 && !molten;
+    const sea = w.waterDepth[c] > 0 && !molten;
     return {
       id: c, chunkId: w.chunks.ofCell[c], lat, lon,
       area: { value: w.area[c], unit: 'm²' },
@@ -111,8 +118,10 @@ export function createEnvironmentAPI(w: WorldState) {
       riverDischarge: land ? { value: w.discharge[c] / 1000, unit: 'm³/s' } : { value: null, unit: 'm³/s', phase: '海' },
       lakeDepth: land ? { value: w.lake[c] / 1000, unit: 'm' } : { value: null, unit: 'm', phase: '海' },
       glacier: land ? { value: w.glacier[c] / 917, unit: 'm（氷の厚さ）' } : { value: null, unit: 'm', phase: '海' },
-      seaTemperature: NOT_YET('K', 'Phase 1-6 海洋'),
-      salinity: NOT_YET('‰', 'Phase 1-6 海洋'),
+      seaTemperature: sea ? { value: w.surfaceTemperature[c], unit: 'K（混合層）' } : { value: null, unit: 'K', phase: molten ? '融解中' : '陸' },
+      salinity: sea ? { value: w.salinity[c], unit: 'psu（‰）' } : { value: null, unit: 'psu', phase: molten ? '融解中' : '陸' },
+      current: sea ? { value: flowOf(w.current, w, c, false), unit: 'm/s・度（流れていく方角、北=0）' } : { value: null, unit: 'm/s', phase: molten ? '融解中' : '陸' },
+      seawaterDensity: sea ? { value: seawaterDensity(w.surfaceTemperature[c], w.salinity[c]), unit: 'kg/m³（線形の状態方程式）' } : { value: null, unit: 'kg/m³', phase: molten ? '融解中' : '陸' },
       snowIce: w.waterDepth[c] > 0 ? { value: w.seaIce[c], unit: 'm（海氷）' } : { value: w.snow[c], unit: 'mm（積雪の水当量）' },
       albedo: { value: surfaceAlbedo(w, c), unit: '' },
       minerals: NOT_YET('', 'Phase 1-8 鉱物・資源'),
