@@ -3,6 +3,8 @@ import { OXIDES } from './planet';
 import { cellLatLon, elevationOf, type WorldState } from './world';
 import { cellAlbedo } from './thermal';
 import { ROCK_NAMES } from './tectonics';
+import { LAPSE, moistCycleActive, saturatedColumn } from './atmosphere';
+import { YEAR } from './constants';
 
 /**
  * 環境データの参照API。
@@ -38,6 +40,8 @@ export interface CellSample {
   humidity: Quantity;
   wind: Quantity<{ speed: number; direction: number }>;
   precipitation: Quantity;
+  cloud: Quantity;
+  soilMoisture: Quantity;
   groundwater: Quantity;
   seaTemperature: Quantity;
   salinity: Quantity;
@@ -50,13 +54,29 @@ export interface CellSample {
 
 const NOT_YET = (unit: string, phase: string): Quantity<never> => ({ value: null, unit, phase });
 
+/** 風の速さと、吹いてくる方角（北 = 0°、東 = 90°） */
+function windOf(w: WorldState, c: number) {
+  const d = w.grid.center, x = d[c * 3], y = d[c * 3 + 1], z = d[c * 3 + 2];
+  const vx = w.wind[c * 3], vy = w.wind[c * 3 + 1], vz = w.wind[c * 3 + 2];
+  const r = Math.hypot(x, z) || 1;
+  const east = (vx * z - vz * x) / r;
+  const north = vy * r - (vx * x + vz * z) * y / r;
+  const speed = Math.hypot(vx, vy, vz);
+  return { speed, direction: (Math.atan2(-east, -north) * 180 / Math.PI + 360) % 360 };
+}
+
 export function createEnvironmentAPI(w: WorldState) {
+  const moist = moistCycleActive(w);
+  const wind = (c: number) => windOf(w, c);
+  const DRY = 'Phase 1-4：水蒸気の多い高温の大気では未計算';
   function sampleCell(c: number): CellSample {
     const { lat, lon } = cellLatLon(w, c);
     const oxides: Record<string, number> = {};
     OXIDES.forEach((ox, k) => { oxides[ox] = w.rockOxides[c * OXIDES.length + k]; });
     const molten = w.surfaceState[c] === 1;
     const k = w.continentality[c];
+    const ta = w.surfaceTemperature[c] - (w.waterDepth[c] > 0 ? 0 : LAPSE * Math.max(0, elevationOf(w, c)));
+    const ws = saturatedColumn(ta);
     return {
       id: c, chunkId: w.chunks.ofCell[c], lat, lon,
       area: { value: w.area[c], unit: 'm²' },
@@ -76,11 +96,13 @@ export function createEnvironmentAPI(w: WorldState) {
       volcanism: { value: w.volcanism[c], unit: '0〜1' },
       seismicity: { value: w.seismicity[c], unit: 'N·m/年' },
       surfaceTemperature: { value: w.surfaceTemperature[c], unit: 'K' },
-      airTemperature: NOT_YET('K', 'Phase 1-4 大気・気象'),
-      pressure: NOT_YET('Pa', 'Phase 1-4 大気・気象'),
-      humidity: NOT_YET('%', 'Phase 1-4 大気・気象'),
-      wind: NOT_YET('m/s', 'Phase 1-4 大気・気象'),
-      precipitation: NOT_YET('mm/年', 'Phase 1-4 大気・気象'),
+      airTemperature: { value: ta, unit: 'K（地上、気温減率 6.5 K/km）' },
+      pressure: { value: w.pressure[c], unit: 'Pa（海面更正）' },
+      humidity: moist && isFinite(ws) ? { value: Math.min(100, 100 * w.vapor[c] / ws), unit: '%（気柱の相対湿度）' } : NOT_YET('%', DRY),
+      wind: { value: wind(c), unit: 'm/s・度（吹いてくる方角、北=0）' },
+      precipitation: moist ? { value: w.precipMean[c] * YEAR, unit: 'mm/年（1年の移動平均）' } : NOT_YET('mm/年', DRY),
+      cloud: moist ? { value: w.cloud[c], unit: '0〜1' } : NOT_YET('', DRY),
+      soilMoisture: w.waterDepth[c] > 0 || molten ? { value: null, unit: 'mm', phase: molten ? '融解中' : '海' } : { value: w.soilWater[c], unit: 'mm（最大 150）' },
       groundwater: NOT_YET('m', 'Phase 1-5 水循環'),
       seaTemperature: NOT_YET('K', 'Phase 1-6 海洋'),
       salinity: NOT_YET('‰', 'Phase 1-6 海洋'),

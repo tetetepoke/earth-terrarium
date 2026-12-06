@@ -1,3 +1,4 @@
+import { initialVapor, SOIL_MAX } from './atmosphere';
 import { CubeSphereGrid, dirToLatLon, angleBetween, type Vec3 } from './cubesphere';
 import { Noise3 } from './noise';
 import { derive, OXIDES, CONTINENTAL_CRUST_OXIDES, OCEANIC_CRUST_OXIDES, type Derived, type PlanetParams } from './planet';
@@ -57,6 +58,17 @@ export interface WorldState {
   volcanism: Float32Array;
   /** 地震モーメント率 [N·m/年]（境界の相対速度から） */
   seismicity: Float32Array;
+  /** 鉛直に積算した水蒸気量 [kg/m²]（Phase 1-4） */
+  vapor: Float32Array;
+  /** 土壌の水分 [kg/m² = mm]（陸のみ、最大 150 mm。Phase 1-4） */
+  soilWater: Float32Array;
+  /** 降水量の1年の移動平均 [kg/m²/s]（Phase 1-4） */
+  precipMean: Float32Array;
+  /** 以下は診断量（状態から計算し直せるので保存しない）：地上気圧 Pa、風 m/s（3成分）、雲量 0〜1、直前の降水率 kg/m²/s */
+  pressure: Float32Array;
+  wind: Float32Array;
+  cloud: Float32Array;
+  precipitation: Float32Array;
   /** プレートの状態（プレート座標系の地殻）。保存は history.ts の encodeFields で行う */
   plates?: Plates;
   /** 海面の高さ（基準球から）[m]。液体の水が無ければ null */
@@ -209,6 +221,8 @@ export function generateWorld(seed: string, params: PlanetParams): WorldState {
     waterDepth: new Float32Array(n), slope: new Float32Array(n), lastUpdate: new Float32Array(n),
     surfaceTemperature: new Float64Array(n).fill(params.surfaceTemperature), seaIce: new Float64Array(n), magmaLatent: new Float64Array(n),
     plateId: new Int16Array(n).fill(-1), crustAge, rockType: new Uint8Array(n), volcanism: new Float32Array(n), seismicity: new Float32Array(n),
+    vapor: new Float32Array(n), soilWater: new Float32Array(n), precipMean: new Float32Array(n),
+    pressure: new Float32Array(n).fill(derived.surfacePressure), wind: new Float32Array(n * 3), cloud: new Float32Array(n), precipitation: new Float32Array(n),
     // ↑ 熱収支の状態は倍精度（単精度だと丸め誤差がエネルギー収支誤差 約1e-4 になるため）
     seaLevel: null, stats: undefined as unknown as WorldStats
   };
@@ -216,6 +230,9 @@ export function generateWorld(seed: string, params: PlanetParams): WorldState {
   applyIsostasy(world);
   // 初期のプレート配置（仮定：シード付きの重み付きボロノイ分割）
   world.plates = new Plates(world);
+  // 初期の大気の水蒸気（相対湿度 0.7）と土壌の水分（陸で 75 mm＝容量の半分。どちらも仮定）
+  initialVapor(world);
+  for (let c = 0; c < n; c++) world.soilWater[c] = world.waterDepth[c] > 0 || world.surfaceState[c] === 1 ? 0 : SOIL_MAX / 2;
   world.stats.generationMs = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0;
   return world;
 }

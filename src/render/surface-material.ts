@@ -8,7 +8,7 @@ import * as THREE from 'three';
  * 物理の値は読むだけで、表示のための計算しかしない。
  */
 export const FIELD_WIDTH = 256;
-export type FieldMode = 0 | 1 | 2 | 3 | 4 | 5 | 6; // 0 頂点色, 1 気温, 2 日ざし, 3 プレート, 4 火山と地震, 5 海底の年齢, 6 岩石の種類
+export type FieldMode = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9; // 0 頂点色, 1 気温, 2 日ざし, 3 プレート, 4 火山と地震, 5 海底の年齢, 6 岩石の種類, 7 雨, 8 気圧, 9 風
 
 function floatTexture(w: number, h: number) {
   const data = new Float32Array(w * h * 4);
@@ -23,11 +23,22 @@ export class FieldTexture {
   /** 地質の量：r = プレート番号, g = 火山の活動度, b = log10(地震モーメント率), a = 地殻の年齢（百万年） */
   readonly geoTexture: THREE.DataTexture;
   readonly geoData: Float32Array;
+  /** 大気の量：r = 降水量 mm/年, g = 雲量, b = 気圧の偏差 hPa, a = 風速 m/s */
+  readonly atmTexture: THREE.DataTexture;
+  readonly atmData: Float32Array;
   readonly height: number;
   constructor(readonly cells: number) {
     this.height = Math.ceil(cells / FIELD_WIDTH);
-    const a = floatTexture(FIELD_WIDTH, this.height), b = floatTexture(FIELD_WIDTH, this.height);
-    this.texture = a.t; this.data = a.data; this.geoTexture = b.t; this.geoData = b.data;
+    const a = floatTexture(FIELD_WIDTH, this.height), b = floatTexture(FIELD_WIDTH, this.height), c = floatTexture(FIELD_WIDTH, this.height);
+    this.texture = a.t; this.data = a.data; this.geoTexture = b.t; this.geoData = b.data; this.atmTexture = c.t; this.atmData = c.data;
+  }
+  updateAtm(precipMean: ArrayLike<number>, cloud: ArrayLike<number> | null, pressure: ArrayLike<number>, wind: ArrayLike<number>, ps: number) {
+    const d = this.atmData;
+    for (let c = 0; c < this.cells; c++) {
+      d[c * 4] = precipMean[c] * 3.15576e7; d[c * 4 + 1] = cloud ? cloud[c] : 0; d[c * 4 + 2] = (pressure[c] - ps) / 100;
+      d[c * 4 + 3] = Math.hypot(wind[c * 3], wind[c * 3 + 1], wind[c * 3 + 2]);
+    }
+    this.atmTexture.needsUpdate = true;
   }
   /** r = 地表温度 K, g = 海氷 m, b = 日射量 W/m² */
   update(temp: ArrayLike<number>, ice: ArrayLike<number>, insol: ArrayLike<number>) {
@@ -62,6 +73,8 @@ const vertexShader = /* glsl */`
 const fragmentShader = /* glsl */`
   uniform sampler2D uField;
   uniform sampler2D uGeo;
+  uniform sampler2D uAtm;
+  uniform float uCloud;         // 雲の見え方（0 = 出さない、カメラが近いと薄くする）
   uniform vec2 uFieldSize;
   uniform int uMode;
   uniform float uWater;
@@ -95,6 +108,18 @@ const fragmentShader = /* glsl */`
     return ramp4(q / 1200.0, vec3(0.10, 0.12, 0.29), vec3(0.42, 0.35, 0.72), vec3(1.0, 0.71, 0.24), vec3(1.0, 0.96, 0.66));
   }
 
+  // 降水量（mm/年）：茶（砂漠）→ 黄 → 緑 → 青 → 紺
+  vec3 rainColor(float mm) {
+    float t = clamp(log(max(mm, 10.0) / 10.0) / log(400.0), 0.0, 1.0); // 10 → 4000 mm/年
+    return ramp4(t, vec3(0.80, 0.58, 0.36), vec3(0.98, 0.88, 0.50), vec3(0.42, 0.80, 0.55), vec3(0.20, 0.36, 0.80));
+  }
+  // 気圧の偏差（hPa）：低気圧 青 → 0 白 → 高気圧 赤
+  vec3 pressureColor(float hpa) {
+    float t = clamp(hpa / 12.0, -1.0, 1.0);
+    return t < 0.0 ? mix(vec3(0.95, 0.95, 0.97), vec3(0.30, 0.45, 0.90), -t) : mix(vec3(0.95, 0.95, 0.97), vec3(0.95, 0.42, 0.35), t);
+  }
+  vec3 windColor(float s) { return ramp4(s / 15.0, vec3(0.86, 0.92, 0.98), vec3(0.55, 0.80, 0.92), vec3(0.98, 0.84, 0.45), vec3(0.95, 0.45, 0.40)); }
+
   vec3 plateColor(float p) {
     float h = fract(sin(p * 12.9898 + 4.1) * 43758.5453);
     vec3 c = clamp(abs(mod(h * 6.0 + vec3(0.0, 4.0, 2.0), 6.0) - 3.0) - 1.0, 0.0, 1.0);
@@ -115,6 +140,7 @@ const fragmentShader = /* glsl */`
     vec2 uv = (vec2(mod(idx, uFieldSize.x), floor(idx / uFieldSize.x)) + 0.5) / uFieldSize;
     vec4 f = texture2D(uField, uv);
     vec4 q = texture2D(uGeo, uv);
+    vec4 a = texture2D(uAtm, uv);
     vec3 base = vColor;
     if (uMode == 1) base = toLinear(tempColor(f.r));
     else if (uMode == 2) base = toLinear(sunColor(f.b));
@@ -128,7 +154,12 @@ const fragmentShader = /* glsl */`
     }
     else if (uMode == 5) base = toLinear(q.a > 0.01 ? ageColor(q.a) : vec3(0.75, 0.72, 0.70));
     else if (uMode == 6) base = toLinear(rockColor(f.a));
+    else if (uMode == 7) base = toLinear(rainColor(a.r));
+    else if (uMode == 8) base = toLinear(pressureColor(a.b));
+    else if (uMode == 9) base = toLinear(windColor(a.a));
     else if (uWater > 0.5) base = mix(base, toLinear(vec3(0.93, 0.97, 1.0)), smoothstep(0.0, 0.5, f.g));
+    // 雲（いつもの表示のときだけ）：雲量に応じて白く
+    if (uMode == 0) base = mix(base, vec3(0.92, 0.94, 0.97), clamp(a.g, 0.0, 1.0) * 0.72 * uCloud);
 
     vec3 n = normalize(cross(dFdx(vWorld), dFdy(vWorld)));
     if (dot(n, vWorld) < 0.0) n = -n;
@@ -151,6 +182,8 @@ export function makeSurfaceMaterial(field: FieldTexture | null, water: boolean) 
     uniforms: {
       uField: { value: field?.texture ?? null },
       uGeo: { value: field?.geoTexture ?? null },
+      uAtm: { value: field?.atmTexture ?? null },
+      uCloud: { value: 1 },
       uFieldSize: { value: new THREE.Vector2(FIELD_WIDTH, field?.height ?? 1) },
       uMode: { value: 0 },
       uWater: { value: water ? 1 : 0 },

@@ -43,7 +43,13 @@
 | 地震モーメント率 | seismicity | Float32 | N·m/年 | 1-3 |
 | プレート座標系の配列 | plates.owned / thick / cont / age / rock / claimP / claimL | Uint8・Float32・Int32（プレート数×セル数） | – | 1-3 |
 | プレートの情報 | plates.meta（JSON：オイラー極・角速度・ホットスポット・収支・回転） | JSON | – | 1-3 |
-| 気温（大気）・気圧・湿度・風・降水 | – | Float32 予定 | K, Pa, %, m/s, mm/年 | 1-4 |
+| 水蒸気（気柱の積算量） | vapor | Float32 | kg/m² | 1-4 |
+| 土壌の水分 | soilWater | Float32 | kg/m²（= mm、最大150） | 1-4 |
+| 降水量の1年の移動平均 | precipMean | Float32 | kg/m²/s | 1-4 |
+| 地上気圧（診断、保存しない） | pressure | Float32 | Pa | 1-4 |
+| 地上風（診断、保存しない） | wind | Float32×3（球面の接線ベクトル） | m/s | 1-4 |
+| 雲量・直前の降水率（診断、保存しない） | cloud, precipitation | Float32 | 0〜1, kg/m²/s | 1-4 |
+| 地上気温・相対湿度 | API で計算（T_s − Γ·標高、W/W_sat） | 計算 | K, % | 1-4 |
 | 水量・地下水・氷雪 | – | Float32 予定 | m（水柱） | 1-5 |
 | 海水温・塩分 | – | Float32 予定 | K, ‰ | 1-6 |
 | 鉱物資源量・堆積物量 | – | 予定 | kg / m | 1-8 |
@@ -70,7 +76,7 @@
 ```jsonc
 {
   "record": {
-    "format": "earth-terrarium/worldline", "formatVersion": 1, "engineVersion": "1.3.0",
+    "format": "earth-terrarium/worldline", "formatVersion": 1, "engineVersion": "1.4.0",
     "worldlineId": "wl-xxxxxxxx-xxxxxxxx", "parentWorldlineId": null, "branchTime": null,
     "seed": "...", "params": { /* PlanetParams */ }, "simTime": 0, "rng": [u32, u32, u32, u32],
     "createdAt": "ISO8601", "savedAt": "ISO8601",
@@ -89,7 +95,7 @@
 
 - スナップショットは「生成時」と「最新の保存時」の2件（差分スナップショットは 1-10）。速さの変更はイベントとして記録。
 - 版 1.1.0・1.2.0 の保存も読める（新しい項目は省略可能。温室効果 τ が無い保存はその場で仮定値を補う。プレートの配列が無い保存は、読み込んだ地殻からプレートを作り直す）。
-- Dropbox の environment 領域の版：1 = 1.2.0 まで、2 = プレート（plates.*）を追加（1.3.0）。
+- Dropbox の environment 領域の版：1 = 1.2.0 まで、2 = プレート（plates.*）を追加（1.3.0）、3 = 水蒸気・土壌の水・降水の年平均（1.4.0）。
 
 ## 7. 環境参照API（sim/api.ts）
 

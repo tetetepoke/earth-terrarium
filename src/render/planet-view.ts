@@ -7,7 +7,7 @@ import type { MapMode } from './palette';
 import { FieldTexture, makeSurfaceMaterial } from './surface-material';
 
 /** 動く量で色をつける表示モード（メッシュを作り直さずシェーダーで塗る） */
-export const FIELD_MODES: Partial<Record<MapMode, 1 | 2 | 3 | 4 | 5 | 6>> = { temperature: 1, insolation: 2, plates: 3, geology: 4, crustAge: 5, rock: 6 };
+export const FIELD_MODES: Partial<Record<MapMode, 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9>> = { temperature: 1, insolation: 2, plates: 3, geology: 4, crustAge: 5, rock: 6, rain: 7, pressure: 8, wind: 9 };
 
 export interface SkyState { sunDir: [number, number, number]; moonDir: [number, number, number]; moonPhase: number; hasMoon: boolean }
 
@@ -42,6 +42,11 @@ export class PlanetView {
   private moonMesh: THREE.Mesh;
   private sky: SkyState | null = null;
   private volcanoes: THREE.InstancedMesh;
+  private arrows: THREE.InstancedMesh;
+  private arrowCells: number[] = [];
+  private mode: MapMode = 'normal';
+  /** 雲を表示する（表示の設定） */
+  showClouds = true;
   /** 天体の太陽で照らす（昼と夜）。速すぎるときは自動で観察用の光にする */
   sunlight = true;
   onPick: (dir: THREE.Vector3 | null) => void = () => {};
@@ -78,6 +83,10 @@ export class PlanetView {
     this.volcanoes.count = 0;
     this.volcanoes.frustumCulled = false;
     this.scene.add(this.volcanoes);
+    // 風の矢印（平たいローポリの矢印。風モードのときだけ表示）
+    this.arrows = new THREE.InstancedMesh(makeArrow(), new THREE.MeshBasicMaterial({ color: 0x1d2a55, side: THREE.DoubleSide }), 1600);
+    this.arrows.count = 0; this.arrows.frustumCulled = false; this.arrows.visible = false;
+    this.scene.add(this.arrows);
     this.atmosphere = makeAtmosphere();
     this.scene.add(this.atmosphere);
     this.marker = makeMarker();
@@ -138,6 +147,39 @@ export class PlanetView {
     for (const m of [this.terrainMat, this.waterMat]) if (m) m.uniforms.uMode.value = fm;
     if (this.waterMat) this.waterMat.uniforms.uOpacity.value = fm ? 1 : 0.9;
     this.lod.setMode(fm ? 'normal' : mode);
+    this.mode = mode;
+    this.arrows.visible = mode === 'wind';
+    this.dirty = true;
+  }
+
+  /** 大気の量（降水・雲・気圧・風）を表示に反映する。雲が null なら雲は出さない（水の循環が未計算の大気） */
+  updateAtmosphere(precipMean: ArrayLike<number>, cloud: ArrayLike<number> | null, pressure: ArrayLike<number>, wind: ArrayLike<number>, ps: number, centers: Float64Array) {
+    this.field?.updateAtm(precipMean, cloud, pressure, wind, ps);
+    if (this.mode === 'wind' && this.sampler) {
+      const n = precipMean.length;
+      if (this.arrowCells.length === 0) {
+        // 間引いたセル（各面で4セルおきに1つ）
+        const N = Math.round(Math.sqrt(n / 6)), step = Math.max(1, Math.round(N / 16));
+        for (let f = 0; f < 6; f++) for (let j = step >> 1; j < N; j += step) for (let i = step >> 1; i < N; i += step) this.arrowCells.push(f * N * N + j * N + i);
+      }
+      const m = this.arrows, tmp = new THREE.Matrix4(), X = new THREE.Vector3(), Y = new THREE.Vector3(), Z = new THREE.Vector3(), P = new THREE.Vector3();
+      let k = 0;
+      for (const c of this.arrowCells) {
+        if (k >= 1600) break;
+        Y.set(centers[c * 3], centers[c * 3 + 1], centers[c * 3 + 2]);
+        Z.set(wind[c * 3], wind[c * 3 + 1], wind[c * 3 + 2]);
+        const s = Z.length();
+        if (s < 0.3) continue;
+        Z.divideScalar(s);
+        X.crossVectors(Y, Z).normalize();
+        const len = 16 + Math.min(1, s / 10) * 30;
+        P.copy(Y).multiplyScalar(this.sampler.surfaceRadiusAt([Y.x, Y.y, Y.z]) + 8);
+        tmp.makeBasis(X.multiplyScalar(len * 0.55), Y, Z.multiplyScalar(len)).setPosition(P);
+        m.setMatrixAt(k++, tmp);
+      }
+      m.count = k;
+      m.instanceMatrix.needsUpdate = true;
+    }
     this.dirty = true;
   }
 
@@ -203,6 +245,9 @@ export class PlanetView {
     const cam = this.cam.camera;
     const view = new THREE.Vector3(-0.6, 0.9, 0.5).normalize().applyQuaternion(cam.quaternion);
     const useSun = this.sunlight && !!this.sky;
+    // 雲は宇宙から見るときだけ（地上に近づくと薄くする）
+    const fade = this.showClouds ? THREE.MathUtils.smoothstep(this.cam.distance, DISPLAY_RADIUS * 1.12, DISPLAY_RADIUS * 1.5) : 0;
+    for (const m of [this.terrainMat, this.waterMat]) if (m) m.uniforms.uCloud.value = fade;
     const sun = this.sky ? new THREE.Vector3(...this.sky.sunDir) : view;
     for (const m of [this.terrainMat, this.waterMat]) {
       if (!m) continue;
@@ -351,5 +396,13 @@ function makeMarker() {
   const head = new THREE.Mesh(new THREE.IcosahedronGeometry(0.45, 0), new THREE.MeshLambertMaterial({ color: 0xffd34a, flatShading: true }));
   head.position.y = 1.35;
   g.add(pin, head);
+  return g;
+}
+
+/** 風の矢印：長さ1（+Z 向き）、幅1の平たい矢印 */
+function makeArrow() {
+  const v = [-0.12, 0, -0.5, 0.12, 0, -0.5, 0.12, 0, 0.15, -0.12, 0, -0.5, 0.12, 0, 0.15, -0.12, 0, 0.15, -0.5, 0, 0.15, 0.5, 0, 0.15, 0, 0, 0.5];
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
   return g;
 }

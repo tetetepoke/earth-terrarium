@@ -2,12 +2,13 @@ import { YEAR } from './constants';
 import { celestialAt, type CelestialState } from './celestial';
 import { dailyMeanInsolation, instantInsolation } from './insolation';
 import { interiorAt } from './interior';
+import { Atmosphere } from './atmosphere';
 import { Plates } from './tectonics';
 import { ThermalModel } from './thermal';
 import type { WorldState } from './world';
 
 /**
- * 時間発展のまとめ役。天体（解析解）→ 日射量 → 熱収支 の順に進める。
+ * 時間発展のまとめ役。天体（解析解）→ 日射量 → 大気（水蒸気・降水・潜熱）→ 熱収支 の順に進める。
  *
  * 速さの段階ごとに時間刻みを固定する（同じ段階の選び方なら同じ結果になる）。
  * 刻みが太陽日の 1/4 より短いときは瞬間の日射量（昼と夜が出る）、長いときは日平均を使う。
@@ -35,13 +36,18 @@ export class Simulation {
   /** 経過時間 [s] */
   t: number;
   readonly plates: Plates;
+  readonly atmosphere: Atmosphere;
   private annual: Float32Array | null = null;
+  private geoLatent: Float64Array | null = null;
   /** 地形が変わったら true（描画の作り直しの合図） */
   terrainChanged = false;
 
   constructor(readonly world: WorldState) {
     this.plates = world.plates ?? (world.plates = new Plates(world));
     this.thermal = new ThermalModel(world);
+    this.atmosphere = new Atmosphere(world);
+    this.atmosphere.setRadiativeEquilibrium(this.annualInsolation(), this.thermal.k);
+    this.atmosphere.diagnose();
     this.insolation = new Float32Array(world.grid.cellCount);
     this.t = world.simTime * YEAR;
     this.celestial = celestialAt(world.params, world.derived, this.t);
@@ -56,7 +62,8 @@ export class Simulation {
     const daily = !(dt < solarDay / 4);
     if (daily) dailyMeanInsolation(w.grid, mid, this.insolation);
     else instantInsolation(w.grid, mid, this.insolation);
-    const err = this.thermal.step(dt, this.insolation);
+    this.atmosphere.step(dt, this.thermal.cap);
+    const err = this.thermal.step(dt, this.insolation, 1e-8, this.atmosphere.latent);
     this.t += dt;
     w.simTime = this.t / YEAR;
     this.celestial = celestialAt(w.params, w.derived, this.t);
@@ -84,7 +91,13 @@ export class Simulation {
     this.thermal.geo = inner.heatFlow / (4 * Math.PI * w.params.planetRadius ** 2);
     this.thermal.refreshCaps();
     // 地質の速さでは年平均の釣り合いに近い状態を追うだけなので反復の許容誤差を緩める（全球のエネルギーは仕上げで厳密に保存）
-    this.thermal.step(Math.min(dt, GEO_CLIMATE_DT), this.annualInsolation(), 1e-5);
+    this.atmosphere.step(Math.min(dt, GEO_CLIMATE_DT), this.thermal.cap);
+    // 100年の刻みでは温度がほぼ釣り合いまで一度に動くため、蒸発の温度依存が刻みごとに振動しないよう
+    // 潜熱の加熱を刻みをまたいでゆっくり追わせる（不足緩和 0.15。熱収支のエネルギーは厳密に保存される）
+    const lat = this.atmosphere.latent;
+    if (!this.geoLatent) this.geoLatent = Float64Array.from(lat);
+    else for (let c = 0; c < lat.length; c++) this.geoLatent[c] += 0.15 * (lat[c] - this.geoLatent[c]);
+    this.thermal.step(Math.min(dt, GEO_CLIMATE_DT), this.annualInsolation(), 1e-5, this.geoLatent);
     this.t += dt;
     w.simTime = this.t / YEAR;
     this.celestial = celestialAt(w.params, w.derived, this.t);

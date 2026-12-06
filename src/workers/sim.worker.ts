@@ -23,6 +23,7 @@ let rateWindow: { real: number; sim: number }[] = [];
 let timer: ReturnType<typeof setTimeout> | null = null;
 let lastTerrain = 0;
 let pendingEvents: unknown[] = [];
+let stateCount = 0;
 
 const post = (msg: unknown, transfer: Transferable[] = []) => (self as unknown as Worker).postMessage(msg, transfer);
 
@@ -95,12 +96,16 @@ function sendState(actualRate: number) {
   const temp = new Float32Array(n), ice = new Float32Array(n), insol = sim.insolation.slice();
   for (let c = 0; c < n; c++) { temp[c] = w.surfaceTemperature[c]; ice[c] = w.seaIce[c]; }
   const c = sim.celestial;
+  // 大気の量は約2回/秒（毎回送ると iPhone で転送が重いため）
+  const sendAtm = stateCount++ % 4 === 0;
+  const atm = sendAtm ? { precipMean: w.precipMean.slice(), cloud: w.cloud.slice(), pressure: w.pressure.slice(), wind: w.wind.slice(), vapor: w.vapor.slice(), soilWater: w.soilWater.slice() } : undefined;
   post({
     type: 'state', t: sim.t, simTime: w.simTime, speed, actualRate,
     temp, ice, insol,
     sunDir: c.sunDir, moonDir: c.moonDir, moonPhase: c.moonPhase, solarLongitude: c.solarLongitude, declination: c.declination, flux: c.flux,
     stats: sim.thermal.stats(), audit: sim.thermal.audit, sweeps: sim.thermal.lastSweeps,
     geo: { budget: sim.plates.budget, last: sim.plates.last, plates: sim.plates.count, heatFlow: sim.thermal.geo * 4 * Math.PI * w.params.planetRadius ** 2,
-      kin: { axis: Array.from(sim.plates.axis), speed: Array.from(sim.plates.speed), factor: interiorAt(w.params, w.derived, w.simTime).tectonicSpeed } }
-  }, [temp.buffer, ice.buffer, insol.buffer]);
+      kin: { axis: Array.from(sim.plates.axis), speed: Array.from(sim.plates.speed), factor: interiorAt(w.params, w.derived, w.simTime).tectonicSpeed } },
+    atm, atmStats: { ...sim.atmosphere.stats(), budget: sim.atmosphere.budget }
+  }, [temp.buffer, ice.buffer, insol.buffer, ...(atm ? Object.values(atm).map(a => a.buffer) : [])]);
 }

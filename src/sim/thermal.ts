@@ -12,6 +12,7 @@ import type { WorldState } from './world';
  * - 熱容量 C：海の混合層 50 m／陸の岩 1 m／マグマ 100 m、いずれも大気の柱の熱容量 cₚ·P/g を加える
  * - 熱輸送：大気と海による南北の熱輸送を拡散で近似（North 1975 型）。D = 0.6 W/m²/K × 地表気圧の比（0.05〜20倍）
  * - 潜熱：海の凍結・融解（氷は最大 10 m、浅い海では水深まで）、マグマオーシャンの固化（固相線で温度を保ち、放出熱を記録）
+ * - 潜熱の輸送：大気・気象エンジンから L(P − E) [W/m²] を外から加わる熱として受け取る（全球の和は −L·dW/dt）
  * 時間積分：放射を線形化した後退オイラー法（前処理付き共役勾配法で収束させ、残った全球のエネルギーのずれを熱容量に比例して一様に戻して厳密に保存）。長い時間刻みでも発散しない。
  * 保存則：毎ステップ、蓄熱の変化と正味の加熱の差（エネルギー収支誤差）を記録する。
  */
@@ -24,7 +25,7 @@ export const L_FUSION = 3.34e5;             // J/kg
 export const RHO_ICE = 917;                 // kg/m³
 export const ICE_MAX = 10;                  // m
 export const ALBEDO_ICE = 0.6;
-export const D_EARTH = 0.6;                 // W/m²/K
+export const D_EARTH = 0.4;                 // W/m²/K（潜熱は大気エンジンが別に運ぶので、乾燥静的エネルギーと海の分＝全体 0.6 の約2/3）
 
 /** セルの反射率：惑星のボンドアルベドに、海氷による増加を加える（氷 0.5 m で 0.6 に達する） */
 export function cellAlbedo(base: number, ice: number) {
@@ -109,15 +110,16 @@ export class ThermalModel {
   }
 
   /** dt 秒進める。Q は大気上端の日射量 [W/m²]（瞬間値または日平均） */
-  step(dt: number, Q: Float32Array, tol = 1e-8) {
+  step(dt: number, Q: Float32Array, tol = 1e-8, extra?: Float64Array) {
     const w = this.w, n = this.n, T = w.surfaceTemperature, k = this.k;
     const H0 = this.storedEnergy();
-    let absorbed = 0, emitted = 0, geothermal = 0;
+    let absorbed = 0, emitted = 0, geothermal = 0, latentIn = 0;
     for (let c = 0; c < n; c++) {
       const t = T[c], t3 = t * t * t;
       const sabs = (1 - this.albedo(c)) * Q[c];
       this.diag[c] = this.cap[c] / dt + 4 * k * SIGMA * t3 + this.gsum[c];
-      this.rhs[c] = this.cap[c] / dt * t + sabs + this.geo - k * SIGMA * t3 * t + 4 * k * SIGMA * t3 * t;
+      this.rhs[c] = this.cap[c] / dt * t + sabs + this.geo + (extra ? extra[c] : 0) - k * SIGMA * t3 * t + 4 * k * SIGMA * t3 * t;
+      if (extra) latentIn += extra[c] * w.area[c];
       this.next[c] = t;
       absorbed += sabs * w.area[c];
       geothermal += this.geo * w.area[c];
@@ -133,7 +135,7 @@ export class ThermalModel {
       const olr = k * SIGMA * (t3 * t + 4 * t3 * (ts - t));
       const sabs = (1 - this.albedo(c)) * Q[c];
       emitted += olr * w.area[c];
-      expected += (sabs + this.geo - olr) * dt * w.area[c];
+      expected += (sabs + this.geo + (extra ? extra[c] : 0) - olr) * dt * w.area[c];
       dH += this.cap[c] * (ts - t) * w.area[c];
       capSum += this.cap[c] * w.area[c];
     }
@@ -161,7 +163,7 @@ export class ThermalModel {
       T[c] = t;
     }
     const H1 = this.storedEnergy();
-    const net = (absorbed + geothermal - emitted) * dt;
+    const net = (absorbed + geothermal + latentIn - emitted) * dt;
     const scale = (absorbed + emitted + geothermal) * dt;
     const err = Math.abs((H1 - H0) - net) / Math.max(1e-30, scale);
     const a = this.audit;

@@ -95,7 +95,19 @@
 | 海嶺の拡大面積（約3 km²/年）・地殻の生成量 | Parsons (1981)；Cogné & Humler (2004) |
 | 地殻の厚さ（海洋 約7 km、大陸 約35 km、造山帯 最大約70 km） | Turcotte & Schubert（同上）；Laske et al. (2013) CRUST1.0 |
 
-## 8. 今後参照する予定
+## 8. Phase 1-4 で使用
+
+| 内容 | 出典 |
+|---|---|
+| ハドレー循環の幅（角運動量保存） | Held & Hou (1980) J. Atmos. Sci. 37, 515 |
+| 弱い温度勾配の近似（熱帯の凝結熱の水平の広がり） | Sobel, Nilsson & Polvani (2001) J. Atmos. Sci. 58, 3650 |
+| 赤道波の尺度（赤道変形半径） | Matsuno (1966) J. Meteor. Soc. Japan 44；Gill (1980) Q. J. R. Meteorol. Soc. 106 |
+| 雲量と相対湿度 | Sundqvist (1989) Mon. Wea. Rev. 117 |
+| 蒸発のバルク式（C_E ≈ 1.3×10⁻³） | Large & Pond (1982)；Hartmann, Global Physical Climatology |
+| 熱の南北輸送に占める潜熱の割合 | Trenberth & Caron (2001) J. Climate 14, 3433 |
+| 年降水量・可降水量の比較 | GPCP（Adler et al. 2003）、ERA5 |
+
+## 9. 今後参照する予定
 
 - エネルギー収支の観測：Trenberth, Fasullo & Kiehl (2009) BAMS 90；CERES EBAF（NASA）。
 - 気候の比較：NOAA の全球気温、ERA5（ECMWF）。
