@@ -87,7 +87,7 @@ export class Hud {
       </div>
       <div class="clock" id="clock"></div>
       <div class="topbar">
-        <div class="logo"><span class="logo-earth">EARTH</span><span class="logo-terr">TERRARIUM</span><small class="expert-only">Phase 1-6 · 地球環境エンジン <i id="build"></i></small></div>
+        <div class="logo"><span class="logo-earth">EARTH</span><span class="logo-terr">TERRARIUM</span><small class="expert-only">Phase 1-7 · 地球環境エンジン <i id="build"></i></small></div>
       </div>
       <button class="save-chip muted" id="saveChip">☁️ 確認中…</button>
       <div class="pause-banner hidden" id="pauseBanner"></div>
@@ -253,6 +253,7 @@ export class Hud {
       ${this.lastState ? `${row('🌡️', 'みんなの平均気温', `${Math.round(this.lastState.stats.mean - 273.15)}℃`, 'modeTemp')}${row('🔥', 'いちばん暑い所', `${Math.round(this.lastState.stats.max - 273.15)}℃`)}${row('🧊', 'いちばん寒い所', `${Math.round(this.lastState.stats.min - 273.15)}℃`)}${w.seaLevel !== null ? row('❄️', 'こおった海', `海の ${Math.round(this.lastState.stats.iceFraction * 100)}%`, 'iceInfo') : ''}` : ''}
       ${this.lastState?.atmStats ? (this.lastState.atmStats.moistActive ? `${row('🌧️', '雨の量（平均）', `1年に ${Math.round(this.lastState.atmStats.precipitation).toLocaleString()} mm`, 'modeRain')}${row('☁️', '雲が空をおおう割合', `${Math.round(this.lastState.atmStats.cloud * 100)}%`, 'cloud')}${row('🌬️', '風の強さ（平均）', `${fixed(this.lastState.atmStats.wind, 1)} m/秒`, 'modeWind')}` : row('🌫️', '雨', 'まだ降りません（熱い水蒸気の空）', 'modeRain')) : ''}
       ${this.lastState?.hydroStats && this.lastState.atmStats?.moistActive ? `${row('🏞️', 'いちばん大きな川', `1秒に ${Math.round(this.lastState.hydroStats.maxDischarge).toLocaleString()} トンの水`, 'modeWater')}${row('🏔️', '雪や氷でおおわれた陸', `陸の ${Math.round(this.lastState.hydroStats.snowArea / Math.max(1, w.stats.landArea) * 100)}%`, 'snow')}${row('🌊', '海面の高さの変化', `${this.lastState.hydroStats.seaLevelChange >= 0 ? '+' : ''}${fixed(this.lastState.hydroStats.seaLevelChange, 2)} m`, 'seaLevel')}` : ''}
+      ${this.lastState?.chemStats ? row('🫧', '空気の二酸化炭素', co2Words(this.lastState.chemStats), 'co2') : ''}
       ${this.lastState?.oceanStats?.active ? row('🌊', '大きな海流のうず', `いちばん強いうずで 1秒に約${Math.round(Math.max(this.lastState.oceanStats.gyreMax, -this.lastState.oceanStats.gyreMin) * 100).toLocaleString()}万トンの水`, 'modeCurrent') : ''}
       ${this.lastState?.geo ? `${row('🧩', '大地のかたまり（プレート）', `${this.lastState.geo.plates} 枚`, 'modePlates')}${row('🌋', '活発な火山', `${countAbove(w.volcanism, 0.6)} か所`, 'modeGeology')}${row('⛰️', 'いちばん高い山', `${Math.round(s.maxElevation).toLocaleString()} m`, 'modeElevation')}${this.recent[0] ? row('📳', '最近の大きな地震', `M${fixed(this.recent[0].magnitude ?? 0, 1)}`, 'quake') : ''}` : ''}
       ${row('🪶', '重さ（重力）', `地球の ${fixed(d.gravity / 9.82, 2)} 倍`, 'planetMass')}
@@ -261,7 +262,7 @@ export class Hud {
       ${row('🫧', '空気のおもな成分', gases, 'gas')}
       ${row('🌀', '1日', Number.isFinite(d.solarDay) && d.solarDay > 0 ? `${fixed(d.solarDay / 3600, 1)} 時間` : '—', 'day')}
       ${row('📅', '1年', `${fixed(d.orbitalPeriod / DAY, 0)} 日`, 'distance')}
-      <p class="note">⏳ 昼と夜・季節・気温・大地の動き（プレート・火山・地震）・風・雲・雨・川・湖・雪・氷河・海流が計算されて動いています。「🌧️ 雨」「🌬️ 風」「💧 川と湖」「🌊 海流」で、砂漠や風の向き、川や海の流れを見られます。生き物はまだいません（生命の誕生は後の段階）。</p>`;
+      <p class="note">⏳ 昼と夜・季節・気温・大地の動き（プレート・火山・地震）・風・雲・雨・川・湖・雪・氷河・海流・空気の二酸化炭素（火山と岩の風化）が計算されて動いています。「🌧️ 雨」「🌬️ 風」「💧 川と湖」「🌊 海流」で、砂漠や風の向き、川や海の流れを見られます。生き物はまだいません（生命の誕生は後の段階）。</p>`;
   }
 
   private expertGlobal(w: WorldState, record: WorldlineRecord) {
@@ -314,6 +315,13 @@ export class Hud {
       ${row('最大の川の流量', `${num(h.maxDischarge, 3)} m³/s`, 'modeWater')}
       ${row('海面の変化（陸の水の増減による）', `${fixed(h.seaLevelChange, 3)} m（海岸線の再計算 ${b.refills} 回）`, 'seaLevel')}
       ${row('川で海へ / 氷河の分離（累計）', `${num(b.toOcean, 3)} / ${num(b.calving, 3)} kg`, 'modeWater')}`; })() : ''}
+      ${this.lastState?.chemStats ? (() => { const c = this.lastState!.chemStats;
+        const comp = Object.entries(c.composition).filter(([, x]) => x > 1e-6).sort((a, b) => b[1] - a[1]).map(([g, x]) => `${g} ${x >= 0.01 ? (x * 100).toFixed(1) + '%' : (x * 1e6).toFixed(0) + ' ppm'}`).join('・');
+        return `${row('CO₂（分圧 / モル分率）', `${num(c.pCO2, 3)} Pa / ${c.co2Ppm >= 1e4 ? (c.co2Ppm / 1e4).toFixed(1) + '%' : num(c.co2Ppm, 4) + ' ppm'}`, 'co2')}
+      ${row('火山からの放出 / ケイ酸塩の風化', `${fixed(c.outgassing / 1e12, 3)} / ${fixed(c.weathering / 1e12, 3)} Gt CO₂/年`, 'weathering')}
+      ${row('CO₂ の放射強制力 / 温室効果 τ', `${fixed(c.forcing, 2)} W/m² / ${fixed(c.tau, 3)}`, 'co2')}
+      ${row('乾燥大気の組成', comp, 'co2')}
+      ${row('地表気圧 / 大気にある炭素の割合', `${num(c.surfacePressure / 1e5, 4)} bar / ${pct(c.share)}`, 'co2')}`; })() : ''}
       ${this.lastState?.oceanStats ? (() => { const o = this.lastState!.oceanStats;
         return o.active ? `${row('風成循環の流線関数（最大 / 最小）', `${fixed(o.gyreMax, 1)} / ${fixed(o.gyreMin, 1)} Sv`, 'modeCurrent')}
       ${row('海の南北の熱輸送（25°N / 25°S、混合層の分）', `${fixed(o.heatNorth, 3)} / ${fixed(o.heatSouth, 3)} PW`, 'modeCurrent')}
@@ -454,6 +462,11 @@ function countAbove(a: ArrayLike<number>, v: number) { let k = 0; for (let i = 0
 function dirWords(v: { east: number; north: number }) {
   const ang = (Math.atan2(v.east, v.north) * 180 / Math.PI + 360) % 360;
   return ['北', '北東', '東', '南東', '南', '南西', '西', '北西'][Math.round(ang / 45) % 8];
+}
+function co2Words(c: { co2Ppm: number; co2Mass: number; co2Initial: number }) {
+  const r = c.co2Mass / Math.max(1, c.co2Initial);
+  const trend = r > 1.05 ? '（はじめより増えた ⬆️）' : r < 0.95 ? '（はじめより減った ⬇️）' : '';
+  return c.co2Ppm >= 1e4 ? `空気の ${(c.co2Ppm / 1e4).toFixed(0)}%${trend}` : `100万分の ${Math.round(c.co2Ppm).toLocaleString()}${trend}`;
 }
 function dirWordsDeg(deg: number) { return ['北', '北東', '東', '南東', '南', '南西', '西', '北西'][Math.round(((deg % 360) + 360) % 360 / 45) % 8]; }
 function rateWords(r: number) { return r >= 86400 * 2 ? `1秒で約${Math.round(r / 86400)}日` : r >= 3600 ? `1秒で約${Math.round(r / 3600)}時間` : `×${Math.round(r)}`; }

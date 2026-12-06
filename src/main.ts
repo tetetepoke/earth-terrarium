@@ -307,7 +307,7 @@ function makeStars(el: HTMLElement) {
 
 // ───────── Dropbox 保存 ─────────
 /** 地球環境の領域（environment）のデータ形式の版。encodeFields の形を変えたら上げる */
-const ENV_DOMAIN_VERSION = 5;  // 2: プレート、3: 水蒸気・土壌・降水、4: 陸の水、5: 塩分・海流の流線関数。古い版の地球は足りない量を生成時の値で補って読み込む
+const ENV_DOMAIN_VERSION = 6;  // 2: プレート、3: 水蒸気・土壌・降水、4: 陸の水、5: 塩分・海流、6: 大気の CO₂（組成と乾燥大気の量は params に入る）。古い版の地球は足りない量を生成時の値で補って読み込む
 const LAST_WORLD_KEY = 'earthTerrarium.lastWorldId';  // 最後に開いた地球のID（場所の目印のみ。地球のデータではない）
 const local = (() => { try { return window.localStorage; } catch { return null; } })();
 

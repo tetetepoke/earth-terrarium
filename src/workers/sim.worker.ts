@@ -108,6 +108,6 @@ function sendState(actualRate: number) {
     stats: sim.thermal.stats(), audit: sim.thermal.audit, sweeps: sim.thermal.lastSweeps,
     geo: { budget: sim.plates.budget, last: sim.plates.last, plates: sim.plates.count, heatFlow: sim.thermal.geo * 4 * Math.PI * w.params.planetRadius ** 2,
       kin: { axis: Array.from(sim.plates.axis), speed: Array.from(sim.plates.speed), factor: interiorAt(w.params, w.derived, w.simTime).tectonicSpeed } },
-    atm, atmStats: { ...sim.atmosphere.stats(), budget: sim.atmosphere.budget }, hydroStats: sim.hydrology.stats(), oceanStats: sim.ocean.stats(), waterOffset: w.waterOffset[0]
+    atm, atmStats: { ...sim.atmosphere.stats(), budget: sim.atmosphere.budget }, hydroStats: sim.hydrology.stats(), oceanStats: sim.ocean.stats(), chemStats: sim.chemistry.stats(), waterOffset: w.waterOffset[0]
   }, [temp.buffer, ice.buffer, insol.buffer, ...(atm ? Object.values(atm).map(a => a.buffer) : [])]);
 }

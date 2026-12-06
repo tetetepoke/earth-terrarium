@@ -82,6 +82,8 @@ export interface WorldState {
   oceanState: Float64Array;
   /** 風の回転の時間積分（次に海流を解くまでの間）[N/m³·s]、oceanState[2] がその時間 */
   curlSum: Float64Array;
+  /** 大気の CO₂（Phase 1-7）：[0] いまの質量 kg、[1] 生成時の質量 kg、[2] 火山から出た累計 kg */
+  carbon: Float64Array;
   riverMouth: Float64Array;
   /** [0] 生成時から海に加わった（＋）・海から出た（−）水の量 [kg]（陸の氷や湖にたまると海面が下がる）、[1] 今の海面を計算したときの [0] */
   waterOffset: Float64Array;
@@ -239,7 +241,7 @@ export function generateWorld(seed: string, params: PlanetParams): WorldState {
     plateId: new Int16Array(n).fill(-1), crustAge, rockType: new Uint8Array(n), volcanism: new Float32Array(n), seismicity: new Float32Array(n),
     vapor: new Float32Array(n), soilWater: new Float32Array(n), precipMean: new Float32Array(n),
     snow: new Float32Array(n), glacier: new Float32Array(n), groundwater: new Float32Array(n), lake: new Float32Array(n), discharge: new Float32Array(n), waterOffset: new Float64Array(2),
-    salinity: new Float32Array(n), current: new Float32Array(n * 3), streamfunction: new Float64Array(n), oceanState: new Float64Array(3), curlSum: new Float64Array(n), riverMouth: new Float64Array(n),
+    salinity: new Float32Array(n), current: new Float32Array(n * 3), streamfunction: new Float64Array(n), oceanState: new Float64Array(3), curlSum: new Float64Array(n), carbon: new Float64Array(3), riverMouth: new Float64Array(n),
     pressure: new Float32Array(n).fill(derived.surfacePressure), wind: new Float32Array(n * 3), cloud: new Float32Array(n), precipitation: new Float32Array(n),
     // ↑ 熱収支の状態は倍精度（単精度だと丸め誤差がエネルギー収支誤差 約1e-4 になるため）
     seaLevel: null, stats: undefined as unknown as WorldStats

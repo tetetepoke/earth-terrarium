@@ -19,7 +19,7 @@
 | 大気・気象 | 気温・気圧・風・水蒸気・蒸発・降水・雲・雨陰・潜熱、土壌の水分（バケツ） | 地表温度, 地形, 海氷 | vapor, soilWater, precipMean, pressure, wind, cloud, precipitation, 潜熱（熱収支へ） | sim/atmosphere.ts | ✅ 1-4 |
 | 水循環 | 雪・氷河・土壌・地下水・川・湖・海面の変化・凝固熱、水の総量の保存 | 陸の降水・蒸発（大気）, 地上気温, 地形 | snow, glacier, groundwater, lake, discharge, waterOffset, 海面（fillOceans）, 潜熱（熱収支へ） | sim/hydrology.ts | ✅ 1-5 |
 | 海洋・海流 | 風応力、風成循環（Stommel）、西岸境界流、海面水温の移流、塩分（移流・混合・淡水フラックス）、密度 | 地上風, 蒸発・降水（大気）, 河口の川の水（水循環）, 海水温（熱収支） | streamfunction, current, salinity, 海面水温の移流（熱収支の状態を直接更新）, 熱の移流の加熱率（地質の速さ） | sim/ocean.ts | ✅ 1-6 |
-| 大気組成・物質循環 | 気体成分、火山ガス、溶解、風化反応、散逸、炭素・硫黄循環 | 火山, 風化, 海 | 組成の変化 | sim/chemistry/（予定） | 1-7 |
+| 大気組成・物質循環 | 炭酸塩・ケイ酸塩サイクル（火山の放出・風化）、大気と海の炭素の分配、CO₂ の温室効果、大気の量と組成の変化（硫黄・散逸は未実装） | 内部の熱, 陸の気温・降水, 海の量 | carbon, params.atmosphereComposition・dryAtmosphereMass, derived（気圧など）, 温室効果 τ（熱収支へ） | sim/chemistry.ts | ✅ 1-7 |
 | 風化・侵食・堆積 | 物理・化学風化、侵食、土砂移動、堆積、三角州 | 降水, 流量, 傾斜 | sediment, 地形の変化 | sim/erosion.ts（予定） | 1-8 |
 | 鉱物・地下資源 | 生成条件と結びついた資源の分布 | 地質, 熱水, 堆積 | minerals | sim/resources.ts（予定） | 1-8 |
 | 自然災害 | 噴火・地震・津波・洪水・干ばつ・隕石・気候変動の記録 | 各エンジン | イベント | sim/hazards.ts（予定） | 1-9 |

@@ -127,7 +127,17 @@
 | 中規模の渦による水平混合（10³〜10⁴ m²/s） | Abernathey & Marshall (2013) J. Geophys. Res. 118 |
 | 海の南北の熱輸送（1〜2 PW）・海面塩分の分布 | Trenberth & Caron (2001)；World Ocean Atlas |
 
-## 11. 今後参照する予定
+## 11. Phase 1-7 で使用
+
+| 内容 | 出典 |
+|---|---|
+| ケイ酸塩の風化による温度調節（負のフィードバック） | Walker, Hays & Kasting (1981) J. Geophys. Res. 86, 9776 |
+| 風化の温度・降水・CO₂ 依存の形 | Berner (1994) Am. J. Sci. 294（GEOCARB II）；Berner & Kothavala (2001) |
+| CO₂ の放射強制力 5.35 ln(C/C₀) | Myhre et al. (1998) Geophys. Res. Lett. 25, 2715 |
+| 火山からの CO₂ 放出量 | Burton, Sawyer & Granieri (2013) Rev. Mineral. Geochem. 75 |
+| 初期地球の CO₂ と海底の風化 | Sleep & Zahnle (2001) J. Geophys. Res. 106 |
+
+## 12. 今後参照する予定
 
 - エネルギー収支の観測：Trenberth, Fasullo & Kiehl (2009) BAMS 90；CERES EBAF（NASA）。
 - 気候の比較：NOAA の全球気温、ERA5（ECMWF）。

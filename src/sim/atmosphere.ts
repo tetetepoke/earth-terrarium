@@ -109,6 +109,9 @@ export class Atmosphere {
     this.diagnose();
   }
 
+  /** 地表気圧が変わったら（大気化学）沸点などを計算し直す */
+  refreshPressure() { this.boil = boilingPoint(this.w.derived.surfacePressure); }
+
   /** 気温・飽和水蒸気量・気圧・風・雲を今の状態から計算する（状態は変えない） */
   diagnose() {
     const w = this.w, n = this.n, T = w.surfaceTemperature, d = w.derived;
@@ -201,13 +204,13 @@ export class Atmosphere {
    * dt 秒進める。水蒸気・土壌の水分を更新し、潜熱の加熱率（this.latent）と降水率（w.precipitation）を決める。
    * 降水・蒸発は刻みの中で数回に分けて計算する（移流の安定条件：1回の移動が隣のセルまでの 1/4 以下）。
    */
-  step(dt: number, heatCapacity?: Float64Array) {
+  step(dt: number, heatCapacity?: Float64Array, meanWeight?: number, moistWindow = ATM_DT_MAX) {
     this.diagnose();
     const dryColumn = this.w.params.dryAtmosphereMass / (4 * Math.PI * this.w.params.planetRadius ** 2);
     this.moistActive = this.vaporMass() / (4 * Math.PI * this.w.params.planetRadius ** 2) < 0.05 * dryColumn;
-    if (!this.moistActive) { this.latent.fill(0); this.w.precipitation.fill(0); this.evaporation.fill(0); this.landP.fill(0); this.landE.fill(0); this.lastOceanExchange = 0; this.lastDtA = Math.min(dt, ATM_DT_MAX); this.lastSubsteps = 0; return this.lastDtA; }
+    if (!this.moistActive) { this.latent.fill(0); this.w.precipitation.fill(0); this.evaporation.fill(0); this.landP.fill(0); this.landE.fill(0); this.lastOceanExchange = 0; this.lastDtA = Math.min(dt, moistWindow); this.lastSubsteps = 0; return this.lastDtA; }
     const w = this.w, n = this.n, nb = w.grid.neighbors, area = w.area, W = w.vapor, soil = w.soilWater;
-    const dtA = Math.min(dt, ATM_DT_MAX);
+    const dtA = Math.min(dt, moistWindow);
     const T = w.surfaceTemperature, d = w.derived;
     // 1. 移流の安定条件から小刻みの回数
     let cmax = 0;
@@ -292,7 +295,8 @@ export class Atmosphere {
     let pr0 = 0, ev0 = 0;
     for (let c = 0; c < n; c++) { pr0 += Pacc[c] * area[c]; ev0 += Eacc[c] * area[c]; }
     let ev = 0, pr = 0, oceanIn = 0;
-    const alpha = 1 - Math.exp(-dt / YEAR);
+    // 降水の年平均：ふつうは時定数1年の移動平均。地質の速さでは3時間の様子が刻みごとに大きく揺れるので、刻みをまたいで重み meanWeight で平均する
+    const alpha = meanWeight ?? 1 - Math.exp(-dt / YEAR);
     // 凝結熱は自由対流圏を暖め、重力波・渦によって水平に広がる（弱い温度勾配の近似, Sobel et al. 2001）。
     // ここでは、ハドレー循環の範囲の降水の潜熱は熱帯全体に、その外は同じ緯度帯に一様に配り、蒸発の冷却はその場所に与える。
     // 長い刻み（dt > dtA）では、速さ（rate）の分布で輸送の形を決めつつ、全球の正味の潜熱は実際に凝結・蒸発した水蒸気の量

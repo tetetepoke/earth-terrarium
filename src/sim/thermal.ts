@@ -65,7 +65,7 @@ export class ThermalModel {
   readonly gsum: Float64Array;
   /** 内部からの熱流束 W/m²（地殻・地質エンジンが時間とともに更新する） */
   geo: number;
-  readonly k: number;             // 1/(1+3τ/4)
+  k: number;                      // 1/(1+3τ/4)（大気化学エンジンが CO₂ に応じて更新）
   audit: EnergyAudit = { absorbed: 0, emitted: 0, geothermal: 0, storageRate: 0, relativeError: 0, steps: 0 };
   /** 直前のステップの反復回数（共役勾配法、性能の監視用） */
   lastSweeps = 0;
@@ -101,6 +101,29 @@ export class ThermalModel {
     this.next = new Float64Array(n);
     this.rhs = new Float64Array(n);
     this.diag = new Float64Array(n);
+  }
+
+  /** 温室効果の光学的厚さを変える */
+  setOpticalDepth(tau: number) { this.k = 1 / (1 + 0.75 * Math.max(0, tau)); }
+
+  /** 地表気圧が変わったら、大気の柱の熱容量と熱輸送の係数を計算し直す */
+  setPressure() {
+    const w = this.w, d = w.derived, grid = w.grid;
+    this.atmCol = CP_AIR * d.surfacePressure / d.gravity;
+    const D = D_EARTH * Math.min(20, Math.max(0.05, d.surfacePressure / 101325));
+    const a: Vec3 = [0, 0, 0], b: Vec3 = [0, 0, 0];
+    this.gsum.fill(0);
+    for (let c = 0; c < this.n; c++) {
+      a[0] = grid.center[c * 3]; a[1] = grid.center[c * 3 + 1]; a[2] = grid.center[c * 3 + 2];
+      for (let q = 0; q < 4; q++) {
+        const j = this.nbr[c * 4 + q];
+        b[0] = grid.center[j * 3]; b[1] = grid.center[j * 3 + 1]; b[2] = grid.center[j * 3 + 2];
+        const th = angleBetween(a, b);
+        this.g[c * 4 + q] = D * (w.area[c] + w.area[j]) / 2 / (th * th) / w.area[c];
+        this.gsum[c] += this.g[c * 4 + q];
+      }
+    }
+    this.refreshCaps();
   }
 
   /** 海と陸の分布が変わったら熱容量を更新する（地形の変化のあと） */

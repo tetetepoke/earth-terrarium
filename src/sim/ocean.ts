@@ -260,20 +260,34 @@ export class Ocean {
     }
   }
 
-  /** 熱の移流による加熱率 [W/m²]（今の温度から） */
+  /** 安定条件（1回の移動 0.5 以下、小刻み最大50回）を tAdv の間で守るための輸送の縮小率 */
+  advectionLimit(cap: Float64Array, tAdv: number) {
+    const area = this.w.area;
+    let cmax = 0;
+    for (const c of this.oceanCells) {
+      let out = 0;
+      for (let q = 0; q < 4; q++) out += Math.max(0, this.edgeFlux[c * 4 + q] * MIXED_SHARE);
+      cmax = Math.max(cmax, out / (cap[c] / (RHO_SEA * CP_SEA) * area[c]));
+    }
+    const need = Math.ceil(cmax * tAdv / 0.5);
+    return need > 50 ? 50 / need : 1;
+  }
+
+  /** 熱の移流による加熱率 [W/m²]（今の温度から。地質の速さ用：30日の移流と同じ安定の縮小をかける） */
   computeHeatTendency(cap: Float64Array) {
     const w = this.w, nb = w.grid.neighbors, T = w.surfaceTemperature;
     this.heatTendency.fill(0);
     if (!this.active) return this.heatTendency;
+    const limit = this.advectionLimit(cap, OCEAN_DT_MAX);
+    this.transportLimit = limit;
     for (const c of this.oceanCells) for (let q = 0; q < 4; q++) {
       const e = c * 4 + q, j = nb[e];
       if (j < c) continue;
-      const F = this.edgeFlux[e] * MIXED_SHARE;
+      const F = this.edgeFlux[e] * MIXED_SHARE * limit;
       if (F === 0) continue;
       const H = RHO_SEA * CP_SEA * F * (F > 0 ? T[c] : T[j]); // W（c → j）
       this.heatTendency[c] -= H / w.area[c]; this.heatTendency[j] += H / w.area[j];
     }
-    void cap;
     return this.heatTendency;
   }
 

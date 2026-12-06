@@ -5,6 +5,7 @@ import { interiorAt } from './interior';
 import { Atmosphere } from './atmosphere';
 import { Hydrology } from './hydrology';
 import { Ocean } from './ocean';
+import { Chemistry } from './chemistry';
 import { Plates } from './tectonics';
 import { ThermalModel } from './thermal';
 import type { WorldState } from './world';
@@ -41,6 +42,7 @@ export class Simulation {
   readonly atmosphere: Atmosphere;
   readonly hydrology: Hydrology;
   readonly ocean: Ocean;
+  readonly chemistry: Chemistry;
   private heat: Float64Array;
   private annual: Float32Array | null = null;
   private geoLatent: Float64Array | null = null;
@@ -55,6 +57,9 @@ export class Simulation {
     this.atmosphere.diagnose();
     this.hydrology = new Hydrology(world);
     this.ocean = new Ocean(world);
+    this.chemistry = new Chemistry(world);
+    this.updateInteriorHeat();
+    this.thermal.setOpticalDepth(this.chemistry.tau);
     this.heat = new Float64Array(world.grid.cellCount);
     this.insolation = new Float32Array(world.grid.cellCount);
     this.t = world.simTime * YEAR;
@@ -70,6 +75,8 @@ export class Simulation {
     const daily = !(dt < solarDay / 4);
     if (daily) dailyMeanInsolation(w.grid, mid, this.insolation);
     else instantInsolation(w.grid, mid, this.insolation);
+    this.updateInteriorHeat();
+    this.stepChemistry(dt);
     this.atmosphere.step(dt, this.thermal.cap);
     this.hydrology.step(dt, this.atmosphere);
     this.afterWater();
@@ -81,6 +88,19 @@ export class Simulation {
     // 表示用：今の瞬間の日射量（日平均で進めたときも、表示は今の昼夜）
     if (daily) instantInsolation(w.grid, this.celestial, this.insolation);
     return err;
+  }
+
+  /** 内部からの熱流量（放射性元素の減衰と長期冷却）をいまの時刻の値にする */
+  private updateInteriorHeat() {
+    const w = this.world;
+    this.thermal.geo = interiorAt(w.params, w.derived, w.simTime).heatFlow / (4 * Math.PI * w.params.planetRadius ** 2);
+  }
+
+  /** 大気の CO₂ を進め、温室効果と（変わったら）気圧に依存する量を更新する */
+  private stepChemistry(dt: number) {
+    this.chemistry.step(dt);
+    this.thermal.setOpticalDepth(this.chemistry.tau);
+    if (this.chemistry.pressureChanged) { this.thermal.setPressure(); this.atmosphere.refreshPressure(); }
   }
 
   /** 潜熱（大気の蒸発・凝結＋雪の凝固・融解）を合わせる。海面が変わったら熱容量を更新する */
@@ -110,7 +130,9 @@ export class Simulation {
     this.thermal.refreshCaps();
     // 地質の速さでは年平均の釣り合いに近い状態を追うだけなので反復の許容誤差を緩める（全球のエネルギーは仕上げで厳密に保存）
     this.hydrology.rebuild();
-    this.atmosphere.step(Math.min(dt, GEO_CLIMATE_DT), this.thermal.cap);
+    this.stepChemistry(dt);
+    // 地質の速さでは水蒸気を2日ぶん進め（3時間だと雨が一度に降ったり降らなかったりと揺れるため）、降水の平均も刻みをまたいで平滑化する
+    this.atmosphere.step(Math.min(dt, GEO_CLIMATE_DT), this.thermal.cap, 0.2, 2 * 86400);
     // 陸の水も1ステップ100年ぶんだけ進める（長期近似）
     this.hydrology.step(Math.min(dt, GEO_CLIMATE_DT), this.atmosphere);
     this.afterWater();
