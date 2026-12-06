@@ -1,3 +1,5 @@
+import { resourceField } from './sim/resources';
+import type { HistoryEvent } from './sim/history';
 import './style.css';
 import * as THREE from 'three';
 import { generateWorld, type WorldState } from './sim/world';
@@ -29,6 +31,7 @@ const canvas = document.getElementById('planet') as HTMLCanvasElement;
 const uiRoot = document.getElementById('ui') as HTMLElement;
 makeStars(document.getElementById('stars') as HTMLElement);
 
+let resField: Float32Array | undefined;
 let world: WorldState | null = null;
 let record: WorldlineRecord | null = null;
 let presetId = 'prebiotic';
@@ -72,15 +75,19 @@ sim.onState = (s: SimState) => {
   for (let c = 0; c < world.grid.cellCount; c++) { world.surfaceTemperature[c] = s.temp[c]; world.seaIce[c] = s.ice[c]; }
   if (s.simTime !== world.simTime && performance.now() - lastDirty > 5000) { lastDirty = performance.now(); cloud.markDirty(); }
   world.simTime = s.simTime;
+  if (s.events?.length) handleEvents(s.events);
   view.setSimState(s.temp, s.ice, s.insol, { sunDir: s.sunDir, moonDir: s.moonDir, moonPhase: s.moonPhase, hasMoon: world.params.moonMass > 0 });
   if (s.atm) {
     const a = s.atm;
     world.precipMean.set(a.precipMean); world.cloud.set(a.cloud); world.pressure.set(a.pressure); world.wind.set(a.wind); world.vapor.set(a.vapor); world.soilWater.set(a.soilWater);
-    world.snow.set(a.snow); world.glacier.set(a.glacier); world.lake.set(a.lake); world.groundwater.set(a.groundwater); world.discharge.set(a.discharge); world.current.set(a.current); world.salinity.set(a.salinity); world.sediment.set(a.sediment);
+    world.snow.set(a.snow); world.glacier.set(a.glacier); world.lake.set(a.lake); world.groundwater.set(a.groundwater); world.discharge.set(a.discharge); world.current.set(a.current); world.salinity.set(a.salinity); world.sediment.set(a.sediment); world.erosionRate.set(a.erosion);
     world.waterOffset[0] = s.waterOffset;
     view.updateAtmosphere(a.precipMean, s.atmStats.moistActive ? a.cloud : null, a.pressure, a.wind, world.derived.surfacePressure, world.grid.center);
     view.updateWater(a.snow, a.glacier, a.lake, a.discharge, a.soilWater);
     view.updateOcean(a.current, a.salinity, world.waterDepth, world.grid.center, a.erosion, a.sediment);
+    resField = resourceField(world, resField);
+    view.updateResources(resField);
+    view.updateDisasters(a.disaster);
   }
   const now = performance.now();
   if (now - lastHud > 240) { lastHud = now; hud.updateTime(s, world); }
@@ -95,17 +102,7 @@ sim.onTerrain = (t: TerrainUpdate) => {
   w.slope.set(t.slope); w.waterDepth.set(t.waterDepth); w.plateId.set(t.plateId); w.crustAge.set(t.crustAge); w.rockType.set(t.rockType);
   w.volcanism.set(t.volcanism); w.seismicity.set(t.seismicity); w.rockOxides.set(t.rockOxides); w.surfaceState.set(t.surfaceState);
   w.seaLevel = t.seaLevel; w.stats = t.stats;
-  let shown = 0;
-  for (const e of t.events) {
-    record.events.push(e);
-    if (e.kind === 'earthquake' && (e.magnitude ?? 0) >= 8 && e.location && shown < 2) {
-      shown++;
-      const la = e.location.lat * Math.PI / 180, lo = e.location.lon * Math.PI / 180;
-      view.showQuake(new THREE.Vector3(Math.cos(la) * Math.sin(lo), Math.sin(la), Math.cos(la) * Math.cos(lo)), e.magnitude!);
-    }
-  }
-  hud.noteEvents(t.events);
-  if (record.events.length > 500) record.events = [record.events[0], ...record.events.slice(-499)];
+  handleEvents(t.events);
   view.updateTerrain(makeRenderSource(w), display, { plate: w.plateId, volcanism: w.volcanism, seismicity: w.seismicity, age: w.crustAge, rock: w.rockType }, w.grid.center);
   if (selected) refreshPoint(false);
 };
@@ -307,7 +304,7 @@ function makeStars(el: HTMLElement) {
 
 // ───────── Dropbox 保存 ─────────
 /** 地球環境の領域（environment）のデータ形式の版。encodeFields の形を変えたら上げる */
-const ENV_DOMAIN_VERSION = 7;  // 2: プレート、3: 水蒸気・土壌・降水、4: 陸の水、5: 塩分・海流、6: 大気の CO₂、7: 堆積物。古い版の地球は足りない量を生成時の値で補って読み込む
+const ENV_DOMAIN_VERSION = 8;  // 2: プレート、3: 水蒸気・土壌・降水、4: 陸の水、5: 塩分・海流、6: 大気の CO₂、7: 堆積物、8: 災害の状態。古い版の地球は足りない量を生成時の値で補って読み込む
 const LAST_WORLD_KEY = 'earthTerrarium.lastWorldId';  // 最後に開いた地球のID（場所の目印のみ。地球のデータではない）
 const local = (() => { try { return window.localStorage; } catch { return null; } })();
 
@@ -443,3 +440,20 @@ document.addEventListener('visibilitychange', () => {
   }
   await createPlanet(false);
 })();
+
+/** 出来事（地震・津波・噴火・洪水・干ばつ・衝突）を記録し、大きなものは画面に印を出す */
+function handleEvents(events: HistoryEvent[]) {
+  if (!record) return;
+  let shown = 0;
+  for (const e of events) {
+    record.events.push(e);
+    const big = (e.kind === 'earthquake' && (e.magnitude ?? 0) >= 8) || e.kind === 'impact' || (e.kind === 'eruption' && (e.magnitude ?? 0) >= 6) || e.kind === 'tsunami';
+    if (big && e.location && shown < 2) {
+      shown++;
+      const la = e.location.lat * Math.PI / 180, lo = e.location.lon * Math.PI / 180;
+      view.showQuake(new THREE.Vector3(Math.cos(la) * Math.sin(lo), Math.sin(la), Math.cos(la) * Math.cos(lo)), e.kind === 'earthquake' ? e.magnitude! : 9);
+    }
+  }
+  hud.noteEvents(events);
+  if (record.events.length > 500) record.events = [record.events[0], ...record.events.slice(-499)];
+}

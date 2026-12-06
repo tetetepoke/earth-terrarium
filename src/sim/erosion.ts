@@ -40,7 +40,7 @@ export class Erosion {
       this.dist[c * 4 + q] = R * Math.acos(cosA);
       this.edgeLen[c * 4 + q] = 0.5 * (Math.sqrt(w.area[c]) + Math.sqrt(w.area[j]));
     }
-    this.rate = new Float32Array(n);
+    this.rate = w.erosionRate;
   }
 
   /**

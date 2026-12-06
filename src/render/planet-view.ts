@@ -7,7 +7,7 @@ import type { MapMode } from './palette';
 import { FieldTexture, makeSurfaceMaterial } from './surface-material';
 
 /** 動く量で色をつける表示モード（メッシュを作り直さずシェーダーで塗る） */
-export const FIELD_MODES: Partial<Record<MapMode, 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13>> = { temperature: 1, insolation: 2, plates: 3, geology: 4, crustAge: 5, rock: 6, rain: 7, pressure: 8, wind: 9, water: 10, current: 11, salinity: 12, erosion: 13 };
+export const FIELD_MODES: Partial<Record<MapMode, 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15>> = { temperature: 1, insolation: 2, plates: 3, geology: 4, crustAge: 5, rock: 6, rain: 7, pressure: 8, wind: 9, water: 10, current: 11, salinity: 12, erosion: 13, resources: 14, disasters: 15 };
 
 export interface SkyState { sunDir: [number, number, number]; moonDir: [number, number, number]; moonPhase: number; hasMoon: boolean }
 
@@ -153,6 +153,10 @@ export class PlanetView {
     this.arrows.count = 0;
     this.dirty = true;
   }
+
+  /** 資源の有望度（セル×4）と災害（セル×4）を表示に反映する */
+  updateResources(field: Float32Array) { this.field?.updateResources(field); this.dirty = true; }
+  updateDisasters(field: Float32Array) { this.field?.updateDisasters(field); this.dirty = true; }
 
   /** 陸の水（積雪・氷河・湖・川・土壌の水分）を表示に反映する */
   updateWater(snow: ArrayLike<number>, glacier: ArrayLike<number>, lake: ArrayLike<number>, discharge: ArrayLike<number>, soil: ArrayLike<number>) {

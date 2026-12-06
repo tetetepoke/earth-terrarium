@@ -7,6 +7,7 @@ import { Hydrology } from './hydrology';
 import { Ocean } from './ocean';
 import { Chemistry } from './chemistry';
 import { Erosion } from './erosion';
+import { Disasters } from './disasters';
 import { Plates } from './tectonics';
 import { ThermalModel } from './thermal';
 import type { WorldState } from './world';
@@ -45,6 +46,7 @@ export class Simulation {
   readonly ocean: Ocean;
   readonly chemistry: Chemistry;
   readonly erosion: Erosion;
+  readonly disasters: Disasters;
   private heat: Float64Array;
   private annual: Float32Array | null = null;
   private geoLatent: Float64Array | null = null;
@@ -61,6 +63,7 @@ export class Simulation {
     this.ocean = new Ocean(world);
     this.chemistry = new Chemistry(world);
     this.erosion = new Erosion(world);
+    this.disasters = new Disasters(world, this.plates);
     this.updateInteriorHeat();
     this.thermal.setOpticalDepth(this.chemistry.tau);
     this.heat = new Float64Array(world.grid.cellCount);
@@ -83,6 +86,7 @@ export class Simulation {
     this.atmosphere.step(dt, this.thermal.cap);
     this.hydrology.step(dt, this.atmosphere);
     this.afterWater();
+    this.stepDisasters(dt, false);
     const err = this.thermal.step(dt, this.insolation, 1e-8, this.heat);
     this.ocean.step(dt, this.atmosphere, this.thermal.cap);
     this.t += dt;
@@ -104,6 +108,17 @@ export class Simulation {
     this.chemistry.step(dt);
     this.thermal.setOpticalDepth(this.chemistry.tau);
     if (this.chemistry.pressureChanged) { this.thermal.setPressure(); this.atmosphere.refreshPressure(); }
+  }
+
+  /** 災害を起こし、エアロゾルの冷却を熱に加える。衝突で地形が変わったら流れの向き・熱容量・海を更新する */
+  private stepDisasters(dt: number, geo: boolean) {
+    const f = this.disasters.step(dt, geo);
+    if (f !== 0) for (let c = 0; c < this.heat.length; c++) this.heat[c] += f;
+    if (this.disasters.cratered) {
+      this.disasters.cratered = false;
+      this.hydrology.rebuild(); this.thermal.refreshCaps(); this.ocean.updateMask(); this.disasters.refresh();
+      this.terrainChanged = true;
+    }
   }
 
   /** 潜熱（大気の蒸発・凝結＋雪の凝固・融解）を合わせる。海面が変わったら熱容量を更新する */
@@ -141,6 +156,9 @@ export class Simulation {
     this.afterWater();
     // 侵食・堆積：地殻の厚さを変えて作り直す（地形が変わるので流れの向き・海のセル・熱容量も更新）
     if (this.erosion.step(dt, this.hydrology, this.plates) > 0) { this.hydrology.rebuild(); this.thermal.refreshCaps(); }
+    // 災害：プレートが動いたので境界の地震モーメント率を作り直し、天体の衝突だけを起こす
+    this.disasters.refresh();
+    this.stepDisasters(dt, true);
     // 海流：海岸線が動くので毎回解き直し、熱の輸送は加熱率として熱収支に渡す（塩分は最大30日ぶん進める）
     this.ocean.updateMask();
     this.ocean.solve(40);

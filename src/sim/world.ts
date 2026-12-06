@@ -86,6 +86,15 @@ export interface WorldState {
   carbon: Float64Array;
   /** 堆積物の厚さ [m]（Phase 1-8） */
   sediment: Float32Array;
+  /** 侵食の速さ [m/年]（診断、保存しない。地質の速さの直前の刻み） */
+  erosionRate: Float32Array;
+  /** 災害（Phase 1-9）：[0] 成層圏のエアロゾルの光学的厚さ、[1] 刻みの番号（乱数）、[2] 最後の洪水の時刻 年、[3] 最後の干ばつの時刻 年 */
+  disasterState: Float64Array;
+  /** 川の流量の1年の移動平均 [kg/s]・降水の90日の移動平均 [kg/m²/s]（洪水・干ばつの判定） */
+  dischargeMean: Float32Array;
+  precip90: Float32Array;
+  /** 災害の表示用（診断、保存しない）：セル × 4（津波の高さ m、干ばつ 0〜1、洪水 流量/平年、噴火・衝突の印） */
+  disasterField: Float32Array;
   riverMouth: Float64Array;
   /** [0] 生成時から海に加わった（＋）・海から出た（−）水の量 [kg]（陸の氷や湖にたまると海面が下がる）、[1] 今の海面を計算したときの [0] */
   waterOffset: Float64Array;
@@ -243,7 +252,7 @@ export function generateWorld(seed: string, params: PlanetParams): WorldState {
     plateId: new Int16Array(n).fill(-1), crustAge, rockType: new Uint8Array(n), volcanism: new Float32Array(n), seismicity: new Float32Array(n),
     vapor: new Float32Array(n), soilWater: new Float32Array(n), precipMean: new Float32Array(n),
     snow: new Float32Array(n), glacier: new Float32Array(n), groundwater: new Float32Array(n), lake: new Float32Array(n), discharge: new Float32Array(n), waterOffset: new Float64Array(2),
-    salinity: new Float32Array(n), current: new Float32Array(n * 3), streamfunction: new Float64Array(n), oceanState: new Float64Array(3), curlSum: new Float64Array(n), carbon: new Float64Array(3), sediment: new Float32Array(n), riverMouth: new Float64Array(n),
+    salinity: new Float32Array(n), current: new Float32Array(n * 3), streamfunction: new Float64Array(n), oceanState: new Float64Array(3), curlSum: new Float64Array(n), carbon: new Float64Array(3), sediment: new Float32Array(n), erosionRate: new Float32Array(n), disasterState: new Float64Array(4), dischargeMean: new Float32Array(n), precip90: new Float32Array(n), disasterField: new Float32Array(n * 4), riverMouth: new Float64Array(n),
     pressure: new Float32Array(n).fill(derived.surfacePressure), wind: new Float32Array(n * 3), cloud: new Float32Array(n), precipitation: new Float32Array(n),
     // ↑ 熱収支の状態は倍精度（単精度だと丸め誤差がエネルギー収支誤差 約1e-4 になるため）
     seaLevel: null, stats: undefined as unknown as WorldStats

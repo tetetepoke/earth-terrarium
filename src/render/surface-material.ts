@@ -8,7 +8,7 @@ import * as THREE from 'three';
  * 物理の値は読むだけで、表示のための計算しかしない。
  */
 export const FIELD_WIDTH = 256;
-export type FieldMode = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13; // 13 侵食と堆積
+export type FieldMode = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15; // … 13 侵食と堆積, 14 資源, 15 災害
 //  // 11 海流, 12 塩分 / 0 頂点色, 1 気温, 2 日ざし, 3 プレート, 4 火山と地震, 5 海底の年齢, 6 岩石の種類, 7 雨, 8 気圧, 9 風, 10 川と湖
 
 function floatTexture(w: number, h: number) {
@@ -33,6 +33,12 @@ export class FieldTexture {
   /** 海：r = 海流の速さ m/s, g = 塩分 psu, b = 侵食の速さ mm/年, a = 堆積物の厚さ m */
   readonly oceanTexture: THREE.DataTexture;
   readonly oceanData: Float32Array;
+  /** 資源の有望度：r 銅, g 金・すず, b 塩, a アルミ */
+  readonly resTexture: THREE.DataTexture;
+  readonly resData: Float32Array;
+  /** 災害：r 津波の高さ m（直近）, g 干ばつ 0〜1, b 洪水（流量 ÷ 平年） , a 噴火・衝突の印 0〜1 */
+  readonly disTexture: THREE.DataTexture;
+  readonly disData: Float32Array;
   readonly height: number;
   constructor(readonly cells: number) {
     this.height = Math.ceil(cells / FIELD_WIDTH);
@@ -40,12 +46,16 @@ export class FieldTexture {
     this.texture = a.t; this.data = a.data; this.geoTexture = b.t; this.geoData = b.data; this.atmTexture = c.t; this.atmData = c.data;
     const d = floatTexture(FIELD_WIDTH, this.height); this.hydroTexture = d.t; this.hydroData = d.data;
     const o = floatTexture(FIELD_WIDTH, this.height); this.oceanTexture = o.t; this.oceanData = o.data;
+    const r = floatTexture(FIELD_WIDTH, this.height); this.resTexture = r.t; this.resData = r.data;
+    const x = floatTexture(FIELD_WIDTH, this.height); this.disTexture = x.t; this.disData = x.data;
   }
   updateOcean(current: ArrayLike<number>, salinity: ArrayLike<number>, erosion?: ArrayLike<number>, sediment?: ArrayLike<number>) {
     const d = this.oceanData;
     for (let c = 0; c < this.cells; c++) { d[c * 4] = Math.hypot(current[c * 3], current[c * 3 + 1], current[c * 3 + 2]); d[c * 4 + 1] = salinity[c]; d[c * 4 + 2] = erosion ? erosion[c] * 1000 : 0; d[c * 4 + 3] = sediment ? sediment[c] : 0; }
     this.oceanTexture.needsUpdate = true;
   }
+  updateResources(field: Float32Array) { this.resData.set(field.subarray(0, this.cells * 4)); this.resTexture.needsUpdate = true; }
+  updateDisasters(field: Float32Array) { this.disData.set(field.subarray(0, this.cells * 4)); this.disTexture.needsUpdate = true; }
   updateWater(snow: ArrayLike<number>, glacier: ArrayLike<number>, lake: ArrayLike<number>, discharge: ArrayLike<number>, soil: ArrayLike<number>) {
     const d = this.hydroData;
     for (let c = 0; c < this.cells; c++) {
@@ -97,6 +107,8 @@ const fragmentShader = /* glsl */`
   uniform sampler2D uAtm;
   uniform sampler2D uHydro;
   uniform sampler2D uOcean;
+  uniform sampler2D uRes;
+  uniform sampler2D uDis;
   uniform float uCloud;         // 雲の見え方（0 = 出さない、カメラが近いと薄くする）
   uniform vec2 uFieldSize;
   uniform int uMode;
@@ -167,6 +179,8 @@ const fragmentShader = /* glsl */`
     vec4 a = texture2D(uAtm, uv);
     vec4 hy = texture2D(uHydro, uv);
     vec4 oc = texture2D(uOcean, uv);
+    vec4 rs = texture2D(uRes, uv);
+    vec4 ds = texture2D(uDis, uv);
     vec3 base = vColor;
     if (uMode == 1) base = toLinear(tempColor(f.r));
     else if (uMode == 2) base = toLinear(sunColor(f.b));
@@ -185,6 +199,20 @@ const fragmentShader = /* glsl */`
     else if (uMode == 9) base = toLinear(windColor(a.a));
     else if (uMode == 11) base = toLinear(uWater > 0.5 ? ramp4(oc.r / 0.08, vec3(0.18, 0.30, 0.55), vec3(0.20, 0.55, 0.80), vec3(0.45, 0.85, 0.80), vec3(0.98, 0.90, 0.55)) : vec3(0.80, 0.78, 0.74));
     else if (uMode == 12) base = toLinear(uWater > 0.5 ? ramp4((oc.g - 32.0) / 6.0, vec3(0.45, 0.70, 0.95), vec3(0.65, 0.88, 0.85), vec3(0.98, 0.90, 0.55), vec3(0.95, 0.55, 0.40)) : vec3(0.80, 0.78, 0.74));
+    else if (uMode == 14) {
+      vec3 c = uWater > 0.5 ? vec3(0.62, 0.72, 0.84) : vec3(0.78, 0.78, 0.74);
+      float m = max(max(rs.r, rs.g), max(rs.b, rs.a));
+      vec3 k = rs.r >= m ? vec3(0.90, 0.45, 0.20) : rs.g >= m ? vec3(0.98, 0.82, 0.20) : rs.b >= m ? vec3(0.98, 0.92, 0.96) : vec3(0.70, 0.25, 0.22);
+      base = toLinear(mix(c, k, smoothstep(0.25, 0.7, m)));
+    }
+    else if (uMode == 15) {
+      vec3 c = uWater > 0.5 ? vec3(0.55, 0.66, 0.80) : vec3(0.80, 0.80, 0.76);
+      c = mix(c, vec3(0.85, 0.62, 0.30), clamp(ds.g, 0.0, 1.0));
+      c = mix(c, vec3(0.20, 0.45, 0.95), smoothstep(2.0, 6.0, ds.b));
+      c = mix(c, vec3(0.95, 0.25, 0.30), smoothstep(0.3, 5.0, ds.r));
+      c = mix(c, vec3(1.0, 0.55, 0.10), clamp(ds.a, 0.0, 1.0));
+      base = toLinear(c);
+    }
     else if (uMode == 13) {
       vec3 c = uWater > 0.5 ? vec3(0.62, 0.72, 0.84) : vec3(0.80, 0.80, 0.76);
       c = mix(c, vec3(0.98, 0.86, 0.45), smoothstep(10.0, 2000.0, oc.a));
@@ -234,6 +262,8 @@ export function makeSurfaceMaterial(field: FieldTexture | null, water: boolean) 
       uAtm: { value: field?.atmTexture ?? null },
       uHydro: { value: field?.hydroTexture ?? null },
       uOcean: { value: field?.oceanTexture ?? null },
+      uRes: { value: field?.resTexture ?? null },
+      uDis: { value: field?.disTexture ?? null },
       uCloud: { value: 1 },
       uFieldSize: { value: new THREE.Vector2(FIELD_WIDTH, field?.height ?? 1) },
       uMode: { value: 0 },

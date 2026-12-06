@@ -23,7 +23,7 @@
 | モンスターテラリウム（自作） | https://github.com/tetetepoke/monster-terrarium | 7e626602d9ee532c132daf6cbaab3c6e3a80e18c | 自作 | IndexedDB 二重保存、Vite / Pages 構成 | src/storage/save-store.ts, .github/workflows |
 | ELEMENT 118（自作） | https://github.com/tetetepoke/element118 | fd9decf8be01b623564a2b7c867b825e3e9d098f | 自作 | 物質と反応を分けたデータ構造（Phase 1-7 で使用予定） | – |
 
-Phase 1-6 の海洋（sim/ocean.ts。BiCGSTAB は教科書の手順から自作）、Phase 1-4 の大気（sim/atmosphere.ts）・Phase 1-5 の水循環（sim/hydrology.ts。Priority-Flood は Barnes et al. 2014 の論文の手順から自作）も外部のコードは取り込んでいない。
+Phase 1-8 後半の資源（sim/resources.ts）・Phase 1-9 の災害（sim/disasters.ts。クレーターの式は Collins et al. 2005 の論文から自作、Earth Impact Effects Program のコードは使っていない）、Phase 1-6 の海洋（sim/ocean.ts。BiCGSTAB は教科書の手順から自作）、Phase 1-4 の大気（sim/atmosphere.ts）・Phase 1-5 の水循環（sim/hydrology.ts。Priority-Flood は Barnes et al. 2014 の論文の手順から自作）も外部のコードは取り込んでいない。
 
 Phase 1-3 のプレートテクトニクス（sim/tectonics.ts）・地球内部（sim/interior.ts）は、上の文献の式から自作した。外部のコードは取り込んでいない（Procedural World Generation の plates.ts も参照のみで未複製）。
 

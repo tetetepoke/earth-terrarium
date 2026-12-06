@@ -146,7 +146,21 @@
 | 侵食によるアイソスタシーの隆起 | Molnar & England (1990) Nature 346 |
 | 地球の平均の侵食速度・河川の土砂の流出 | Milliman & Syvitski (1992) J. Geol. 100；Portenga & Bierman (2011) GSA Today |
 
-## 13. 今後参照する予定
+## 13. Phase 1-8 後半・Phase 1-9 で使用
+
+| 内容 | 出典 |
+|---|---|
+| 斑岩銅鉱床のでき方 | Sillitoe (2010) Econ. Geol. 105, 3 |
+| 蒸発岩 | Warren (2010) Earth-Sci. Rev. 98 |
+| ボーキサイト・ラテライト | Bárdossy & Aleva (1990) Lateritic Bauxites |
+| 打ち切りグーテンベルク・リヒター則と地震モーメントの釣り合い | Kagan (2002) Geophys. J. Int. 149；Gutenberg & Richter (1944) |
+| 津波マグニチュードと海岸の高さ | Abe (1981) Phys. Earth Planet. Inter. 27 |
+| 噴火の規模（VEI）と頻度 | Newhall & Self (1982)；Siebert, Simkin & Kimberly (2010) Volcanoes of the World |
+| 成層圏エアロゾルの放射強制力 | Hansen et al. (2005) J. Geophys. Res. 110 |
+| 衝突クレーターの大きさ・エネルギー | Collins, Melosh & Marcus (2005) Meteorit. Planet. Sci. 40 |
+| 小天体の衝突頻度 | Brown et al. (2002) Nature 420 |
+
+## 14. 今後参照する予定
 
 - エネルギー収支の観測：Trenberth, Fasullo & Kiehl (2009) BAMS 90；CERES EBAF（NASA）。
 - 気候の比較：NOAA の全球気温、ERA5（ECMWF）。

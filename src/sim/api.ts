@@ -6,6 +6,7 @@ import { ROCK_NAMES } from './tectonics';
 import { LAPSE, moistCycleActive, saturatedColumn } from './atmosphere';
 import { YEAR } from './constants';
 import { seawaterDensity } from './ocean';
+import { resourceIndex, type ResourceIndex } from './resources';
 
 /**
  * 環境データの参照API。
@@ -53,7 +54,8 @@ export interface CellSample {
   seawaterDensity: Quantity;
   snowIce: Quantity;
   albedo: Quantity;
-  minerals: Quantity;
+  minerals: Quantity<ResourceIndex>;
+  fossilFuels: Quantity;
   sediment: Quantity;
   lastUpdate: Quantity;
 }
@@ -124,7 +126,8 @@ export function createEnvironmentAPI(w: WorldState) {
       seawaterDensity: sea ? { value: seawaterDensity(w.surfaceTemperature[c], w.salinity[c]), unit: 'kg/m³（線形の状態方程式）' } : { value: null, unit: 'kg/m³', phase: molten ? '融解中' : '陸' },
       snowIce: w.waterDepth[c] > 0 ? { value: w.seaIce[c], unit: 'm（海氷）' } : { value: w.snow[c], unit: 'mm（積雪の水当量）' },
       albedo: { value: surfaceAlbedo(w, c), unit: '' },
-      minerals: NOT_YET('', 'Phase 1-8 後半 鉱物・資源（未実装）'),
+      minerals: molten ? { value: null, unit: '', phase: '融解中' } : { value: resourceIndex(w, c), unit: '有望度 0〜1（できる条件のそろい具合。量は計算しない）' },
+      fossilFuels: NOT_YET('', 'Phase 2 生命（石炭・石油・天然ガス・縞状鉄鉱層は生物が必要）'),
       sediment: molten ? { value: null, unit: 'm', phase: '融解中' } : { value: w.sediment[c], unit: 'm（侵食・堆積で動いた岩くず。正 = たまった）' },
       lastUpdate: { value: w.lastUpdate[c], unit: '年' }
     };
