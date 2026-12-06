@@ -324,8 +324,12 @@ export class CloudSaveEngine {
     try {
       await this.retry(() => b.upload(commitPath(cur.worldId, seq), json(commit), { kind: 'add' }));
     } catch (e) {
-      if ((e as CloudError).code === 'conflict') throw await this.conflictError(b, cur.worldId);
-      throw e;
+      if ((e as CloudError).code !== 'conflict') throw e;
+      // 同じ番号のコミットが既にある。見出しが前回の保存から変わっていなければ、
+      // それは誰からも参照されていない書きかけ（応答が届かなかった自分の送信や、見出しの更新に失敗した前回の保存）なので置き換えてよい
+      const hm = await this.retry(() => b.metadata(headPath(cur.worldId)));
+      if (!hm || hm.rev !== cur.headRev) throw await this.conflictError(b, cur.worldId);
+      await this.retry(() => b.upload(commitPath(cur.worldId, seq), json(commit), { kind: 'overwrite' }));
     }
     const entry: CommitEntry = { seq, kind, label, createdAt: commit.createdAt, simTime: payload.simTime, worldlineId: payload.worldlineId };
     const pinnedKind = kind === 'snapshot' || kind === 'backup';
@@ -348,17 +352,37 @@ export class CloudSaveEngine {
     try {
       meta = await this.retry(() => b.upload(headPath(cur.worldId), json(head), { kind: 'update', rev: cur.headRev }));
     } catch (e) {
-      if ((e as CloudError).code === 'conflict') throw await this.conflictError(b, cur.worldId);
-      throw e;
+      if ((e as CloudError).code !== 'conflict') throw e;
+      meta = await this.recoverOwnHeadConflict(b, cur, head, commit);
     }
     this.adopt(cur.worldId, head, meta.rev!, commit);
     // 整理（失敗しても保存自体は完了している）
     for (const d of dropped) { this.commitCache.delete(d.seq); void b.remove(commitPath(cur.worldId, d.seq)).catch(() => {}); }
   }
 
+  /**
+   * 見出しの更新が「競合」になったとき、相手が実は自分自身かを確かめる。
+   * iPhone でアプリを切り替えた瞬間などに、送信は Dropbox に届いたのに応答だけが失われると、
+   * 再試行が自分の書き込みと競合してしまう。その場合は保存成功として扱う。
+   */
+  private async recoverOwnHeadConflict(b: CloudBackend, cur: Current, head: WorldHead, commit: Commit): Promise<EntryMeta> {
+    const r = await this.retry(() => b.download(headPath(cur.worldId)));
+    let remote: WorldHead | null = null;
+    try { remote = parse<WorldHead>(r.data); } catch { /* 読めなければ通常の競合 */ }
+    const mine = remote?.writer?.deviceId === this.o.deviceId;
+    // 1) 今回の見出しがすでに書き込まれていた → 成功
+    if (remote && mine && remote.latestSeq === head.latestSeq && remote.writer.at === commit.createdAt) return r.meta;
+    // 2) 保存の進み具合は前回のまま、自分が使用中の印などだけを書き換えていた → 新しい rev で1回だけやり直す
+    if (remote && mine && remote.latestSeq === cur.head.latestSeq && remote.saveCount === cur.head.saveCount) {
+      try { return await this.retry(() => b.upload(headPath(cur.worldId), json(head), { kind: 'update', rev: r.meta.rev! })); }
+      catch (e) { if ((e as CloudError).code !== 'conflict') throw e; }
+    }
+    throw await this.conflictError(b, cur.worldId);
+  }
+
   private async conflictError(b: CloudBackend, worldId: string) {
     let who = '別の端末';
-    try { const h = parse<WorldHead>((await b.download(headPath(worldId))).data); if (h.writer?.deviceId !== this.o.deviceId) who = h.writer?.deviceLabel || who; } catch { /* 相手不明 */ }
+    try { const h = parse<WorldHead>((await b.download(headPath(worldId))).data); if (h.writer?.deviceId !== this.o.deviceId) who = h.writer?.deviceLabel || who; else who = 'この端末の別の画面（タブ）'; } catch { /* 相手不明 */ }
     this.set({ otherDevice: who });
     return new CloudError(`${who}がこの地球を先に保存しました。上書きすると相手の保存が失われます（未保存）`, 'conflict');
   }

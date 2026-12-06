@@ -11,6 +11,8 @@ class MemoryBackend implements CloudBackend {
   files = new Map<string, { data: Uint8Array; rev: string; at: string }>();
   uploads: string[] = [];
   failNext = 0;
+  /** 次の upload を Dropbox 側では成功させ、応答だけ失わせる（iPhone のアプリ切り替え時など） */
+  loseResponseNext: ((path: string) => boolean) | null = null;
   private n = 0;
   private maybeFail() { if (this.failNext > 0) { this.failNext--; throw new CloudError('通信できません', 'offline'); } }
   async upload(path: string, data: Uint8Array, mode: WriteMode): Promise<EntryMeta> {
@@ -21,6 +23,7 @@ class MemoryBackend implements CloudBackend {
     const rev = `r${++this.n}`;
     this.files.set(path, { data: data.slice(), rev, at: new Date().toISOString() });
     this.uploads.push(path);
+    if (this.loseResponseNext?.(path)) { this.loseResponseNext = null; throw new CloudError('通信できません', 'offline'); }
     return { path, name: path.split('/').pop()!, folder: false, rev, size: data.byteLength };
   }
   async download(path: string) {
@@ -149,6 +152,53 @@ describe('保存エンジン', () => {
     const h = JSON.parse(new TextDecoder().decode(b.files.get(headPath(id))!.data)) as WorldHead;
     expect(h.latestSeq).toBe(3);
     expect(h.heads["wl-1"]).toBe(3);
+  });
+
+  it('見出しの送信が届いたのに応答だけ失われても、自分自身との競合にしない', async () => {
+    const b = new MemoryBackend(), a = engine(b, 'dev-A');
+    a.setProvider(async () => payload(1));
+    await a.save('manual');
+    const id = a.currentWorldId!;
+    a.setProvider(async () => payload(2));
+    a.markDirty();
+    b.loseResponseNext = p => p === headPath(id);
+    await a.save('auto');
+    expect(a.status.phase).toBe('idle');
+    expect(a.isSaved).toBe(true);
+    a.setProvider(async () => payload(3));
+    a.markDirty();
+    await a.save('auto');
+    const h = JSON.parse(new TextDecoder().decode(b.files.get(headPath(id))!.data)) as WorldHead;
+    expect(h.latestSeq).toBe(3);
+  });
+
+  it('コミットの送信の応答が失われても、自分の書きかけを置き換えて保存できる', async () => {
+    const b = new MemoryBackend(), a = engine(b, 'dev-A');
+    a.setProvider(async () => payload(1));
+    await a.save('manual');
+    const id = a.currentWorldId!;
+    a.setProvider(async () => payload(2));
+    a.markDirty();
+    b.loseResponseNext = p => p === commitPath(id, 2);
+    await a.save('auto');
+    expect(a.status.phase).toBe('idle');
+    expect(a.isSaved).toBe(true);
+  });
+
+  it('前回の保存が見出しの直前で途切れても、次の保存は競合にならない', async () => {
+    const b = new MemoryBackend(), a = engine(b, 'dev-A');
+    a.setProvider(async () => payload(1));
+    await a.save('manual');
+    const id = a.currentWorldId!;
+    a.setProvider(async () => payload(2));
+    a.markDirty();
+    const orig = b.upload.bind(b);
+    b.upload = async (p, d, m) => { if (p === headPath(id)) throw new CloudError('通信できません', 'offline'); return orig(p, d, m); };
+    await expect(a.save('auto')).rejects.toBeTruthy();
+    b.upload = orig;
+    await a.save('auto');
+    expect(a.status.phase).toBe('idle');
+    expect(a.isSaved).toBe(true);
   });
 
   it('破損したチャンクを検出し、古いコミットから読み込む', async () => {

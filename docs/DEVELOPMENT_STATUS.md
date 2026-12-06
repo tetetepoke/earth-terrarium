@@ -6,7 +6,7 @@
 
 - 段階：**Phase 1-3（地殻・地質）完了 → ユーザーの確認待ち。** 承認があるまで Phase 1-4 に進まない。
 - エンジン：1.3.0／保存形式：版1（1.1.0・1.2.0 の保存も読める。プレートが無い保存はプレートを作り直す）
-- クラウド保存形式：environment 領域 版2（アプリ 0.4.0。版1も読める）。**Dropbox 保存エンジン** を追加（`docs/CLOUD_STORAGE_SPEC.md`）。ブラウザ内への保存は廃止
+- クラウド保存形式：environment 領域 版2（アプリ 0.4.1。版1も読める。0.4.1 で自分自身との誤った競合を修正）。**Dropbox 保存エンジン** を追加（`docs/CLOUD_STORAGE_SPEC.md`）。ブラウザ内への保存は廃止
 - 公開：https://tetetepoke.github.io/earth-terrarium/ （GitHub Pages、Source: GitHub Actions）
 
 ## 実装済み（Phase 1-1）
