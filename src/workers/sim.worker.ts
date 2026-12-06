@@ -100,7 +100,7 @@ function sendState(actualRate: number) {
   const sendAtm = stateCount++ % 4 === 0;
   const atm = sendAtm ? { precipMean: w.precipMean.slice(), cloud: w.cloud.slice(), pressure: w.pressure.slice(), wind: w.wind.slice(), vapor: w.vapor.slice(), soilWater: w.soilWater.slice(),
     snow: w.snow.slice(), glacier: w.glacier.slice(), lake: w.lake.slice(), groundwater: w.groundwater.slice(), discharge: w.discharge.slice(),
-    current: w.current.slice(), salinity: w.salinity.slice() } : undefined;
+    current: w.current.slice(), salinity: w.salinity.slice(), sediment: w.sediment.slice(), erosion: sim.erosion.rate.slice() } : undefined;
   post({
     type: 'state', t: sim.t, simTime: w.simTime, speed, actualRate,
     temp, ice, insol,
@@ -108,6 +108,6 @@ function sendState(actualRate: number) {
     stats: sim.thermal.stats(), audit: sim.thermal.audit, sweeps: sim.thermal.lastSweeps,
     geo: { budget: sim.plates.budget, last: sim.plates.last, plates: sim.plates.count, heatFlow: sim.thermal.geo * 4 * Math.PI * w.params.planetRadius ** 2,
       kin: { axis: Array.from(sim.plates.axis), speed: Array.from(sim.plates.speed), factor: interiorAt(w.params, w.derived, w.simTime).tectonicSpeed } },
-    atm, atmStats: { ...sim.atmosphere.stats(), budget: sim.atmosphere.budget }, hydroStats: sim.hydrology.stats(), oceanStats: sim.ocean.stats(), chemStats: sim.chemistry.stats(), waterOffset: w.waterOffset[0]
+    atm, atmStats: { ...sim.atmosphere.stats(), budget: sim.atmosphere.budget }, hydroStats: sim.hydrology.stats(), oceanStats: sim.ocean.stats(), chemStats: sim.chemistry.stats(), erosionStats: sim.erosion.stats(), waterOffset: w.waterOffset[0]
   }, [temp.buffer, ice.buffer, insol.buffer, ...(atm ? Object.values(atm).map(a => a.buffer) : [])]);
 }

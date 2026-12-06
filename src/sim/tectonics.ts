@@ -25,8 +25,8 @@ import type { HistoryEvent } from './history';
  *
  * ■ 収支：プレート座標系での地殻の体積を、生成（海嶺・火山弧・ホットスポット）と消滅（沈み込み）とで厳密に記録する。
  */
-export const ROCK = { BASALT: 0, CONTINENTAL: 1, ARC: 2, METAMORPHIC: 3 } as const;
-export const ROCK_NAMES = ['玄武岩（海洋地殻）', '花崗岩〜安山岩（大陸地殻）', '安山岩（火山弧）', '変成岩（大陸衝突帯）'];
+export const ROCK = { BASALT: 0, CONTINENTAL: 1, ARC: 2, METAMORPHIC: 3, SEDIMENT: 4 } as const;
+export const ROCK_NAMES = ['玄武岩（海洋地殻）', '花崗岩〜安山岩（大陸地殻）', '安山岩（火山弧）', '変成岩（大陸衝突帯）', '堆積岩（川が運んだ岩くず）'];
 
 export const V_OCEANIC = 0.06;     // m/年（海洋プレート：沈み込むスラブに引かれて速い）
 export const V_CONTINENTAL = 0.025; // m/年（大陸が大きいプレートは遅い）

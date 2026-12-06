@@ -6,6 +6,7 @@ import { Atmosphere } from './atmosphere';
 import { Hydrology } from './hydrology';
 import { Ocean } from './ocean';
 import { Chemistry } from './chemistry';
+import { Erosion } from './erosion';
 import { Plates } from './tectonics';
 import { ThermalModel } from './thermal';
 import type { WorldState } from './world';
@@ -43,6 +44,7 @@ export class Simulation {
   readonly hydrology: Hydrology;
   readonly ocean: Ocean;
   readonly chemistry: Chemistry;
+  readonly erosion: Erosion;
   private heat: Float64Array;
   private annual: Float32Array | null = null;
   private geoLatent: Float64Array | null = null;
@@ -58,6 +60,7 @@ export class Simulation {
     this.hydrology = new Hydrology(world);
     this.ocean = new Ocean(world);
     this.chemistry = new Chemistry(world);
+    this.erosion = new Erosion(world);
     this.updateInteriorHeat();
     this.thermal.setOpticalDepth(this.chemistry.tau);
     this.heat = new Float64Array(world.grid.cellCount);
@@ -136,6 +139,8 @@ export class Simulation {
     // 陸の水も1ステップ100年ぶんだけ進める（長期近似）
     this.hydrology.step(Math.min(dt, GEO_CLIMATE_DT), this.atmosphere);
     this.afterWater();
+    // 侵食・堆積：地殻の厚さを変えて作り直す（地形が変わるので流れの向き・海のセル・熱容量も更新）
+    if (this.erosion.step(dt, this.hydrology, this.plates) > 0) { this.hydrology.rebuild(); this.thermal.refreshCaps(); }
     // 海流：海岸線が動くので毎回解き直し、熱の輸送は加熱率として熱収支に渡す（塩分は最大30日ぶん進める）
     this.ocean.updateMask();
     this.ocean.solve(40);

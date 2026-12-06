@@ -109,6 +109,9 @@ export class Hydrology {
     // 湖が窪地の容量を超えていたら（地形の変化で窪地が浅くなった）あふれた分は次の刻みで流す
   }
 
+  /** 上流が後ろになる処理順（逆順にたどると上流から下流へ） */
+  drainageOrder() { return this.order.subarray(0, this.orderLen); }
+
   /** 湖の容量 [kg/m²]（窪地の深さ × 水の密度 1000） */
   lakeCapacity(c: number) { return Math.max(0, this.filled[c] - (this.w.surfaceHeight[c] - (this.w.seaLevel ?? 0))) * 1000; }
 

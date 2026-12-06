@@ -42,6 +42,7 @@ const MODES: { id: MapMode; label: string; help: string; expertOnly?: boolean; l
   { id: 'water', label: '💧 川と湖', help: 'modeWater', legend: '青い線＝川　水色＝湖　白＝雪や氷河　緑＝しめった土　茶＝かわいた土', expertLegend: '川の流量 30 → 30000 m³/s（対数）、湖の深さ、積雪＋氷河（水当量）、土壌の水分 0 → 150 mm' },
   { id: 'current', label: '🌊 海流', help: 'modeCurrent', legend: '矢印が海の水の流れる向き。明るい色ほど速い流れ', expertLegend: '風成循環の表層流（Stommel の式、輸送 ÷ 500 m）0 → 0.08 m/s' },
   { id: 'salinity', label: '🧂 塩分', help: 'modeSalinity', expertOnly: true, legend: '', expertLegend: '海面の塩分 32（水色）→ 38 psu（赤）' },
+  { id: 'erosion', label: '🏜️ 削れる・たまる', help: 'erosion', legend: '赤＝川や斜面で大地が削られている所　黄＝岩くずがたまった所（三角州・大陸棚・湖の底）', expertLegend: '侵食の速さ 0.005 → 0.5 mm/年（赤）、堆積物の厚さ 10 → 2000 m（黄）。地質の速さでだけ計算' },
   { id: 'pressure', label: '🌀 気圧', help: 'modePressure', expertOnly: true, legend: '', expertLegend: '海面更正気圧の偏差 −12（青・低気圧）→ +12 hPa（赤・高気圧）' },
   { id: 'plates', label: '🧩 プレート', help: 'modePlates', legend: '色ごとに別のプレート（大地のかたまり）。境目で山や火山ができます', expertLegend: 'プレート番号ごとの色（境界：海嶺・沈み込み帯・トランスフォーム断層）' },
   { id: 'geology', label: '🌋 火山と地震', help: 'modeGeology', legend: '赤＝火山が活発な所　黄＝地震が多い所', expertLegend: '赤：火山の活動度　黄：地震モーメント率 10¹⁷〜10²⁰ N·m/年' },
@@ -87,7 +88,7 @@ export class Hud {
       </div>
       <div class="clock" id="clock"></div>
       <div class="topbar">
-        <div class="logo"><span class="logo-earth">EARTH</span><span class="logo-terr">TERRARIUM</span><small class="expert-only">Phase 1-7 · 地球環境エンジン <i id="build"></i></small></div>
+        <div class="logo"><span class="logo-earth">EARTH</span><span class="logo-terr">TERRARIUM</span><small class="expert-only">Phase 1-8 · 地球環境エンジン <i id="build"></i></small></div>
       </div>
       <button class="save-chip muted" id="saveChip">☁️ 確認中…</button>
       <div class="pause-banner hidden" id="pauseBanner"></div>
@@ -322,6 +323,9 @@ export class Hud {
       ${row('CO₂ の放射強制力 / 温室効果 τ', `${fixed(c.forcing, 2)} W/m² / ${fixed(c.tau, 3)}`, 'co2')}
       ${row('乾燥大気の組成', comp, 'co2')}
       ${row('地表気圧 / 大気にある炭素の割合', `${num(c.surfacePressure / 1e5, 4)} bar / ${pct(c.share)}`, 'co2')}`; })() : ''}
+      ${this.lastState?.erosionStats ? (() => { const e = this.lastState!.erosionStats;
+        return `${row('侵食の速さ（陸の平均 / 最大）', `${fixed(e.meanLandRate * 1000, 4)} / ${fixed(e.maxRate * 1000, 3)} mm/年`, 'erosion')}
+      ${row('削った岩 / たまった岩（湖へ）', `${num(e.budget.eroded, 3)} / ${num(e.budget.deposited, 3)}（${num(e.budget.lake, 3)}） m³`, 'erosion')}`; })() : ''}
       ${this.lastState?.oceanStats ? (() => { const o = this.lastState!.oceanStats;
         return o.active ? `${row('風成循環の流線関数（最大 / 最小）', `${fixed(o.gyreMax, 1)} / ${fixed(o.gyreMin, 1)} Sv`, 'modeCurrent')}
       ${row('海の南北の熱輸送（25°N / 25°S、混合層の分）', `${fixed(o.heatNorth, 3)} / ${fixed(o.heatSouth, 3)} PW`, 'modeCurrent')}
@@ -366,7 +370,8 @@ export class Hud {
       ${row('降水量', q(sample.precipitation as Quantity<number>, v => `${num(v, 3)} mm/年`))}
       ${(sample.waterDepth.value ?? 0) > 0 ? `${row('海水温 / 塩分', `${q(sample.seaTemperature as Quantity<number>, v => `${fixed(v - 273.15, 1)}℃`)} ${q(sample.salinity as Quantity<number>, v => `${fixed(v, 2)} psu`)}`)}
       ${row('海流', sample.current.value ? `<b>${fixed(sample.current.value.speed * 100, 1)} cm/s（${dirWordsDeg(sample.current.value.direction)}へ）</b>` : '<b>—</b>')}
-      ${row('海水の密度', q(sample.seawaterDensity as Quantity<number>, v => `${fixed(v, 2)} kg/m³`))}` : `${row('土壌の水分 / 地下水', `${q(sample.soilMoisture as Quantity<number>, v => `${fixed(v, 0)} mm`)} ${q(sample.groundwater as Quantity<number>, v => `${fixed(v, 0)} mm`)}`)}
+      ${row('海水の密度', q(sample.seawaterDensity as Quantity<number>, v => `${fixed(v, 2)} kg/m³`))}` : `${row('堆積物の厚さ', q(sample.sediment as Quantity<number>, v => `${fixed(v, 0)} m`))}
+      ${row('土壌の水分 / 地下水', `${q(sample.soilMoisture as Quantity<number>, v => `${fixed(v, 0)} mm`)} ${q(sample.groundwater as Quantity<number>, v => `${fixed(v, 0)} mm`)}`)}
       ${row('積雪（水当量）/ 氷河の厚さ', `${q(sample.snowIce as Quantity<number>, v => `${fixed(v, 0)} mm`)} ${q(sample.glacier as Quantity<number>, v => `${fixed(v, 0)} m`)}`)}
       ${row('川の流量 / 湖の深さ', `${q(sample.riverDischarge as Quantity<number>, v => `${num(v, 3)} m³/s`)} ${q(sample.lakeDepth as Quantity<number>, v => `${fixed(v, 1)} m`)}`)}`}
       ${(sample.waterDepth.value ?? 0) > 0 ? row('海氷', q(sample.snowIce as Quantity<number>, v => `${fixed(v, 2)} m`)) : ''}

@@ -137,7 +137,16 @@
 | 火山からの CO₂ 放出量 | Burton, Sawyer & Granieri (2013) Rev. Mineral. Geochem. 75 |
 | 初期地球の CO₂ と海底の風化 | Sleep & Zahnle (2001) J. Geophys. Res. 106 |
 
-## 12. 今後参照する予定
+## 12. Phase 1-8 で使用
+
+| 内容 | 出典 |
+|---|---|
+| 河川の侵食則（stream power law） | Whipple & Tucker (1999) J. Geophys. Res. 104, 17661；Howard (1994) |
+| 斜面の拡散 | Culling (1960)；Roering et al. (1999) |
+| 侵食によるアイソスタシーの隆起 | Molnar & England (1990) Nature 346 |
+| 地球の平均の侵食速度・河川の土砂の流出 | Milliman & Syvitski (1992) J. Geol. 100；Portenga & Bierman (2011) GSA Today |
+
+## 13. 今後参照する予定
 
 - エネルギー収支の観測：Trenberth, Fasullo & Kiehl (2009) BAMS 90；CERES EBAF（NASA）。
 - 気候の比較：NOAA の全球気温、ERA5（ECMWF）。

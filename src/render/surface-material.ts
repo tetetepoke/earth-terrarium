@@ -8,7 +8,8 @@ import * as THREE from 'three';
  * 物理の値は読むだけで、表示のための計算しかしない。
  */
 export const FIELD_WIDTH = 256;
-export type FieldMode = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12; // 11 海流, 12 塩分 / 0 頂点色, 1 気温, 2 日ざし, 3 プレート, 4 火山と地震, 5 海底の年齢, 6 岩石の種類, 7 雨, 8 気圧, 9 風, 10 川と湖
+export type FieldMode = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13; // 13 侵食と堆積
+//  // 11 海流, 12 塩分 / 0 頂点色, 1 気温, 2 日ざし, 3 プレート, 4 火山と地震, 5 海底の年齢, 6 岩石の種類, 7 雨, 8 気圧, 9 風, 10 川と湖
 
 function floatTexture(w: number, h: number) {
   const data = new Float32Array(w * h * 4);
@@ -29,7 +30,7 @@ export class FieldTexture {
   /** 陸の水：r = 積雪＋氷河 kg/m², g = 湖の深さ m, b = log10(川の流量 m³/s), a = 土壌の水分 mm */
   readonly hydroTexture: THREE.DataTexture;
   readonly hydroData: Float32Array;
-  /** 海：r = 海流の速さ m/s, g = 塩分 psu */
+  /** 海：r = 海流の速さ m/s, g = 塩分 psu, b = 侵食の速さ mm/年, a = 堆積物の厚さ m */
   readonly oceanTexture: THREE.DataTexture;
   readonly oceanData: Float32Array;
   readonly height: number;
@@ -40,9 +41,9 @@ export class FieldTexture {
     const d = floatTexture(FIELD_WIDTH, this.height); this.hydroTexture = d.t; this.hydroData = d.data;
     const o = floatTexture(FIELD_WIDTH, this.height); this.oceanTexture = o.t; this.oceanData = o.data;
   }
-  updateOcean(current: ArrayLike<number>, salinity: ArrayLike<number>) {
+  updateOcean(current: ArrayLike<number>, salinity: ArrayLike<number>, erosion?: ArrayLike<number>, sediment?: ArrayLike<number>) {
     const d = this.oceanData;
-    for (let c = 0; c < this.cells; c++) { d[c * 4] = Math.hypot(current[c * 3], current[c * 3 + 1], current[c * 3 + 2]); d[c * 4 + 1] = salinity[c]; }
+    for (let c = 0; c < this.cells; c++) { d[c * 4] = Math.hypot(current[c * 3], current[c * 3 + 1], current[c * 3 + 2]); d[c * 4 + 1] = salinity[c]; d[c * 4 + 2] = erosion ? erosion[c] * 1000 : 0; d[c * 4 + 3] = sediment ? sediment[c] : 0; }
     this.oceanTexture.needsUpdate = true;
   }
   updateWater(snow: ArrayLike<number>, glacier: ArrayLike<number>, lake: ArrayLike<number>, discharge: ArrayLike<number>, soil: ArrayLike<number>) {
@@ -154,7 +155,8 @@ const fragmentShader = /* glsl */`
     if (r < 0.5) return vec3(0.42, 0.42, 0.56);
     if (r < 1.5) return vec3(0.95, 0.70, 0.48);
     if (r < 2.5) return vec3(0.86, 0.42, 0.36);
-    return vec3(0.66, 0.50, 0.80);
+    if (r < 3.5) return vec3(0.66, 0.50, 0.80);
+    return vec3(0.90, 0.80, 0.52);
   }
 
   void main() {
@@ -183,6 +185,12 @@ const fragmentShader = /* glsl */`
     else if (uMode == 9) base = toLinear(windColor(a.a));
     else if (uMode == 11) base = toLinear(uWater > 0.5 ? ramp4(oc.r / 0.08, vec3(0.18, 0.30, 0.55), vec3(0.20, 0.55, 0.80), vec3(0.45, 0.85, 0.80), vec3(0.98, 0.90, 0.55)) : vec3(0.80, 0.78, 0.74));
     else if (uMode == 12) base = toLinear(uWater > 0.5 ? ramp4((oc.g - 32.0) / 6.0, vec3(0.45, 0.70, 0.95), vec3(0.65, 0.88, 0.85), vec3(0.98, 0.90, 0.55), vec3(0.95, 0.55, 0.40)) : vec3(0.80, 0.78, 0.74));
+    else if (uMode == 13) {
+      vec3 c = uWater > 0.5 ? vec3(0.62, 0.72, 0.84) : vec3(0.80, 0.80, 0.76);
+      c = mix(c, vec3(0.98, 0.86, 0.45), smoothstep(10.0, 2000.0, oc.a));
+      if (uWater < 0.5) c = mix(c, vec3(0.80, 0.30, 0.25), smoothstep(0.005, 0.5, oc.b));
+      base = toLinear(c);
+    }
     else if (uMode == 10) {
       vec3 c = uWater > 0.5 ? vec3(0.80, 0.88, 0.95) : mix(vec3(0.85, 0.72, 0.52), vec3(0.55, 0.78, 0.50), clamp(hy.a / 150.0, 0.0, 1.0));
       if (uWater < 0.5) {

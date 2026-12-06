@@ -124,8 +124,8 @@ export function createEnvironmentAPI(w: WorldState) {
       seawaterDensity: sea ? { value: seawaterDensity(w.surfaceTemperature[c], w.salinity[c]), unit: 'kg/m³（線形の状態方程式）' } : { value: null, unit: 'kg/m³', phase: molten ? '融解中' : '陸' },
       snowIce: w.waterDepth[c] > 0 ? { value: w.seaIce[c], unit: 'm（海氷）' } : { value: w.snow[c], unit: 'mm（積雪の水当量）' },
       albedo: { value: surfaceAlbedo(w, c), unit: '' },
-      minerals: NOT_YET('', 'Phase 1-8 鉱物・資源'),
-      sediment: NOT_YET('m', 'Phase 1-8 風化・侵食'),
+      minerals: NOT_YET('', 'Phase 1-8 後半 鉱物・資源（未実装）'),
+      sediment: molten ? { value: null, unit: 'm', phase: '融解中' } : { value: w.sediment[c], unit: 'm（侵食・堆積で動いた岩くず。正 = たまった）' },
       lastUpdate: { value: w.lastUpdate[c], unit: '年' }
     };
   }

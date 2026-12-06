@@ -7,6 +7,7 @@ import type { Atmosphere, WaterBudget } from './sim/atmosphere';
 import type { Hydrology } from './sim/hydrology';
 import type { Ocean } from './sim/ocean';
 import type { Chemistry } from './sim/chemistry';
+import type { Erosion } from './sim/erosion';
 import type { SimRequest } from './workers/sim.worker';
 
 /** シミュレーションWorkerとのやりとり（メインスレッド側） */
@@ -18,7 +19,8 @@ export interface SimState {
   stats: ThermalStats; audit: EnergyAudit; sweeps: number;
   geo: { budget: TectonicBudget; last: Plates['last']; plates: number; heatFlow: number; kin: { axis: number[]; speed: number[]; factor: number } };
   /** 大気の量（約2回/秒だけ入る） */
-  atm?: { precipMean: Float32Array; cloud: Float32Array; pressure: Float32Array; wind: Float32Array; vapor: Float32Array; soilWater: Float32Array; snow: Float32Array; glacier: Float32Array; lake: Float32Array; groundwater: Float32Array; discharge: Float32Array; current: Float32Array; salinity: Float32Array };
+  atm?: { precipMean: Float32Array; cloud: Float32Array; pressure: Float32Array; wind: Float32Array; vapor: Float32Array; soilWater: Float32Array; snow: Float32Array; glacier: Float32Array; lake: Float32Array; groundwater: Float32Array; discharge: Float32Array; current: Float32Array; salinity: Float32Array; sediment: Float32Array; erosion: Float32Array };
+  erosionStats: ReturnType<Erosion['stats']>;
   oceanStats: ReturnType<Ocean['stats']>;
   chemStats: ReturnType<Chemistry['stats']>;
   hydroStats: ReturnType<Hydrology['stats']>;

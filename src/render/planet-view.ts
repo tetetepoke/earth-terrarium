@@ -7,7 +7,7 @@ import type { MapMode } from './palette';
 import { FieldTexture, makeSurfaceMaterial } from './surface-material';
 
 /** 動く量で色をつける表示モード（メッシュを作り直さずシェーダーで塗る） */
-export const FIELD_MODES: Partial<Record<MapMode, 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12>> = { temperature: 1, insolation: 2, plates: 3, geology: 4, crustAge: 5, rock: 6, rain: 7, pressure: 8, wind: 9, water: 10, current: 11, salinity: 12 };
+export const FIELD_MODES: Partial<Record<MapMode, 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13>> = { temperature: 1, insolation: 2, plates: 3, geology: 4, crustAge: 5, rock: 6, rain: 7, pressure: 8, wind: 9, water: 10, current: 11, salinity: 12, erosion: 13 };
 
 export interface SkyState { sunDir: [number, number, number]; moonDir: [number, number, number]; moonPhase: number; hasMoon: boolean }
 
@@ -168,8 +168,8 @@ export class PlanetView {
   }
 
   /** 海流（海流モードのときは矢印）と塩分 */
-  updateOcean(current: ArrayLike<number>, salinity: ArrayLike<number>, depth: ArrayLike<number>, centers: Float64Array) {
-    this.field?.updateOcean(current, salinity);
+  updateOcean(current: ArrayLike<number>, salinity: ArrayLike<number>, depth: ArrayLike<number>, centers: Float64Array, erosion?: ArrayLike<number>, sediment?: ArrayLike<number>) {
+    this.field?.updateOcean(current, salinity, erosion, sediment);
     if (this.mode === 'current') this.placeArrows(current, centers, depth, 0.03);
     this.dirty = true;
   }
