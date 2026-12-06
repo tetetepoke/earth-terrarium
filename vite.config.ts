@@ -16,5 +16,5 @@ export default defineConfig({
     target: 'safari15',
     rollupOptions: { output: { manualChunks: { three: ['three'] } } }
   },
-  test: { include: ['tests/**/*.test.ts'], testTimeout: 60000 }
+  test: { include: ['tests/**/*.test.ts'], setupFiles: ['tests/setup.ts'], testTimeout: 60000 }
 } as any);
