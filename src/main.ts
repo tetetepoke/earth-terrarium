@@ -1,3 +1,4 @@
+import { METABOLISMS } from './life/biosphere';
 import { resourceField } from './sim/resources';
 import { ENV_DOMAIN_VERSION, stampRecord } from './storage/world-payload';
 import { addEvents, addMap, addPoint, emptyTimeline } from './sim/timeline';
@@ -98,7 +99,7 @@ sim.onState = (s: SimState) => {
   if (s.simTime !== world.simTime && performance.now() - lastDirty > 5000) { lastDirty = performance.now(); cloud.markDirty(); }
   world.simTime = s.simTime;
   if (s.events?.length) handleEvents(s.events);
-  if (s.lifeStats) { noticeReplicators(s.lifeStats.replicators); noticeExtinction(s.lifeStats.bio?.lineages ?? 0, s.simTime); }
+  if (s.lifeStats) { noticeReplicators(s.lifeStats.replicators); noticeExtinction(s.lifeStats.bio?.lineages ?? 0, s.simTime); noticeBioEvents(s.lifeStats.bioEvents ?? []); }
   view.setSimState(s.temp, s.ice, s.insol, { sunDir: s.sunDir, moonDir: s.moonDir, moonPhase: s.moonPhase, hasMoon: world.params.moonMass > 0 });
   if (s.atm) {
     const a = s.atm;
@@ -688,6 +689,28 @@ function noticeReplicators(list: { time: number; cell: number; ja: string; kind:
     hud.toast(`🟢 ${r.ja}のモデルで、最初の${r.kind === 'rna' ? '自己複製する RNA' : '自分を増やす化学反応の輪'}が生まれました（仮説のモデル・偶然で決まります）`, 12000);
   }
   knownReplicators = list.length;
+}
+
+/** 生物圏の出来事（新しい代謝・大量絶滅・酸素の急増と減少・全球凍結）を歴史年表に記録する（読み込んだ時点までのものは記録しない） */
+let knownBioEvent = -1;
+function noticeBioEvents(list: { time: number; kind: number; value: number; index: number }[]) {
+  if (!record) return;
+  const last = list.length ? list[list.length - 1].index : -1;
+  if (knownBioEvent < 0 && knownBioEvent !== -2) { knownBioEvent = last; if (knownBioEvent < 0) knownBioEvent = -2; return; }
+  for (const ev of list) {
+    if (ev.index <= knownBioEvent) continue;
+    const kinds = ['', 'metabolism', 'massExtinction', 'oxygenation', 'deoxygenation', 'snowball', 'thaw'] as const;
+    const kind = kinds[ev.kind]; if (!kind) continue;
+    const cause = ev.kind === 1 ? `「${METABOLISMS[ev.value]?.ja ?? ''}」の生命が広がった（代謝の型の獲得は偶然の出来事）`
+      : ev.kind === 2 ? `生命の量が1刻みで ${Math.round(ev.value * 100)}% 減った`
+      : ev.kind === 3 ? `大気の酸素が ${(ev.value * 100).toPrecision(2)}% に増えた（酸素の供給が消費を上回った結果）`
+      : ev.kind === 4 ? '大気の酸素が 0.01% 未満に減った'
+      : ev.kind === 5 ? `平均気温 ${ev.value.toFixed(0)} ℃（全球凍結）` : `平均気温 ${ev.value.toFixed(0)} ℃（全球凍結の終わり）`;
+    const e: HistoryEvent = { time: ev.time, kind, cause };
+    record.events.push(e); pendingTimelineEvents.push(e);
+    if (ev.kind !== 1 || ev.value === 5 || ev.value === 7) hud.toast(`${ev.kind === 1 ? '🧫' : ev.kind === 2 ? '💀' : ev.kind === 3 ? '🫧' : ev.kind === 5 ? '❄️' : '🌤️'} ${cause}`, 10000);
+  }
+  knownBioEvent = Math.max(knownBioEvent, last);
 }
 
 /** すべての生命が絶滅したら知らせて記録する */

@@ -128,7 +128,7 @@ describe('Phase 2-4：元素の収支・共生・埋没', () => {
     expect(b.conservationError()).toBeLessThan(1e-9);
     // 5つの代謝の流れが実際に起きている
     const t = b.summary().totals;
-    expect(t.methane).toBeGreaterThan(0); expect(t.sox).toBeGreaterThan(0); expect(t.nfix).toBeGreaterThan(0);
+    expect(t.methane).toBeGreaterThan(0); expect(t.sox).toBeGreaterThan(0); // 窒素固定は NH₃ が足りないときだけ（Phase 2-5）
   });
 
   it('刻みの長さによる差：5つの代謝の生態系を 2万年 1回と 1000年 20回で進めて、代謝ごとの量が同じ桁', () => {

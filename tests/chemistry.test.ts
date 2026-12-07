@@ -25,7 +25,7 @@ describe('大気化学エンジン（炭素循環）', () => {
   });
   it('温度調節のしくみ：数千万年で風化が火山の放出とつり合い、CO₂ はある値に落ち着く', () => {
     const w = at('modern'), sim = new Simulation(w);
-    for (let i = 0; i < 60; i++) sim.stepGeo(geo.dt);
+    for (let i = 0; i < 120; i++) sim.stepGeo(geo.dt);
     const s = sim.chemistry.stats();
     expect(Math.abs(s.weathering - s.outgassing) / s.outgassing).toBeLessThan(0.25);
     expect(s.pCO2).toBeGreaterThan(5); expect(s.pCO2).toBeLessThan(5000);

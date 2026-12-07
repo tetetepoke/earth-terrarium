@@ -1,4 +1,4 @@
-import { EL } from './elements';
+import { EL, RES } from './elements';
 import { YEAR } from './constants';
 import { celestialAt, luminosityFactor, type CelestialState } from './celestial';
 import { dailyMeanInsolation, instantInsolation } from './insolation';
@@ -35,6 +35,9 @@ export const SPEEDS: SpeedTier[] = [
 ];
 /** 地質の速さで気候を解くときの時間刻み（海の混合層が釣り合うのに十分な長さ） */
 export const GEO_CLIMATE_DT = 100 * YEAR;
+/** 地質の速さで1刻みに熱収支を解き直す最大の回数（Phase 2-5） */
+export let GEO_THERMAL_ITERS = 8;
+export function setGeoThermalIters(k: number) { GEO_THERMAL_ITERS = k; }
 /** 水蒸気・雲の放射の基準（説明は updateLocalRadiation） */
 export const W_REF = 20;
 export const K_MOC = 1.2e10;
@@ -257,10 +260,11 @@ export class Simulation {
    * - h2：H₂（使った分は大気化学の H₂ の放出の速さから引く。出した分も同じく速さとして足す）
    * - p：海の溶けたリン（元素・鉱物エンジンの海の貯蔵庫）
    */
-  applyLifeExchange(f: { co2: number; h2: number; p: number; ch4?: number; n2?: number; bury?: ArrayLike<number> }, dtYears = 1) {
+  applyLifeExchange(f: { co2: number; h2: number; p: number; ch4?: number; n2?: number; o2?: number; orgC?: number; bury?: ArrayLike<number>; crust?: ArrayLike<number> }, dtYears = 1) {
     const w = this.world;
-    const applied = { co2: 0, h2: 0, p: 0, ch4: 0, n2: 0, buryC: 0 };
-    if (f.co2) { const kg = f.co2 * 0.0440095; const next = Math.max(0, w.carbon[0] + kg); applied.co2 = (next - w.carbon[0]) / 0.0440095; w.carbon[0] = next; }
+    const applied = { co2: 0, h2: 0, p: 0, ch4: 0, n2: 0, buryC: 0, o2: 0 };
+    // CO₂ は交換できる炭素 R（大気＋海）との出入り。大気の量 carbon[0] は R × 大気の割合なので、割合をかけて足す（Phase 2-5 で修正：以前は 1/割合 倍に効いていた）
+    if (f.co2) { const sh = this.chemistry.atmosphereShare(), kg = f.co2 * 0.0440095 * sh; const next = Math.max(0, w.carbon[0] + kg); applied.co2 = (next - w.carbon[0]) / 0.0440095 / sh; w.carbon[0] = next; }
     // H₂：大気の量から直接引かず、放出の速さから引く（生物圏が使った H₂ は宇宙へ逃げる前の H₂。大気の H₂ は光化学で新しい平衡へ近づく）
     // 長い刻みで振動しないよう、前の値と半分ずつ混ぜる（大気の H₂ が、生物の増える速さと死ぬ速さが釣り合う濃さへ近づく：Tilman の R*）
     const sink = dtYears > 0 ? -f.h2 / dtYears : 0;
@@ -275,10 +279,20 @@ export class Simulation {
     if (f.n2) { this.chemistry.addN2(f.n2); applied.n2 = f.n2; }
     // 埋没した有機物（元素 C,H,N,O,P,S の mol）→ 堆積物
     if (f.bury && this.minerals.initialized) {
-      const els = [EL.C, EL.H, EL.N, EL.O, EL.P, EL.S], mm = [0.012011, 0.001008, 0.014007, 0.015999, 0.030974, 0.03206];
-      for (let k = 0; k < 6; k++) if (f.bury[k] > 0) this.minerals.addSediment(els[k], f.bury[k] * mm[k]);
+      const els = [EL.C, EL.H, EL.N, EL.O, EL.P, EL.S, EL.Fe], mm = [0.012011, 0.001008, 0.014007, 0.015999, 0.030974, 0.03206, 0.055845];
+      for (let k = 0; k < Math.min(7, f.bury.length); k++) if (f.bury[k] > 0) this.minerals.addSediment(els[k], f.bury[k] * mm[k]);
       applied.buryC = f.bury[0];
     }
+    // 熱水が海洋地殻から溶かし出した二価鉄（FeO として Fe・O）
+    if (f.crust && this.minerals.initialized) { this.minerals.addReservoir(EL.Fe, RES.OCEANIC, -f.crust[0] * 0.055845); this.minerals.addReservoir(EL.O, RES.OCEANIC, -f.crust[1] * 0.015999); }
+    // O₂：生命の光合成・呼吸・鉄や硫化水素の酸化で海と大気のあいだを出入りした O₂ を大気へ
+    // O₂ も H₂・CH₄ と同じく、刻みの終わりにまとめて足さず、光化学の放出の速さとして渡す（まとめて足すと、反応で消えるはずの
+    // 1刻みぶんの O₂ が大気に残ってしまう）。前の値と半分ずつ混ぜる
+    const o2src = dtYears > 0 ? (f.o2 ?? 0) / dtYears : 0;
+    this.chemistry.bioO2Source = 0.5 * this.chemistry.bioO2Source + 0.5 * o2src;
+    applied.o2 = f.o2 ?? 0;
+    // 埋没した有機炭素は、酸化的風化で O₂ を使う元として大気化学が数える
+    if (f.orgC) this.chemistry.addSedimentOrganic(f.orgC);
     return applied;
   }
 
@@ -305,6 +319,8 @@ export class Simulation {
   }
 
   /** 地質の時間刻みで進める：プレート → 内部熱 → 気候（年平均・長期近似） */
+  /** 直前の地質の刻みで気候を解き直した回数 */
+  lastClimateIters = 1;
   stepGeo(dt: number) {
     const w = this.world;
     const b = this.plates.budget;
@@ -317,6 +333,25 @@ export class Simulation {
     // 地質の速さでは年平均の釣り合いに近い状態を追うだけなので反復の許容誤差を緩める（全球のエネルギーは仕上げで厳密に保存）
     this.hydrology.rebuild();
     this.stepChemistry(dt, true);
+    // 海氷・雪の広がりと反射率の釣り合い（アイス・アルベド・フィードバック）、水蒸気・雪・陸の水は、気候を1回解くごとに1歩しか進まない
+    // （凍ったセルの反射率は次に解くときに効く）。刻みの数でなく時間で釣り合うよう、長い刻みでは「大気 → 陸の水 → 熱収支」を
+    // 先に何回か解き直してから、いつもの順で解く（Phase 2-5）。釣り合いに近づいたら（全球平均気温の変化 0.05 K 未満）やめる
+    const iters = Math.min(GEO_THERMAL_ITERS, Math.max(1, Math.round(dt / (GEO_CLIMATE_DT * 100))));
+    this.lastClimateIters = 1;
+    if (iters > 1) {
+      const n0 = w.grid.cellCount, gl0 = w.geoLatent;
+      const meanT = () => { let s = 0, a = 0; for (let c = 0; c < n0; c++) { s += w.surfaceTemperature[c] * w.area[c]; a += w.area[c]; } return s / a; };
+      let tPrev = meanT();
+      for (let k = 1; k < iters; k++) {
+        this.atmosphere.step(GEO_CLIMATE_DT, this.thermal.cap, 0.2, 2 * 86400);
+        this.updateLocalRadiation();
+        this.hydrology.step(GEO_CLIMATE_DT, this.atmosphere);
+        this.afterWater();
+        this.thermal.step(GEO_CLIMATE_DT, this.annualInsolation(), 1e-5, gl0[n0] === 1 ? gl0.subarray(0, n0) : undefined);
+        this.lastClimateIters = k + 1;
+        const tNow = meanT(); if (Math.abs(tNow - tPrev) < 0.05) break; tPrev = tNow;
+      }
+    }
     // 地質の速さでは水蒸気を2日ぶん進め（3時間だと雨が一度に降ったり降らなかったりと揺れるため）、降水の平均も刻みをまたいで平滑化する
     this.atmosphere.step(Math.min(dt, GEO_CLIMATE_DT), this.thermal.cap, 0.2, 2 * 86400);
     this.updateLocalRadiation();
@@ -350,6 +385,9 @@ export class Simulation {
     if (gl[n] !== 1) { gl.set(lat); gl[n] = 1; }
     else for (let c = 0; c < n; c++) gl[c] += 0.15 * (lat[c] - gl[c]);
     this.thermal.step(Math.min(dt, GEO_CLIMATE_DT), this.annualInsolation(), 1e-5, gl.subarray(0, n));
+    // 残りの年数ぶん海氷を進める（Phase 2-5：以前は 100 年ぶんだけで、長い刻みほど海氷の広がりが遅れ、全球凍結の時期が刻みの数で決まっていた。
+    // 熱収支を刻み全体で解くと、エネルギーの保存の補正が刻みの長さに比例して大きくなり気温が跳ねるため、氷床と同じく海氷だけを外挿する）
+    this.thermal.advanceSeaIce(dt - Math.min(dt, GEO_CLIMATE_DT));
     this.watchClimate(dt, true);
     this.t += dt;
     w.simTime = this.t / YEAR;

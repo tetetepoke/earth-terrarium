@@ -247,6 +247,21 @@
 | 有機炭素の埋没 | Berner (1982) Am. J. Sci. 282（生産の約 0.1% が埋没）；Hedges & Keil (1995) Mar. Chem. 49 |
 | 岩石の風化と水の中和 | Berner & Berner (2012) *Global Environment: Water, Air, and Geochemical Cycles*（ケイ酸塩の風化と地下水の pH） |
 
+## 15f. Phase 2-5（酸素・鉄・好気呼吸・気候の収束）
+
+すべて 📖。
+
+| 用途 | 文献 |
+| --- | --- |
+| 酸素発生型光合成・大酸化イベント | Lyons, Reinhard & Planavsky (2014) Nature 506；Fischer, Hemp & Johnson (2016) Annu. Rev. Earth Planet. Sci. 44（光化学系IIの起源）；Catling & Claire (2005) EPSL 237；Holland (2006) Phil. Trans. R. Soc. B 361 |
+| O₂ と CH₄ の光化学・オゾン | Goldblatt, Lenton & Watson (2006) Nature 443（酸素の双安定とオゾンの遮蔽）；Claire, Catling & Zahnle (2006) Geobiology 4；Kasting & Donahue (1980) JGR 85 |
+| 酸化的風化 | Berner (2006) GCA 70；Bolton, Berner & Petsch (2006) Am. J. Sci. 306 |
+| 鉄の循環・縞状鉄鉱層 | Holland (1984) *The Chemical Evolution of the Atmosphere and Oceans*；Widdel et al. (1993) Nature 362（鉄を酸化する光合成）；Kappler et al. (2005) Geology 33；Lovley (1991) Microbiol. Rev. 55（鉄還元）；Vargas et al. (1998) Nature 395；Millero, Sotolongo & Izaguirre (1987) GCA 51（Fe²⁺ の酸化の速さ）；Rickard & Luther (2007) Chem. Rev. 107（黄鉄鉱）；Elderfield & Schultz (1996) Annu. Rev. Earth Planet. Sci. 24（熱水の鉄） |
+| 熱力学の制限 | Jin & Bethke (2003) Appl. Environ. Microbiol. 69；Schink (1997) Microbiol. Mol. Biol. Rev. 61 |
+| 酸素の毒性 | Brune, Frenzel & Cypionka (2000) FEMS Microbiol. Rev. 24 |
+| 硫黄の割合 | Pavlov & Kasting (2002) Astrobiology 2 |
+| 雲が地表の反射率の変化を隠す割合 | Donohoe & Battisti (2011) J. Climate 24 |
+
 ## 16. 今後参照する予定
 
 - エネルギー収支の観測：Trenberth, Fasullo & Kiehl (2009) BAMS 90；CERES EBAF（NASA）。

@@ -38,7 +38,7 @@ export const SRC = {
   LAKE_OUT: 1000 // 年（湖から海へ）
 };
 /** 生命の保存領域の版：1 = Phase 2-1、2 = Phase 2-2（ledger 64・events・rep）、3 = Phase 2-3（生物圏：bio*・evFounder。版1・2も読める） */
-export const LIFE_DOMAIN_VERSION = 4;
+export const LIFE_DOMAIN_VERSION = 5;
 const L = { TAKEN: 0, RELEASED: 6, HAZARD: 12, LOGLAMBDA: 19, LAST: 26, HCOUNT: 27, INIT: 28, NEXT: 32, RNG: 40, RNG_INIT: 44, EVCOUNT: 45, LEN: 64 } as const;
 /** 最初の自己複製系の記録（1行：時刻・セル・仮説・種類（0 代謝 1 RNA）・生きている(1)/途絶えた(0)・途絶えた時刻） */
 export const EV_MAX = 64, EV_K = 6;
@@ -46,6 +46,10 @@ export const EV_MAX = 64, EV_K = 6;
 export const PROTOCELL_CHANNEL = 100;
 /** 表示の4番目の量を「生命の量（バイオマス）」にする番号 */
 export const BIOMASS_CHANNEL = 101;
+/** Phase 2-5 の表示：溶けた O₂・溶けた二価鉄・酸化鉄の堆積（累計）・地表の紫外線・好気性の生物の割合 */
+export const O2_CHANNEL = 102, IRON_CHANNEL = 103, BIF_CHANNEL = 104, UV_CHANNEL = 105, AEROBE_CHANNEL = 106;
+/** 熱水から出る二価鉄（mol/年、地殻の動きやすさ 1 のとき。現在の高温の熱水 約 10¹¹ mol/年の数倍：Elderfield & Schultz 1996・太古代の推定 Isley 1995 の桁。仮定） */
+export const FE_HYD0 = 3e11;
 /** 自己複製系が保てない温度（K）：知られている生物の上限 122 ℃（Takai et al. 2008）。原始の系の上限は分からない（仮定） */
 export const REPLICATOR_TMAX = 395;
 
@@ -393,11 +397,21 @@ export class LifeEngine {
       f[c * 4] = map(orgC, -12, -2);
       f[c * 4 + 1] = map(this.activity[c], -12, -2);
       f[c * 4 + 2] = best;
-      f[c * 4 + 3] = selected === BIOMASS_CHANNEL ? map(this.bio.cellTotal(c), -14, 0) : selected === PROTOCELL_CHANNEL ? (this.rep[c] > 0 ? 1 : 0.95 * map(this.protocell[c], -12, 0)) : map(this.conc(c, selected), -14, -2);
+      const dL = Math.max(1e-3, this.cond?.depth[c] ?? 1) * 1000;
+      f[c * 4 + 3] = selected === BIOMASS_CHANNEL ? map(this.bio.cellTotal(c), -14, 0) : selected === PROTOCELL_CHANNEL ? (this.rep[c] > 0 ? 1 : 0.95 * map(this.protocell[c], -12, 0))
+        : selected === O2_CHANNEL ? map(this.bio.o2[c] / dL, -9, -3) : selected === IRON_CHANNEL ? map(this.bio.fe2[c] / dL, -9, -3) : selected === BIF_CHANNEL ? map(this.bio.bif[c], -2, 5)
+        : selected === UV_CHANNEL ? Math.min(1, (this.cond?.uv[c] ?? 0) / 15) : selected === AEROBE_CHANNEL ? this.aerobeShare(c)
+        : map(this.conc(c, selected), -14, -2);
     }
     return f;
   }
 
+  /** 好気性の生物の割合（生命がいなければ 0、いれば 0.05 + 0.95 × 割合） */
+  private aerobeShare(c: number) {
+    let tot = 0, aer = 0;
+    for (let j = 0; j < this.bio.slot.length; j++) { if (this.bio.slot[j] < 0) continue; const b = this.bio.bio[c * this.bio.slot.length + j]; tot += b; if (this.bio.isAerobic(j)) aer += b; }
+    return tot > 0 ? 0.05 + 0.95 * aer / tot : 0;
+  }
   private ends: Int32Array | null = null;
   /** 各セルの川の終点：下流をたどって最初の海のセル、または出口のない窪地（receiver = −2）のセル。たどれなければ −1 */
   riverEnds(receiver: Int32Array, waterDepth: ArrayLike<number>) {
@@ -431,7 +445,11 @@ export class LifeEngine {
       if (w.waterDepth[c] > 0) { ph += k.pH[c] * this.area[c]; ao += this.area[c]; }
       nh3 += this.amounts[c * S_COUNT + SP.nh3] * this.area[c];
     }
-    return { ch4: (comp.CH4 ?? 0) * 1e6, h2: comp.H2 ?? 0, co2: comp.CO2 ?? 0, n2: comp.N2 ?? 0, T: a > 0 ? T / a - 273.15 : 0, pH: ao > 0 ? ph / ao : 0, nh3 };
+    let uv = 0; for (let c = 0; c < this.n; c++) uv += k.uv[c] * this.area[c];
+    const o2 = comp.O2 ?? 0;
+    // オゾンの量の目安（ドブソン単位）：300 DU × √(f_O₂/0.21)（紫外線の透過率 exp(−4.6√(f_O₂/0.21)) と同じ近似。光化学は解かない）
+    return { ch4: (comp.CH4 ?? 0) * 1e6, h2: comp.H2 ?? 0, co2: comp.CO2 ?? 0, n2: comp.N2 ?? 0, T: a > 0 ? T / a - 273.15 : 0, pH: ao > 0 ? ph / ao : 0, nh3,
+      o2, o3: 300 * Math.sqrt(Math.max(0, o2) / 0.21), uv: a > 0 ? uv / a : 0 };
   }
 
   /** 生物圏に渡す環境（読むだけ。化学の量は生物圏が直接使い、台帳で数える） */
@@ -455,12 +473,21 @@ export class LifeEngine {
     // 光合成に使える光（日射の 45%）と、火山の硫黄（SO₂）が海で硫酸になる速さ（半分が硫酸になり、残りは単体の硫黄などとして落ちる：仮定。海の面積で割る）
     const par = new Float32Array(n), so4 = new Float64Array(n);
     let oceanA = 0; for (let c = 0; c < n; c++) { par[c] = 0.45 * (inp.insolation[c] ?? 0); if (w.waterDepth[c] > 0) oceanA += this.area[c]; }
-    const sTot = 0.5 * (inp.sulfurOutgas ?? 0);
+    // 酸素の無い大気では火山の硫黄の 2 割が硫酸、残りは単体の硫黄（S₈）として落ちる（Pavlov & Kasting 2002 の幅の中の仮定。Phase 2-4 は 5 割）。
+    // 酸素があれば SO₂ は硫酸に酸化される（O₂ のモル分率 10⁻⁵ で 1 に近づく）
+    const o2f = inp.composition.O2 ?? 0, fSO4 = 0.2 + 0.8 * Math.min(1, o2f / 1e-5);
+    const sTot = fSO4 * (inp.sulfurOutgas ?? 0);
     if (oceanA > 0) for (let c = 0; c < n; c++) if (w.waterDepth[c] > 0) so4[c] = sTot / oceanA;
+    // 熱水の二価鉄：噴出孔の強さに比例して配る
+    const fe = new Float64Array(n);
+    if (ventW > 0) for (let c = 0; c < n; c++) fe[c] = FE_HYD0 * inp.hydrothermalRate * (k.hydro[c] + k.alkVent[c]) / ventW;
+    const ps = inp.surfacePressureAtm, comp = inp.composition;
+    const nAtm = inp.atmH2Mol / Math.max(1e-30, comp.H2 ?? 0);
     return {
       n, area: this.area, neighbors: w.grid.neighbors, center: w.grid.center,
       T: k.T, pH: k.pH, salinity: k.salinity, kind: k.kind, depth: k.depth, soil: this.soil, uv: k.uv, mineral: k.mineral, phosphate: k.phosphate,
-      current: w.current, riverEnd: end, amounts: this.amounts, prodOrgC, prodN, prodS, h2Supply: h2, h2Conc: h2c, h2Cap: cap, atmH2: inp.atmH2Mol, par, so4Prod: so4, globals: this.globals(inp), seed: w.seed,
+      current: w.current, riverEnd: end, amounts: this.amounts, prodOrgC, prodN, prodS, h2Supply: h2, h2Conc: h2c, h2Cap: cap, atmH2: inp.atmH2Mol, par, so4Prod: so4, globals: this.globals(inp), feProd: fe,
+      gas: { o2: (comp.O2 ?? 0) * ps, co2: (comp.CO2 ?? 0) * ps, ch4: (comp.CH4 ?? 0) * ps }, co2Mol: Math.max(0, (w.carbon[0] ?? 0) / 0.0440095), atmO2: inp.atmMol !== undefined ? inp.atmMol * (comp.O2 ?? 0) : (Number.isFinite(nAtm) ? nAtm * (comp.O2 ?? 0) : 0), seed: w.seed,
       chemTake: (a, m) => this.take(a, m), chemGive: (a, m) => this.give(a, m)
     };
   }
@@ -538,7 +565,7 @@ export class LifeEngine {
       totals: Object.fromEntries(SPECIES.map((s, i) => [s.key, tot[i]])),
       extent: this.last.extent, sources: this.last.sources,
       hypotheses: HYPOTHESES.map((h, i) => ({ key: h.key, ja: h.ja, lambda: this.lambda(i), rate: this.last.lambda[i], probability: this.probability(i), hazard: this.ledger[L.HAZARD + i], next: this.ledger[L.NEXT + i] })),
-      protocellArea: protoArea, protocellBest: protoBest, replicators: this.replicatorList(), bio: this.bio.summary(), sensitivity: this.sensitivity(),
+      protocellArea: protoArea, protocellBest: protoBest, replicators: this.replicatorList(), bio: this.bio.summary(), bioEvents: this.bio.eventRows(), sensitivity: this.sensitivity(),
       stageArea: stages, error: this.conservationError(), reducing: this.cond?.reducing ?? 0, o2: this.cond?.o2 ?? 0
     };
   }

@@ -107,7 +107,8 @@ describe('生物圏：遺伝・変異・選択・隔離', () => {
     b.found(0, 0, 0, 1, false, env); b.found(1, 0, 0, 1, false, env);
     // 2つの系統の形質を同じにする（どちらの場所にも合わせない）
     for (let j = 0; j < 2; j++) { const o = j * NT; b.traits[o + T.heat] = 0.35; b.traits[o + T.cold] = 0.2; }
-    for (let i = 0; i < 600; i++) b.step(1000, i * 1000, env);
+    // 酢酸は流れ去るとする（Phase 2-5 の熱力学の制限：閉じた水で酢酸がたまると酢酸生成は止まる）
+    for (let i = 0; i < 600; i++) { b.step(1000, i * 1000, env); b.ace.fill(0); }
     const hot = meanTrait(b, 0, T.heat), cold = meanTrait(b, 1, T.heat);
     expect(hot).toBeGreaterThan(cold);
   }, 60000);

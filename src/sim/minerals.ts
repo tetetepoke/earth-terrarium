@@ -87,6 +87,12 @@ export class Minerals {
     this.w.elements[e * COLS + RES_COUNT] += d; // 生命エンジンへ移った分は総量の基準からも動かす（移った量は生命エンジンの台帳が数える）
     return d;
   }
+  /** ある貯蔵庫の元素を kg だけ増減する（負にはしない）。総量の基準も動かす。実際に変えた kg を返す */
+  addReservoir(e: number, r: number, kg: number) {
+    const i = e * COLS + r, next = Math.max(0, this.w.elements[i] + kg), d = next - this.w.elements[i];
+    this.w.elements[i] = next; this.w.elements[e * COLS + RES_COUNT] += d;
+    return d;
+  }
   /** 堆積物の元素を kg だけ増やす（生命エンジンの有機炭素などの埋没）。総量の基準も動かす */
   addSediment(e: number, kg: number) {
     if (!(kg > 0)) return 0;
