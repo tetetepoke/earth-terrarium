@@ -257,9 +257,9 @@ export class Simulation {
    * - h2：H₂（使った分は大気化学の H₂ の放出の速さから引く。出した分も同じく速さとして足す）
    * - p：海の溶けたリン（元素・鉱物エンジンの海の貯蔵庫）
    */
-  applyLifeExchange(f: { co2: number; h2: number; p: number }, dtYears = 1) {
+  applyLifeExchange(f: { co2: number; h2: number; p: number; ch4?: number; n2?: number; bury?: ArrayLike<number> }, dtYears = 1) {
     const w = this.world;
-    const applied = { co2: 0, h2: 0, p: 0 };
+    const applied = { co2: 0, h2: 0, p: 0, ch4: 0, n2: 0, buryC: 0 };
     if (f.co2) { const kg = f.co2 * 0.0440095; const next = Math.max(0, w.carbon[0] + kg); applied.co2 = (next - w.carbon[0]) / 0.0440095; w.carbon[0] = next; }
     // H₂：大気の量から直接引かず、放出の速さから引く（生物圏が使った H₂ は宇宙へ逃げる前の H₂。大気の H₂ は光化学で新しい平衡へ近づく）
     // 長い刻みで振動しないよう、前の値と半分ずつ混ぜる（大気の H₂ が、生物の増える速さと死ぬ速さが釣り合う濃さへ近づく：Tilman の R*）
@@ -267,6 +267,18 @@ export class Simulation {
     this.chemistry.bioH2Sink = 0.5 * this.chemistry.bioH2Sink + 0.5 * sink;
     applied.h2 = f.h2;
     if (f.p && this.minerals.initialized) applied.p = this.minerals.addOcean(EL.P, f.p * 0.030974) / 0.030974;
+    // CH₄：大気の量に直接足さず、放出の速さとして光化学に渡す（大気の CH₄ は放出と分解が釣り合う濃さへ近づく。H₂ と同じく半分ずつ混ぜる）
+    const src = dtYears > 0 ? (f.ch4 ?? 0) / dtYears : 0;
+    this.chemistry.bioCH4Source = 0.5 * this.chemistry.bioCH4Source + 0.5 * src;
+    applied.ch4 = f.ch4 ?? 0;
+    // N₂：窒素固定（−）は大気の N₂ から
+    if (f.n2) { this.chemistry.addN2(f.n2); applied.n2 = f.n2; }
+    // 埋没した有機物（元素 C,H,N,O,P,S の mol）→ 堆積物
+    if (f.bury && this.minerals.initialized) {
+      const els = [EL.C, EL.H, EL.N, EL.O, EL.P, EL.S], mm = [0.012011, 0.001008, 0.014007, 0.015999, 0.030974, 0.03206];
+      for (let k = 0; k < 6; k++) if (f.bury[k] > 0) this.minerals.addSediment(els[k], f.bury[k] * mm[k]);
+      applied.buryC = f.bury[0];
+    }
     return applied;
   }
 

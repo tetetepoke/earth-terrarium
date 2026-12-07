@@ -111,7 +111,7 @@ export class Hud {
       </div>
       <div class="clock" id="clock"></div>
       <div class="topbar">
-        <div class="logo"><span class="logo-earth">EARTH</span><span class="logo-terr">TERRARIUM</span><small class="expert-only">Phase 2-3 · 自己複製・代謝・遺伝・自然選択 <i id="build"></i></small></div>
+        <div class="logo"><span class="logo-earth">EARTH</span><span class="logo-terr">TERRARIUM</span><small class="expert-only">Phase 2-4 · 生態系と惑星の相互作用 <i id="build"></i></small></div>
       </div>
       <button class="save-chip muted" id="saveChip">☁️ 確認中…</button>
       <div class="pause-banner hidden" id="pauseBanner"></div>

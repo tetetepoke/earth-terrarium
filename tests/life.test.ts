@@ -150,7 +150,8 @@ describe('Phase 2-2：原始細胞・最初の自己複製系・光化学・初�
     const { sim } = run('prebiotic', 'h2', 2, 4);
     const x = sim.chemistry.stats().composition as Record<string, number>;
     expect(x.H2).toBeGreaterThan(2e-4); expect(x.H2).toBeLessThan(5e-3);
-    expect(x.CH4).toBeCloseTo(0.001, 5); // CH₄ は反映しない（ユーザーの判断待ち）
+    // CH₄ は Phase 2-4 で保持を解除：生物のいない放出と光分解の平衡（数 ppm）へ下がる
+    expect(x.CH4).toBeGreaterThan(1e-6); expect(x.CH4).toBeLessThan(2e-5);
     const m = run('modern', 'h2', 2, 2).sim.chemistry.stats();
     expect(m.photo.active).toBe(false);
     expect((m.composition as Record<string, number>).H2 ?? 0).toBe(0);

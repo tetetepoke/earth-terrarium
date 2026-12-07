@@ -3,7 +3,7 @@
  * 「実験室で確認された反応」と「仮説」をいつも分けて書く。生命が生まれる確率は仮定 Λ のもとでの値と明記する。
  */
 import type { LifeEngine, PointChem } from '../life/engine';
-import { TRAIT_JA } from '../life/biosphere';
+import { METABOLISMS, TRAIT_JA } from '../life/biosphere';
 import { lineageColor } from './life-observe';
 
 export type LifeStats = ReturnType<LifeEngine['stats']>;
@@ -83,7 +83,15 @@ function blockWords(z: NonNullable<LifeStats['sensitivity']>) {
 }
 function pctSmall(x: number) { return x >= 0.01 ? `${Math.round(x * 100)}%` : x > 0 ? `${x.toExponential(0).replace('e', '×10^')}倍` : '0'; }
 
-/** その地点の生命（Phase 2-3） */
+/** かんたん表示の代謝の説明 */
+const EASY_LIFE = [
+  'まわりの有機物を食べて（発酵して）生きています。',
+  '水素と二酸化炭素からエネルギーと体をつくり、酢酸を出しています。',
+  '水素や酢酸を使って生き、メタン（温室効果ガス）を出しています。',
+  '光のエネルギーで二酸化炭素から体をつくっています（酸素は出しません。硫化水素や水素を使い、硫酸を出します）。',
+  '酢酸などの有機物を硫酸で分解して生き、硫化水素を出しています。'
+];
+/** その地点の生命（Phase 2-3・2-4） */
 function lifeHere(info: PointChem, expert: boolean) {
   const L = info.life?.lineages ?? [];
   const btns = `<div class="lo-btns"><button class="mini" data-lo="micro" ${L.length ? '' : 'disabled'}>🔬 顕微鏡で見る</button><button class="mini" data-lo="tree">🌳 系統樹</button></div>`;
@@ -92,12 +100,14 @@ function lifeHere(info: PointChem, expert: boolean) {
   if (!expert) {
     const top = L[0], grow = top.growth > 1e-6 ? '増えています' : top.growth < -1e-6 ? '減っています' : '増えも減りもしていません';
     return `<div class="life-here"><b>🦠 ここにいる生命（${L.length}系統）</b>
-      <p>いちばん多いのは<b style="color:${lineageColor(top.id)}">系統 #${top.id}</b>：${top.traits[11] >= 0.5 ? '膜でつつまれた小さな袋（原始細胞）' : '膜のない、鉱物の表面にくっついた自己複製する分子'}で、${top.mode === 1 ? '水素と二酸化炭素からエネルギーと体をつくっています' : 'まわりの有機物を食べて（発酵して）生きています'}。いまは${grow}。環境への合い方 ${Math.round(top.fit * 100)}%</p>
+      <p>いちばん多いのは<b style="color:${lineageColor(top.id)}">系統 #${top.id}</b>：${top.traits[11] >= 0.5 ? '膜でつつまれた小さな袋（原始細胞）' : '膜のない、鉱物の表面にくっついた自己複製する分子'}で、${EASY_LIFE[top.mode] ?? ''}${(top.traits[12] ?? 0) >= 0.5 ? '空気の窒素を自分で取りこめます（窒素固定）。' : ''}いまは${grow}。環境への合い方 ${Math.round(top.fit * 100)}%</p>
+      ${L.slice(0, 5).map(x => `<div class="row"><span><i class="lo-dot" style="background:${lineageColor(x.id)}"></i>#${x.id} ${METABOLISMS[x.mode]?.short ?? ''}</span><b>食べる：${METABOLISMS[x.mode]?.eats ?? ''}${(x.traits[12] ?? 0) >= 0.5 ? '・N₂' : ''} → 出す：${METABOLISMS[x.mode]?.makes ?? ''}</b></div>`).join('')}
       <small>生命の量 約 ${(tot * 12).toExponential(1).replace('e', '×10^')} g C/m²（計算は個体群のまとまり。1つずつは数えていません）</small>${btns}</div>`;
   }
-  return `<details class="life-here" open><summary>🦠 生命（Phase 2-3）：${L.length} 系統・${fmt(tot)} mol C/m²</summary>
-    ${L.slice(0, 6).map(x => `<div class="row"><span><i class="lo-dot" style="background:${lineageColor(x.id)}"></i>#${x.id} ${x.mode === 1 ? '独立栄養' : '発酵'}・${x.traits[11] >= 0.5 ? '膜あり' : '膜なし'}<small>${x.traits.map((v, i) => [TRAIT_JA[i], v] as const).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([n, v]) => `${n}${(v * 100).toFixed(0)}`).join('・')}</small></span><b>${fmt(x.biomass)} mol C/m²・増える速さ ${fmt(x.growth)}/年・適応 ${fmt(x.fit)}</b></div>`).join('')}
-    <div class="row"><span>溶けた有機物（分解しやすい / 酢酸）・死骸</span><b>${fmt(info.life.doc)} / ${fmt(info.life.ace)} / ${fmt(info.life.necro)} mol C/m²</b></div>${btns}</details>`;
+  return `<details class="life-here" open><summary>🦠 生命（Phase 2-4）：${L.length} 系統・${fmt(tot)} mol C/m²</summary>
+    ${L.slice(0, 6).map(x => `<div class="row"><span><i class="lo-dot" style="background:${lineageColor(x.id)}"></i>#${x.id} ${METABOLISMS[x.mode]?.short ?? ''}（${METABOLISMS[x.mode]?.eats ?? ''}${(x.traits[12] ?? 0) >= 0.5 ? '・N₂' : ''} → ${METABOLISMS[x.mode]?.makes ?? ''}）・${x.traits[11] >= 0.5 ? '膜あり' : '膜なし'}<small>${x.traits.map((v, i) => [TRAIT_JA[i], v] as const).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([n, v]) => `${n}${(v * 100).toFixed(0)}`).join('・')}</small></span><b>${fmt(x.biomass)} mol C/m²・増える速さ ${fmt(x.growth)}/年・適応 ${fmt(x.fit)}</b></div>`).join('')}
+    <div class="row"><span>溶けた有機物（分解しやすい / 酢酸）・死骸</span><b>${fmt(info.life.doc)} / ${fmt(info.life.ace)} / ${fmt(info.life.necro)} mol C/m²</b></div>
+    <div class="row"><span>硫酸</span><b>${fmt(info.life.so4 ?? 0)} mol S/m²</b></div>${btns}</details>`;
 }
 
 /** 惑星カード（かんたん表示）の行 */
@@ -114,6 +124,8 @@ export function lifeCardEasy(s: LifeStats | undefined, row: (icon: string, label
     ${row('🫧', '原始細胞（膜の小さな袋）', (s.protocellArea ?? 0) > 0 ? `できやすい場所が ${Math.round(s.protocellArea / 1e6).toLocaleString()} km²` : 'まだできる場所がありません', 'protocells')}
     ${row('🟢', '最初の自己複製系', reps.length ? `${reps.length}回生まれた（いま ${alive}つ）・最初は${fmtYears(reps[0].time)}目の「${reps[0].ja}」（仮説のモデル）` : 'まだ生まれていません', 'replicator')}
     ${s.bio && s.bio.lineages > 0 ? row('🦠', 'いま生きている生命', `${s.bio.lineages} 系統・${s.bio.cells.toLocaleString()} か所・絶滅した系統 ${s.bio.extinct}`, 'biosphere') : s.bio && s.bio.recorded > 0 ? row('🦠', '生命', `いまはいません（これまでに ${s.bio.recorded} 系統が生まれ、すべて絶滅）`, 'biosphere') : ''}
+    ${s.bio && s.bio.lineages > 0 ? row('🧫', '生きかたの種類', s.bio.byMode.map((b, k) => b > 0 ? `${METABOLISMS[k].short} ${Math.round(100 * b / Math.max(1e-30, s.bio!.biomass))}%` : '').filter(Boolean).join('・'), 'ecosystem') : ''}
+    ${s.bio && (s.bio.rates.ch4 > 0 || s.bio.rates.nfix > 0) ? row('🌍', '生命が惑星を変えている', [s.bio.rates.ch4 > 0 ? `メタンを年に ${tonsOf(s.bio.rates.ch4, 16)}` : '', s.bio.rates.nfix > 0 ? `空気の窒素を年に ${tonsOf(s.bio.rates.nfix, 14)} 取りこむ` : '', s.bio.rates.bury > 0 ? `炭素を年に ${tonsOf(s.bio.rates.bury, 12)} 海の底に埋める` : ''].filter(Boolean).join('・'), 'ecosystem') : ''}
     ${s.sensitivity && !(s.protocellArea > 0) ? row('🔎', '原始細胞ができない、いちばんの理由', blockWords(s.sensitivity), 'protocells') : ''}`;
 }
 /** mol → 分かりやすい重さ（分子量 g/mol） */
@@ -140,7 +152,11 @@ export function lifeCardExpert(s: LifeStats | undefined, row: Row): string {
     ${s.sensitivity ? row('仮説ごとの最大のそろい具合', s.sensitivity.hypotheses.map(h => `${h.ja} ${fmt(h.best)}（${h.kind}）`).join('・'), 'origin') : ''}
     ${s.bio ? row('生物圏：系統（生存 / 記録 / 絶滅）・独立栄養・膜あり', `${s.bio.lineages} / ${s.bio.recorded} / ${s.bio.extinct}・${s.bio.autotrophs}・${s.bio.protocells}`, 'biosphere') : ''}
     ${s.bio ? row('バイオマス / 生息セル / 増える・死ぬ速さ', `${fmt(s.bio.biomass)} mol C / ${s.bio.cells} / ${fmt(s.bio.rates.growth)}・${fmt(s.bio.rates.death)} mol C/年`, 'biosphere') : ''}
-    ${s.bio ? row('環境との交換（累計、+ は環境へ）CO₂・H₂・リン酸', `${fmt(s.bio.exchange.co2)}・${fmt(s.bio.exchange.h2)}・${fmt(s.bio.exchange.p)} mol（環境から借りた N ${fmt(s.bio.exchange.fallbackN)}：近似の誤差）`, 'biosphere') : ''}
+    ${s.bio ? row('環境との交換（累計、+ は環境へ）CO₂・H₂・CH₄・N₂・リン酸', `${fmt(s.bio.exchange.co2)}・${fmt(s.bio.exchange.h2)}・${fmt(s.bio.exchange.ch4)}・${fmt(s.bio.exchange.n2)}・${fmt(s.bio.exchange.p)} mol（環境から借りた N ${fmt(s.bio.exchange.fallbackN)}・S ${fmt(s.bio.exchange.fallbackS)}：近似の誤差）`, 'biosphere') : ''}
+    ${s.bio ? row('代謝ごとのバイオマス（mol C）・系統数', s.bio.byMode.map((b, k) => `${METABOLISMS[k].short} ${fmt(b)}（${s.bio!.linMode[k]}）`).join('・'), 'ecosystem') : ''}
+    ${s.bio ? row('生命による流れ（/年）', `CH₄ ${fmt(s.bio.rates.ch4)}・窒素固定 ${fmt(s.bio.rates.nfix)} mol N・埋没 ${fmt(s.bio.rates.bury)} mol C・硫黄の酸化 ${fmt(s.bio.rates.sox)}・硫酸の還元 ${fmt(s.bio.rates.sred)} mol S`, 'ecosystem') : ''}
+    ${s.bio ? row('累計：埋没した有機炭素・海の硫酸・酢酸', `${fmt(s.bio.exchange.buriedC)} mol C・${fmt(s.bio.pools.so4)} mol S・${fmt(s.bio.pools.ace)} mol C`, 'ecosystem') : ''}
+    ${s.bio ? row('系統の上限（32）の影響：まとめた / 上限で消した / 作れなかった（回）', `${s.bio.cap.merges} / ${s.bio.cap.drops} / ${s.bio.cap.full}`, 'biosphere') : ''}
     ${s.bio ? row('化学エネルギーの利用（累計・熱として散逸）/ 元素の保存の誤差', `${fmt(s.bio.energy)} kJ / ${fmt(s.bio.error)}`, 'biosphere') : ''}
     ${(s.replicators ?? []).map(r => row(`🟢 自己複製系（${r.kind === 'rna' ? 'RNA' : '代謝'}）`, `${fmtYears(r.time)}・${esc(r.ja)}・セル #${r.cell}・${r.alive ? '生存' : `途絶（${fmtYears(r.extinctAt ?? 0)}）`}`, 'replicator')).join('') || row('自己複製系', 'まだ生まれていない', 'replicator')}
     <p class="note">P は「その仮説の条件 × 仮定の Λ」から計算した目安で、生命が生まれる本当の確率ではありません。∫λdt が乱数で決めたしきい値を超えると、その仮説の「最初の自己複製系」が生まれます（Phase 2-2。増える・進化するのは Phase 2-3 以降）。</p>`;

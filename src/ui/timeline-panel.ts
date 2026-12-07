@@ -1,3 +1,4 @@
+import { METABOLISMS } from '../life/biosphere';
 import type { WorldlineRecord } from '../sim/history';
 import type { CommitEntry } from '../storage/cloud/format';
 import { decodeMap, MAP_N, type TimelinePoint } from '../sim/timeline';
@@ -70,7 +71,8 @@ export class TimelinePanel {
       <h4>🧬 化学進化の歴史 ${helpButton('organics')}</h4>
       ${this.life.length >= 2 ? `<div class="tl-charts">${LIFE_SERIES.map(ls => lifeChart(this.life, ls)).join('')}</div>
         <p class="note">生命エンジンの記録。「起こりやすさ」は仮定の係数 Λ のもとでの目安です。</p>` : '<p class="note">時間を進めると記録されます。</p>'}
-      ${this.bio.length >= 2 && this.bio.some(r => r[1] > 0) ? `<h4>🦠 生命の歴史</h4><div class="tl-charts">${[{ key: 'b', label: '生命の量（バイオマスの炭素）', col: 1, unit: 'mol C', log: true }, { key: 'l', label: '生きている系統の数', col: 2, unit: '', log: false }, { key: 'x', label: '絶滅した系統の数（累計）', col: 3, unit: '', log: false }].map(ls => lifeChart(this.bio, ls)).join('')}</div>` : ''}
+      ${this.bio.length >= 2 && this.bio.some(r => r[1] > 0) ? `<h4>🦠 生命の歴史</h4><div class="tl-charts">${[{ key: 'b', label: '生命の量（バイオマスの炭素）', col: 1, unit: 'mol C', log: true }, { key: 'l', label: '生きている系統の数', col: 2, unit: '', log: false }, { key: 'x', label: '絶滅した系統の数（累計）', col: 3, unit: '', log: false }].map(ls => lifeChart(this.bio, ls)).join('')}${modeChart(this.bio)}</div>` : ''}
+      ${ecoSection(this.bio)}
       ${maps.length ? `<h4>🧩 大陸の移動</h4>
         <canvas id="tlMap" width="${MAP_N * 12}" height="${MAP_N * 6}" class="tl-map"></canvas>
         <input type="range" id="tlMapRange" min="0" max="${maps.length - 1}" value="${this.mapIndex}" class="tl-range">
@@ -148,6 +150,46 @@ function chart(pts: TimelinePoint[], s: typeof SERIES[number]) {
 }
 
 /** 化学進化のグラフ（量は対数の目盛り） */
+/** 代謝ごとのバイオマス（重ねた線） */
+const MODE_COLORS = ['#e0a060', '#7fd17f', '#c78bf0', '#6fc3ff', '#f2d14f'];
+function modeChart(rows: number[][]) {
+  if (rows.length < 2 || (rows[0]?.length ?? 0) < 10) return '';
+  const W = 300, H = 90, xs = rows.map(r => r[0]);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs);
+  const all = rows.flatMap(r => r.slice(5, 10)).filter(v => v > 0).map(v => Math.log10(v));
+  if (!all.length) return '';
+  const y0 = Math.min(...all), y1 = Math.max(...all);
+  const sx = (x: number) => x1 > x0 ? (x - x0) / (x1 - x0) * (W - 8) + 4 : W / 2;
+  const sy = (v: number) => v > 0 ? (y1 > y0 ? H - 6 - (Math.log10(v) - y0) / (y1 - y0) * (H - 12) : H / 2) : H - 2;
+  const paths = METABOLISMS.map((m, k) => rows.some(r => r[5 + k] > 0) ? `<path d="${rows.map((r, i) => `${i ? 'L' : 'M'}${sx(r[0]).toFixed(1)},${sy(r[5 + k]).toFixed(1)}`).join('')}" fill="none" stroke="${MODE_COLORS[k]}" stroke-width="2" vector-effect="non-scaling-stroke"/>` : '').join('');
+  const last = rows[rows.length - 1];
+  return `<div class="tl-chart"><div class="tl-chart-head"><span>代謝ごとの生命の量（対数）</span></div>
+    <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${paths}</svg>
+    <div class="tl-axis"><small>${fmtYears(x0)}</small><small>${fmtYears(x1)}</small></div>
+    <p class="note">${METABOLISMS.map((m, k) => `<span style="color:${MODE_COLORS[k]}">●</span>${m.short} ${last[5 + k] > 0 ? last[5 + k].toExponential(1) : '0'}`).join('　')} mol C</p></div>`;
+}
+/** 生命と惑星（大気・海・気候と、生命による物質の流れ） */
+function ecoSection(rows: number[][]) {
+  if (rows.length < 2 || (rows[0]?.length ?? 0) < 24) return '';
+  const S = [
+    { key: 'ch4', label: '大気のメタン CH₄', col: 16, unit: 'ppm', log: true },
+    { key: 'co2', label: '大気の二酸化炭素 CO₂（モル分率）', col: 18, unit: '', log: false },
+    { key: 'h2', label: '大気の水素 H₂（モル分率）', col: 17, unit: '', log: true },
+    { key: 't', label: '平均気温', col: 20, unit: '℃', log: false },
+    { key: 'ph', label: '海の pH', col: 21, unit: '', log: false },
+    { key: 'nh3', label: 'アンモニア NH₃ の総量', col: 22, unit: 'mol', log: true },
+    { key: 'so4', label: '海の硫酸の総量', col: 23, unit: 'mol', log: true },
+    { key: 'mch4', label: '生命が出すメタン', col: 10, unit: 'mol/年', log: true },
+    { key: 'nfix', label: '窒素固定（N₂ → NH₃）', col: 12, unit: 'mol N/年', log: true },
+    { key: 'bury', label: '有機炭素の埋没', col: 13, unit: 'mol C/年', log: true },
+    { key: 'sox', label: '硫黄の酸化（光合成：H₂S → 硫酸）', col: 14, unit: 'mol S/年', log: true },
+    { key: 'sred', label: '硫酸の還元（硫酸 → H₂S）', col: 15, unit: 'mol S/年', log: true }
+  ].filter(s => rows.some(r => r[s.col] !== 0));
+  if (!S.length) return '';
+  return `<h4>🌍 生命と惑星（大気・海・気候・元素の循環）</h4><div class="tl-charts">${S.map(s => lifeChart(rows, s)).join('')}</div>
+    <p class="note">生物圏の計算の刻みごとに記録（最大400点）。生命がいない期間の大気・気候も記録します。</p>`;
+}
+
 function lifeChart(rows: number[][], s: typeof LIFE_SERIES[number]) {
   const W = 300, H = 70;
   const xs = rows.map(r => r[0]), raw = rows.map(r => r[s.col]);

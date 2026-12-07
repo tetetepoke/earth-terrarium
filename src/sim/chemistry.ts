@@ -28,8 +28,10 @@ import { impactFluxFactor, impactMassFlux } from './bombardment';
  *   Φ = 2.5×10¹³·f_T 分子/cm²/s（Walker 1977、Hunten 1973。f_T = f_H₂ + 2·f_CH₄）。
  *   f は平衡値 S/k へ時定数 N_大気/k（約3万年）で近づく。生命のいない初期の地球では f_H₂ ≈ 10⁻³（Kasting 1993 の推定と同じ桁）
  * - メタン CH₄：熱水（蛇紋岩化）の放出 10¹¹ mol/年 × 地殻の動きやすさ、光分解の寿命 1万年（酸素の無い大気。Kasting 2005 の生物のいない場合の数 ppm）
- *   の平衡値を計算して表示するが、**大気の CH₄ には反映しない**（初期条件の CH₄ を保つ）。生命誕生前の惑星の初期条件（CH₄ 1000 ppm）は
- *   生物のいない放出では保てず、反映すると暗い太陽のもとで全球凍結する（2026-12-07 の確認、docs/LIFE_ENGINE.md）。2026-12-07 にユーザーが「今のまま（CH₄ が保たれる理由は分からないという仮定）」を選んだ
+ *   ＋ 生物のメタン生成（Phase 2-4、生命エンジンとの交換）を放出として、モル分率を平衡値へ時定数（約1万年）で近づける。
+ *   分解した CH₄ は CH₄ + 2 H₂O → CO₂ + 4 H₂ として、炭素を大気の CO₂ へ、水素を H₂ の放出へ戻す（物質収支。途中の有機物のもや・CO は未実装）。
+ *   Phase 2-3 までは初期条件の CH₄ を保っていた（2026-12-07 ユーザーの選択）。Phase 2-4 でユーザーの指示により解除した。
+ *   生物のいない放出だけでは CH₄ 1000 ppm（生命誕生前の惑星の初期条件）は保てず、数万年で数 ppm に下がる（暗い太陽のもとで寒くなる。docs/LIFE_ENGINE.md）
  * - 一酸化炭素・HCN などの光化学、水素の温室効果（H₂–N₂ の衝突誘起吸収）は未実装
  */
 export const H2_OUTGAS0 = 3e12;      // mol/年
@@ -138,10 +140,33 @@ export class Chemistry {
     return dx * nAtm;
   }
 
+  /** 大気の N₂ を mol だけ増減する（生物の窒素固定は −）。大気の質量と組成に反映する */
+  addN2(mol: number) {
+    const w = this.w, p = w.params;
+    const nAtm = p.dryAtmosphereMass / Math.max(1e-6, w.derived.meanMolarMass);
+    if (!(nAtm > 0) || !mol) return;
+    const comp = p.atmosphereComposition as Record<string, number>;
+    const d = mol, n1 = nAtm + d;
+    if (!(n1 > 0)) return;
+    const next: Record<string, number> = {};
+    for (const [g, x] of Object.entries(comp)) next[g] = x * nAtm / n1;
+    next.N2 = ((comp.N2 ?? 0) * nAtm + d) / n1;
+    if (next.N2 < 0) return;
+    p.atmosphereComposition = next as typeof p.atmosphereComposition;
+    p.dryAtmosphereMass += d * 0.0280134;
+    this.lastDryMass += d * 0.0280134;
+    const gen = w.derived, dd = derive(p);
+    w.derived = { ...dd, vaporMass: gen.vaporMass, liquidWaterMass: gen.liquidWaterMass, waterPhase: gen.waterPhase, molten: gen.molten };
+  }
+
   /** 生物圏が使う H₂ の速さ [mol/年]（生命エンジンとの交換。負なら生物圏が出している） */
-  bioH2Sink = 0;
+  get bioH2Sink() { return this.w.climateState[5]; }
+  set bioH2Sink(v: number) { this.w.climateState[5] = v; }
+  /** 生物圏が出す CH₄ の速さ [mol/年]（メタン生成。前の値と半分ずつ混ぜる。保存して復元で同じ結果にするため世界の状態に置く） */
+  get bioCH4Source() { return this.w.climateState[6]; }
+  set bioCH4Source(v: number) { this.w.climateState[6] = v; }
   /** 直前の光化学の値（表示用） */
-  photo = { h2Source: 0, h2Escape: 0, ch4Source: 0, ch4Equilibrium: 0, ch4Lifetime: 0, impactFlux: 1, active: false };
+  photo = { h2Source: 0, h2Escape: 0, ch4Source: 0, ch4Bio: 0, ch4Sink: 0, ch4Equilibrium: 0, ch4Lifetime: 0, impactFlux: 1, active: false };
 
   /** 酸素の無い大気の H₂・CH₄（モル分率を平衡値へ近づける。増減の分は N₂ で埋めて合計を保つ） */
   private photochemistry(years: number, tect: number) {
@@ -155,17 +180,23 @@ export class Chemistry {
     const area = 4 * Math.PI * p.planetRadius ** 2;
     const kEsc = ESCAPE_COEF * area / 6.02214076e23 * YEAR; // mol/年（× f_T）
     const sH2 = Math.max(0, H2_OUTGAS0 * tect + impactMassFlux(p, w.simTime) * IMPACT_FE / 0.055845 - this.bioH2Sink); // 生物が使った分は宇宙へ逃げる前に減る
-    const sCH4 = CH4_ABIOTIC0 * tect;
+    const sAbio = CH4_ABIOTIC0 * tect, sCH4 = Math.max(0, sAbio + this.bioCH4Source);
     const h0 = comp.H2 ?? 0, m0 = comp.CH4 ?? 0;
     // CH₄：光分解（寿命）と散逸（2 f_CH₄）
     const kCH4 = nAtm / CH4_LIFETIME + 2 * kEsc; // mol/年 × f
     const mEq = sCH4 / kCH4, tm = nAtm / kCH4;
-    const m1 = m0; // 反映しない（上の説明）。平衡値と時定数は表示用
+    const em = Math.exp(-years / tm);
+    const m1 = mEq + (m0 - mEq) * em;
+    // 分解した CH₄（mol）= 放出 − 増えた量。CH₄ + 2 H₂O → CO₂ + 4 H₂ として炭素と水素を戻す
+    const destroyed = Math.max(0, sCH4 * years - (m1 - m0) * nAtm);
+    w.carbon[0] += destroyed * 0.0440095;
+    const h2FromCH4 = 4 * destroyed; // mol：H₂ の大気の量に足す（そのあと散逸で平衡へ）
+    this.photo.ch4Sink = years > 0 ? destroyed / years : 0; this.photo.ch4Bio = this.bioCH4Source;
     this.photo.ch4Equilibrium = mEq; this.photo.ch4Lifetime = tm;
     // H₂：散逸
     const hEq = sH2 / kEsc, th = nAtm / kEsc;
-    const h1 = hEq + (h0 - hEq) * Math.exp(-years / th);
-    const dN2 = -(h1 - h0);
+    const h1 = hEq + (h0 + h2FromCH4 / nAtm - hEq) * Math.exp(-years / th);
+    const dN2 = -(h1 - h0) - (m1 - m0); // 合計 1 を保つ
     if ((comp.N2 ?? 0) + dN2 < 0) return; // 窒素で埋められない大気は変えない
     const next = { ...comp, H2: h1, CH4: m1, N2: (comp.N2 ?? 0) + dN2 };
     if (h1 < 1e-12) delete (next as Record<string, number>).H2;
@@ -174,7 +205,7 @@ export class Chemistry {
     // 組成から決まる量（平均モル質量など）を計算し直す（保存→復元で同じ値になるように。水の分け方は変えない）
     const gen = w.derived, d = derive(p);
     w.derived = { ...d, vaporMass: gen.vaporMass, liquidWaterMass: gen.liquidWaterMass, waterPhase: gen.waterPhase, molten: gen.molten };
-    this.photo.h2Source = sH2; this.photo.h2Escape = kEsc * h1; this.photo.ch4Source = sCH4;
+    this.photo.h2Source = sH2; this.photo.h2Escape = kEsc * h1; this.photo.ch4Source = sAbio;
   }
 
   /** CO₂ の増減を乾燥大気の質量と組成に反映し、0.1% 以上変わったら気圧に依存する量を計算し直す */

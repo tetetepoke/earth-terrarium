@@ -87,6 +87,13 @@ export class Minerals {
     this.w.elements[e * COLS + RES_COUNT] += d; // 生命エンジンへ移った分は総量の基準からも動かす（移った量は生命エンジンの台帳が数える）
     return d;
   }
+  /** 堆積物の元素を kg だけ増やす（生命エンジンの有機炭素などの埋没）。総量の基準も動かす */
+  addSediment(e: number, kg: number) {
+    if (!(kg > 0)) return 0;
+    this.w.elements[e * COLS + RES.SEDIMENT] += kg;
+    this.w.elements[e * COLS + RES_COUNT] += kg;
+    return kg;
+  }
   get initialized() { return this.w.elements[O * COLS + RES_COUNT] > 0; }
 
   /** 開始時の量を文献の組成から決める（保存データに元素の量が無いとき） */

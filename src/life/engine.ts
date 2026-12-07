@@ -38,7 +38,7 @@ export const SRC = {
   LAKE_OUT: 1000 // 年（湖から海へ）
 };
 /** 生命の保存領域の版：1 = Phase 2-1、2 = Phase 2-2（ledger 64・events・rep）、3 = Phase 2-3（生物圏：bio*・evFounder。版1・2も読める） */
-export const LIFE_DOMAIN_VERSION = 3;
+export const LIFE_DOMAIN_VERSION = 4;
 const L = { TAKEN: 0, RELEASED: 6, HAZARD: 12, LOGLAMBDA: 19, LAST: 26, HCOUNT: 27, INIT: 28, NEXT: 32, RNG: 40, RNG_INIT: 44, EVCOUNT: 45, LEN: 64 } as const;
 /** 最初の自己複製系の記録（1行：時刻・セル・仮説・種類（0 代謝 1 RNA）・生きている(1)/途絶えた(0)・途絶えた時刻） */
 export const EV_MAX = 64, EV_K = 6;
@@ -422,6 +422,18 @@ export class LifeEngine {
     return out;
   }
 
+  /** 記録用の全球の値 */
+  private globals(inp: LifeInputs) {
+    const k = this.cond!, w = inp.world, comp = inp.composition;
+    let T = 0, a = 0, ph = 0, ao = 0, nh3 = 0;
+    for (let c = 0; c < this.n; c++) {
+      T += w.surfaceTemperature[c] * this.area[c]; a += this.area[c];
+      if (w.waterDepth[c] > 0) { ph += k.pH[c] * this.area[c]; ao += this.area[c]; }
+      nh3 += this.amounts[c * S_COUNT + SP.nh3] * this.area[c];
+    }
+    return { ch4: (comp.CH4 ?? 0) * 1e6, h2: comp.H2 ?? 0, co2: comp.CO2 ?? 0, n2: comp.N2 ?? 0, T: a > 0 ? T / a - 273.15 : 0, pH: ao > 0 ? ph / ao : 0, nh3 };
+  }
+
   /** 生物圏に渡す環境（読むだけ。化学の量は生物圏が直接使い、台帳で数える） */
   private bioEnv(inp: LifeInputs, end: Int32Array, prodOrgC: Float64Array, prodN: Float64Array, prodS: Float64Array, years: number): BioEnv {
     const k = this.cond!, w = inp.world, n = this.n;
@@ -440,10 +452,15 @@ export class LifeEngine {
     // 生物が使える H₂ の合計は、H₂ の供給（放出）の速さ ＋ 大気にたまっている量を約3万年で使う分まで
     //（水素を食べる生物圏は放出された H₂ を宇宙へ逃げる前に使い、大気の H₂ を下げる：Kharecha et al. 2005）
     const cap = Math.min(pot, inp.h2Outgas + inp.atmH2Mol / Math.max(years, 3e4));
+    // 光合成に使える光（日射の 45%）と、火山の硫黄（SO₂）が海で硫酸になる速さ（半分が硫酸になり、残りは単体の硫黄などとして落ちる：仮定。海の面積で割る）
+    const par = new Float32Array(n), so4 = new Float64Array(n);
+    let oceanA = 0; for (let c = 0; c < n; c++) { par[c] = 0.45 * (inp.insolation[c] ?? 0); if (w.waterDepth[c] > 0) oceanA += this.area[c]; }
+    const sTot = 0.5 * (inp.sulfurOutgas ?? 0);
+    if (oceanA > 0) for (let c = 0; c < n; c++) if (w.waterDepth[c] > 0) so4[c] = sTot / oceanA;
     return {
       n, area: this.area, neighbors: w.grid.neighbors, center: w.grid.center,
       T: k.T, pH: k.pH, salinity: k.salinity, kind: k.kind, depth: k.depth, soil: this.soil, uv: k.uv, mineral: k.mineral, phosphate: k.phosphate,
-      current: w.current, riverEnd: end, amounts: this.amounts, prodOrgC, prodN, prodS, h2Supply: h2, h2Conc: h2c, h2Cap: cap, atmH2: inp.atmH2Mol, seed: w.seed,
+      current: w.current, riverEnd: end, amounts: this.amounts, prodOrgC, prodN, prodS, h2Supply: h2, h2Conc: h2c, h2Cap: cap, atmH2: inp.atmH2Mol, par, so4Prod: so4, globals: this.globals(inp), seed: w.seed,
       chemTake: (a, m) => this.take(a, m), chemGive: (a, m) => this.give(a, m)
     };
   }

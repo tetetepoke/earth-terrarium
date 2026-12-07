@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Biosphere, BIO_PARAMS, LMAX, NT, RMAX, T, type BioEnv } from '../src/life/biosphere';
+import { Biosphere, BIO_PARAMS, LMAX, NT, RK, RMAX, T, type BioEnv } from '../src/life/biosphere';
 import { ELEMS, SP, SPECIES, S_COUNT, type Element } from '../src/life/species';
 import { generateWorld } from '../src/sim/world';
 import { presetById } from '../src/sim/planet';
@@ -8,7 +8,7 @@ import { LifeEngine } from '../src/life/engine';
 import { lifeInputs } from '../src/life/adapter';
 
 /** 小さな人工の環境（n セル、隣どうしをつなぐかどうかを選べる） */
-function makeEnv(n: number, opt: { connected?: boolean; T?: number[]; org?: number; h2?: number; seed?: string } = {}) {
+function makeEnv(n: number, opt: { connected?: boolean; T?: number[]; org?: number; h2?: number; seed?: string; par?: number; so4?: number; kind?: number } = {}) {
   const neighbors = new Int32Array(n * 4).fill(-1);
   if (opt.connected) for (let c = 0; c < n; c++) { if (c > 0) neighbors[c * 4] = c - 1; if (c < n - 1) neighbors[c * 4 + 1] = c + 1; }
   const center = new Float64Array(n * 3); for (let c = 0; c < n; c++) { const a = c * 0.02; center[c * 3] = Math.sin(a); center[c * 3 + 2] = Math.cos(a); }
@@ -19,10 +19,10 @@ function makeEnv(n: number, opt: { connected?: boolean; T?: number[]; org?: numb
   const T0 = f(293); if (opt.T) opt.T.forEach((t, i) => { T0[i] = t; });
   const env: BioEnv = {
     n, area: new Float64Array(n).fill(1e10), neighbors, center,
-    T: T0, pH: f(7), salinity: f(1), kind: new Uint8Array(n).fill(2), depth: f(100), soil: f(100), uv: f(0), mineral: f(0.5), phosphate: f(1e-6),
+    T: T0, pH: f(7), salinity: f(1), kind: new Uint8Array(n).fill(opt.kind ?? 2), depth: f(100), soil: f(100), uv: f(0), mineral: f(0.5), phosphate: f(1e-6),
     current: null, riverEnd: new Int32Array(n).fill(-1), amounts,
     prodOrgC: new Float64Array(n), prodN: new Float64Array(n), prodS: new Float64Array(n),
-    h2Supply: new Float64Array(n).fill(opt.h2 ?? 0), h2Conc: new Float64Array(n).fill(opt.h2 ? 1e-6 : 0), h2Cap: (opt.h2 ?? 0) * 1e10 * n, atmH2: 1e20, seed: opt.seed ?? 'bio-test',
+    h2Supply: new Float64Array(n).fill(opt.h2 ?? 0), h2Conc: new Float64Array(n).fill(opt.h2 ? 1e-6 : 0), h2Cap: (opt.h2 ?? 0) * 1e10 * n, atmH2: 1e20, par: f(opt.par ?? 0), so4Prod: new Float64Array(n).fill(opt.so4 ?? 0), seed: opt.seed ?? 'bio-test',
     chemTake: (a, m) => { for (let e = 0; e < 6; e++) ledger.take[e] += (a[ELEMS[e]] ?? 0) * m; },
     chemGive: (a, m) => { for (let e = 0; e < 6; e++) ledger.give[e] += (a[ELEMS[e]] ?? 0) * m; }
   };
@@ -97,7 +97,7 @@ describe('生物圏：遺伝・変異・選択・隔離', () => {
     const d = child.traits.reduce((a, v, i) => a + Math.abs(v - tr[0].traits[i]), 0);
     expect(d).toBeGreaterThan(0); expect(d).toBeLessThan(3);
     // 生きている間は形質が変わらない（変異は新しい系統としてだけ起こる）
-    const j = Array.from(b.slot).findIndex(r => r >= 0 && b.reg[r * 24] === child.id);
+    const j = Array.from(b.slot).findIndex(r => r >= 0 && b.reg[r * RK] === child.id);
     if (j >= 0) { const before = Array.from(b.traits.subarray(j * NT, j * NT + NT)); b.step(1, 1e6, env); expect(Array.from(b.traits.subarray(j * NT, j * NT + NT))).toEqual(before); }
   });
 

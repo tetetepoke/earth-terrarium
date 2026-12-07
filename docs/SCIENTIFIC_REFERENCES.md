@@ -234,6 +234,19 @@
 | 遺伝・選択 | Eigen (1971) Naturwissenschaften 58（誤りのしきい値）；Pfeiffer, Schuster & Bonhoeffer (2001) Science 292（速さと収率のトレードオフ）；Kimura (1983) *The Neutral Theory of Molecular Evolution*（浮動） |
 | 耐性・寿命 | Takai et al. (2008) PNAS 105（122 ℃）；Li & Breaker (1999) JACS 121（RNA の加水分解） |
 
+## 15e. Phase 2-4（生命と惑星の双方向の生態系）
+
+すべて 📖。
+
+| 用途 | 文献 |
+| --- | --- |
+| メタン生成・CH₄ と気候 | Thauer et al. (2008) Nat. Rev. Microbiol. 6（メタン生成の経路とエネルギー）；Ueno et al. (2006) Nature 440（35億年前のメタン生成の痕跡、議論あり）；Kasting (2005) Precambrian Res. 137（生物のいない CH₄ と気候）；Kharecha, Kasting & Siefert (2005) Geobiology 3（初期の生物圏の CH₄・H₂） |
+| 酸素を出さない光合成 | Blankenship (2014) *Molecular Mechanisms of Photosynthesis*（緑色硫黄細菌・紅色細菌）；Canfield, Rosing & Bjerrum (2006) Phil. Trans. R. Soc. B 361（初期の生産量の見積もり） |
+| 硫黄の循環 | Shen et al. (2001) Nature 410（35億年前の硫酸還元の痕跡、議論あり）；Crowe et al. (2014) Science 346（太古代の海の硫酸は非常に少ない）；Habicht et al. (2002) Science 298 |
+| 窒素固定 | Postgate (1982) *The Fundamentals of Nitrogen Fixation*（ニトロゲナーゼのコスト）；Stüeken et al. (2015) Nature 520（32億年前の窒素固定の痕跡） |
+| 有機炭素の埋没 | Berner (1982) Am. J. Sci. 282（生産の約 0.1% が埋没）；Hedges & Keil (1995) Mar. Chem. 49 |
+| 岩石の風化と水の中和 | Berner & Berner (2012) *Global Environment: Water, Air, and Geochemical Cycles*（ケイ酸塩の風化と地下水の pH） |
+
 ## 16. 今後参照する予定
 
 - エネルギー収支の観測：Trenberth, Fasullo & Kiehl (2009) BAMS 90；CERES EBAF（NASA）。

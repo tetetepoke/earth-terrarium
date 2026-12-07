@@ -51,6 +51,9 @@ export interface Conditions {
  * pH：海は方解石と釣り合った炭酸の緩衝で、pH ≈ 8.2 − 0.5·log₁₀(p_CO₂/p_CO₂,現在)（Krissansen-Totton et al. 2018 の
  * 初期の海（CO₂ 0.1〜1 bar で pH 6.3〜7.2）を大まかに再現する近似。5.5〜9.5）。雨の水たまりは CO₂ と釣り合った雨水：5.6 − 0.5·log₁₀(比)。
  * 乾いた地域の湖（年降水 400 mm 未満）は蒸発でアルカリ性に寄る（+1：ソーダ湖。仮定）。
+ * 陸の土の水（Phase 2-4）：酸性の雨水が岩石（ケイ酸塩）を溶かして中和される。水が土にとどまる時間が長い（雨が少ない）ほど中和が進むとし、
+ *   pH = 雨水 + (海の pH − 雨水) × 1/(1 + 年降水/500 mm)（風化の速さと滞留時間の比の簡単な近似。仮定。地下水の pH 6〜8 の幅を大まかに再現）。
+ * 海氷の下の海は、海の pH と塩分のまま。
  * 紫外線（200〜300 nm）：大気の上で日射の 1.5%（現在の太陽のスペクトルの概数。若い太陽で多かった効果は未実装）。
  * 酸素があればオゾンで弱まる：透過率 = exp(−4.6·√(f_O₂/0.21))（現在の地球で約1%）。水の中は減衰の長さ 3 m で深さ平均（仮定）。
  * 熱水：海嶺（地殻の年代 1000万年未満の海底）で高温の熱水、年代 100万〜5000万年の海底でアルカリ性の熱水（Kelley et al. 2001 のロストシティのような場所。仮定）。
@@ -82,13 +85,15 @@ export function computeConditions(inp: LifeInputs, out?: Conditions): Conditions
     let kind: number = WATER.DRY, depth = Math.max(1e-3, w.soilWater[c] / 1000);
     if (w.waterDepth[c] > 0) { kind = WATER.OCEAN; depth = w.waterDepth[c]; }
     else if (w.lake[c] > 50) { kind = WATER.LAKE; depth = w.lake[c] / 1000; }
+    const sea = kind === WATER.OCEAN;
     if ((kind === WATER.OCEAN && w.seaIce[c] > 0.5) || (kind !== WATER.OCEAN && T < 273.15)) kind = kind === WATER.DRY ? WATER.DRY : WATER.ICE;
     c0.kind[c] = kind; c0.depth[c] = depth;
     const elev = Math.max(0, elevationOf(w, c));
     c0.pressure[c] = ps * Math.exp(-elev / 8000) + (kind === WATER.OCEAN ? 1025 * 9.81 * depth * 0.5 : 0);
     const precipYr = w.precipMean[c] * 31557600;
-    c0.pH[c] = kind === WATER.OCEAN ? pHsea : kind === WATER.LAKE ? Math.min(10, pHsea + (precipYr < 400 ? 1 : 0)) : pHrain;
-    c0.salinity[c] = kind === WATER.OCEAN ? w.salinity[c] : kind === WATER.LAKE ? (precipYr < 400 ? 30 : 0.5) : 0.1;
+    const pHland = pHrain + (pHsea - pHrain) / (1 + precipYr / 500);
+    c0.pH[c] = sea ? pHsea : kind === WATER.LAKE ? Math.min(10, pHsea + (precipYr < 400 ? 1 : 0)) : pHland;
+    c0.salinity[c] = sea ? w.salinity[c] : kind === WATER.LAKE ? (precipYr < 400 ? 30 : 0.5) : 0.1;
     const Q = inp.insolation[c] ?? 0;
     c0.solar[c] = Q;
     const uvS = 0.015 * Q * tO3;

@@ -24,7 +24,7 @@
 | 鉱物・地下資源 | 生成条件と結びついた資源の分布 | 地質, 熱水, 堆積 | minerals | sim/resources.ts（予定） | 1-8 |
 | 天体衝突の時代変化（2-2） | 月のクレーターの年代学による衝突の頻度の倍率 | params（恒星の明るさ → 年代）, 時刻 | 倍率（災害・大気化学・生命へ） | sim/bombardment.ts | ✅ 2-2 |
 | 自然災害 | 地震（G-R 則）・津波・噴火とエアロゾル・洪水・干ばつ・天体の衝突（台風・地すべりは未実装） | プレートの速度・境界, 火山の活動度, 水深, 川の流量・降水 | 出来事, disasterState・disasterField, エアロゾルの冷却（熱収支へ）, クレーター（プレートの地殻） | sim/disasters.ts | ✅ 1-9 |
-| **生命（Phase 2-1：化学進化、2-2：原始細胞・最初の自己複製系、2-3：個体群・代謝・遺伝・選択）** | 環境とは独立したエンジン。環境へ書くのは共通API（Simulation.applyLifeExchange：CO₂・H₂・リン酸）だけ。地域ごとの条件、有機物の生成・分解・反応・運搬、起源の仮説のそろい具合と仮定 Λ のもとでの起こりやすさ、脂肪酸の小胞、乱数のしきい値による最初の自己複製系の誕生と途絶。**環境の配列は読むだけで書き換えない**。保存は別の領域 `domains.life` | lifeInputs（地表温度・水・降水・海氷・塩分・地殻の年齢・火山・堆積物・川の行き先・CO₂・組成・日射・海のリン・鉄・熱流量） | LifeEngine の amounts・ledger・history、表示の場 | src/life/（engine・environment・species・hypotheses・adapter）、docs/LIFE_ENGINE.md | ✅ 2-1 |
+| **生命（Phase 2-1：化学進化、2-2：原始細胞・最初の自己複製系、2-3：個体群・代謝・遺伝・選択、2-4：5つの代謝・共生・埋没）** | 環境とは独立したエンジン。環境へ書くのは共通API（Simulation.applyLifeExchange：CO₂・H₂・CH₄・N₂・リン酸・埋没した有機物）だけ。地域ごとの条件、有機物の生成・分解・反応・運搬、起源の仮説のそろい具合と仮定 Λ のもとでの起こりやすさ、脂肪酸の小胞、乱数のしきい値による最初の自己複製系の誕生と途絶。**環境の配列は読むだけで書き換えない**。保存は別の領域 `domains.life` | lifeInputs（地表温度・水・降水・海氷・塩分・地殻の年齢・火山・堆積物・川の行き先・CO₂・組成・日射・海のリン・鉄・熱流量） | LifeEngine の amounts・ledger・history、表示の場 | src/life/（engine・environment・species・hypotheses・adapter）、docs/LIFE_ENGINE.md | ✅ 2-1 |
 
 ## エンジン間の因果関係（Phase 1-10 で統合）
 
