@@ -2,6 +2,7 @@ import type { Simulation } from '../sim/simulation';
 import { interiorAt } from '../sim/interior';
 import { DEGAS } from '../sim/minerals';
 import { EL, RES } from '../sim/elements';
+import { impactFluxFactor } from '../sim/bombardment';
 import type { LifeInputs } from './environment';
 
 /** 環境エンジン（Simulation）から、生命エンジンが読む環境の値を集める（読むだけ） */
@@ -19,6 +20,7 @@ export function lifeInputs(sim: Simulation): LifeInputs {
     oceanFe: m.initialized ? m.mass(EL.Fe, RES.OCEAN) / oceanMass / 0.055845 : 0,
     heatFlow: sim.thermal.geo,
     hydrothermalRate: tect,
-    sulfurOutgas: DEGAS.S * tect / 0.03206
+    sulfurOutgas: DEGAS.S * tect / 0.03206,
+    impactFlux: impactFluxFactor(w.params, w.simTime)
   };
 }

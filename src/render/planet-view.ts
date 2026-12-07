@@ -7,7 +7,7 @@ import type { MapMode } from './palette';
 import { FieldTexture, makeSurfaceMaterial } from './surface-material';
 
 /** 動く量で色をつける表示モード（メッシュを作り直さずシェーダーで塗る） */
-export const FIELD_MODES: Partial<Record<MapMode, number>> = { temperature: 1, insolation: 2, plates: 3, geology: 4, crustAge: 5, rock: 6, rain: 7, pressure: 8, wind: 9, water: 10, current: 11, salinity: 12, erosion: 13, resources: 14, disasters: 15, organics: 16, reactions: 17, origin: 18, molecules: 19 };
+export const FIELD_MODES: Partial<Record<MapMode, number>> = { temperature: 1, insolation: 2, plates: 3, geology: 4, crustAge: 5, rock: 6, rain: 7, pressure: 8, wind: 9, water: 10, current: 11, salinity: 12, erosion: 13, resources: 14, disasters: 15, organics: 16, reactions: 17, origin: 18, molecules: 19, protocells: 20 };
 
 export interface SkyState { sunDir: [number, number, number]; moonDir: [number, number, number]; moonPhase: number; hasMoon: boolean }
 

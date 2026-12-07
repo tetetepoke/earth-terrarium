@@ -3,6 +3,7 @@ import { derive } from './planet';
 import { interiorAt } from './interior';
 import { LAPSE, moistCycleActive } from './atmosphere';
 import { elevationOf, type WorldState } from './world';
+import { impactFluxFactor, impactMassFlux } from './bombardment';
 
 /**
  * 大気化学エンジン（Phase 1-7）。二酸化炭素の長い時間の循環（炭酸塩・ケイ酸塩サイクル）と、それによる温室効果の変化を計算する。
@@ -20,7 +21,22 @@ import { elevationOf, type WorldState } from './world';
  * - 酸素：生命誕生前は光化学で生じるわずかな量のみで、ここでは変化させない（生命は Phase 2）
  *
  * 時間尺度は数十万年（地質の速さで効く）。1年/秒以下の速さでは変化はごくわずか。
+ *
+ * 大気の光化学（Phase 2-2 で追加、酸素の無い大気だけ）：
+ * - 水素 H₂：火山・熱水からの放出 S = 3×10¹² mol/年 × 地殻の動きやすさ（Holland 2002 の還元剤の放出の概数）＋ 衝突天体の金属鉄が水を還元してできる分
+ *   （Fe + H₂O → FeO + H₂、天体の質量の 30% が金属鉄：Zahnle et al. 2020 の考え方）。宇宙への散逸は拡散律速
+ *   Φ = 2.5×10¹³·f_T 分子/cm²/s（Walker 1977、Hunten 1973。f_T = f_H₂ + 2·f_CH₄）。
+ *   f は平衡値 S/k へ時定数 N_大気/k（約3万年）で近づく。生命のいない初期の地球では f_H₂ ≈ 10⁻³（Kasting 1993 の推定と同じ桁）
+ * - メタン CH₄：熱水（蛇紋岩化）の放出 10¹¹ mol/年 × 地殻の動きやすさ、光分解の寿命 1万年（酸素の無い大気。Kasting 2005 の生物のいない場合の数 ppm）
+ *   の平衡値を計算して表示するが、**大気の CH₄ には反映しない**（初期条件の CH₄ を保つ）。生命誕生前の惑星の初期条件（CH₄ 1000 ppm）は
+ *   生物のいない放出では保てず、反映すると暗い太陽のもとで全球凍結する（2026-12-07 の確認、docs/LIFE_ENGINE.md）。どちらにするかはユーザーの判断待ち
+ * - 一酸化炭素・HCN などの光化学、水素の温室効果（H₂–N₂ の衝突誘起吸収）は未実装
  */
+export const H2_OUTGAS0 = 3e12;      // mol/年
+export const CH4_ABIOTIC0 = 1e11;    // mol/年
+export const CH4_LIFETIME = 1e4;     // 年
+export const ESCAPE_COEF = 2.5e17;   // 分子/m²/s（× f_T）
+export const IMPACT_FE = 0.3;        // 衝突天体の質量に占める金属鉄の割合（仮定）
 export const F_VOLC0 = 5e11;      // kg CO₂ / 年
 export const W0 = 5e11;           // kg CO₂ / 年
 export const LAND_AREA0 = 1.49e14; // m²
@@ -104,8 +120,46 @@ export class Chemistry {
     w.carbon[0] = R * share;
     w.carbon[2] += Fv * years; // 累計の放出
     this.outgassing = Fv; this.weathering = years > 0 ? wSum / years : Wc * Math.pow(this.pCO2 / PCO2_REF, BETA_CO2);
+    this.photochemistry(years, factor);
     this.updateAtmosphereMass();
     this.updateTau();
+  }
+
+  /** 直前の光化学の値（表示用） */
+  photo = { h2Source: 0, h2Escape: 0, ch4Source: 0, ch4Equilibrium: 0, ch4Lifetime: 0, impactFlux: 1, active: false };
+
+  /** 酸素の無い大気の H₂・CH₄（モル分率を平衡値へ近づける。増減の分は N₂ で埋めて合計を保つ） */
+  private photochemistry(years: number, tect: number) {
+    const w = this.w, p = w.params, comp = p.atmosphereComposition;
+    const flux = impactFluxFactor(p, w.simTime);
+    this.photo.impactFlux = flux;
+    const o2 = comp.O2 ?? 0;
+    this.photo.active = !(o2 >= 1e-3 || w.derived.molten || years <= 0 || !(p.dryAtmosphereMass > 0));
+    if (!this.photo.active) return;
+    const nAtm = p.dryAtmosphereMass / Math.max(1e-6, w.derived.meanMolarMass); // mol
+    const area = 4 * Math.PI * p.planetRadius ** 2;
+    const kEsc = ESCAPE_COEF * area / 6.02214076e23 * YEAR; // mol/年（× f_T）
+    const sH2 = H2_OUTGAS0 * tect + impactMassFlux(p, w.simTime) * IMPACT_FE / 0.055845;
+    const sCH4 = CH4_ABIOTIC0 * tect;
+    const h0 = comp.H2 ?? 0, m0 = comp.CH4 ?? 0;
+    // CH₄：光分解（寿命）と散逸（2 f_CH₄）
+    const kCH4 = nAtm / CH4_LIFETIME + 2 * kEsc; // mol/年 × f
+    const mEq = sCH4 / kCH4, tm = nAtm / kCH4;
+    const m1 = m0; // 反映しない（上の説明）。平衡値と時定数は表示用
+    this.photo.ch4Equilibrium = mEq; this.photo.ch4Lifetime = tm;
+    // H₂：散逸
+    const hEq = sH2 / kEsc, th = nAtm / kEsc;
+    const h1 = hEq + (h0 - hEq) * Math.exp(-years / th);
+    const dN2 = -(h1 - h0);
+    if ((comp.N2 ?? 0) + dN2 < 0) return; // 窒素で埋められない大気は変えない
+    const next = { ...comp, H2: h1, CH4: m1, N2: (comp.N2 ?? 0) + dN2 };
+    if (h1 < 1e-12) delete (next as Record<string, number>).H2;
+    if (m1 < 1e-12) delete (next as Record<string, number>).CH4;
+    p.atmosphereComposition = next as typeof comp;
+    // 組成から決まる量（平均モル質量など）を計算し直す（保存→復元で同じ値になるように。水の分け方は変えない）
+    const gen = w.derived, d = derive(p);
+    w.derived = { ...d, vaporMass: gen.vaporMass, liquidWaterMass: gen.liquidWaterMass, waterPhase: gen.waterPhase, molten: gen.molten };
+    this.photo.h2Source = sH2; this.photo.h2Escape = kEsc * h1; this.photo.ch4Source = sCH4;
   }
 
   /** CO₂ の増減を乾燥大気の質量と組成に反映し、0.1% 以上変わったら気圧に依存する量を計算し直す */
@@ -178,7 +232,7 @@ export class Chemistry {
     return {
       co2Mass: w.carbon[0], co2Initial: w.carbon[1], pCO2: this.pCO2, co2Ppm: this.co2MoleFraction() * 1e6, composition: x,
       outgassing: this.outgassing, weathering: this.weathering, tau: this.tau, forcing: w.carbon[1] > 1 ? 5.35 * Math.log(Math.max(1e-3, w.carbon[0]) / w.carbon[1]) : 0,
-      surfacePressure: w.derived.surfacePressure, dryMass: total, share: this.atmosphereShare(), outgassedTotal: w.carbon[2]
+      surfacePressure: w.derived.surfacePressure, dryMass: total, share: this.atmosphereShare(), outgassedTotal: w.carbon[2], photo: { ...this.photo }
     };
   }
 }

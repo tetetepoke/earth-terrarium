@@ -97,6 +97,7 @@ sim.onState = (s: SimState) => {
   if (s.simTime !== world.simTime && performance.now() - lastDirty > 5000) { lastDirty = performance.now(); cloud.markDirty(); }
   world.simTime = s.simTime;
   if (s.events?.length) handleEvents(s.events);
+  if (s.lifeStats) noticeReplicators(s.lifeStats.replicators);
   view.setSimState(s.temp, s.ice, s.insol, { sunDir: s.sunDir, moonDir: s.moonDir, moonPhase: s.moonPhase, hasMoon: world.params.moonMass > 0 });
   if (s.atm) {
     const a = s.atm;
@@ -142,6 +143,7 @@ function showUnexpected(msg: string) {
 }
 window.addEventListener('error', e => showUnexpected(e.message || String(e.error)));
 window.addEventListener('unhandledrejection', e => showUnexpected((e.reason as Error)?.message ?? String(e.reason)));
+sim.onLifeField = f => view.updateLife(f);
 sim.onError = (where, message) => {
   console.error('[sim worker]', where, message);
   const head = message.split('\n')[0];
@@ -216,6 +218,7 @@ async function showWorld(w: WorldState, r: WorldlineRecord, savedView?: unknown,
   view.setPlanet(makeRenderSource(w), display, w.derived.surfacePressure);
   view.setMode(mode);
   sim.start(r, encodeFields(w), lifeFields);
+  knownReplicators = -1;
   setSpeed(speed);
   const v = savedView as { camera?: Parameters<typeof view.cam.fromJSON>[0]; display?: DisplaySettings; presetId?: string } | undefined;
   if (v?.camera) view.cam.fromJSON(v.camera);
@@ -669,6 +672,22 @@ document.addEventListener('visibilitychange', () => {
   }
   await createPlanet(false);
 })();
+
+/** 最初の自己複製系が生まれた・途絶えたことを知らせ、歴史に記録する（読み込んだ時点までのものは知らせない） */
+let knownReplicators = -1;
+function noticeReplicators(list: { time: number; cell: number; ja: string; kind: string; alive: boolean }[]) {
+  if (!world || !record) return;
+  if (knownReplicators < 0) { knownReplicators = list.length; return; }
+  for (let i = knownReplicators; i < list.length; i++) {
+    const r = list[i], p = world.grid.center;
+    const x = p[r.cell * 3], y = p[r.cell * 3 + 1], z = p[r.cell * 3 + 2];
+    const lat = Math.asin(Math.max(-1, Math.min(1, y))) * 180 / Math.PI, lon = Math.atan2(x, z) * 180 / Math.PI;
+    const e: HistoryEvent = { time: r.time, kind: 'replicator', cause: `最初の自己複製系（${r.kind === 'rna' ? 'RNA' : '代謝'}）：${r.ja}の仮説のモデル`, location: { lat, lon } };
+    record.events.push(e); pendingTimelineEvents.push(e);
+    hud.toast(`🟢 ${r.ja}のモデルで、最初の${r.kind === 'rna' ? '自己複製する RNA' : '自分を増やす化学反応の輪'}が生まれました（仮説のモデル・偶然で決まります）`, 12000);
+  }
+  knownReplicators = list.length;
+}
 
 /** 出来事（地震・津波・噴火・洪水・干ばつ・衝突）を記録し、大きなものは画面に印を出す */
 function handleEvents(events: HistoryEvent[]) {

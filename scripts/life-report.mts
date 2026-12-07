@@ -13,7 +13,8 @@ import { DAY, YEAR } from '../src/sim/constants';
 const N = Number(process.argv[2] ?? 32), STEPS = Number(process.argv[3] ?? 40);
 const g = SPEEDS.find(s => s.id === 'myr')!;
 const e = (v: number) => v === 0 ? '0' : v.toExponential(1);
-for (const id of ['molten', 'early-ocean', 'prebiotic', 'modern']) for (const seed of ['alpha', 'beta']) {
+const presets = (process.argv[4] ?? 'molten,early-ocean,prebiotic,modern').split(',');
+for (const id of presets) for (const seed of ['alpha', 'beta']) {
   const w = generateWorld(seed, { ...presetById(id)!.params, gridResolution: N });
   const sim = new Simulation(w), life = new LifeEngine(w.grid.cellCount, w.area);
   for (let i = 0; i < 36; i++) { sim.step(10 * DAY); life.step(10 * DAY, lifeInputs(sim)); }
@@ -28,4 +29,6 @@ for (const id of ['molten', 'early-ocean', 'prebiotic', 'modern']) for (const se
   console.log('  反応 mol/年: ' + Object.entries(s.extent).map(([k, v]) => `${k} ${e(v)}`).join('・'));
   console.log('  仮説 λ/年（P）: ' + s.hypotheses.map(h => `${h.key} ${e(h.rate)}（${e(h.probability)}）`).join('・'));
   console.log('  段階の面積 %: ' + s.stageArea.map(a => (a / A * 100).toFixed(1)).join(' / '));
+  console.log(`  原始細胞：できやすさの最大 ${e(s.protocellBest)}・> 0.01 の面積 ${(s.protocellArea / A * 100).toFixed(2)}%  衝突の倍率 ${lifeInputs(sim).impactFlux.toFixed(0)}  H₂ ${e((sim.chemistry.stats().composition as Record<string, number>).H2 ?? 0)}`);
+  console.log('  自己複製系: ' + (s.replicators.length ? s.replicators.map(r => `${(r.time / 1e6).toFixed(2)} Myr ${r.ja}（${r.alive ? '生存' : '途絶'}）`).join('・') : 'なし') + '  しきい値まで: ' + s.hypotheses.map(h => `${h.key} ${e(h.hazard)}/${e(h.next)}`).join(' '));
 }

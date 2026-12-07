@@ -220,6 +220,13 @@ const fragmentShader = /* glsl */`
       c = mix(c, vec3(1.0, 0.55, 0.10), clamp(ds.a, 0.0, 1.0));
       base = toLinear(c);
     }
+    else if (uMode == 20) {
+      // 原始細胞のできやすさ（灰→水色）、自己複製系のいるセル（a = 1）は緑
+      vec3 c = uWater > 0.5 ? vec3(0.40, 0.46, 0.58) : vec3(0.70, 0.68, 0.64);
+      c = mix(c, vec3(0.45, 0.90, 1.0), smoothstep(0.02, 0.9, lf.a));
+      if (lf.a > 0.975) c = vec3(0.25, 1.0, 0.35);
+      base = toLinear(c);
+    }
     else if (uMode >= 16 && uMode <= 19) {
       // 生命エンジン：16 有機物（茶→緑）、17 反応（紫→黄）、18 生命誕生の候補（灰→ピンク）、19 選んだ分子（青→白）
       vec3 c = uWater > 0.5 ? vec3(0.50, 0.60, 0.74) : vec3(0.76, 0.74, 0.70);

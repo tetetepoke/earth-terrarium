@@ -60,7 +60,7 @@ export class TimelinePanel {
     const charts = pts.length >= 2 ? SERIES.filter(s => pts.some(p => Number.isFinite(p[s.key] as number) && (s.key !== 'o2' || (p.o2 ?? 0) > 0))).map(s => chart(pts, s)).join('') : '<p class="note">まだ記録がありません。保存するたびに1点ずつ増えます（PC 計算では自動保存のたび）。</p>';
     const maps = tl?.maps ?? [];
     const counts = tl?.counts ?? {};
-    const KIND: Record<string, string> = { earthquake: '📳 地震', tsunami: '🌊 津波', eruption: '🌋 噴火', flood: '🌧️ 洪水', drought: '🏜️ 干ばつ', impact: '☄️ 天体の衝突', cyclone: '🌀 台風', storm: '⛈️ 暴風雨', cooling: '🥶 寒冷化', warming: '🥵 温暖化', iceAgeStart: '🧊 氷河期', iceAgeEnd: '🌤️ 氷河期の終わり', seaRise: '🌊 海面上昇', seaFall: '🏖️ 海面低下' };
+    const KIND: Record<string, string> = { earthquake: '📳 地震', tsunami: '🌊 津波', eruption: '🌋 噴火', flood: '🌧️ 洪水', drought: '🏜️ 干ばつ', impact: '☄️ 天体の衝突', cyclone: '🌀 台風', storm: '⛈️ 暴風雨', cooling: '🥶 寒冷化', warming: '🥵 温暖化', iceAgeStart: '🧊 氷河期', iceAgeEnd: '🌤️ 氷河期の終わり', seaRise: '🌊 海面上昇', seaFall: '🏖️ 海面低下', replicator: '🟢 最初の自己複製系' };
     const evs = [...(tl?.events ?? [])].sort((x, y) => y.time - x.time).slice(0, 40);
     this.el.innerHTML = `
       <div class="tl-head"><h3>📜 地球の歴史 ${helpButton('timeline')}</h3><button class="x" id="tlClose" aria-label="閉じる">✕</button></div>

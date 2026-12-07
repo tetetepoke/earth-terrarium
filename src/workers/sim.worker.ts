@@ -79,7 +79,12 @@ self.onmessage = (e: MessageEvent<SimRequest>) => {
     flushLife();
     const fields = encodeFields(sim.world), lifeFields = life ? lifeTry(() => life!.encode(), undefined) : undefined;
     post({ type: 'snapshot', reqId: m.reqId, fields, life: lifeFields, simTime: sim.world.simTime, rng: sim.world.rng }, [...Object.values(fields), ...Object.values(lifeFields ?? {})].map(f => f.data.buffer));
-  } else if (m.type === 'lifeSelect') { lifeSelected = m.s; }
+  } else if (m.type === 'lifeSelect') {
+    lifeSelected = m.s;
+    // 表示を切り替えたらすぐ送る（次の大気の量の送信を待たない）
+    const l = life, f = l ? lifeTry(() => l.displayField(lifeSelected), null) : null;
+    if (f) post({ type: 'lifeField', field: f }, [f.buffer]);
+  }
   else if (m.type === 'lifePoint') { post({ type: 'lifePoint', reqId: m.reqId, info: lifeTry(() => life?.pointInfo(m.cell) ?? null, null) }); }
   else if (m.type === 'lifeHistory') { post({ type: 'lifeHistory', reqId: m.reqId, rows: lifeTry(() => life?.historyRows() ?? [], [] as number[][]) }); }
   else if (m.type === 'lifeLambda') { life?.setLambda(m.h, m.value); }

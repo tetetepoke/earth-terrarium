@@ -53,6 +53,7 @@ export class SimClient {
   onTerrain: (t: TerrainUpdate) => void = () => {};
   /** ワーカーの中のエラー（where：'init' 地球の復元、'life' 生命エンジン） */
   onError: (where: string, message: string) => void = () => {};
+  onLifeField: (f: Float32Array) => void = () => {};
 
   constructor() {
     this.worker = new Worker(new URL('./workers/sim.worker.ts', import.meta.url), { type: 'module' });
@@ -62,6 +63,7 @@ export class SimClient {
       if (m.type === 'state') { this.last = m; this.onState(m); }
       else if (m.type === 'terrain') this.onTerrain(m);
       else if (m.type === 'error') this.onError(m.where, m.message);
+      else if (m.type === 'lifeField') this.onLifeField(m.field);
       else if (m.type === 'snapshot') { this.waiting.get(m.reqId)?.(m); this.waiting.delete(m.reqId); }
       else if (m.type === 'lifePoint' || m.type === 'lifeHistory') { this.lifeWaiting.get(m.reqId)?.(m); this.lifeWaiting.delete(m.reqId); }
     };

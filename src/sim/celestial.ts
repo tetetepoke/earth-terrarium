@@ -101,6 +101,13 @@ function wrapPi(x: number) { const w = wrap(x + Math.PI) - Math.PI; return w; }
  * Gough (1981)：L(t) = L☉ / (1 + 0.4·(1 − t/4.57 Gyr))。初期条件の明るさ L₀ から開始時の恒星の年齢 a₀ を逆算し、
  * そこから simYears 進んだ明るさとの比を返す（他の恒星は 1 ＝ 変えない）
  */
+/** 開始時の恒星（と惑星系）の年齢 [年]。太陽に似た恒星だけ（他は null）。明るさ L₀ から Gough (1981) を逆に解く */
+export function initialSystemAge(p: PlanetParams): number | null {
+  const m = p.starMass / M_SUN;
+  if (m < 0.8 || m > 1.2) return null;
+  const ratio = L_SUN / p.starLuminosity;
+  return Math.min(1.5, Math.max(0, 1 - (ratio - 1) / 0.4)) * SUN_AGE;
+}
 export function luminosityFactor(p: PlanetParams, simYears: number) {
   const m = p.starMass / M_SUN;
   if (m < 0.8 || m > 1.2 || !(simYears > 0)) return 1;

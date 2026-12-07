@@ -1,3 +1,4 @@
+import { impactFluxFactor } from './bombardment';
 import { YEAR } from './constants';
 import { Rng } from './rng';
 import { interiorAt } from './interior';
@@ -59,7 +60,7 @@ export class Disasters {
   readonly extraHeat: Float64Array;
   stormStats = { tc: 0, tcMajor: 0, tcLandfall: 0, maxTC: 0, et: 0, rateTC: 0, rateET: 0, maxPI: 0 };
   /** 直近の統計（表示用） */
-  last = { quakes: 0, maxMw: 0, eruptions: 0, maxVEI: 0, forcing: 0, momentRate: 0, rateM65: 0 };
+  last = { quakes: 0, maxMw: 0, eruptions: 0, maxVEI: 0, forcing: 0, momentRate: 0, rateM65: 0, impactFlux: 1 };
 
   constructor(readonly w: WorldState, private plates: Plates) {
     this.n = w.grid.cellCount;
@@ -411,9 +412,14 @@ export class Disasters {
   }
 
   private impacts(rng: Rng, years: number, geo: boolean) {
-    const dmin = geo ? 1 : 0.1; // km
-    const lambda = 1e-6 * Math.pow(dmin, -2) * years;
-    const k = Math.min(5, this.poisson(rng, lambda));
+    // 頻度は時代で変わる（初期の重爆撃：sim/bombardment.ts）。1刻みで多すぎるときは小さい天体を省き（格子より小さいクレーター）、
+    // 大きい方から平均5個になる直径より上だけを数える（N(>d) ∝ d⁻² なので同じ分布のまま）
+    const flux = impactFluxFactor(this.w.params, this.w.simTime);
+    this.last.impactFlux = flux;
+    let dmin = geo ? 1 : 0.1; // km
+    let lambda = 1e-6 * flux * Math.pow(dmin, -2) * years;
+    if (lambda > 5) { dmin *= Math.sqrt(lambda / 5); lambda = 5; }
+    const k = Math.min(12, this.poisson(rng, lambda));
     for (let i = 0; i < k; i++) {
       // N(>d) ∝ d⁻² の逆関数
       const d = dmin / Math.sqrt(Math.max(1e-12, rng.next()));

@@ -211,6 +211,18 @@
 | 熱水・環境 | Stribling & Miller (1987) Orig. Life 17（熱水の循環で有機物が壊れる）；Kelley et al. (2001) Nature 412（Lost City）；Kasting (1993) Science 259（O₂ が無いとオゾンが無い）；Grotzinger & Kasting (1993) J. Geol. 101（CO₂ と海の pH）；Pasek (2008) PNAS 105（リン酸の問題）；Hanczyc, Fujikawa & Szostak (2003) Science 302（脂肪酸の小胞） |
 | 起源の仮説 | Russell & Martin (2004) TIBS 29；Lane & Martin (2012) Cell 151；Wächtershäuser (1988) Microbiol. Rev. 52；Huber & Wächtershäuser (1997) Science 276；Oparin (1924)；Haldane (1929)；Deamer & Damer (2015)；Van Kranendonk et al. (2017) Astrobiology 17；Cairns-Smith (1982)；Patel et al. (2015) Nat. Chem. 7；Bada, Bigham & Miller (1994) PNAS 91；Trinks et al. (2005)；Attwater et al. (2013) Nat. Commun. 4 |
 
+## 15c. Phase 2-2（原始細胞・自己複製系・光化学・重爆撃）
+
+すべて 📖。
+
+| 用途 | 文献 |
+| --- | --- |
+| 脂肪酸の小胞 | Apel, Deamer & Mautner (2002) Biochim. Biophys. Acta 1559；Monnard, Apel, Kanavarioti & Deamer (2002) Astrobiology 2；Morigaki & Walde (2007) Curr. Opin. Colloid Interface Sci. 12；Mansy & Szostak (2008) PNAS 105；Maurer & Nguyen (2016) Life 6；Deamer (1985) Nature 317；Deamer & Pashley (1989) Orig. Life Evol. Biosph. 19 |
+| 濃縮 | Baaske et al. (2007) PNAS 104（熱泳動）；Mast et al. (2013) PNAS 110；Damer & Deamer (2015) Life 5 |
+| 区画と複製 | Szostak, Bartel & Luisi (2001) Nature 409；Takai et al. (2008) PNAS 105（122 ℃） |
+| 衝突の頻度 | Neukum, Ivanov & Hartmann (2001) Space Sci. Rev. 96；Bottke & Norman (2017) Annu. Rev. Earth Planet. Sci. 45 |
+| 光化学 | Walker (1977) *Evolution of the Atmosphere*；Hunten (1973) J. Atmos. Sci. 30；Holland (2002) GCA 66；Kasting (1993) Science 259；Kasting (2005) Precambrian Res. 137；Zahnle et al. (2020) Planet. Sci. J. 1；Wordsworth & Pierrehumbert (2013) Science 339；Parkos et al. (2018) JGR Planets 123 |
+
 ## 16. 今後参照する予定
 
 - エネルギー収支の観測：Trenberth, Fasullo & Kiehl (2009) BAMS 90；CERES EBAF（NASA）。

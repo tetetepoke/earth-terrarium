@@ -1,6 +1,8 @@
 import { computeConditions, WATER, type Conditions, type LifeInputs } from './environment';
 import { ELEMS, REACTIONS, SP, SPECIES, S_COUNT, arrhenius, decayRate, type Element, type Reaction } from './species';
 import { DEFAULT_LAMBDA, HYPOTHESES, H_COUNT } from './hypotheses';
+import { vesicleInfo, type VesicleInfo } from './protocell';
+import { Rng } from '../sim/rng';
 
 /**
  * 生命エンジン Phase 2-1：化学進化（無機物 → 有機物 → 生命の材料 → 短い重合体）。
@@ -22,8 +24,10 @@ const SRC = {
   HCHO: 1e10,    // mol/年（Pinto, Gladstone & Yung 1980 の光化学の桁。仮定）
   NH3: 1e9,      // mol/年 × 熱水の速さ（熱水での N₂ の還元：Brandes et al. 1998 の考え方。仮定）
   FA: 1e6,       // mol/年 × 熱水の速さ（フィッシャー・トロプシュ型の合成：McCollom, Ritter & Simoneit 1999。仮定）
-  IMPACT_AA: 1e6,// mol/年（隕石・彗星で届くアミノ酸：Chyba & Sagan 1992 の範囲の下の方。後期重爆撃は含まない。仮定）
-  IMPACT_BASE: 1e3, // mol/年（マーチソン隕石のアミノ酸と核酸塩基の比：Callahan et al. 2011 の桁。仮定）
+  IMPACT_AA: 1e6,// mol/年 × 衝突の頻度の倍率（隕石・彗星で届くアミノ酸：Chyba & Sagan 1992 の範囲の下の方。現在の頻度のとき。仮定）
+  IMPACT_BASE: 1e3, // mol/年 × 倍率（マーチソン隕石のアミノ酸と核酸塩基の比：Callahan et al. 2011 の桁。仮定）
+  IMPACT_FA: 1e5,   // mol/年 × 倍率（マーチソン隕石の膜をつくる両親媒性の分子：Deamer 1985、Deamer & Pashley 1989。仮定）
+  IMPACT_HCN: 1e8,  // mol/年 × 倍率（衝突の衝撃波で大気にできる HCN：Chyba & Sagan 1992、Parkos et al. 2018 の桁。仮定）
   H2S_FRACTION: 0.3, // 火山の硫黄のうち H₂S の割合（仮定）
   UV_REF: 15,    // W/m²（遮るもののない現在の太陽の紫外線 200〜300 nm の目安）
   HYDRO_CYCLE: 1e7, // 年（海の水が熱水の噴出孔を1回通る時間：Stribling & Miller 1987。そこで有機物は壊れる）
@@ -31,8 +35,15 @@ const SRC = {
   RUNOFF: 10,    // 年（陸の水たまりから川で海へ）
   LAKE_OUT: 1000 // 年（湖から海へ）
 };
-export const LIFE_DOMAIN_VERSION = 1;
-const L = { TAKEN: 0, RELEASED: 6, HAZARD: 12, LOGLAMBDA: 19, LAST: 26, HCOUNT: 27, INIT: 28, LEN: 32 } as const;
+/** 生命の保存領域の版：1 = Phase 2-1、2 = Phase 2-2（原始細胞・最初の自己複製系：ledger 64・events・rep を追加。版1も読める） */
+export const LIFE_DOMAIN_VERSION = 2;
+const L = { TAKEN: 0, RELEASED: 6, HAZARD: 12, LOGLAMBDA: 19, LAST: 26, HCOUNT: 27, INIT: 28, NEXT: 32, RNG: 40, RNG_INIT: 44, EVCOUNT: 45, LEN: 64 } as const;
+/** 最初の自己複製系の記録（1行：時刻・セル・仮説・種類（0 代謝 1 RNA）・生きている(1)/途絶えた(0)・途絶えた時刻） */
+export const EV_MAX = 64, EV_K = 6;
+/** 表示の4番目の量を「原始細胞のできやすさ（自己複製系のいるセルは 1）」にする番号 */
+export const PROTOCELL_CHANNEL = 100;
+/** 自己複製系が保てない温度（K）：知られている生物の上限 122 ℃（Takai et al. 2008）。原始の系の上限は分からない（仮定） */
+export const REPLICATOR_TMAX = 395;
 
 export interface PointChem {
   conditions: Record<string, number | string>;
@@ -40,6 +51,8 @@ export interface PointChem {
   reactions: { key: string; ja: string; equation: string; ratePerYear: number; status: string; ref: string }[];
   hypotheses: { key: string; ja: string; score: number }[];
   stage: number;
+  vesicle: VesicleInfo | null;
+  replicator: { time: number; ja: string; kind: 'metabolism' | 'rna' } | null;
 }
 
 export class LifeEngine {
@@ -50,6 +63,12 @@ export class LifeEngine {
   cond: Conditions | null = null;
   activity: Float32Array;  // 反応の量 mol/m²/年
   scores: Float32Array;    // セル × 仮説
+  /** 最初の自己複製系の記録（EV_MAX × EV_K） */
+  events: Float64Array;
+  /** セルにいる自己複製系（events の行番号 + 1、いなければ 0） */
+  rep: Float32Array;
+  /** 原始細胞のできやすさ 0〜1（毎刻み計算） */
+  protocell: Float32Array;
   private area: Float64Array;
   private soil: Float32Array;
   last = { extent: {} as Record<string, number>, sources: {} as Record<string, number>, lambda: new Array(H_COUNT).fill(0) as number[] };
@@ -63,6 +82,9 @@ export class LifeEngine {
     this.activity = new Float32Array(n);
     this.soil = new Float32Array(n);
     this.scores = new Float32Array(n * H_COUNT);
+    this.events = new Float64Array(EV_MAX * EV_K);
+    this.rep = new Float32Array(n);
+    this.protocell = new Float32Array(n);
     for (let h = 0; h < H_COUNT; h++) this.ledger[L.LOGLAMBDA + h] = Math.log10(DEFAULT_LAMBDA);
     if (fields) this.decode(fields);
     this.ledger[L.INIT] = 1;
@@ -115,12 +137,12 @@ export class LifeEngine {
     const hasCO2 = (inp.composition.CO2 ?? 0) > 0 || inp.pCO2 > 0 ? 1 : 0;
     const ox = k.o2 < 1e-3 ? 1 : 0.01; // 酸素のある大気では HCN・HCHO はほとんどできない（すぐ酸化される。仮定）
     const P = {
-      hcn: SRC.HCN * Math.pow(10, 3 * k.reducing) * fN2 * ox,
+      hcn: SRC.HCN * Math.pow(10, 3 * k.reducing) * fN2 * ox + SRC.IMPACT_HCN * inp.impactFlux * fN2 * ox,
       hcho: SRC.HCHO * (1 + 10 * k.reducing) * hasCO2 * ox,
       nh3: SRC.NH3 * inp.hydrothermalRate,
       h2s: inp.sulfurOutgas * SRC.H2S_FRACTION * (k.o2 < 1e-3 ? 1 : 0.01),
       fa: SRC.FA * inp.hydrothermalRate,
-      aa: SRC.IMPACT_AA, base: SRC.IMPACT_BASE
+      aa: SRC.IMPACT_AA * inp.impactFlux, base: SRC.IMPACT_BASE * inp.impactFlux, faImpact: SRC.IMPACT_FA * inp.impactFlux
     };
     this.last.sources = { ...P };
     const src = new Float64Array(S_COUNT);
@@ -134,7 +156,7 @@ export class LifeEngine {
       src[SP.hcn] = P.hcn * rain; src[SP.hcho] = P.hcho * rain;
       if (hydroSum > 0) { src[SP.nh3] = P.nh3 * k.hydro[c] * area[c] / hydroSum; src[SP.fa] = P.fa * k.hydro[c] * area[c] / hydroSum; }
       if (volcSum > 0) src[SP.h2s] = P.h2s * k.volcanic[c] * area[c] / volcSum;
-      src[SP.aa] = P.aa * area[c] / totalArea; src[SP.base] = P.base * area[c] / totalArea;
+      src[SP.aa] = P.aa * area[c] / totalArea; src[SP.base] = P.base * area[c] / totalArea; src[SP.fa] += P.faImpact * area[c] / totalArea;
       const T = k.T[c], isOcean = w.waterDepth[c] > 0;
       const mouth = end[c];
       const tOut = isOcean ? 0 : k.kind[c] === WATER.LAKE ? 1 / SRC.LAKE_OUT : 1 / SRC.RUNOFF;
@@ -204,23 +226,101 @@ export class LifeEngine {
         for (const c of ocean) { const i = c * S_COUNT + s; A[i] += (mean * k.depth[c] - A[i]) * fm; }
       }
     }
-    // 仮説ごとのそろい具合と、仮定 Λ のもとでの起こりやすさ
-    const q = (c: number, s: number) => this.conc(c, s) * (k.freeze[c] > 1 ? 1 : 1);
+    // 原始細胞（脂肪酸の小胞）のできやすさ
+    for (let c = 0; c < n; c++) this.protocell[c] = vesicleInfo(c, k, this.conc(c, SP.fa), this.conc(c, SP.rna)).score;
+    // 仮説ごとのそろい具合（区画の係数つき）と、仮定 Λ のもとでの起こりやすさ
+    const q = (c: number, s: number) => this.conc(c, s);
     for (let h = 0; h < H_COUNT; h++) {
       let sum = 0;
-      for (let c = 0; c < n; c++) { const v = HYPOTHESES[h].score(c, k, q); this.scores[c * H_COUNT + h] = v; sum += v * area[c] / 1e6; }
+      const hy = HYPOTHESES[h];
+      for (let c = 0; c < n; c++) {
+        let v = hy.score(c, k, q);
+        if (hy.compartment === 'vesicle') v *= 0.01 + 0.99 * this.protocell[c];
+        this.scores[c * H_COUNT + h] = v; sum += v * area[c] / 1e6;
+      }
       const lam = this.lambda(h) * sum;
       this.last.lambda[h] = lam;
       this.ledger[L.HAZARD + h] += lam * years;
     }
+    this.replicators(w.seed, w.simTime);
     this.cache = null;
     this.record(w.simTime);
   }
 
-  /** 化学進化の段階（目安。仮定のしきい値）：0 なし、1 簡単な有機物、2 生命の材料、3 短い重合体、4 重合体と膜（脂肪酸の小胞）がそろう */
+  // ───────── 最初の自己複製系（Phase 2-2）─────────
+  private rng: Rng | null = null;
+  private loadRng(seed: string) {
+    if (this.rng) return this.rng;
+    const L0 = this.ledger;
+    this.rng = L0[L.RNG_INIT] === 1 ? new Rng([L0[L.RNG], L0[L.RNG + 1], L0[L.RNG + 2], L0[L.RNG + 3]]) : Rng.fromSeed(seed, 'life-replicator');
+    L0[L.RNG_INIT] = 1;
+    return this.rng;
+  }
+  private saveRng() { if (this.rng) { const st = this.rng.state(); for (let i = 0; i < 4; i++) this.ledger[L.RNG + i] = st[i]; } }
+  /** 指数分布のしきい値（平均 1）。∫λdt がこれを超えたら1回起こる（刻みの長さによらない） */
+  private drawThreshold(r: Rng) { return -Math.log(1 - r.next()); }
+
+  /**
+   * 自己複製系が生まれる・途絶える。
+   * - 仮説 h ごとに、累積の起こりやすさ H_h = ∫λ_h dt が しきい値 E_h（指数分布の乱数の和）を超えるたびに1つ生まれる
+   *   （ポアソン過程。年齢は決めていない。乱数は地球のシードから決まり、保存→復元しても同じ）
+   * - 生まれる場所は、その仮説のそろい具合 × 面積に比例して選ぶ
+   * - 生まれたセルが住めなくなったら（水が無い・395 K を超える・マグマ）途絶える。増える・広がる・進化するのは Phase 2-3 以降
+   */
+  private replicators(seed: string, t: number) {
+    const k = this.cond!, Lg = this.ledger, r = this.loadRng(seed);
+    for (let h = 0; h < H_COUNT; h++) {
+      if (Lg[L.NEXT + h] <= 0) Lg[L.NEXT + h] = this.drawThreshold(r);
+      let guard = 0;
+      while (Lg[L.HAZARD + h] >= Lg[L.NEXT + h] && guard++ < 8) {
+        Lg[L.NEXT + h] += this.drawThreshold(r);
+        const cnt = Lg[L.EVCOUNT];
+        if (cnt >= EV_MAX) continue;
+        // 場所：そろい具合 × 面積に比例
+        let tot = 0; for (let c = 0; c < this.n; c++) tot += this.scores[c * H_COUNT + h] * this.area[c];
+        if (!(tot > 0)) continue;
+        let u = r.next() * tot, cell = -1;
+        for (let c = 0; c < this.n; c++) { u -= this.scores[c * H_COUNT + h] * this.area[c]; if (u <= 0) { cell = c; break; } }
+        if (cell < 0) cell = this.n - 1;
+        this.events.set([t, cell, h, HYPOTHESES[h].replicator === 'rna' ? 1 : 0, 1, 0], cnt * EV_K);
+        Lg[L.EVCOUNT] = cnt + 1;
+        if (this.rep[cell] === 0) this.rep[cell] = cnt + 1;
+      }
+    }
+    // 住めなくなった場所の自己複製系は途絶える
+    for (let c = 0; c < this.n; c++) {
+      const e = this.rep[c]; if (!e) continue;
+      const dry = k.kind[c] === WATER.DRY && this.soil[c] < 1;
+      if (dry || k.T[c] > REPLICATOR_TMAX) {
+        const i = (e - 1) * EV_K;
+        this.events[i + 4] = 0; this.events[i + 5] = t;
+        this.rep[c] = 0;
+      }
+    }
+    this.saveRng();
+  }
+
+  /** 生まれた自己複製系の一覧 */
+  replicatorList() {
+    const out: { time: number; cell: number; hypothesis: string; ja: string; kind: 'metabolism' | 'rna'; alive: boolean; extinctAt: number | null }[] = [];
+    for (let i = 0; i < this.ledger[L.EVCOUNT]; i++) {
+      const e = this.events.subarray(i * EV_K, i * EV_K + EV_K), h = HYPOTHESES[e[2]];
+      out.push({ time: e[0], cell: e[1], hypothesis: h.key, ja: h.ja, kind: e[3] === 1 ? 'rna' : 'metabolism', alive: e[4] === 1, extinctAt: e[4] === 1 ? null : e[5] });
+    }
+    return out;
+  }
+
+  /**
+   * 化学進化の段階（目安。仮定のしきい値）：0 なし、1 簡単な有機物、2 生命の材料、3 短い重合体、
+   * 4 脂肪酸の膜の小胞ができる（原始細胞のできやすさ > 0.01）、5 小胞に RNA が入る（小胞1つに平均 1 残基以上）、6 自己複製系がいる
+   */
   stage(c: number) {
     const q = (s: number) => this.conc(c, s);
-    if (q(SP.rna) > 1e-12 && q(SP.fa) > 1e-3) return 4;
+    if (this.rep[c] > 0) return 6;
+    if (this.cond && this.protocell[c] > 0.01) {
+      const v = vesicleInfo(c, this.cond, q(SP.fa), q(SP.rna));
+      return v.rnaPerVesicle >= 1 ? 5 : 4;
+    }
     if (q(SP.rna) > 1e-12 || q(SP.pep) > 1e-9) return 3;
     if (q(SP.aa) > 1e-9 && (q(SP.base) > 1e-12 || q(SP.sugar) > 1e-12)) return 2;
     if (q(SP.hcn) > 1e-9 || q(SP.hcho) > 1e-9) return 1;
@@ -266,7 +366,7 @@ export class LifeEngine {
       f[c * 4] = map(orgC, -12, -2);
       f[c * 4 + 1] = map(this.activity[c], -12, -2);
       f[c * 4 + 2] = best;
-      f[c * 4 + 3] = map(this.conc(c, selected), -14, -2);
+      f[c * 4 + 3] = selected === PROTOCELL_CHANNEL ? (this.rep[c] > 0 ? 1 : 0.95 * map(this.protocell[c], -12, 0)) : map(this.conc(c, selected), -14, -2);
     }
     return f;
   }
@@ -324,7 +424,9 @@ export class LifeEngine {
       conc: SPECIES.map((s, i) => ({ key: s.key, ja: s.ja, molL: this.conc(c, i) })),
       reactions,
       hypotheses: HYPOTHESES.map((h, i) => ({ key: h.key, ja: h.ja, score: this.scores[c * H_COUNT + i] })),
-      stage: this.stage(c)
+      stage: this.stage(c),
+      vesicle: vesicleInfo(c, k, this.conc(c, SP.fa), this.conc(c, SP.rna)),
+      replicator: this.rep[c] > 0 ? (() => { const e = this.events.subarray((this.rep[c] - 1) * EV_K); return { time: e[0], ja: HYPOTHESES[e[2]].ja, kind: e[3] === 1 ? 'rna' as const : 'metabolism' as const }; })() : null
     };
   }
 
@@ -333,22 +435,36 @@ export class LifeEngine {
   stats() { return this.cache ?? (this.cache = this.computeStats()); }
   private computeStats() {
     const tot = this.totals();
-    const stages = [0, 0, 0, 0, 0];
-    if (this.cond) for (let c = 0; c < this.n; c++) stages[this.stage(c)] += this.area[c];
+    const stages = [0, 0, 0, 0, 0, 0, 0];
+    let protoArea = 0, protoBest = 0;
+    if (this.cond) for (let c = 0; c < this.n; c++) {
+      stages[this.stage(c)] += this.area[c];
+      if (this.protocell[c] > 0.01) protoArea += this.area[c];
+      protoBest = Math.max(protoBest, this.protocell[c]);
+    }
     return {
       totals: Object.fromEntries(SPECIES.map((s, i) => [s.key, tot[i]])),
       extent: this.last.extent, sources: this.last.sources,
-      hypotheses: HYPOTHESES.map((h, i) => ({ key: h.key, ja: h.ja, lambda: this.lambda(i), rate: this.last.lambda[i], probability: this.probability(i) })),
+      hypotheses: HYPOTHESES.map((h, i) => ({ key: h.key, ja: h.ja, lambda: this.lambda(i), rate: this.last.lambda[i], probability: this.probability(i), hazard: this.ledger[L.HAZARD + i], next: this.ledger[L.NEXT + i] })),
+      protocellArea: protoArea, protocellBest: protoBest, replicators: this.replicatorList(),
       stageArea: stages, error: this.conservationError(), reducing: this.cond?.reducing ?? 0, o2: this.cond?.o2 ?? 0
     };
   }
 
   encode(): Record<string, { type: string; data: Uint8Array }> {
     const f = (a: Float64Array) => ({ type: 'Float64Array', data: new Uint8Array(a.buffer.slice(a.byteOffset, a.byteOffset + a.byteLength)) });
-    return { amounts: f(this.amounts), ledger: f(this.ledger), history: f(this.history) };
+    const f32 = (a: Float32Array) => ({ type: 'Float32Array', data: new Uint8Array(a.buffer.slice(a.byteOffset, a.byteOffset + a.byteLength)) });
+    return { amounts: f(this.amounts), ledger: f(this.ledger), history: f(this.history), events: f(this.events), rep: f32(this.rep) };
   }
+  /** 読み込み。版1（ledger 32）は前の部分だけ読み、Phase 2-2 の値（しきい値・乱数）は最初の刻みで決める */
   private decode(fields: Record<string, { type: string; data: Uint8Array }>) {
-    const g = (k: string, target: Float64Array) => { const x = fields[k]; if (x && x.data.byteLength === target.byteLength) target.set(new Float64Array(x.data.buffer.slice(x.data.byteOffset, x.data.byteOffset + x.data.byteLength))); };
-    g('amounts', this.amounts); g('ledger', this.ledger); g('history', this.history);
+    const g = (k: string, target: Float64Array | Float32Array, partial = false) => {
+      const x = fields[k]; if (!x) return;
+      const bytes = x.data.buffer.slice(x.data.byteOffset, x.data.byteOffset + x.data.byteLength);
+      const src = target instanceof Float64Array ? new Float64Array(bytes) : new Float32Array(bytes);
+      if (src.length === target.length) target.set(src);
+      else if (partial && src.length < target.length) target.set(src);
+    };
+    g('amounts', this.amounts); g('ledger', this.ledger, true); g('history', this.history); g('events', this.events); g('rep', this.rep);
   }
 }
