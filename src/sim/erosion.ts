@@ -29,6 +29,7 @@ export class Erosion {
   /** 直前の刻みの侵食の速さ [m/年]（表示用） */
   readonly rate: Float32Array;
   budget = { eroded: 0, deposited: 0, lake: 0 };
+  private cutBuf = new Float64Array(0);
   /** 直前のステップでセルにたまった厚さ [m]（鉱床が埋まる深さの計算に使う） */
   lastDeposit: Float32Array;
   last = { maxRate: 0, meanLandRate: 0 };
@@ -96,7 +97,11 @@ export class Erosion {
       }
       const u = ICE_DIFFUSIVITY * YEAR * slope / Math.max(10, H); // m/年
       const E = Math.min(5e-3, 1e-4 * u);
-      const dz = Math.max(0, Math.min(E * years, w.crustThickness[c] - river[c] - 1000));
+      // 1刻みで周りより低い穴を掘らないよう、川と同じく地表の低下を「いちばん低い隣との岩の落差」の半分までに
+      // （Phase 2-6 で修正：以前は地殻の厚さだけが上限で、氷河の多いセルを 1刻み（100万年）に 5 km 掘り、その穴に数十 km の堆積物がたまった）
+      let low = h(c); for (let q = 0; q < 4; q++) { const j = nb[c * 4 + q]; low = Math.min(low, land(j) ? h(j) : 0); }
+      const iso = 1 - w.crustDensity[c] / w.params.mantleDensity;
+      const dz = Math.max(0, Math.min(E * years, 0.5 * Math.max(0, h(c) - low - river[c] * Math.max(0.05, iso)) / Math.max(0.05, iso), w.crustThickness[c] - river[c] - 1000));
       if (dz <= 0) continue;
       river[c] += dz; eroded += dz * area[c];
       this.rate[c] += dz / years;
@@ -150,6 +155,8 @@ export class Erosion {
     // 体積を保存：削った量（実際に削れた分）と同じ体積だけをためる。セルの面積とプレートの格子の面積の違いも直す（Phase 1-10）
     const owner = (c: number) => { const p = plates.claimP[c], L = plates.claimL[c]; if (p < 0) return -1; const i = p * pn + L; return plates.owned[i] ? i : -1; };
     let removed = 0, wanted = 0;
+    const cut = this.cutBuf.length === n ? this.cutBuf : (this.cutBuf = new Float64Array(n));
+    cut.fill(0);
     for (let c = 0; c < n; c++) {
       const d = hill[c] + dep[c] - river[c];
       if (d >= 0) { if (d > 0 && owner(c) >= 0) wanted += d * w.area[c]; continue; }
@@ -157,9 +164,16 @@ export class Erosion {
       if (i < 0) continue;
       const L = plates.claimL[c];
       const dl = Math.max(-plates.thick[i], d * w.area[c] / w.area[L]);
-      plates.thick[i] += dl;
+      plates.thick[i] += dl; cut[c] = -dl;
       removed += -dl * w.area[L];
       w.sediment[c] = Math.max(0, w.sediment[c] + d);
+    }
+    // 削った量がためられる量（プレートに属するセルの堆積）より多いときは、多い分を削らなかったことにして戻す
+    // （Phase 2-6 で修正：以前は倍率 removed/wanted が大きくなり、少数のセルに数十 km の堆積物が積もった。体積は保存）
+    if (removed > wanted && removed > 0) {
+      const back = (removed - wanted) / removed;
+      for (let c = 0; c < n; c++) if (cut[c] > 0) { const i = owner(c); if (i >= 0) plates.thick[i] += cut[c] * back; }
+      removed = wanted;
     }
     const scale = wanted > 0 ? removed / wanted : 0;
     for (let c = 0; c < n; c++) {
@@ -205,7 +219,14 @@ export class Erosion {
       if (put > 0) { dep[k] += put / area[k]; left -= put; }
       for (let q = 0; q < 4; q++) { const j = nb[k * 4 + q]; if (!seen.has(j) && w.waterDepth[j] > 0) { seen.add(j); queue.push(j); } }
     }
-    if (left > 0) dep[c] += left / area[c];
+    // 入りきらない分は、たどった海のセルとその周りの陸に同じ厚さで広げる（三角州・平野）。Phase 2-6 で修正：以前は河口の1セルに全部積み、
+    // 閉じた小さな海で数十 km の堆積物の山ができた
+    if (left > 0) {
+      const spread = new Set<number>(seen);
+      for (const k of seen) for (let q = 0; q < 4; q++) spread.add(nb[k * 4 + q]);
+      let A = 0; for (const k of spread) A += area[k];
+      for (const k of spread) dep[k] += left / A;
+    }
     return vol;
   }
 

@@ -157,9 +157,16 @@ describe('Phase 2-4：元素の収支・共生・埋没', () => {
     expect(total(a)).toBeLessThan(a0);
     const pair = makeEnv(1, { h2: 0, org: 0.2 }), p = new Biosphere(1, pair.area);
     pair.prodOrgC.fill(1e-3);
-    found(p, pair, 0); const jm = found(p, pair, 2);
-    for (let i = 0; i < 40; i++) p.step(100, i * 100, pair);
-    expect(p.bio[jm]).toBeGreaterThan(1e-9);
+    // 発酵の系統が先に増えて酢酸と H₂ を出してから、メタン生成の系統が入る（Phase 2-6：以前はこの検査が、同じ枠に入った別の系統で通っていた）
+    found(p, pair, 0);
+    for (let i = 0; i < 5; i++) p.step(100, i * 100, pair);
+    pair.amounts[SP.aa] += 1e-9; // 創始の分の有機物
+    const jm = found(p, pair, 2), id = p.idOf(jm);
+    let peak = 0;
+    for (let i = 5; i < 40; i++) { p.step(100, i * 100, pair); peak = Math.max(peak, p.bio[jm]); }
+    // 酢酸のたまりを1小刻みで使い切るので量は大きく増減する（既知の問題 58）。生き続け、増えたことがあればよい
+    expect(p.idOf(jm)).toBe(id); expect(p.mode[jm]).toBe(2);
+    expect(peak).toBeGreaterThan(1e-6);
     expect(p.summary().totals.methane).toBeGreaterThan(0);
   });
 

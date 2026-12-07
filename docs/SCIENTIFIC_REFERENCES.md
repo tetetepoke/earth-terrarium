@@ -262,8 +262,26 @@
 | 硫黄の割合 | Pavlov & Kasting (2002) Astrobiology 2 |
 | 雲が地表の反射率の変化を隠す割合 | Donohoe & Battisti (2011) J. Climate 24 |
 
+## 15g. Phase 2-6（気候の原因の修正・海の3層・窒素の循環・進化の刻み依存）
+
+| 内容 | 文献 |
+| --- | --- |
+| 地表の放射 396 W/m²・外向き放射 239 W/m²（基準の k₀） | Trenberth, Fasullo & Kiehl (2009) BAMS 90 |
+| 雪氷の短波の放射効果（陸 −2.6 W/m²） | Singh, Flanner & Perket (2015) The Cryosphere 9, 2057–2070 |
+| 海氷の放射効果・北半球の雪氷の放射強制 | Hudson (2011) JGR 116；Flanner et al. (2011) Nature Geosci. 4 |
+| 太陽の高さによる反射率（雲・晴れた空） | Lacis & Hansen (1974) J. Atmos. Sci. 31 |
+| 海面の反射率の太陽高度依存 | Briegleb, Minnis, Ramanathan & Harrison (1986) J. Clim. Appl. Meteor. 25 |
+| 惑星の反射率への地表の寄与（雲が隠す割合） | Donohoe & Battisti (2011) J. Climate 24；Qu & Hall (2005) J. Climate 18 |
+| 場所ごとの温室効果（熱帯の k が小さい） | Raval & Ramanathan (1989) Nature 342；CERES EBAF（NASA） |
+| 深層の水の平均年齢（換気 約千年） | Primeau (2005) J. Phys. Oceanogr. 35 |
+| 海底の酸素の取り込み | Glud (2008) Mar. Biol. Res. 4 |
+| 輸出生産と沈降による分解（Martin 曲線） | Martin, Knauer, Karl & Broenkow (1987) Deep-Sea Res. 34 |
+| 有機炭素の保存・埋没の割合 | Hedges & Keil (1995) Mar. Chem. 49 |
+| 硝化菌の収率 | Bock & Wagner (2006) *The Prokaryotes*（Oxidation of inorganic nitrogen compounds） |
+| 脱窒と酸素の抑制 | Seitzinger (1988) Limnol. Oceanogr. 33；Zumft (1997) Microbiol. Mol. Biol. Rev. 61 |
+| 窒素循環の進化（硝化・脱窒は酸素の後） | Canfield, Glazer & Falkowski (2010) Science 330；Stüeken et al. (2016) Earth-Sci. Rev. 160 |
+
 ## 16. 今後参照する予定
 
-- エネルギー収支の観測：Trenberth, Fasullo & Kiehl (2009) BAMS 90；CERES EBAF（NASA）。
 - 気候の比較：NOAA の全球気温、ERA5（ECMWF）。
 - 侵食：Braun & Willett (2013) Geomorphology 180–181（stream power）、Barnes et al. (2014) Comput. Geosci. 62（Priority-Flood）。

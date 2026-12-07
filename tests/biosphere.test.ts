@@ -87,9 +87,11 @@ describe('生物圏（Phase 2-3）：増殖・資源・環境', () => {
 describe('生物圏：遺伝・変異・選択・隔離', () => {
   it('突然変異は親の形質を少しずつ変えて遺伝し、変異体の形質は保たれる', () => {
     const { env } = makeEnv(1);
+    env.prodOrgC.fill(1e-3); // 有機物が供給され続ける（集団が保たれ、複製が続く）
     const b = new Biosphere(1, env.area);
     b.found(0, 0, 2, 0, false, env);
-    for (let i = 0; i < 300 && b.regCount < 2; i++) b.step(1000, i * 1000, env);
+    // 変異は物理的な時間あたりの確率（Phase 2-6）。新しい系統ができるまで進める
+    for (let i = 0; i < 5000 && b.regCount < 2; i++) b.step(1000, i * 1000, env);
     const tr = b.tree();
     expect(tr.length).toBeGreaterThanOrEqual(2);
     const child = tr.find(x => x.parent === tr[0].id)!;
@@ -168,9 +170,10 @@ describe('生物圏：保存・刻み・メモリ・生命のいない世界', (
     const b = new Biosphere(4, env.area);
     b.found(0, 0, 0, 1, false, env);
     const lens = [b.bio.length, b.reg.length, b.traits.length];
+    const m0 = BIO_PARAMS.MUT_MAX;
     BIO_PARAMS.MUT_MAX = 1;
     for (let i = 0; i < 3000; i++) b.step(100, i * 100, env);
-    BIO_PARAMS.MUT_MAX = 1e-3;
+    BIO_PARAMS.MUT_MAX = m0;
     expect(b.regCount).toBeLessThanOrEqual(RMAX);
     expect([b.bio.length, b.reg.length, b.traits.length]).toEqual(lens);
     expect(b.conservationError()).toBeLessThan(1e-9);

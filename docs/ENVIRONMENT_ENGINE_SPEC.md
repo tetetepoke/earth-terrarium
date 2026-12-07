@@ -12,7 +12,7 @@
 | 歴史保存 | 世界線、スナップショット、イベント、復元、分岐 | WorldState | WorldlineRecord | sim/history.ts, storage/cloud/ | ✅ 1-1（Dropbox 保存・チャンク差分は 0.2.0、CLOUD_STORAGE_SPEC.md） |
 | 環境参照API | 生態系・文明エンジン向けの読み取り窓口 | WorldState | CellSample | sim/api.ts | ✅ 1-1 |
 | 天体・重力 | 太陽・月の位置、自転・公転、季節、太陽高度、平衡潮汐 | params, 時刻 | 太陽方向, 月の方向, 日射量 | sim/celestial.ts, sim/insolation.ts | ✅ 1-2 |
-| 熱・エネルギー | 放射収支、温室効果（灰色大気）、熱容量、内部熱、潜熱（海氷・マグマ）、熱輸送（拡散）、エネルギー収支誤差 | 日射量, アルベド, 大気 | surfaceTemperature, seaIce, magmaLatent | sim/thermal.ts | ✅ 1-2 |
+| 熱・エネルギー | 放射収支（太陽の高さによる反射率・場所ごとの水蒸気の温室効果：2-6）、温室効果（灰色大気）、熱容量、内部熱、潜熱（海氷・マグマ）、熱輸送（拡散）、エネルギー収支誤差 | 日射量, アルベド, 大気 | surfaceTemperature, seaIce, magmaLatent | sim/thermal.ts | ✅ 1-2 |
 | 時間進行 | 速さの段階・固定刻み・実速度、Worker での実行 | WorldState | simTime | sim/simulation.ts, workers/sim.worker.ts, sim-client.ts | ✅ 1-2 |
 | 地球内部 | 放射性発熱の減衰、長期冷却、内部熱流量、プレートの速さの係数 | params, 時刻 | 熱流量（熱収支へ）, 速さの係数 | sim/interior.ts | ✅ 1-3 |
 | 地殻・地質 | プレート、大陸移動、海嶺、沈み込み、火山弧、衝突と山脈、ホットスポット、隆起・沈降、岩石、地震、体積収支 | 地殻の状態, 内部熱 | plateId, crustThickness, continentality, crustAge, rockType, volcanism, seismicity, surfaceHeight（アイソスタシー経由）, イベント | sim/tectonics.ts, sim/world.ts（applyIsostasy, thermalSubsidence） | ✅ 1-3 |
@@ -24,7 +24,7 @@
 | 鉱物・地下資源 | 生成条件と結びついた資源の分布 | 地質, 熱水, 堆積 | minerals | sim/resources.ts（予定） | 1-8 |
 | 天体衝突の時代変化（2-2） | 月のクレーターの年代学による衝突の頻度の倍率 | params（恒星の明るさ → 年代）, 時刻 | 倍率（災害・大気化学・生命へ） | sim/bombardment.ts | ✅ 2-2 |
 | 自然災害 | 地震（G-R 則）・津波・噴火とエアロゾル・洪水・干ばつ・天体の衝突（台風・地すべりは未実装） | プレートの速度・境界, 火山の活動度, 水深, 川の流量・降水 | 出来事, disasterState・disasterField, エアロゾルの冷却（熱収支へ）, クレーター（プレートの地殻） | sim/disasters.ts | ✅ 1-9 |
-| **生命（Phase 2-1：化学進化、2-2：原始細胞・最初の自己複製系、2-3：個体群・代謝・遺伝・選択、2-4：5つの代謝・共生・埋没、2-5：8つの代謝・鉄・酸素）** | 環境とは独立したエンジン。環境へ書くのは共通API（Simulation.applyLifeExchange：CO₂・H₂・CH₄・N₂・O₂・リン酸・埋没した有機物と鉄・海洋地殻から溶けた鉄）だけ。地域ごとの条件、有機物の生成・分解・反応・運搬、起源の仮説のそろい具合と仮定 Λ のもとでの起こりやすさ、脂肪酸の小胞、乱数のしきい値による最初の自己複製系の誕生と途絶。**環境の配列は読むだけで書き換えない**。保存は別の領域 `domains.life` | lifeInputs（地表温度・水・降水・海氷・塩分・地殻の年齢・火山・堆積物・川の行き先・CO₂・組成・日射・海のリン・鉄・熱流量） | LifeEngine の amounts・ledger・history、表示の場 | src/life/（engine・environment・species・hypotheses・adapter）、docs/LIFE_ENGINE.md | ✅ 2-1 |
+| **生命（Phase 2-1：化学進化、2-2：原始細胞・最初の自己複製系、2-3：個体群・代謝・遺伝・選択、2-4：5つの代謝・共生・埋没、2-5：8つの代謝・鉄・酸素、2-6：10の代謝・海の3層・窒素の循環）** | 環境とは独立したエンジン。環境へ書くのは共通API（Simulation.applyLifeExchange：CO₂・H₂・CH₄・N₂・O₂・リン酸・埋没した有機物と鉄・海洋地殻から溶けた鉄）だけ。地域ごとの条件、有機物の生成・分解・反応・運搬、起源の仮説のそろい具合と仮定 Λ のもとでの起こりやすさ、脂肪酸の小胞、乱数のしきい値による最初の自己複製系の誕生と途絶。**環境の配列は読むだけで書き換えない**。保存は別の領域 `domains.life` | lifeInputs（地表温度・水・降水・海氷・塩分・地殻の年齢・火山・堆積物・川の行き先・CO₂・組成・日射・海のリン・鉄・熱流量） | LifeEngine の amounts・ledger・history、表示の場 | src/life/（engine・environment・species・hypotheses・adapter）、docs/LIFE_ENGINE.md | ✅ 2-1 |
 
 ## エンジン間の因果関係（Phase 1-10 で統合）
 

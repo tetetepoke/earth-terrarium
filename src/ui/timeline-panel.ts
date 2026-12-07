@@ -151,7 +151,7 @@ function chart(pts: TimelinePoint[], s: typeof SERIES[number]) {
 
 /** 化学進化のグラフ（量は対数の目盛り） */
 /** 代謝ごとのバイオマス（重ねた線） */
-const MODE_COLORS = ['#e0a060', '#7fd17f', '#c78bf0', '#6fc3ff', '#f2d14f', '#3fe0a0', '#ff8a5c', '#9fe8ff'];
+const MODE_COLORS = ['#e0a060', '#7fd17f', '#c78bf0', '#6fc3ff', '#f2d14f', '#3fe0a0', '#ff8a5c', '#9fe8ff', '#d7f26a', '#f28ac0'];
 function modeChart(rows: number[][]) {
   if (rows.length < 2 || (rows[0]?.length ?? 0) < 10) return '';
   const W = 300, H = 90, xs = rows.map(r => r[0]);
@@ -194,7 +194,13 @@ function ecoSection(rows: number[][]) {
     { key: 'oxy', label: '光合成が出す酸素', col: 33, unit: 'mol/年', log: true },
     { key: 'aer', label: '好気性の生命の割合', col: 35, unit: '', log: false },
     { key: 'pyr', label: '黄鉄鉱の沈殿', col: 36, unit: 'mol/年', log: true },
-    { key: 'ace', label: '海の酢酸の総量', col: 37, unit: 'mol C', log: true }
+    { key: 'ace', label: '海の酢酸の総量', col: 37, unit: 'mol C', log: true },
+    { key: 'no3', label: '海の硝酸の総量', col: 40, unit: 'mol N', log: true },
+    { key: 'nitr', label: '硝化（NH₃ → 硝酸）', col: 41, unit: 'mol N/年', log: true },
+    { key: 'denit', label: '脱窒（硝酸 → N₂）', col: 42, unit: 'mol N/年', log: true },
+    { key: 'amm', label: 'アンモニア化（死骸 → NH₃）', col: 45, unit: 'mol N/年', log: true },
+    { key: 'do2', label: '深い海の酸素の総量', col: 43, unit: 'mol', log: true },
+    { key: 'sbio', label: '深い海・海底の泥の生命', col: 46, unit: 'mol C', log: true }
   ].filter(s => rows.some(r => (r[s.col] ?? 0) !== 0));
   if (!S.length) return '';
   return `<h4>🌍 生命と惑星（大気・海・気候・元素の循環）</h4><div class="tl-charts">${S.map(s => lifeChart(rows, s)).join('')}</div>

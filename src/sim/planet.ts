@@ -93,8 +93,10 @@ const EARTH: PlanetParams = {
   waterMass: 1.39e21,
   dryAtmosphereMass: 5.135e18,
   atmosphereComposition: { N2: 0.78078, O2: 0.20946, Ar: 0.00934, CO2: 0.00042 }, // N2はCO2増加分を差し引き合計を100%に
-  surfaceAlbedo: 0.294,
-  greenhouseOpticalDepth: 0.83,
+  // 雪と氷を除いた惑星の反射率（Phase 2-6）：観測の 0.294（CERES）から、雪氷の短波の放射効果 約 −3.8 W/m²
+  // （陸 −2.6：Singh et al. 2015、海氷 約 −1.2：Hudson 2011 の概数）÷ 340 W/m² を除いた値。雪氷の反射はモデルが計算して加える
+  surfaceAlbedo: 0.283,
+  greenhouseOpticalDepth: 0.876,
   gridResolution: 64
 };
 
@@ -193,7 +195,7 @@ export function calibratedOpticalDepth(p: PlanetParams, Ts = p.surfaceTemperatur
 for (const pr of PRESETS) {
   if (pr.id !== 'modern') pr.params.greenhouseOpticalDepth = Math.round(calibratedOpticalDepth(pr.params) * 1000) / 1000;
   pr.assumptions.push(pr.id === 'modern'
-    ? '温室効果の強さ（灰色大気の光学的厚さ τ = 0.83）は、全球平均気温 約288 K になる値。大気組成からの計算は Phase 1-7。'
+    ? '温室効果の強さ（灰色大気の光学的厚さ τ = 0.876）は、外向き放射 239 W/m² ÷ 地表の放射 396 W/m²（Trenberth et al. 2009）の値。反射率 0.283 は雪氷を除いた値で、雪氷の反射はモデルが加える。'
     : `温室効果の強さ τ = ${pr.params.greenhouseOpticalDepth} は、この時代の推定地表温度に全球平均が釣り合うよう決めた仮定。大気組成からの計算は Phase 1-7。`);
 }
 

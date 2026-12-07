@@ -98,8 +98,10 @@ describe('Phase 2-5：酸素発生型光合成・酸素の毒性・好気呼吸'
     const e = makeEnv(1, { org: 0.5, o2atm: 0.2 }), b = new Biosphere(1, e.area);
     found(b, e, 7, { o2tol: 1 });
     const s0 = total(b);
-    for (let i = 0; i < 10; i++) b.step(100, i * 100, e);
-    expect(total(b)).toBeGreaterThan(s0 * 100);
+    // 有機物の供給が無い閉じた湖なので、使い切ると減る（Phase 2-6 の個体群の式の修正後は、μ < δ で生き続けない）。増えたことを見る
+    let peak = 0;
+    for (let i = 0; i < 10; i++) { b.step(100, i * 100, e); peak = Math.max(peak, total(b)); }
+    expect(peak).toBeGreaterThan(s0 * 100);
     expect(b.summary().totals.resp).toBeGreaterThan(0);
     const e0 = makeEnv(1, { org: 0.5, o2atm: 0 }), b0 = new Biosphere(1, e0.area);
     found(b0, e0, 7, { o2tol: 1 });

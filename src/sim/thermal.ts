@@ -40,8 +40,56 @@ export function cellAlbedo(base: number, ice: number) {
  * 水当量 50 kg/m² で base + 0.5·(0.6 − base) に達する（惑星の反射率 base には今の地球の雪氷の分も平均として含まれるため控えめにする）。
  */
 export const SNOW_MASKING = 0.5;
+
+/**
+ * 太陽の高さによる反射率の違い（Phase 2-6）。雲・海面・空気（レイリー散乱）の反射率は太陽が低いほど大きい。
+ * 以前は惑星の反射率を全球で一様（0.294）にしていたため、日射の多い熱帯が反射しすぎ、高緯度は反射が足りず、
+ * 全球が冷え、赤道と極の差も小さかった（docs/SIMULATION_MODELS.md §29）。
+ * セルの反射率（雪氷を除く）= A₀ + γ·(μ̄ − μ*)。μ* はそのセルの日射で重みをつけた太陽高度の余弦の年平均 ⟨μ²⟩/⟨μ⟩、
+ * μ̄ は μ* の日射で重みをつけた全球平均。全球で日射に重みをつけた平均は A₀ のまま（エネルギーの総量は変えずに配り直す）。
+ * γ = 0.26：雲（光学的厚さ約10、Lacis & Hansen 1974 の μ 依存 約 −0.28/μ × 雲量 0.67）＋晴れた空のレイリー散乱（0.219/(1+0.816μ)）
+ * ＋海面（Briegleb et al. 1986）を、雲による遮蔽を考えて足した見積もり（仮定を含む）。季節による μ* の変化は無視（年平均）。
+ */
+export const ZENITH_GAMMA = 0.26;
+const zenithCache = new WeakMap<WorldState, Float64Array>();
+/** 緯度 φ・地軸の傾き ε のときの、日射で重みをつけた cos(天頂角) の年平均 ⟨μ²⟩/⟨μ⟩ と、年平均の ⟨μ⟩（日射の重み） */
+export function zenithMoments(phi: number, eps: number) {
+  let m1 = 0, m2 = 0;
+  const NL = 72, NH = 96;
+  for (let i = 0; i < NL; i++) {
+    const dec = Math.asin(Math.sin(eps) * Math.sin((i + 0.5) / NL * 2 * Math.PI));
+    for (let j = 0; j < NH; j++) {
+      const h = (j + 0.5) / NH * 2 * Math.PI - Math.PI;
+      const mu = Math.sin(phi) * Math.sin(dec) + Math.cos(phi) * Math.cos(dec) * Math.cos(h);
+      if (mu > 0) { m1 += mu; m2 += mu * mu; }
+    }
+  }
+  return { muStar: m1 > 0 ? m2 / m1 : 0, meanMu: m1 / (NL * NH) };
+}
+/** セルごとの雪氷を除く反射率 A₀ + γ(μ̄ − μ*)（世界ごとに一度だけ計算） */
+export function baseAlbedoField(w: WorldState) {
+  let f = zenithCache.get(w);
+  if (f && f.length === w.grid.cellCount) return f;
+  const n = w.grid.cellCount, eps = (w.params.axialTilt ?? 23.44) * Math.PI / 180;
+  const mus = new Float64Array(n), wts = new Float64Array(n);
+  const memo = new Map<number, { muStar: number; meanMu: number }>();
+  let num = 0, den = 0;
+  for (let c = 0; c < n; c++) {
+    const sphi = Math.max(-1, Math.min(1, w.grid.center[c * 3 + 1]));
+    const key = Math.round(sphi * 2000);
+    let z = memo.get(key);
+    if (!z) { z = zenithMoments(Math.asin(key / 2000), eps); memo.set(key, z); }
+    mus[c] = z.muStar; wts[c] = z.meanMu * w.area[c];
+    num += z.muStar * wts[c]; den += wts[c];
+  }
+  const mbar = den > 0 ? num / den : 0.6, A0 = w.params.surfaceAlbedo;
+  f = new Float64Array(n);
+  for (let c = 0; c < n; c++) f[c] = Math.min(0.9, Math.max(0.03, A0 + ZENITH_GAMMA * (mbar - mus[c])));
+  zenithCache.set(w, f);
+  return f;
+}
 export function surfaceAlbedo(w: WorldState, c: number) {
-  const base = w.params.surfaceAlbedo;
+  const base = baseAlbedoField(w)[c];
   if (w.waterDepth[c] > 0) return cellAlbedo(base, w.seaIce[c]);
   const swe = (w.snow?.[c] ?? 0) + (w.glacier?.[c] ?? 0);
   return swe > 0 ? base + SNOW_MASKING * (Math.max(base, ALBEDO_ICE) - base) * Math.min(1, swe / 50) : base;

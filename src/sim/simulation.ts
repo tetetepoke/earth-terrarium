@@ -43,6 +43,7 @@ export const W_REF = 20;
 export const K_MOC = 1.2e10;
 export const C_REF = 0.25;
 /** 水蒸気（＋気温減率）のフィードバックの係数・雲の係数 */
+export const WV_MIN = 0.3; // kg/m²（場所ごとの水蒸気の温室効果の下限。とても乾いた所で対数が発散しないように）
 export const WV_K = 0.17, CL_K = 0; // 雲の放射のずれは、このモデルの雲量が観測と合わないため使わない（0）。仕組みは残す
 
 export class Simulation {
@@ -163,13 +164,20 @@ export class Simulation {
     const w = this.world, n = w.grid.cellCount;
     if (!this.atmosphere.moistActive) { this.thermal.setLocalRadiation(null, null); return; }
     if (!this.dTau) { this.dTau = new Float64Array(n); this.dAlb = new Float64Array(n); }
-    let Wm = 0, Cm = 0, A = 0;
-    for (let c = 0; c < n; c++) { Wm += w.vapor[c] * w.area[c]; Cm += w.cloud[c] * w.area[c]; A += w.area[c]; }
+    let Wm = 0, Cm = 0, A = 0, Lm = 0;
+    for (let c = 0; c < n; c++) {
+      Wm += w.vapor[c] * w.area[c]; Cm += w.cloud[c] * w.area[c]; A += w.area[c];
+      Lm += Math.log(Math.max(WV_MIN, w.vapor[c])) * w.area[c];
+    }
     const wv = WV_K * Math.log(Math.max(0.05, Wm / A) / W_REF);
+    Lm /= A;
     // 雲も全球平均のずれだけを使う（このモデルの雲量の分布は観測より偏りが大きく、場所ごとに使うと熱帯が冷えすぎるため）
     const dc = Cm / A - C_REF;
     for (let c = 0; c < n; c++) {
-      this.dTau[c] = Math.max(-0.6, Math.min(3, wv + CL_K * 0.35 * dc));
+      // 場所ごとの水蒸気の温室効果（Phase 2-6）：湿った熱帯は τ が大きく、乾いた極は小さい。全球平均は 0（全球の量は wv が決める）。
+      // 観測の k = 外向き放射/σT⁴ は熱帯 約0.55・北極 約0.73・南極 約0.85（CERES）で、同じ 0.17/ln W でおおよそ表せる
+      const loc = WV_K * (Math.log(Math.max(WV_MIN, w.vapor[c])) - Lm);
+      this.dTau[c] = Math.max(-0.6, Math.min(3, wv + loc + CL_K * 0.35 * dc));
       this.dAlb![c] = CL_K * 0.21 * dc;
     }
     this.thermal.setLocalRadiation(this.dTau, this.dAlb);

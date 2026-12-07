@@ -4,7 +4,7 @@ import type { CellSample, Quantity } from '../sim/api';
 import type { HistoryEvent, WorldlineRecord } from '../sim/history';
 import type { WorldState } from '../sim/world';
 import { lifeCardEasy, lifeCardExpert, lifePointHtml, LIFE_SPECIES } from './life-ui';
-import { PROTOCELL_CHANNEL, BIOMASS_CHANNEL, O2_CHANNEL, IRON_CHANNEL, BIF_CHANNEL, UV_CHANNEL, AEROBE_CHANNEL, type PointChem } from '../life/engine';
+import { PROTOCELL_CHANNEL, BIOMASS_CHANNEL, O2_CHANNEL, IRON_CHANNEL, BIF_CHANNEL, UV_CHANNEL, AEROBE_CHANNEL, DEEP_O2_CHANNEL, NO3_CHANNEL, type PointChem } from '../life/engine';
 import { openMicro, openTree } from './life-observe';
 import type { MapMode } from '../render/palette';
 import type { PerfStats } from '../render/planet-view';
@@ -64,6 +64,8 @@ const MODES: { id: MapMode; label: string; help: string; expertOnly?: boolean; l
   { id: 'biomass', label: '🦠 生命の分布', help: 'biosphere', legend: '緑が濃いほど、生命（自己複製系・原始細胞）が多い　地点をタップすると、そこにいる生命を観察できます', expertLegend: 'バイオマスの炭素 10⁻¹⁴ → 1 mol C/m²（対数）' },
   { id: 'aerobe', label: '🫁 酸素を使う生命', help: 'oxygen', legend: '水色＝酸素を使う・酸素に耐える生命が多い　紫＝酸素を嫌う（嫌気性の）生命が多い　灰色＝生命がいない', expertLegend: 'バイオマスのうち好気性（好気呼吸・酸素への耐性 0.5 以上）の割合 0 → 1' },
   { id: 'oxygen', label: '🫧 水の酸素', help: 'oxygen', legend: '青いほど、水に酸素が溶けている', expertLegend: '溶けた O₂ 10⁻⁹ → 10⁻³ mol/L（対数）。現在の海の表層 約 2×10⁻⁴' },
+  { id: 'deepO2', label: '🌊 深い海の酸素', help: 'ocean3', legend: '青いほど、深い海（水深200 m より下）に酸素がある　黒っぽい＝酸素の無い深い海　色なし＝浅い海・陸', expertLegend: '深層の溶けた O₂ 10⁻⁹ → 10⁻³ mol/L（対数）。現在の深層 約 1.5×10⁻⁴' },
+  { id: 'nitrate', label: '🧪 海の硝酸', help: 'nitrogen', legend: '黄緑が濃いほど、海に硝酸（窒素の栄養）がある。硝酸は酸素を使う微生物（硝化）がつくる', expertLegend: '表層＋深層の硝酸 10⁻¹⁰ → 10⁻⁴ mol/L（対数）。現在の深層 約 3×10⁻⁵' },
   { id: 'iron', label: '🟠 水の鉄', help: 'iron', legend: 'オレンジが濃いほど、水に鉄（二価鉄）が溶けている', expertLegend: '溶けた Fe²⁺ 10⁻⁹ → 10⁻³ mol/L（対数）' },
   { id: 'bif', label: '🟥 酸化鉄の地層', help: 'iron', legend: '赤いほど、酸化鉄（さび）が海の底にたまった（縞状鉄鉱層のもと）', expertLegend: '埋没した酸化鉄の累計 10⁻² → 10⁵ mol Fe/m²（対数）' },
   { id: 'uv', label: '☀️ 紫外線', help: 'oxygen', legend: '紫が濃いほど、地表に届く紫外線が強い（酸素からできるオゾンが紫外線を弱める）', expertLegend: '地表の紫外線（200〜300 nm）0 → 15 W/m²（水の中は深さ平均）' },
@@ -116,7 +118,7 @@ export class Hud {
       </div>
       <div class="clock" id="clock"></div>
       <div class="topbar">
-        <div class="logo"><span class="logo-earth">EARTH</span><span class="logo-terr">TERRARIUM</span><small class="expert-only">Phase 2-5 · 酸素・鉄・好気呼吸と気候の収束 <i id="build"></i></small></div>
+        <div class="logo"><span class="logo-earth">EARTH</span><span class="logo-terr">TERRARIUM</span><small class="expert-only">Phase 2-6 · 海の3層・窒素の循環・気候と進化の刻みの改善 <i id="build"></i></small></div>
       </div>
       <button class="save-chip muted" id="saveChip">☁️ 確認中…</button>
       <div class="pause-banner hidden" id="pauseBanner"></div>
@@ -163,7 +165,7 @@ export class Hud {
       this.updateLegend();
       h.mode(this.mode);
       // 生命の表示の4番目の量：原始細胞のモードでは原始細胞、それ以外は選んだ分子
-      const ch: Partial<Record<MapMode, number>> = { protocells: PROTOCELL_CHANNEL, biomass: BIOMASS_CHANNEL, oxygen: O2_CHANNEL, iron: IRON_CHANNEL, bif: BIF_CHANNEL, uv: UV_CHANNEL, aerobe: AEROBE_CHANNEL };
+      const ch: Partial<Record<MapMode, number>> = { protocells: PROTOCELL_CHANNEL, biomass: BIOMASS_CHANNEL, oxygen: O2_CHANNEL, iron: IRON_CHANNEL, bif: BIF_CHANNEL, uv: UV_CHANNEL, aerobe: AEROBE_CHANNEL, deepO2: DEEP_O2_CHANNEL, nitrate: NO3_CHANNEL };
       h.lifeSpecies(ch[this.mode] ?? this.lifeSel);
     });
     $('modeHelp').onclick = e => { e.stopPropagation(); import('./help').then(m => m.showHelp(MODES.find(x => x.id === this.mode)!.help, this.expert)); };

@@ -201,10 +201,14 @@ export class Chemistry {
     const n = p.dryAtmosphereMass / Math.max(1e-6, w.derived.meanMolarMass); // mol
     const area = 4 * Math.PI * p.planetRadius ** 2;
     const kEsc = ESCAPE_COEF * area / 6.02214076e23 * YEAR; // mol/年（× f_T）
-    const sH2 = Math.max(0, H2_OUTGAS0 * tect + impactMassFlux(p, w.simTime) * IMPACT_FE / 0.055845 - this.bioH2Sink); // 生物が使った分は宇宙へ逃げる前に減る
+    const H0 = (comp.H2 ?? 0) * n, M0 = (comp.CH4 ?? 0) * n, O0 = (comp.O2 ?? 0) * n;
+    // 生物が使った H₂ は宇宙へ逃げる前に減る。放出より多く使ったら大気にたまっている H₂ を減らす（Phase 2-6：以前は 0 で打ち切り、
+    // 足りない分の H がどこからも引かれなかった）。それでも足りない分（大気に無い H₂ を使った分）は記録して既知の問題とする
+    const sH2raw = H2_OUTGAS0 * tect + impactMassFlux(p, w.simTime) * IMPACT_FE / 0.055845 - this.bioH2Sink;
+    const sH2 = Math.max(-0.5 * H0 / years, sH2raw);
+    w.chemState[2] += Math.max(0, sH2 - sH2raw) * years; // 大気に無かった H₂ の累計（mol）
     const sAbio = CH4_ABIOTIC0 * tect, sCH4 = Math.max(0, sAbio + this.bioCH4Source);
     const cs = w.chemState, landF = this.landFraction();
-    const H0 = (comp.H2 ?? 0) * n, M0 = (comp.CH4 ?? 0) * n, O0 = (comp.O2 ?? 0) * n;
     // O₂ との反応の速さ（mol/年）。オゾンができると光化学が弱まる（k が √f_O₂ に反比例して小さくなる：Goldblatt et al. 2006 の考え方の簡単な形。仮定）
     const kOx = (O: number) => K_OX0 / (1 + Math.sqrt(Math.max(0, O / n) / O_SHIELD));
     // 酸化的風化：堆積物の有機炭素（生命が埋めた分）が陸で O₂ と反応する（Berner 2006 の √(O₂) の依存。速さは陸の割合・地殻の動きやすさに比例）
@@ -376,14 +380,20 @@ export class Chemistry {
 
 /**
  * 大気組成からの温室効果の光学的厚さ（Phase 1-10）。水蒸気の循環が働く大気（全球平均の水蒸気が乾燥大気の 5% 未満）で使う。
- * 現在の地球（CO₂ の質量から求めた分圧 64.6 Pa＝420 ppm）で外向き放射の割合 k = 1/(1 + 0.75·0.83) = 0.616（観測：外向き 240 W/m² ÷ 地表の放射 390 W/m²）を基準に、
- *   k = 0.616 − (F_CO₂(p) − F_CO₂(64.6 Pa) + F_CH₄) / 390 W/m²
+ * 現在の地球（CO₂ の質量から求めた分圧 64.6 Pa＝420 ppm）で外向き放射の割合 k₀ = 1/(1 + 0.75·τ₀) = 0.6035（TAU_REF）を基準に、
+ *   k = k₀ − (F_CO₂(p) − F_CO₂(64.6 Pa) + F_CH₄) / 396 W/m²
  * F_CO₂ は CO₂ の放射強制力：x = p/64.6 Pa として、x ≤ 1 は 5.32·ln x、x > 1 は 5.32·ln x + 0.39·(ln x)²（濃い CO₂ で対数より強くなる：
  * Byrne & Goldblatt 2014 の形）。CO₂ の温室効果の合計は 0 未満にならない（現在の地球の CO₂ の分 約32 W/m²：Schmidt et al. 2010 の割合の概数）。
  * F_CH₄ = 0.036·(√M − √1.9)（M は ppb。Myhre et al. 1998、最大 30 W/m²）。H₂ の衝突誘起吸収・N₂ の気圧による幅の広がりは未実装。
  * 水蒸気の量の変化は、Simulation の水蒸気のフィードバック（Δτ = 0.17·ln(W̄/20)）で加える。
  * 以前は初期条件ごとの τ₀（推定地表温度に合わせた仮定）から CO₂ の対数の変化だけを足していたため、CO₂ が大きく減っても温室効果が残った。
  */
+/**
+ * 基準の外向き放射の割合 k₀ = 外向き 239 W/m² ÷ 地表の放射 396 W/m²（Trenberth, Fasullo & Kiehl 2009）= 0.6035 → τ₀ = 0.876。
+ * Phase 2-6 で修正：以前は k₀ を一様な 288 K の放射 390 W/m² で決めていた（τ₀ = 0.83）。地表の温度は場所ごとに違い、
+ * σT⁴ の全球平均は σ(平均T)⁴ より大きい（396 > 390：ジェンセンの不等式）ため、同じ平均気温で外向き放射が約1.5%多く、約 1.5 K 冷えていた。
+ */
+export const TAU_REF = 0.876, SURF_LW_REF = 396;
 export const CO2_REF_PA = 64.6; // 現在の地球の CO₂ の質量 × g ÷ 面積（420 ppm × 44/29 × 101325 Pa）
 export const F_CO2_REF = 32;
 export function co2Forcing(pPa: number) {
@@ -393,6 +403,6 @@ export function co2Forcing(pPa: number) {
 export function compositionTau(pCO2: number, ch4ppm: number) {
   const fc = Math.max(-F_CO2_REF, co2Forcing(pCO2)); // CO₂ の温室効果の合計（F_CO2_REF + fc）は 0 以上
   const fm = Math.min(30, Math.max(0, 0.036 * (Math.sqrt(ch4ppm * 1000) - Math.sqrt(1.9))));
-  const k = Math.min(0.95, Math.max(0.05, 1 / (1 + 0.75 * 0.83) - (fc + fm) / 390));
+  const k = Math.min(0.95, Math.max(0.05, 1 / (1 + 0.75 * TAU_REF) - (fc + fm) / SURF_LW_REF));
   return (1 / k - 1) / 0.75;
 }

@@ -1,0 +1,74 @@
+/**
+ * 長期計算（Phase 2-6）：生命と環境をいっしょに、10億年以上まで進めて記録する。
+ * 使い方：npx vite-node scripts/gyr-run.mts -- <出力 JSON> [preset=prebiotic] [seed=s2] [years=1e9] [dtYears=250000] [N=16]
+ * 環境変数：CO2（初期の CO₂ のモル分率の上書き。N₂ で埋める）・LAM（Λ、既定 1e-14）・EVERY（記録の間隔の年、既定 1e7）
+ * 記録：気温（平均・赤道・極）・海氷・CO₂・O₂・CH₄・N₂・海の O₂（表層・深層・堆積物）・硝酸・バイオマス（代謝・層ごと）・系統・絶滅・
+ *       出来事・元素の保存（生命の台帳・生命エンジン全体・環境の水）・速さ・メモリ
+ */
+import fs from 'node:fs';
+import { generateWorld } from '../src/sim/world';
+import { presetById } from '../src/sim/planet';
+import { Simulation, SPEEDS } from '../src/sim/simulation';
+import { LifeEngine } from '../src/life/engine';
+import { lifeInputs } from '../src/life/adapter';
+import { HYPOTHESES } from '../src/life/hypotheses';
+import { METABOLISMS, Biosphere } from '../src/life/biosphere';
+
+const a = process.argv.slice(2).filter(x => x !== '--');
+const [out = '/tmp/gyr.json', preset = 'prebiotic', seed = 's2', yearsArg = '1e9', dtArg = '250000', nArg = '16'] = a;
+const years = Number(yearsArg), dtY = Number(dtArg), N = Number(nArg), every = Number(process.env.EVERY ?? 1e7);
+const geo = SPEEDS.find(s => s.id === 'myr')!;
+const dt = dtY * 31557600;
+const base = presetById(preset)!.params, comp = { ...base.atmosphereComposition } as Record<string, number>;
+if (process.env.CO2) { const x = Number(process.env.CO2); comp.N2 = (comp.N2 ?? 0) - (x - (comp.CO2 ?? 0)); comp.CO2 = x; }
+const w = generateWorld(seed, { ...base, atmosphereComposition: comp as typeof base.atmosphereComposition, gridResolution: N });
+const sim = new Simulation(w), life = new LifeEngine(w.grid.cellCount, w.area);
+for (let h = 0; h < HYPOTHESES.length; h++) life.setLambda(h, Number(process.env.LAM ?? 1e-14));
+const n = w.grid.cellCount;
+const water = () => { let s = 0; for (let c = 0; c < n; c++) s += (w.vapor[c] + w.soilWater[c] + w.snow[c] + w.glacier[c] + w.groundwater[c] + w.lake[c]) * w.area[c]; return s + w.stats.oceanVolume * 1025 + (w.waterOffset[0] - w.waterOffset[1]); }; // 海面の計算し直しを待っている海の水（waterOffset[0] − [1]）も数える
+const water0 = water();
+const zone = () => {
+  let s = 0, A = 0, eq = 0, ea = 0, po = 0, pa = 0;
+  for (let c = 0; c < n; c++) {
+    const t = w.surfaceTemperature[c] - 273.15, ar = w.area[c], lat = Math.abs(Math.asin(Math.max(-1, Math.min(1, w.grid.center[c * 3 + 1])))) * 180 / Math.PI;
+    s += t * ar; A += ar; if (lat < 20) { eq += t * ar; ea += ar; } if (lat > 60) { po += t * ar; pa += ar; }
+  }
+  return { mean: s / A, eq: eq / ea, pole: po / pa };
+};
+const rows: Record<string, unknown>[] = [];
+const t0 = performance.now();
+let envMs = 0, lifeMs = 0, steps = 0, next = 0, worstLife = 0, worstChem = 0, nan = false;
+const record = () => {
+  const b = life.bio.summary(), st = sim.chemistry.stats(), c = st.composition as Record<string, number>, z = zone(), th = sim.thermal.stats();
+  const mem = process.memoryUsage();
+  const row = {
+    t: w.simTime, T: z.mean, Teq: z.eq, Tpole: z.pole, ice: th.iceFraction,
+    co2: c.CO2 ?? 0, o2: c.O2 ?? 0, ch4: c.CH4 ?? 0, n2: c.N2 ?? 0, h2: c.H2 ?? 0, P: w.derived.surfacePressure,
+    o2Layers: b.layerO2, no3Layers: b.layerNO3, orgLayers: b.layerOrg, bioLayers: b.byLayer,
+    biomass: b.biomass, byMode: b.byMode, lineages: b.lineages, extinct: b.extinct, extinctTotal: b.extinctTotal, born: b.born, recorded: b.recorded,
+    rates: { nfix: b.rates.nfix, nitr: b.rates.nitr, denit: b.rates.denit, amm: b.rates.amm, oxy: b.rates.oxy, resp: b.rates.resp, bury: b.rates.bury, ch4: b.rates.ch4 },
+    lifeErr: b.error, chemErr: life.conservationError(), waterErr: (water() - water0) / water0, worstLife, worstChem,
+    msPerStep: (envMs + lifeMs) / Math.max(1, steps), envMs: envMs / Math.max(1, steps), lifeMs: lifeMs / Math.max(1, steps), heapMB: mem.heapUsed / 2 ** 20, rssMB: mem.rss / 2 ** 20,
+    corg: w.chemState[0], freeH2: w.chemState[2], o2mol: (c.O2 ?? 0) * w.params.dryAtmosphereMass / w.derived.meanMolarMass, totals: b.totals, cap: b.cap
+  };
+  rows.push(row);
+  const mod = b.byMode.map((x, k) => x > 0 ? `${METABOLISMS[k].short}${x.toExponential(1)}` : '').filter(Boolean).join(' ');
+  console.log(`${(w.simTime / 1e6).toFixed(0)}Myr T${z.mean.toFixed(1)}(${z.eq.toFixed(0)}/${z.pole.toFixed(0)}) ice${th.iceFraction.toFixed(2)} CO2 ${(c.CO2 ?? 0).toExponential(2)} O2 ${(c.O2 ?? 0).toExponential(2)} CH4 ${((c.CH4 ?? 0) * 1e6).toFixed(1)}ppm N2 ${(c.N2 ?? 0).toFixed(3)} | O2sea ${b.layerO2.map(x => x.toExponential(1)).join('/')} NO3 ${b.pools.no3.toExponential(1)} | bio ${b.biomass.toExponential(2)} lin ${b.lineages} ext ${b.extinctTotal}/${b.born} [${mod}] | err ${b.error.toExponential(0)}/${life.conservationError().toExponential(0)} | ${row.msPerStep.toFixed(0)}ms ${row.heapMB.toFixed(0)}MB`);
+  fs.writeFileSync(out, JSON.stringify({ preset, seed, years, dtY, N, co2: process.env.CO2 ?? null, rows, events: life.bio.eventRows(), elapsedMin: (performance.now() - t0) / 60000, tree: life.bio.tree().length }));
+};
+while (w.simTime < years) {
+  const te = performance.now();
+  sim.stepGeo(dt);
+  envMs += performance.now() - te;
+  const tl = performance.now();
+  life.step(dt, lifeInputs(sim));
+  sim.applyLifeExchange(life.drainExchange(), dtY);
+  lifeMs += performance.now() - tl; steps++;
+  if (steps % 20 === 0) { worstLife = Math.max(worstLife, life.bio.conservationError()); worstChem = Math.max(worstChem, life.conservationError()); }
+  if (!Number.isFinite(zone().mean)) { nan = true; console.log('NaN'); break; }
+  if (w.simTime >= next) { record(); next += every; }
+}
+record();
+console.log('prof', JSON.stringify(Biosphere.prof));
+console.log(`done ${((performance.now() - t0) / 60000).toFixed(1)} min nan=${nan}`);
+void geo;
