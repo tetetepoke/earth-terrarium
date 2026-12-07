@@ -1,0 +1,354 @@
+import { computeConditions, WATER, type Conditions, type LifeInputs } from './environment';
+import { ELEMS, REACTIONS, SP, SPECIES, S_COUNT, arrhenius, decayRate, type Element, type Reaction } from './species';
+import { DEFAULT_LAMBDA, HYPOTHESES, H_COUNT } from './hypotheses';
+
+/**
+ * 生命エンジン Phase 2-1：化学進化（無機物 → 有機物 → 生命の材料 → 短い重合体）。
+ * - 環境エンジン（src/sim/）の状態は読むだけ。生命エンジンの状態は別の保存の領域（life）に持つ
+ * - 乱数を使わない（同じ地球なら同じ結果、保存→復元しても同じ）。生命を決められた年代に出現させない（Phase 2-1 では生命は作らない）
+ * - 物質の保存：元素（C・H・N・O・P・S）ごとに「生命エンジンの中の量 − 環境から取った量 + 環境に返した量 = 0」を毎回確かめる。
+ *   環境の元素の量には（まだ）反映しない（有機物の炭素は環境の炭素に比べてとても少ない）
+ *
+ * 計算（どの刻みでも同じ式）：
+ * 1. 供給（大気でできる HCN・HCHO は降水で、熱水の NH₃・脂肪酸、火山の H₂S、隕石の有機物）と一次の分解（加水分解・紫外線・熱水の循環・陸から海への流れ）を
+ *    A(t+Δt) = A·e^(−kΔt) + (S/k)(1 − e^(−kΔt)) で解く（長い刻みでも定常へ近づく）
+ * 2. 反応：反応の速さ r = k(T)·Π[反応物]^ν·（条件）から、反応の量 = 使える量 ×（1 − e^(−rΔt/使える量)）（反応物より多くは進まない）
+ * 3. 海の中の混合（時定数 1000年で海全体の濃さへ）
+ */
+export const YEAR_S = 31557600;
+export const HIST_MAX = 1000, HIST_K = 16;
+const SRC = {
+  HCN: 1e9,      // mol/年（中性の CO₂-N₂ 大気の雷：Chameides & Walker 1981 の桁。還元的な大気では最大 1000 倍＝10¹²：Zahnle 1986・Tian et al. 2011）
+  HCHO: 1e10,    // mol/年（Pinto, Gladstone & Yung 1980 の光化学の桁。仮定）
+  NH3: 1e9,      // mol/年 × 熱水の速さ（熱水での N₂ の還元：Brandes et al. 1998 の考え方。仮定）
+  FA: 1e6,       // mol/年 × 熱水の速さ（フィッシャー・トロプシュ型の合成：McCollom, Ritter & Simoneit 1999。仮定）
+  IMPACT_AA: 1e6,// mol/年（隕石・彗星で届くアミノ酸：Chyba & Sagan 1992 の範囲の下の方。後期重爆撃は含まない。仮定）
+  IMPACT_BASE: 1e3, // mol/年（マーチソン隕石のアミノ酸と核酸塩基の比：Callahan et al. 2011 の桁。仮定）
+  H2S_FRACTION: 0.3, // 火山の硫黄のうち H₂S の割合（仮定）
+  UV_REF: 15,    // W/m²（遮るもののない現在の太陽の紫外線 200〜300 nm の目安）
+  HYDRO_CYCLE: 1e7, // 年（海の水が熱水の噴出孔を1回通る時間：Stribling & Miller 1987。そこで有機物は壊れる）
+  MIX: 1000,     // 年（海の混合）
+  RUNOFF: 10,    // 年（陸の水たまりから川で海へ）
+  LAKE_OUT: 1000 // 年（湖から海へ）
+};
+export const LIFE_DOMAIN_VERSION = 1;
+const L = { TAKEN: 0, RELEASED: 6, HAZARD: 12, LOGLAMBDA: 19, LAST: 26, HCOUNT: 27, INIT: 28, LEN: 32 } as const;
+
+export interface PointChem {
+  conditions: Record<string, number | string>;
+  conc: { key: string; ja: string; molL: number }[];
+  reactions: { key: string; ja: string; equation: string; ratePerYear: number; status: string; ref: string }[];
+  hypotheses: { key: string; ja: string; score: number }[];
+  stage: number;
+}
+
+export class LifeEngine {
+  readonly n: number;
+  amounts: Float64Array;   // mol/m²（セル × 分子）
+  ledger: Float64Array;    // 元素の出入り・仮説ごとの累積の起こりやすさ・Λ・時刻
+  history: Float64Array;   // 化学進化の歴史（HIST_MAX × HIST_K）
+  cond: Conditions | null = null;
+  activity: Float32Array;  // 反応の量 mol/m²/年
+  scores: Float32Array;    // セル × 仮説
+  private area: Float64Array;
+  private soil: Float32Array;
+  last = { extent: {} as Record<string, number>, sources: {} as Record<string, number>, lambda: new Array(H_COUNT).fill(0) as number[] };
+
+  constructor(n: number, area: ArrayLike<number>, fields?: Record<string, { type: string; data: Uint8Array }>) {
+    this.n = n;
+    this.area = Float64Array.from(area);
+    this.amounts = new Float64Array(n * S_COUNT);
+    this.ledger = new Float64Array(L.LEN);
+    this.history = new Float64Array(HIST_MAX * HIST_K);
+    this.activity = new Float32Array(n);
+    this.soil = new Float32Array(n);
+    this.scores = new Float32Array(n * H_COUNT);
+    for (let h = 0; h < H_COUNT; h++) this.ledger[L.LOGLAMBDA + h] = Math.log10(DEFAULT_LAMBDA);
+    if (fields) this.decode(fields);
+    this.ledger[L.INIT] = 1;
+  }
+
+  get simTime() { return this.ledger[L.LAST]; }
+  lambda(h: number) { return Math.pow(10, this.ledger[L.LOGLAMBDA + h]); }
+  setLambda(h: number, v: number) { if (v > 0) { this.ledger[L.LOGLAMBDA + h] = Math.log10(v); this.cache = null; } }
+  /** 仮説ごとの「仮定 Λ のもとで生命が生まれた確率」 */
+  probability(h: number) { return 1 - Math.exp(-this.ledger[L.HAZARD + h]); }
+
+  conc(c: number, s: number) {
+    const k = this.cond; if (!k) return 0;
+    return this.amounts[c * S_COUNT + s] / (k.depth[c] * 1000);
+  }
+
+  /** 元素ごとの保存の誤差（相対） */
+  conservationError() {
+    let worst = 0;
+    for (let e = 0; e < 6; e++) {
+      const el = ELEMS[e]; let inv = 0;
+      for (let c = 0; c < this.n; c++) for (let s = 0; s < S_COUNT; s++) { const a = SPECIES[s].atoms[el]; if (a) inv += this.amounts[c * S_COUNT + s] * a * this.area[c]; }
+      const taken = this.ledger[L.TAKEN + e], rel = this.ledger[L.RELEASED + e];
+      const scale = Math.max(1e-30, taken);
+      worst = Math.max(worst, Math.abs(inv - taken + rel) / scale);
+    }
+    return worst;
+  }
+
+  private take(atoms: Partial<Record<Element, number>>, mol: number) { for (let e = 0; e < 6; e++) { const a = atoms[ELEMS[e]]; if (a) this.ledger[L.TAKEN + e] += a * mol; } }
+  private give(atoms: Partial<Record<Element, number>>, mol: number) { for (let e = 0; e < 6; e++) { const a = atoms[ELEMS[e]]; if (a) this.ledger[L.RELEASED + e] += a * mol; } }
+
+  step(dtSeconds: number, inp: LifeInputs) {
+    const w = inp.world, n = this.n, years = dtSeconds / YEAR_S;
+    for (let c = 0; c < n; c++) this.soil[c] = w.soilWater[c];
+    if (years <= 0) return;
+    this.ledger[L.LAST] = w.simTime;
+    if (w.derived.molten) return;
+    const k = this.cond = computeConditions(inp, this.cond ?? undefined);
+    const A = this.amounts, area = this.area;
+    let totalArea = 0, rainSum = 0, hydroSum = 0, volcSum = 0;
+    for (let c = 0; c < n; c++) {
+      totalArea += area[c];
+      rainSum += w.precipMean[c] * area[c];
+      hydroSum += k.hydro[c] * area[c];
+      volcSum += k.volcanic[c] * area[c];
+    }
+    // 供給（全球の量 mol/年 → セルへ）
+    const fN2 = Math.min(1, (inp.composition.N2 ?? 0) / 0.78);
+    const hasCO2 = (inp.composition.CO2 ?? 0) > 0 || inp.pCO2 > 0 ? 1 : 0;
+    const ox = k.o2 < 1e-3 ? 1 : 0.01; // 酸素のある大気では HCN・HCHO はほとんどできない（すぐ酸化される。仮定）
+    const P = {
+      hcn: SRC.HCN * Math.pow(10, 3 * k.reducing) * fN2 * ox,
+      hcho: SRC.HCHO * (1 + 10 * k.reducing) * hasCO2 * ox,
+      nh3: SRC.NH3 * inp.hydrothermalRate,
+      h2s: inp.sulfurOutgas * SRC.H2S_FRACTION * (k.o2 < 1e-3 ? 1 : 0.01),
+      fa: SRC.FA * inp.hydrothermalRate,
+      aa: SRC.IMPACT_AA, base: SRC.IMPACT_BASE
+    };
+    this.last.sources = { ...P };
+    const src = new Float64Array(S_COUNT);
+    const ocean: number[] = [];
+    // 川の行き着く先（海か、出口のない窪地）。陸の流出はそこへ運ぶ
+    const end = this.riverEnds(inp.receiver, w.waterDepth);
+    for (let c = 0; c < n; c++) {
+      if (k.kind[c] === WATER.OCEAN || k.kind[c] === WATER.ICE) if (w.waterDepth[c] > 0) ocean.push(c);
+      const rain = rainSum > 0 ? w.precipMean[c] * area[c] / rainSum : area[c] / totalArea;
+      src.fill(0);
+      src[SP.hcn] = P.hcn * rain; src[SP.hcho] = P.hcho * rain;
+      if (hydroSum > 0) { src[SP.nh3] = P.nh3 * k.hydro[c] * area[c] / hydroSum; src[SP.fa] = P.fa * k.hydro[c] * area[c] / hydroSum; }
+      if (volcSum > 0) src[SP.h2s] = P.h2s * k.volcanic[c] * area[c] / volcSum;
+      src[SP.aa] = P.aa * area[c] / totalArea; src[SP.base] = P.base * area[c] / totalArea;
+      const T = k.T[c], isOcean = w.waterDepth[c] > 0;
+      const mouth = end[c];
+      const tOut = isOcean ? 0 : k.kind[c] === WATER.LAKE ? 1 / SRC.LAKE_OUT : 1 / SRC.RUNOFF;
+      const canMove = !isOcean && mouth >= 0 && mouth !== c;
+      for (let s = 0; s < S_COUNT; s++) {
+        const sp = SPECIES[s], i = c * S_COUNT + s;
+        const S = src[s] / area[c]; // mol/m²/年
+        const kDec = decayRate(sp, Math.max(240, T));
+        const kUV = sp.uvRate * k.uv[c] / SRC.UV_REF;
+        const kHyd = isOcean ? inp.hydrothermalRate / SRC.HYDRO_CYCLE : 0;
+        const kMove = canMove ? tOut : 0;
+        const kt = kDec + kUV + kHyd + kMove;
+        const a0 = A[i];
+        let a1: number;
+        if (kt * years > 1e-12) { const e = Math.exp(-kt * years); a1 = a0 * e + (S / kt) * (1 - e); }
+        else a1 = a0 + S * years;
+        if (S > 0) this.take(sp.atoms, S * years * area[c]);
+        const lost = Math.max(0, a0 + S * years - a1) * area[c]; // mol
+        A[i] = a1;
+        if (lost <= 0 || kt <= 0) continue;
+        const moved = lost * kMove / kt, gone = lost - moved;
+        if (moved > 0) A[mouth * S_COUNT + s] += moved / area[mouth];
+        if (sp.category === 'polymer') {
+          // 重合体は単量体に戻る（ペプチド → アミノ酸、RNA → ヌクレオチド。水を取る）
+          const mono = s === SP.pep ? SP.aa : SP.nt;
+          A[c * S_COUNT + mono] += gone / area[c];
+          this.take({ H: 2, O: 1 }, gone);
+        } else this.give(sp.atoms, gone);
+      }
+    }
+    // 反応
+    this.activity.fill(0);
+    const ext: Record<string, number> = {};
+    for (const r of REACTIONS) ext[r.key] = 0;
+    for (let c = 0; c < n; c++) {
+      const depthL = k.depth[c] * 1000;
+      if (k.kind[c] === WATER.DRY && w.soilWater[c] < 1) continue;
+      for (const r of REACTIONS) {
+        const rate = this.reactionRate(c, r);
+        let limit = Infinity;
+        for (const [key, nu] of r.reactants) if (key !== 'H2O') limit = Math.min(limit, A[c * S_COUNT + SP[key]] / nu);
+        if (!(rate > 0) || !(limit > 0)) continue;
+        const rm2 = rate * depthL; // mol/m²/年
+        const x = limit * (1 - Math.exp(-rm2 * years / limit));
+        if (!(x > 0)) continue;
+        for (const [key, nu] of r.reactants) {
+          if (key === 'H2O') { this.take({ H: 2, O: 1 }, nu * x * area[c]); continue; }
+          A[c * S_COUNT + SP[key]] = Math.max(0, A[c * S_COUNT + SP[key]] - nu * x);
+        }
+        if (r.needs.includes('phosphate')) this.take({ H: 3, P: 1, O: 4 }, x * area[c]);
+        for (const [key, nu] of r.products) {
+          if (key === 'H2O') { this.give({ H: 2, O: 1 }, nu * x * area[c]); continue; }
+          A[c * S_COUNT + SP[key]] += nu * x;
+        }
+        ext[r.key] += x * area[c] / years;
+        this.activity[c] += x / years;
+      }
+    }
+    this.last.extent = ext;
+    // 海の混合
+    if (ocean.length > 1) {
+      const fm = 1 - Math.exp(-years / SRC.MIX);
+      let vol = 0; for (const c of ocean) vol += k.depth[c] * area[c];
+      for (let s = 0; s < S_COUNT; s++) {
+        let tot = 0; for (const c of ocean) tot += A[c * S_COUNT + s] * area[c];
+        const mean = tot / vol;
+        for (const c of ocean) { const i = c * S_COUNT + s; A[i] += (mean * k.depth[c] - A[i]) * fm; }
+      }
+    }
+    // 仮説ごとのそろい具合と、仮定 Λ のもとでの起こりやすさ
+    const q = (c: number, s: number) => this.conc(c, s) * (k.freeze[c] > 1 ? 1 : 1);
+    for (let h = 0; h < H_COUNT; h++) {
+      let sum = 0;
+      for (let c = 0; c < n; c++) { const v = HYPOTHESES[h].score(c, k, q); this.scores[c * H_COUNT + h] = v; sum += v * area[c] / 1e6; }
+      const lam = this.lambda(h) * sum;
+      this.last.lambda[h] = lam;
+      this.ledger[L.HAZARD + h] += lam * years;
+    }
+    this.cache = null;
+    this.record(w.simTime);
+  }
+
+  /** 化学進化の段階（目安。仮定のしきい値）：0 なし、1 簡単な有機物、2 生命の材料、3 短い重合体、4 重合体と膜（脂肪酸の小胞）がそろう */
+  stage(c: number) {
+    const q = (s: number) => this.conc(c, s);
+    if (q(SP.rna) > 1e-12 && q(SP.fa) > 1e-3) return 4;
+    if (q(SP.rna) > 1e-12 || q(SP.pep) > 1e-9) return 3;
+    if (q(SP.aa) > 1e-9 && (q(SP.base) > 1e-12 || q(SP.sugar) > 1e-12)) return 2;
+    if (q(SP.hcn) > 1e-9 || q(SP.hcho) > 1e-9) return 1;
+    return 0;
+  }
+
+  totals() {
+    const t = new Float64Array(S_COUNT);
+    for (let c = 0; c < this.n; c++) for (let s = 0; s < S_COUNT; s++) t[s] += this.amounts[c * S_COUNT + s] * this.area[c];
+    return t;
+  }
+
+  private record(t: number) {
+    const cnt = this.ledger[L.HCOUNT], H = this.history;
+    const last = cnt > 0 ? H[((cnt - 1) % HIST_MAX) * HIST_K] : -Infinity;
+    const span = Math.max(1, t / 500);
+    if (cnt > 0 && t - last < span && t >= last) return;
+    const tot = this.totals();
+    let orgC = 0; for (let s = 0; s < S_COUNT; s++) orgC += tot[s] * (SPECIES[s].atoms.C ?? 0);
+    let best = 0, bestH = -1, pAny = 0, maxStage = 0;
+    for (let h = 0; h < H_COUNT; h++) { pAny += this.ledger[L.HAZARD + h]; for (let c = 0; c < this.n; c++) { const v = this.scores[c * H_COUNT + h]; if (v > best) { best = v; bestH = h; } } }
+    for (let c = 0; c < this.n; c++) maxStage = Math.max(maxStage, this.stage(c));
+    const row = [t, orgC, tot[SP.aa], tot[SP.sugar], tot[SP.base], tot[SP.fa], tot[SP.nt], tot[SP.pep], tot[SP.rna], tot[SP.hcn], tot[SP.hcho], best, bestH, 1 - Math.exp(-pAny), maxStage, Object.values(this.last.extent).reduce((a, b) => a + b, 0)];
+    H.set(row, (cnt % HIST_MAX) * HIST_K);
+    this.ledger[L.HCOUNT] = cnt + 1;
+  }
+
+  /** 歴史を時刻の順に */
+  historyRows() {
+    const cnt = this.ledger[L.HCOUNT], out: number[][] = [];
+    const start = Math.max(0, cnt - HIST_MAX);
+    for (let i = start; i < cnt; i++) out.push(Array.from(this.history.subarray((i % HIST_MAX) * HIST_K, (i % HIST_MAX + 1) * HIST_K)));
+    return out;
+  }
+
+  /** 表示用（セル × 4）：有機物の濃さ・反応の活発さ・生命誕生の候補（最大のそろい具合）・選んだ分子の濃さ（すべて 0〜1） */
+  displayField(selected: number, out?: Float32Array) {
+    const n = this.n, f = out && out.length === n * 4 ? out : new Float32Array(n * 4);
+    const map = (v: number, lo: number, hi: number) => v <= 0 ? 0 : Math.min(1, Math.max(0, (Math.log10(v) - lo) / (hi - lo)));
+    for (let c = 0; c < n; c++) {
+      let orgC = 0; for (let s = 0; s < S_COUNT; s++) orgC += this.conc(c, s) * (SPECIES[s].atoms.C ?? 0);
+      let best = 0; for (let h = 0; h < H_COUNT; h++) best = Math.max(best, this.scores[c * H_COUNT + h]);
+      f[c * 4] = map(orgC, -12, -2);
+      f[c * 4 + 1] = map(this.activity[c], -12, -2);
+      f[c * 4 + 2] = best;
+      f[c * 4 + 3] = map(this.conc(c, selected), -14, -2);
+    }
+    return f;
+  }
+
+  private ends: Int32Array | null = null;
+  /** 各セルの川の終点：下流をたどって最初の海のセル、または出口のない窪地（receiver = −2）のセル。たどれなければ −1 */
+  riverEnds(receiver: Int32Array, waterDepth: ArrayLike<number>) {
+    const n = this.n, out = this.ends && this.ends.length === n ? this.ends : (this.ends = new Int32Array(n));
+    out.fill(-3); // −3 = まだ
+    const path: number[] = [];
+    for (let c0 = 0; c0 < n; c0++) {
+      if (out[c0] !== -3) continue;
+      let c = c0, res = -1;
+      path.length = 0;
+      for (let guard = 0; guard <= n; guard++) {
+        if (out[c] !== -3) { res = out[c]; break; }
+        path.push(c);
+        if (waterDepth[c] > 0) { res = c; break; }
+        const r = receiver[c];
+        if (r === -2) { res = c; break; }
+        if (r < 0 || r >= n) { res = -1; break; }
+        c = r;
+      }
+      for (const p of path) out[p] = res;
+    }
+    return out;
+  }
+
+  /** 反応の速さ mol/L/年（質量作用 × アレニウス × 条件の項）。step と地点の説明で同じ式を使う */
+  reactionRate(c: number, r: Reaction) {
+    const k = this.cond!, A = this.amounts, depthL = k.depth[c] * 1000, f = k.freeze[c];
+    let rate = arrhenius(r.k25, r.Ea, Math.max(240, k.T[c]));
+    for (const [key, nu] of r.reactants) if (key !== 'H2O') rate *= Math.pow(f * A[c * S_COUNT + SP[key]] / depthL, nu);
+    for (const need of r.needs) {
+      if (need === 'nh3') { const x = A[c * S_COUNT + SP.nh3] / depthL * f; rate *= x / (x + 1e-4); }
+      else if (need === 'alkaline') rate *= 1 / (1 + Math.pow(10, 9 - k.pH[c]));
+      else if (need === 'mineral') rate *= 0.1 + 0.9 * k.mineral[c];
+      else if (need === 'drywet') rate *= 1e-3 + k.dryWet[c] + 0.3 * k.hydro[c];
+      else if (need === 'phosphate') rate *= k.phosphate[c] / (k.phosphate[c] + 1e-3);
+    }
+    return rate;
+  }
+
+  /** 地点の化学 */
+  pointInfo(c: number): PointChem | null {
+    const k = this.cond; if (!k) return null;
+    const kindJa = ['陸（雨水のたまり）', '海', '湖', '凍った水'][k.kind[c]];
+    const T = k.T[c], dry = k.kind[c] === WATER.DRY && this.soil[c] < 1;
+    const reactions = REACTIONS.map(r => {
+      const rate = dry ? 0 : this.reactionRate(c, r) * k.depth[c] * 1000; // mol/m²/年
+      return { key: r.key, ja: r.ja, equation: r.equation, ratePerYear: rate, status: r.status === 'lab' ? '実験室で確認された反応' : '仮説の経路', ref: r.ref };
+    }).sort((a, b) => b.ratePerYear - a.ratePerYear);
+    return {
+      conditions: { 水: kindJa, 温度: Math.round((T - 273.15) * 10) / 10, pH: Math.round(k.pH[c] * 10) / 10, 紫外線: Math.round(k.uvSurface[c] * 100) / 100, 熱水: Math.round(Math.max(k.hydro[c], k.alkVent[c]) * 100) / 100, 乾湿: Math.round(k.dryWet[c] * 100) / 100, リン酸: k.phosphate[c], 還元的: Math.round(k.reducing * 100) / 100 },
+      conc: SPECIES.map((s, i) => ({ key: s.key, ja: s.ja, molL: this.conc(c, i) })),
+      reactions,
+      hypotheses: HYPOTHESES.map((h, i) => ({ key: h.key, ja: h.ja, score: this.scores[c * H_COUNT + i] })),
+      stage: this.stage(c)
+    };
+  }
+
+  private cache: ReturnType<LifeEngine['computeStats']> | null = null;
+  /** 全体の統計（同じ状態なら前の結果を使う：セルの数が多いと重いため） */
+  stats() { return this.cache ?? (this.cache = this.computeStats()); }
+  private computeStats() {
+    const tot = this.totals();
+    const stages = [0, 0, 0, 0, 0];
+    if (this.cond) for (let c = 0; c < this.n; c++) stages[this.stage(c)] += this.area[c];
+    return {
+      totals: Object.fromEntries(SPECIES.map((s, i) => [s.key, tot[i]])),
+      extent: this.last.extent, sources: this.last.sources,
+      hypotheses: HYPOTHESES.map((h, i) => ({ key: h.key, ja: h.ja, lambda: this.lambda(i), rate: this.last.lambda[i], probability: this.probability(i) })),
+      stageArea: stages, error: this.conservationError(), reducing: this.cond?.reducing ?? 0, o2: this.cond?.o2 ?? 0
+    };
+  }
+
+  encode(): Record<string, { type: string; data: Uint8Array }> {
+    const f = (a: Float64Array) => ({ type: 'Float64Array', data: new Uint8Array(a.buffer.slice(a.byteOffset, a.byteOffset + a.byteLength)) });
+    return { amounts: f(this.amounts), ledger: f(this.ledger), history: f(this.history) };
+  }
+  private decode(fields: Record<string, { type: string; data: Uint8Array }>) {
+    const g = (k: string, target: Float64Array) => { const x = fields[k]; if (x && x.data.byteLength === target.byteLength) target.set(new Float64Array(x.data.buffer.slice(x.data.byteOffset, x.data.byteOffset + x.data.byteLength))); };
+    g('amounts', this.amounts); g('ledger', this.ledger); g('history', this.history);
+  }
+}

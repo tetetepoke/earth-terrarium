@@ -3,6 +3,8 @@ import { DAY } from '../sim/constants';
 import type { CellSample, Quantity } from '../sim/api';
 import type { HistoryEvent, WorldlineRecord } from '../sim/history';
 import type { WorldState } from '../sim/world';
+import { lifeCardEasy, lifeCardExpert, lifePointHtml, LIFE_SPECIES } from './life-ui';
+import type { PointChem } from '../life/engine';
 import type { MapMode } from '../render/palette';
 import type { PerfStats } from '../render/planet-view';
 import type { DisplaySettings } from '../render/terrain-sampler';
@@ -27,6 +29,8 @@ export interface HudHandlers {
   display(d: DisplaySettings): void;
   descend(): void;
   closePoint(): void;
+  lifeLambda(log10: number): void;
+  lifeSpecies(s: number): void;
   expertChanged(expert: boolean): void;
   speed(id: string | null): void;
   sunlight(v: boolean): void;
@@ -51,6 +55,10 @@ const MODES: { id: MapMode; label: string; help: string; expertOnly?: boolean; l
   { id: 'salinity', label: '🧂 塩分', help: 'modeSalinity', expertOnly: true, legend: '', expertLegend: '海面の塩分 32（水色）→ 38 psu（赤）' },
   { id: 'erosion', label: '🏜️ 削れる・たまる', help: 'erosion', legend: '赤＝川や斜面で大地が削られている所　黄＝岩くずがたまった所（三角州・大陸棚・湖の底）', expertLegend: '侵食の速さ 0.005 → 0.5 mm/年（赤）、堆積物の厚さ 10 → 2000 m（黄）。地質の速さでだけ計算' },
   { id: 'resources', label: '⛏️ 資源', help: 'resources', legend: '色＝鉱床ができやすい場所（オレンジ＝銅　黄＝金・すず　白＝塩　赤茶＝アルミ）　宝石＝できた鉱床（青緑＝海底の熱水）', expertLegend: '有望度 0.25 → 0.7 で色が濃くなる（最も高い種類の色）。量は計算しない' },
+  { id: 'organics', label: '🧬 有機物', help: 'organics', legend: '緑が濃いほど有機物（生命の材料になる炭素の化合物）が多い　※生き物ではありません', expertLegend: '有機物の炭素の濃さ 10⁻¹² → 10⁻² mol/L（対数）' },
+  { id: 'reactions', label: '⚗️ 化学反応', help: 'reactions', legend: '黄色いほど化学反応がさかん', expertLegend: '反応の量 10⁻¹² → 10⁻² mol/m²/年（対数）：ストレッカー・ホルモース・HCN の重合・ヌクレオチド・ペプチド・RNA' },
+  { id: 'origin', label: '🌱 生命誕生の候補', help: 'origin', legend: 'ピンクほど、生命の起源の仮説の条件がそろっている（仮説の目安で、確率ではありません）', expertLegend: '7つの仮説のそろい具合の最大（0 → 1）' },
+  { id: 'molecules', label: '🔬 分子の分布', help: 'molecules', expertOnly: true, legend: '白いほど、選んだ分子が濃い', expertLegend: '選んだ分子の濃さ 10⁻¹⁴ → 10⁻² mol/L（対数）。分子は「分子の分布」の説明から選べます' },
   { id: 'disasters', label: '🚨 災害', help: 'disasters', legend: '赤＝津波が来た海岸　オレンジ＝噴火・衝突　茶＝干ばつ　青＝洪水', expertLegend: '直近の津波の高さ 0.3 → 5 m、干ばつの強さ、洪水（流量 ÷ 平年 2 → 6）、噴火・衝突の印（30日で薄れる）' },
   { id: 'pressure', label: '🌀 気圧', help: 'modePressure', expertOnly: true, legend: '', expertLegend: '海面更正気圧の偏差 −12（青・低気圧）→ +12 hPa（赤・高気圧）' },
   { id: 'plates', label: '🧩 プレート', help: 'modePlates', legend: '色ごとに別のプレート（大地のかたまり）。境目で山や火山ができます', expertLegend: 'プレート番号ごとの色（境界：海嶺・沈み込み帯・トランスフォーム断層）' },
@@ -192,7 +200,7 @@ export class Hud {
 
   /** 時計（何年目・季節・何日目、実際の速さ） */
   updateTime(s: SimState, w: WorldState) {
-    this.lastState = s;
+    this.lastState = s; if (s.lifeStats) this.lifeStats = s.lifeStats;
     const d = w.derived;
     const year = Math.floor(s.t / d.orbitalPeriod) + 1;
     const geoTier = SPEEDS.find(x => x.id === s.speed)?.geo;
@@ -234,6 +242,12 @@ export class Hud {
   private updateLegend() {
     const m = MODES.find(x => x.id === this.mode)!;
     this.legend.textContent = this.expert ? m.expertLegend : m.legend;
+    if (m.id === 'molecules') {
+      const sel = document.createElement('select');
+      sel.innerHTML = LIFE_SPECIES.map(([, ja], i) => `<option value="${i}" ${i === this.lifeSel ? 'selected' : ''}>${ja}</option>`).join('');
+      sel.onchange = () => { this.lifeSel = Number(sel.value); this.h.lifeSpecies(this.lifeSel); };
+      this.legend.append(' ', sel);
+    }
   }
 
   private renderDisplay() {
@@ -257,7 +271,7 @@ export class Hud {
 
   updateGlobal(w: WorldState, record: WorldlineRecord, s?: SimState) {
     this.last = { w, r: record };
-    if (s) this.lastState = s;
+    if (s) { this.lastState = s; if (s.lifeStats) this.lifeStats = s.lifeStats; }
     if (this.globalPanel.classList.contains('hidden') && s) return;
     if (this.expert) this.expertGlobal(w, record); else this.simpleGlobal(w);
   }
@@ -281,6 +295,7 @@ export class Hud {
       ${(this.lastState?.disasterStats?.aerosol ?? 0) > 0.01 ? row('🌋', '火山の灰・ちり', `空がかすんで少し寒くなっています（日ざしが ${Math.round(-this.lastState!.disasterStats.forcing)} W/m² 弱い）`, 'disasters') : ''}
       ${(this.lastState?.mineralStats?.deposits ?? 0) > 0 ? row('⛏️', 'できた鉱床', `${this.lastState!.mineralStats.deposits.toLocaleString()} か所（銅 ${tonWords(this.lastState!.mineralStats.oreTotals.Cu ?? 0)}・金 ${tonWords(this.lastState!.mineralStats.oreTotals.Au ?? 0)}）`, 'minerals') : ''}
       ${this.lastState?.chemStats ? row('🫧', '空気の二酸化炭素', co2Words(this.lastState.chemStats), 'co2') : ''}
+      ${lifeCardEasy(this.lifeStats, row)}
       ${this.lastState?.oceanStats?.active ? row('🌊', '大きな海流のうず', `いちばん強いうずで 1秒に約${Math.round(Math.max(this.lastState.oceanStats.gyreMax, -this.lastState.oceanStats.gyreMin) * 100).toLocaleString()}万トンの水`, 'modeCurrent') : ''}
       ${this.lastState?.geo ? `${row('🧩', '大地のかたまり（プレート）', `${this.lastState.geo.plates} 枚`, 'modePlates')}${row('🌋', '活発な火山', `${countAbove(w.volcanism, 0.6)} か所`, 'modeGeology')}${row('⛰️', 'いちばん高い山', `${Math.round(s.maxElevation).toLocaleString()} m`, 'modeElevation')}${this.recent[0] ? row('📳', '最近の大きな地震', `M${fixed(this.recent[0].magnitude ?? 0, 1)}`, 'quake') : ''}` : ''}
       ${row('🪶', '重さ（重力）', `地球の ${fixed(d.gravity / 9.82, 2)} 倍`, 'planetMass')}
@@ -289,7 +304,7 @@ export class Hud {
       ${row('🫧', '空気のおもな成分', gases, 'gas')}
       ${row('🌀', '1日', Number.isFinite(d.solarDay) && d.solarDay > 0 ? `${fixed(d.solarDay / 3600, 1)} 時間` : '—', 'day')}
       ${row('📅', '1年', `${fixed(d.orbitalPeriod / DAY, 0)} 日`, 'distance')}
-      <p class="note">⏳ 昼と夜・季節・気温・大地の動き（プレート・火山・地震）・風・雲・雨・川・湖・雪・氷河・海流・空気の二酸化炭素（火山と岩の風化）・地震や噴火などの災害が計算されて動いています。「🌧️ 雨」「🌬️ 風」「💧 川と湖」「🌊 海流」で、砂漠や風の向き、川や海の流れを見られます。生き物はまだいません（生命の誕生は後の段階）。</p>`;
+      <p class="note">⏳ 昼と夜・季節・気温・大地の動き（プレート・火山・地震）・風・雲・雨・川・湖・雪・氷河・海流・空気の二酸化炭素（火山と岩の風化）・地震や噴火などの災害が計算されて動いています。「🌧️ 雨」「🌬️ 風」「💧 川と湖」「🌊 海流」で、砂漠や風の向き、川や海の流れを見られます。生き物はまだいません。「🧬 有機物」「⚗️ 化学反応」「🌱 生命誕生の候補」で、生命の材料になる分子の化学（Phase 2-1）を見られます。</p>`;
   }
 
   private expertGlobal(w: WorldState, record: WorldlineRecord) {
@@ -372,6 +387,7 @@ export class Hud {
       ${row('塩分（最小 / 平均 / 最大）', `${fixed(o.salinityMin, 1)} / ${fixed(o.salinityMean, 2)} / ${fixed(o.salinityMax, 1)} psu`, 'modeSalinity')}
       ${row('Stommel の式の反復 / 残差 / 輸送の制限', `${o.iterations} 回 / ${o.residual.toExponential(1)} / ${fixed(o.transportLimit, 2)}`, 'modeCurrent')}` : row('海流', '未計算（液体の海が無い）', 'modeCurrent'); })() : ''}
       ${row('表層', d.molten ? 'マグマオーシャン' : '固体地殻', 'solidusTemperature')}
+      <details class="life-card"><summary>🧬 化学進化（Phase 2-1）</summary>${lifeCardExpert(this.lifeStats, row)}</details>
       ${row('太陽日 / 公転周期', `${Number.isFinite(d.solarDay) ? fixed(d.solarDay / 3600, 1) + ' h' : '—'} / ${fixed(d.orbitalPeriod / DAY, 1)} 日`, 'day')}
       <details><summary>記録</summary>
         ${row('シード', escapeHtml(record.seed), 'seed')}
@@ -382,7 +398,24 @@ export class Hud {
         ${row('水の体積の相対誤差', num(s.waterVolumeError, 2))}
         ${row('生成時間', `${fixed(s.generationMs, 0)} ms`)}
       </details>`;
+    const lam = this.globalPanel.querySelector('#lifeLambda') as HTMLSelectElement | null;
+    if (lam) lam.onchange = () => this.h.lifeLambda(Number(lam.value));
+    const lc = this.globalPanel.querySelector('.life-card') as HTMLDetailsElement | null;
+    if (lc) { lc.open = this.lifeOpen; lc.ontoggle = () => { this.lifeOpen = lc.open; }; }
   }
+  private lifeOpen = false;
+  /** 生命エンジンの統計（4回に1回届くので最後の値を持っておく） */
+  private lifeStats: SimState['lifeStats'];
+  private lifeSel = 4;
+
+  /** 地点の化学（ワーカーから届いたら差し込む） */
+  showLifePoint(cell: number, info: PointChem | null) {
+    if (info || this.lifeInfo?.cell !== cell) this.lifeInfo = { cell, info };
+    const el = this.pointPanel.querySelector('#pLife');
+    if (el) el.innerHTML = this.lifeHtml(cell);
+  }
+  private lifeInfo: { cell: number; info: PointChem | null } | null = null;
+  private lifeHtml(cell: number) { return this.lifeInfo?.cell === cell ? lifePointHtml(this.lifeInfo.info, this.expert) : ''; }
 
   showPoint(sample: CellSample, record: WorldlineRecord, extra?: PointExtra, open = true) {
     if (!open && this.pointPanel.classList.contains('hidden')) return;
@@ -425,6 +458,7 @@ export class Hud {
       ${row('岩石の種類 / 地殻の年齢', `<b>${escapeHtml(sample.rockType.value ?? '—')} / ${(sample.continentality.value ?? 0) < 0.5 ? num((sample.crustAge.value ?? 0) / 1e6, 3) + ' Myr' : '大陸'}</b>`)}
       ${row('火山の活動度 / 地震モーメント率', `<b>${fixed(sample.volcanism.value ?? 0, 2)} / ${num(sample.seismicity.value ?? 0, 2)} N·m/年</b>`)}
       ${row('セル / チャンク', `<b>#${sample.id} / #${sample.chunkId}　${num((sample.area.value ?? 0) / 1e6, 3)} km²</b>`)}
+      <div id="pLife">${this.lifeHtml(sample.id)}</div>
       <details><summary>🚧 まだ計算していない量（${pending.length}）</summary>${pending.map(([k, v]) => row(LABEL[k] ?? k, `<b class="muted">${escapeHtml(v.phase!)}</b>`)).join('')}</details>
       <details><summary>過去の変化</summary><p class="note">保存されたスナップショット：${record.snapshots.map(s => `${num(s.time, 4)} 年`).join('、')}。地点ごとの推移グラフは Phase 1-10（歴史保存）で表示します。</p></details>
       <button class="primary wide" id="pDescend">⬇️ ここへ降りる</button>
@@ -447,6 +481,7 @@ export class Hud {
     this.pointPanel.innerHTML = `
       <div class="place"><span class="place-icon">${icon}</span><div><b>${name}</b><small>${line}</small></div>${helpButton('place')}<button class="x" id="pClose" aria-label="閉じる">✕</button></div>
       <div class="place-now">${placeNow(sample, extra)}</div>
+      <div id="pLife">${this.lifeHtml(sample.id)}</div>
       <button class="primary wide" id="pDescend">⬇️ ここへ降りる</button>
       <button class="wide" id="pRegion">🔍 くわしい地形を見る</button>`;
     this.pointPanel.classList.remove('hidden');

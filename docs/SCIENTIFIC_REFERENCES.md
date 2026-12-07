@@ -199,6 +199,18 @@
 | 温室効果の内訳 | Schmidt et al. (2010) JGR 115 |
 | 付加体・沈み込み浸食 | Scholl & von Huene (2007) GSA Mem. 200；Clift & Vannucchi (2004) Rev. Geophys. 42 |
 
+## 15b. 生命エンジン Phase 2-1（化学進化、src/life/）
+
+すべて 📖（文献名で記載、本文の再確認は未実施）。値の多くは文献の桁からの仮定（docs/LIFE_ENGINE.md に仮定を明記）。
+
+| 用途 | 文献 |
+| --- | --- |
+| 分解の半減期 | Larralde, Robertson & Miller (1995) PNAS 92（リボース）；Levy & Miller (1998) PNAS 95（核酸塩基）；Radzicka & Wolfenden (1996) JACS 118（ペプチド結合）；Miyakawa, Cleaves & Miller (2002) Orig. Life Evol. Biosph. 32（HCN）；Vallentyne (1964)・Bada（アミノ酸の熱分解）；Li & Breaker (1999) JACS 121（RNA） |
+| 反応 | Strecker (1850)；Miller (1953) Science 117；Butlerow (1861)；Breslow (1959) Tetrahedron Lett.；Ricardo et al. (2004) Science 303；Oró (1960)；Sanchez, Ferris & Orgel (1967) J. Mol. Biol. 30；Fuller, Sanchez & Orgel (1972) J. Mol. Evol. 1；Powner, Gerland & Sutherland (2009) Nature 459；Lahav, White & Chang (1978) Science 201；Leman, Orgel & Ghadiri (2004) Science 306；Ferris et al. (1996) Nature 381；Da Silva, Maurel & Deamer (2015) J. Mol. Evol. 80 |
+| 供給 | Chameides & Walker (1981) Orig. Life 11（雷の HCN）；Zahnle (1986) JGR 91；Tian et al. (2011) Astrobiology；Pinto, Gladstone & Yung (1980) Science 210（HCHO）；Brandes et al. (1998) PNAS 95（熱水の NH₃）；McCollom, Ritter & Simoneit (1999) Orig. Life Evol. Biosph. 29（脂肪酸）；Chyba & Sagan (1992) Nature 355（隕石の有機物）；Callahan et al. (2011) PNAS 108（隕石の核酸塩基） |
+| 熱水・環境 | Stribling & Miller (1987) Orig. Life 17（熱水の循環で有機物が壊れる）；Kelley et al. (2001) Nature 412（Lost City）；Kasting (1993) Science 259（O₂ が無いとオゾンが無い）；Grotzinger & Kasting (1993) J. Geol. 101（CO₂ と海の pH）；Pasek (2008) PNAS 105（リン酸の問題）；Hanczyc, Fujikawa & Szostak (2003) Science 302（脂肪酸の小胞） |
+| 起源の仮説 | Russell & Martin (2004) TIBS 29；Lane & Martin (2012) Cell 151；Wächtershäuser (1988) Microbiol. Rev. 52；Huber & Wächtershäuser (1997) Science 276；Oparin (1924)；Haldane (1929)；Deamer & Damer (2015)；Van Kranendonk et al. (2017) Astrobiology 17；Cairns-Smith (1982)；Patel et al. (2015) Nat. Chem. 7；Bada, Bigham & Miller (1994) PNAS 91；Trinks et al. (2005)；Attwater et al. (2013) Nat. Commun. 4 |
+
 ## 16. 今後参照する予定
 
 - エネルギー収支の観測：Trenberth, Fasullo & Kiehl (2009) BAMS 90；CERES EBAF（NASA）。

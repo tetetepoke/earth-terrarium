@@ -1,3 +1,4 @@
+import { LIFE_DOMAIN_VERSION } from '../life/engine';
 import { fnv1a } from '../sim/hash';
 import { encodeFields, restore, SNAPSHOT_FIELDS, type WorldlineRecord } from '../sim/history';
 import { normalizeParams } from '../sim/planet';
@@ -36,15 +37,18 @@ export function recordTimeline(record: WorldlineRecord, sim: Simulation, newEven
   addEvents(tl, newEvents);
 }
 
-export function payloadOf(name: string, record: WorldlineRecord, fields: Record<string, { type: string; data: Uint8Array }>, view?: unknown): WorldPayload {
-  return { name, worldlineId: record.worldlineId, simTime: record.simTime, record, view, domains: { environment: { version: ENV_DOMAIN_VERSION, fields } } };
+type Fields = Record<string, { type: string; data: Uint8Array }>;
+/** 保存データ。生命エンジンは独立した保存領域 domains.life（無ければ環境だけ。古い保存データと互換） */
+export function payloadOf(name: string, record: WorldlineRecord, fields: Fields, view?: unknown, life?: Fields): WorldPayload {
+  return { name, worldlineId: record.worldlineId, simTime: record.simTime, record, view,
+    domains: { environment: { version: ENV_DOMAIN_VERSION, fields }, ...(life ? { life: { version: LIFE_DOMAIN_VERSION, fields: life } } : {}) } };
 }
 
 /** PC など Worker を使わない場所での保存データ（RAM の地球からそのまま作る） */
-export function payloadFromWorld(name: string, record: WorldlineRecord, w: WorldState, view?: unknown) {
+export function payloadFromWorld(name: string, record: WorldlineRecord, w: WorldState, view?: unknown, life?: Fields) {
   const fields = encodeFields(w);
   stampRecord(record, w.simTime, w.rng, fields);
-  return payloadOf(name, record, fields, view);
+  return payloadOf(name, record, fields, view, life);
 }
 
 /** 保存データ → RAM の地球 */
@@ -55,5 +59,7 @@ export function worldFromPayload(p: WorldPayload) {
   const record = p.record as WorldlineRecord;
   record.params = normalizeParams(record.params);
   const { world, regeneratedMatches } = restore(record, env.fields);
-  return { world, record, regeneratedMatches };
+  const lifeDom = p.domains.life;
+  if (lifeDom && lifeDom.version > LIFE_DOMAIN_VERSION) throw new Error('新しい版のアプリで保存された生命のデータです。アプリを更新してください');
+  return { world, record, regeneratedMatches, lifeFields: lifeDom?.fields };
 }

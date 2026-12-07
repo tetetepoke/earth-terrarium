@@ -21,7 +21,8 @@ export interface SimState {
   stats: ThermalStats; audit: EnergyAudit; sweeps: number;
   geo: { budget: TectonicBudget; last: Plates['last']; plates: number; heatFlow: number; kin: { axis: number[]; speed: number[]; factor: number } };
   /** 大気の量（約2回/秒だけ入る） */
-  atm?: { precipMean: Float32Array; cloud: Float32Array; pressure: Float32Array; wind: Float32Array; vapor: Float32Array; soilWater: Float32Array; snow: Float32Array; glacier: Float32Array; lake: Float32Array; groundwater: Float32Array; discharge: Float32Array; current: Float32Array; salinity: Float32Array; sediment: Float32Array; erosion: Float32Array; disaster: Float32Array; deposits: Float32Array };
+  atm?: { precipMean: Float32Array; cloud: Float32Array; pressure: Float32Array; wind: Float32Array; vapor: Float32Array; soilWater: Float32Array; snow: Float32Array; glacier: Float32Array; lake: Float32Array; groundwater: Float32Array; discharge: Float32Array; current: Float32Array; salinity: Float32Array; sediment: Float32Array; erosion: Float32Array; disaster: Float32Array; deposits: Float32Array; life: Float32Array };
+  lifeStats?: ReturnType<import('./life/engine').LifeEngine['stats']>;
   mineralStats: ReturnType<Minerals['stats']>;
   tlPoint?: import('./sim/timeline').TimelinePoint;
   mocPsi: [number, number];
@@ -41,7 +42,7 @@ export interface TerrainUpdate {
   volcanism: Float32Array; seismicity: Float32Array; rockOxides: Float32Array; surfaceState: Uint8Array;
   events: HistoryEvent[];
 }
-export interface SimSnapshot { fields: Record<string, { type: string; data: Uint8Array }>; simTime: number; rng: RngState }
+export interface SimSnapshot { fields: Record<string, { type: string; data: Uint8Array }>; life?: Record<string, { type: string; data: Uint8Array }>; simTime: number; rng: RngState }
 
 export class SimClient {
   private worker: Worker;
@@ -58,14 +59,28 @@ export class SimClient {
       if (m.type === 'state') { this.last = m; this.onState(m); }
       else if (m.type === 'terrain') this.onTerrain(m);
       else if (m.type === 'snapshot') { this.waiting.get(m.reqId)?.(m); this.waiting.delete(m.reqId); }
+      else if (m.type === 'lifePoint' || m.type === 'lifeHistory') { this.lifeWaiting.get(m.reqId)?.(m); this.lifeWaiting.delete(m.reqId); }
     };
   }
   private send(m: SimRequest, transfer: Transferable[] = []) { this.worker.postMessage(m, transfer); }
   setTurbo(on: boolean) { this.send({ type: 'turbo', on }); }
-  start(record: WorldlineRecord, fields: Record<string, { type: string; data: Uint8Array }>) {
+  start(record: WorldlineRecord, fields: Record<string, { type: string; data: Uint8Array }>, life?: Record<string, { type: string; data: Uint8Array }>) {
     this.last = null;
-    this.send({ type: 'init', record, fields });
+    this.send({ type: 'init', record, fields, life });
   }
+  private lifeWaiting = new Map<number, (m: { info?: import('./life/engine').PointChem | null; rows?: number[][] }) => void>();
+  private lifeAsk<T>(msg: (id: number) => SimRequest, pick: (m: { info?: import('./life/engine').PointChem | null; rows?: number[][] }) => T): Promise<T | null> {
+    const id = ++this.reqId;
+    return new Promise(resolve => {
+      const timer = setTimeout(() => { this.lifeWaiting.delete(id); resolve(null); }, 5000);
+      this.lifeWaiting.set(id, m => { clearTimeout(timer); resolve(pick(m)); });
+      this.send(msg(id));
+    });
+  }
+  lifePoint(cell: number) { return this.lifeAsk(id => ({ type: 'lifePoint', reqId: id, cell }), m => m.info ?? null); }
+  lifeHistory() { return this.lifeAsk(id => ({ type: 'lifeHistory', reqId: id }), m => m.rows ?? []); }
+  lifeSelect(s: number) { this.send({ type: 'lifeSelect', s }); }
+  lifeLambda(h: number, value: number) { this.send({ type: 'lifeLambda', h, value }); }
   setSpeed(id: string | null) { this.send({ type: 'speed', id }); }
   /** Worker が持つ最新の物理状態（倍精度）を受け取る。届かなければ null */
   snapshot(timeoutMs = 1500): Promise<SimSnapshot | null> {

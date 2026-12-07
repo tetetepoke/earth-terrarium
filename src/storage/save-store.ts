@@ -14,6 +14,8 @@ export interface SaveData {
   record: WorldlineRecord;
   fields: Record<string, FieldBlob>;
   view?: unknown;
+  /** 生命エンジン（Phase 2-1）の保存領域。無ければ化学進化は最初から */
+  life?: Record<string, FieldBlob>;
 }
 
 let opened: Promise<IDBDatabase> | undefined;
@@ -89,15 +91,17 @@ export async function deleteLegacyDatabase() {
 /** ファイルへの書き出し（他の端末へ持っていく・バックアップ用）。バイト列は base64 */
 export function toFileJSON(data: SaveData) {
   const fields: Record<string, { type: string; encoding: string; base64: string }> = {};
-  for (const [k, v] of Object.entries(data.fields)) fields[k] = { type: v.type, encoding: v.encoding, base64: toBase64(v.data) };
-  return JSON.stringify({ app: 'EARTH TERRARIUM', record: data.record, fields, view: data.view });
+  const enc = (m: Record<string, FieldBlob>) => Object.fromEntries(Object.entries(m).map(([k, v]) => [k, { type: v.type, encoding: v.encoding, base64: toBase64(v.data) }]));
+  Object.assign(fields, enc(data.fields));
+  return JSON.stringify({ app: 'EARTH TERRARIUM', record: data.record, fields, view: data.view, ...(data.life ? { life: enc(data.life) } : {}) });
 }
 export function fromFileJSON(text: string): SaveData {
   const j = JSON.parse(text);
   if (j?.app !== 'EARTH TERRARIUM' || !j.record || !j.fields) throw new Error('EARTH TERRARIUM の保存ファイルではありません');
   const fields: Record<string, FieldBlob> = {};
   for (const [k, v] of Object.entries(j.fields as Record<string, { type: string; encoding: 'gzip' | 'raw'; base64: string }>)) fields[k] = { type: v.type, encoding: v.encoding, data: fromBase64(v.base64) };
-  const data = { record: j.record, fields, view: j.view };
+  const life: Record<string, FieldBlob> | undefined = j.life ? Object.fromEntries(Object.entries(j.life as Record<string, { type: string; encoding: 'gzip' | 'raw'; base64: string }>).map(([k, v]) => [k, { type: v.type, encoding: v.encoding, data: fromBase64(v.base64) }])) : undefined;
+  const data = { record: j.record, fields, view: j.view, life };
   if (!readable(data)) throw new Error('保存ファイルの形式が正しくありません');
   return data;
 }

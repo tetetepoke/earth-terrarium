@@ -31,6 +31,8 @@ import type { CloudBackend } from '../src/storage/cloud/backend';
 import { DropboxBackend, type TokenSource } from '../src/storage/cloud/dropbox-client';
 import { SCOPES } from '../src/storage/cloud/dropbox-auth';
 import { payloadFromWorld, recordTimeline, worldFromPayload } from '../src/storage/world-payload';
+import { LifeEngine } from '../src/life/engine';
+import { lifeInputs } from '../src/life/adapter';
 import { ENGINE_VERSION } from '../src/sim/version';
 
 declare const __DROPBOX_APP_KEY__: string;
@@ -165,11 +167,11 @@ export async function runJob(job: Job, cfg: PcConfig, auth: TokenSource | CloudB
   const st: JobStatus = { name: job.name, worldId: job.worldId, simTime: 0, target: job.targetYears, rate: 0, etaSec: null, state: 'starting', message: '準備しています', lastSavedAt: null, rssMB: 0, checks: '' };
   const emit = (p: Partial<JobStatus>) => { Object.assign(st, p); st.rssMB = Math.round(process.memoryUsage().rss / 1048576); onStatus({ ...st }); };
 
-  let world: WorldState, record: WorldlineRecord;
+  let world: WorldState, record: WorldlineRecord, lifeFields: Record<string, { type: string; data: Uint8Array }> | undefined;
   if (job.worldId) {
     emit({ message: 'Dropbox から地球を読み込んでいます' });
     const r = await engine.open(job.worldId, { takeOver: true });
-    ({ world, record } = worldFromPayload(r.payload));
+    ({ world, record, lifeFields } = worldFromPayload(r.payload));
     log(`開いた：${job.name} ${job.worldId} #${r.seq} ${world.simTime} 年`);
   } else {
     const preset = presetById(job.preset) ?? PRESETS[0];
@@ -177,14 +179,16 @@ export async function runJob(job: Job, cfg: PcConfig, auth: TokenSource | CloudB
     record = newRecord(world);
   }
   const sim = new Simulation(world);
+  // 生命エンジン（Phase 2-1）：環境を読むだけの独立した計算。保存も別の領域（domains.life）
+  const life = new LifeEngine(world.grid.cellCount, world.area, lifeFields);
   const events: HistoryEvent[] = [];
   engine.setProvider(async () => {
     recordTimeline(record, sim, events.splice(0));
-    return payloadFromWorld(job.name, record, world, { presetId: job.preset, speed: null, pc: { engine: ENGINE_VERSION, host: os.hostname() } });
+    return payloadFromWorld(job.name, record, world, { presetId: job.preset, speed: null, pc: { engine: ENGINE_VERSION, host: os.hostname() } }, life.encode());
   });
   let saves = 0;
   const save = async (kind: 'auto' | 'manual' | 'snapshot', label?: string) => {
-    const bad = healthCheck(sim);
+    const bad = healthCheck(sim) ?? (life.conservationError() > 1e-6 ? `生命エンジンの元素の保存の誤差 ${life.conservationError().toExponential(1)}` : null);
     if (bad) throw new Error(`異常な状態なので保存しません：${bad}`);
     emit({ state: 'saving', message: 'Dropbox に保存しています' });
     engine.markDirty();
@@ -214,6 +218,7 @@ export async function runJob(job: Job, cfg: PcConfig, auth: TokenSource | CloudB
     // 計算（1刻み）と休み（CPU の上限）
     const t0 = performance.now();
     if (tier.geo) sim.stepGeo(tier.dt); else sim.step(tier.dt);
+    life.step(tier.dt, lifeInputs(sim));
     if (tier.geo) events.push(...sim.plates.events);
     events.push(...sim.disasters.drainEvents());
     if (events.length > 20000) events.splice(0, events.length - 20000);

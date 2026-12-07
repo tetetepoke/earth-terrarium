@@ -28,6 +28,7 @@
 | 場所 | 責任 | 依存してよいもの |
 |---|---|---|
 | src/sim/ | 物理状態と法則（SI 単位、TypedArray） | sim/ 内のみ |
+| src/life/ | 生命エンジン（Phase 2-1〜）。環境（sim/）を読むだけで書き換えない。保存は `domains.life` | sim/（読むだけ）, life/ |
 | src/render/ | 描画（状態を読むだけ） | sim/, three |
 | src/workers/ | メッシュ生成 Worker | render/, sim/ |
 | src/storage/ | 保存（Dropbox・ファイル書き出し） | sim/ の型 |

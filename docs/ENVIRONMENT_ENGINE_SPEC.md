@@ -23,6 +23,7 @@
 | 風化・侵食・堆積 | 河川の侵食則・斜面の拡散・運搬・湖と河口の海への堆積・堆積岩＋鉱物資源の有望度（sim/resources.ts） | 川の流量と流れの向き（水循環）, 地形, 地殻（プレート） | プレートの地殻の厚さ・大陸らしさ・岩石, sediment, 侵食の速さ | sim/erosion.ts | ✅ 1-8 |
 | 鉱物・地下資源 | 生成条件と結びついた資源の分布 | 地質, 熱水, 堆積 | minerals | sim/resources.ts（予定） | 1-8 |
 | 自然災害 | 地震（G-R 則）・津波・噴火とエアロゾル・洪水・干ばつ・天体の衝突（台風・地すべりは未実装） | プレートの速度・境界, 火山の活動度, 水深, 川の流量・降水 | 出来事, disasterState・disasterField, エアロゾルの冷却（熱収支へ）, クレーター（プレートの地殻） | sim/disasters.ts | ✅ 1-9 |
+| **生命（Phase 2-1：化学進化）** | 環境とは独立したエンジン。地域ごとの条件、有機物の生成・分解・反応・運搬、起源の仮説のそろい具合と仮定 Λ のもとでの起こりやすさ。**環境の配列は読むだけで書き換えない**。保存は別の領域 `domains.life` | lifeInputs（地表温度・水・降水・海氷・塩分・地殻の年齢・火山・堆積物・川の行き先・CO₂・組成・日射・海のリン・鉄・熱流量） | LifeEngine の amounts・ledger・history、表示の場 | src/life/（engine・environment・species・hypotheses・adapter）、docs/LIFE_ENGINE.md | ✅ 2-1 |
 
 ## エンジン間の因果関係（Phase 1-10 で統合）
 

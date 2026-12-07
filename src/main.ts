@@ -26,6 +26,8 @@ import { pauseDecision, readMemory } from './storage/cloud/memory-guard';
 import { CloudPanel, statusText } from './ui/cloud-panel';
 import { TimelinePanel } from './ui/timeline-panel';
 import { generateRegion } from './sim/regional';
+import { LIFE_DOMAIN_VERSION } from './life/engine';
+import { H_COUNT } from './life/hypotheses';
 import { helpButton } from './ui/help';
 import { escapeHtml } from './ui/format';
 
@@ -51,12 +53,14 @@ const sim = new SimClient();
 
 const view = new PlanetView(canvas);
 const hud = new Hud(uiRoot, {
-  history() { if (record && world) { record.simTime = world.simTime; timelinePanel.open(record, cloud.listCommits()); } },
+  history() { if (record && world) { record.simTime = world.simTime; timelinePanel.open(record, cloud.listCommits()); void sim.lifeHistory().then(rows => timelinePanel.setLife(rows)); } },
   observe() { cloudPanel.open(); hud.toast(cloud.status.connected ? '見たい地球の「👀 見る」を押してください' : 'Dropbox に接続すると、保存された地球を見られます', 4000); },
   turbo() { setTurbo(appMode !== 'turbo'); },
   pcEngine() { showPcEngine(); },
   region() { if (world && selected) showRegion(world.grid.cellAt(selected.x, selected.y, selected.z)); },
   mode(m) { mode = m; view.setMode(m); },
+  lifeLambda(x) { for (let h = 0; h < H_COUNT; h++) sim.lifeLambda(h, Math.pow(10, x)); hud.toast(`生命誕生の係数 Λ を 10^${x} にしました（仮定の値）`); },
+  lifeSpecies(s) { sim.lifeSelect(s); },
   north() { view.cam.northUp(); },
   overview() { view.overview(); },
   save() { void persist('manual'); },
@@ -106,6 +110,7 @@ sim.onState = (s: SimState) => {
     view.updateResources(resField);
     view.updateDisasters(a.disaster);
     deposits = a.deposits;
+    view.updateLife(a.life);
     view.updateDeposits(deposits, world.grid.center);
   }
   if (recomputeTarget !== null && s.simTime >= recomputeTarget) {
@@ -151,7 +156,11 @@ function refreshPoint(open: boolean) {
     deposits: depositsAt(c)
   } : undefined;
   hud.showPoint(api.sampleCell(c), record, extra, open);
+  // 地点の化学はワーカーに聞く（同じ場所なら1.5秒に1回まで）
+  const now = performance.now();
+  if (open || c !== lifeAsked.cell || now - lifeAsked.t > 1500) { lifeAsked = { cell: c, t: now }; void sim.lifePoint(c).then(info => hud.showLifePoint(c, info)); }
 }
+let lifeAsked = { cell: -1, t: 0 };
 
 /** セル c にある鉱床（地表から近い順） */
 function depositsAt(c: number): DepositAtPoint[] {
@@ -187,11 +196,11 @@ let perfTimer = 0;
 view.onFrame = () => { const now = performance.now(); if (now - perfTimer > 500) { perfTimer = now; hud.updatePerf(view.stats); } };
 view.start();
 
-async function showWorld(w: WorldState, r: WorldlineRecord, savedView?: unknown) {
+async function showWorld(w: WorldState, r: WorldlineRecord, savedView?: unknown, lifeFields?: Record<string, { type: string; data: Uint8Array }>) {
   world = w; record = r;
   view.setPlanet(makeRenderSource(w), display, w.derived.surfacePressure);
   view.setMode(mode);
-  sim.start(r, encodeFields(w));
+  sim.start(r, encodeFields(w), lifeFields);
   setSpeed(speed);
   const v = savedView as { camera?: Parameters<typeof view.cam.fromJSON>[0]; display?: DisplaySettings; presetId?: string } | undefined;
   if (v?.camera) view.cam.fromJSON(v.camera);
@@ -230,12 +239,12 @@ async function captureState() {
   if (sim.last?.tlPoint) addPoint(tl, sim.last.tlPoint);
   addMap(tl, world, Math.max(1e5, world.simTime / 200));
   addEvents(tl, pendingTimelineEvents.splice(0));
-  return { record, fields, view: { camera: view.cam.toJSON(), display, presetId, speed } };
+  return { record, fields, life: snap?.life, view: { camera: view.cam.toJSON(), display, presetId, speed } };
 }
 
 async function snapshot(): Promise<SaveData> {
   const c = await captureState();
-  return { record: c.record, fields: await packFields(c.fields), view: c.view };
+  return { record: c.record, fields: await packFields(c.fields), view: c.view, life: c.life ? await packFields(c.life) : undefined };
 }
 
 /** Dropbox に保存する。未接続なら接続画面を開く（ブラウザ内には保存しない） */
@@ -264,15 +273,15 @@ async function cloudPayload(): Promise<WorldPayload> {
   const c = await captureState();
   return {
     name: cloud.status.worldName ?? worldName(), worldlineId: c.record.worldlineId, simTime: c.record.simTime, record: c.record,
-    view: c.view, domains: { environment: { version: ENV_DOMAIN_VERSION, fields: c.fields } }
+    view: c.view, domains: { environment: { version: ENV_DOMAIN_VERSION, fields: c.fields }, ...(c.life ? { life: { version: LIFE_DOMAIN_VERSION, fields: c.life } } : {}) }
   };
 }
 
 async function load(data: SaveData, label: string) {
-  await loadRaw(data.record, await unpackFields(data.fields), data.view, label);
+  await loadRaw(data.record, await unpackFields(data.fields), data.view, label, data.life ? await unpackFields(data.life) : undefined);
 }
 
-async function loadRaw(rec: WorldlineRecord, fields: Record<string, { type: string; data: Uint8Array }>, savedView: unknown, label: string) {
+async function loadRaw(rec: WorldlineRecord, fields: Record<string, { type: string; data: Uint8Array }>, savedView: unknown, label: string, lifeFields?: Record<string, { type: string; data: Uint8Array }>) {
   hud.setLoading('惑星を復元しています…');
   await nextFrame();
   try {
@@ -282,7 +291,7 @@ async function loadRaw(rec: WorldlineRecord, fields: Record<string, { type: stri
     if (v && 'speed' in v) speed = v.speed ?? null;
     if (v?.display) { display = { ...DEFAULT_DISPLAY, ...v.display }; hud.setDisplay(display); }
     if (v?.presetId) presetId = v.presetId;
-    await showWorld(w, rec, savedView);
+    await showWorld(w, rec, savedView, lifeFields);
     const ok = physicsHash(w) === rec.snapshots[rec.snapshots.length - 1]?.hash;
     const mismatch = !(regeneratedMatches && ok);
     hud.toast(`${label}${mismatch && hud.expert ? '（注意：エンジンの版が異なるため初期状態が一致しません）' : ''}`, mismatch && hud.expert ? 6000 : 2200);
@@ -294,7 +303,9 @@ async function applyPayload(p: WorldPayload, label: string) {
   const env = p.domains.environment;
   if (!env) throw new Error('地球環境のデータがありません');
   if (env.version > ENV_DOMAIN_VERSION) throw new Error('新しい版のアプリで保存された地球です。アプリを更新してください');
-  await loadRaw(p.record as WorldlineRecord, env.fields, p.view, label);
+  const lifeDom = p.domains.life;
+  if (lifeDom && lifeDom.version > LIFE_DOMAIN_VERSION) throw new Error('新しい版のアプリで保存された生命のデータです。アプリを更新してください');
+  await loadRaw(p.record as WorldlineRecord, env.fields, p.view, label, lifeDom?.fields);
 }
 
 async function exportFile() {

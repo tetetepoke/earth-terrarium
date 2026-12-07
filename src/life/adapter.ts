@@ -1,0 +1,24 @@
+import type { Simulation } from '../sim/simulation';
+import { interiorAt } from '../sim/interior';
+import { DEGAS } from '../sim/minerals';
+import { EL, RES } from '../sim/elements';
+import type { LifeInputs } from './environment';
+
+/** 環境エンジン（Simulation）から、生命エンジンが読む環境の値を集める（読むだけ） */
+export function lifeInputs(sim: Simulation): LifeInputs {
+  const w = sim.world, ch = sim.chemistry.stats(), m = sim.minerals;
+  const oceanMass = Math.max(1, (w.stats.oceanVolume ?? 0) * 1025);
+  const tect = interiorAt(w.params, w.derived, w.simTime).tectonicSpeed;
+  return {
+    world: w,
+    pCO2: sim.chemistry.pCO2,
+    receiver: sim.hydrology.receiver,
+    composition: (ch.composition ?? {}) as Record<string, number>,
+    insolation: sim.annualInsolation(),
+    oceanP: m.initialized ? m.mass(EL.P, RES.OCEAN) / oceanMass / 0.030974 : 2e-6,
+    oceanFe: m.initialized ? m.mass(EL.Fe, RES.OCEAN) / oceanMass / 0.055845 : 0,
+    heatFlow: sim.thermal.geo,
+    hydrothermalRate: tect,
+    sulfurOutgas: DEGAS.S * tect / 0.03206
+  };
+}

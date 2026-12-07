@@ -2,6 +2,7 @@ import type { WorldlineRecord } from '../sim/history';
 import type { CommitEntry } from '../storage/cloud/format';
 import { decodeMap, MAP_N, type TimelinePoint } from '../sim/timeline';
 import { helpButton } from './help';
+import { LIFE_SERIES } from './life-ui';
 
 /**
  * 📜 地球の歴史（タイムライン）。保存のたびに記録した時系列（record.timeline）をグラフにし、
@@ -34,6 +35,9 @@ export class TimelinePanel {
   private record: WorldlineRecord | null = null;
   private commits: CommitEntry[] = [];
   private mapIndex = -1;
+  private life: number[][] = [];
+  /** 化学進化の歴史（生命エンジンの記録。生命の保存領域に入っている） */
+  setLife(rows: number[][] | null) { this.life = rows ?? []; if (this.isOpen) this.render(); }
   constructor(root: HTMLElement, private a: TimelineActions) {
     this.el = document.createElement('section');
     this.el.className = 'panel timeline hidden';
@@ -62,6 +66,9 @@ export class TimelinePanel {
       <div class="tl-head"><h3>📜 地球の歴史 ${helpButton('timeline')}</h3><button class="x" id="tlClose" aria-label="閉じる">✕</button></div>
       <p class="note">いま ${fmtYears(r.simTime)}。グラフは保存のたびに記録した値です（間の年代は記録していません）。</p>
       <div class="tl-charts">${charts}</div>
+      <h4>🧬 化学進化の歴史 ${helpButton('organics')}</h4>
+      ${this.life.length >= 2 ? `<div class="tl-charts">${LIFE_SERIES.map(ls => lifeChart(this.life, ls)).join('')}</div>
+        <p class="note">生命エンジン（Phase 2-1）の記録。「起こりやすさ」は仮定の係数 Λ のもとでの目安で、生命はまだ生まれません。</p>` : '<p class="note">時間を進めると記録されます。</p>'}
       ${maps.length ? `<h4>🧩 大陸の移動</h4>
         <canvas id="tlMap" width="${MAP_N * 12}" height="${MAP_N * 6}" class="tl-map"></canvas>
         <input type="range" id="tlMapRange" min="0" max="${maps.length - 1}" value="${this.mapIndex}" class="tl-range">
@@ -135,5 +142,20 @@ function chart(pts: TimelinePoint[], s: typeof SERIES[number]) {
   const fmt = (v: number) => Math.abs(v) >= 1000 ? Math.round(v).toLocaleString() : Math.abs(v) >= 10 ? v.toFixed(0) : v.toFixed(1);
   return `<div class="tl-chart"><div class="tl-chart-head"><span>${s.label} ${helpButton(s.help)}</span><small>${fmt(ys[ys.length - 1])} ${s.unit}（${fmt(y0)}〜${fmt(y1)}）</small></div>
     <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none"><path d="${d}" fill="none" stroke="${s.color}" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>
+    <div class="tl-axis"><small>${fmtYears(x0)}</small><small>${fmtYears(x1)}</small></div></div>`;
+}
+
+/** 化学進化のグラフ（量は対数の目盛り） */
+function lifeChart(rows: number[][], s: typeof LIFE_SERIES[number]) {
+  const W = 300, H = 70;
+  const xs = rows.map(r => r[0]), raw = rows.map(r => r[s.col]);
+  const ys = raw.map(v => s.log ? Math.log10(Math.max(1e-30, v)) : v);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const sx = (x: number) => x1 > x0 ? (x - x0) / (x1 - x0) * (W - 8) + 4 : W / 2;
+  const sy = (y: number) => y1 > y0 ? H - 6 - (y - y0) / (y1 - y0) * (H - 12) : H / 2;
+  const d = xs.map((x, i) => `${i ? 'L' : 'M'}${sx(x).toFixed(1)},${sy(ys[i]).toFixed(1)}`).join('');
+  const fmt = (v: number) => v === 0 ? '0' : Math.abs(v) >= 1e4 || Math.abs(v) < 1e-2 ? v.toExponential(1) : v.toPrecision(2);
+  return `<div class="tl-chart"><div class="tl-chart-head"><span>${s.label}</span><small>${fmt(raw[raw.length - 1])} ${s.unit}${s.log ? '（対数）' : ''}</small></div>
+    <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none"><path d="${d}" fill="none" stroke="#7fd17f" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>
     <div class="tl-axis"><small>${fmtYears(x0)}</small><small>${fmtYears(x1)}</small></div></div>`;
 }

@@ -38,6 +38,8 @@ export class FieldTexture {
   readonly resData: Float32Array;
   /** 災害：r 津波の高さ m（直近）, g 干ばつ 0〜1, b 洪水（流量 ÷ 平年） , a 噴火・衝突の印 0〜1 */
   readonly disTexture: THREE.DataTexture;
+  readonly lifeTexture: THREE.DataTexture;
+  private lifeData: Float32Array;
   readonly disData: Float32Array;
   readonly height: number;
   constructor(readonly cells: number) {
@@ -48,6 +50,7 @@ export class FieldTexture {
     const o = floatTexture(FIELD_WIDTH, this.height); this.oceanTexture = o.t; this.oceanData = o.data;
     const r = floatTexture(FIELD_WIDTH, this.height); this.resTexture = r.t; this.resData = r.data;
     const x = floatTexture(FIELD_WIDTH, this.height); this.disTexture = x.t; this.disData = x.data;
+    const lf = floatTexture(FIELD_WIDTH, this.height); this.lifeTexture = lf.t; this.lifeData = lf.data;
   }
   updateOcean(current: ArrayLike<number>, salinity: ArrayLike<number>, erosion?: ArrayLike<number>, sediment?: ArrayLike<number>) {
     const d = this.oceanData;
@@ -56,6 +59,8 @@ export class FieldTexture {
   }
   updateResources(field: Float32Array) { this.resData.set(field.subarray(0, this.cells * 4)); this.resTexture.needsUpdate = true; }
   updateDisasters(field: Float32Array) { this.disData.set(field.subarray(0, this.cells * 4)); this.disTexture.needsUpdate = true; }
+  /** 生命エンジンの表示（有機物・反応・候補地・選んだ分子、すべて 0〜1） */
+  updateLife(field: Float32Array) { this.lifeData.set(field.subarray(0, this.cells * 4)); this.lifeTexture.needsUpdate = true; }
   updateWater(snow: ArrayLike<number>, glacier: ArrayLike<number>, lake: ArrayLike<number>, discharge: ArrayLike<number>, soil: ArrayLike<number>) {
     const d = this.hydroData;
     for (let c = 0; c < this.cells; c++) {
@@ -109,6 +114,7 @@ const fragmentShader = /* glsl */`
   uniform sampler2D uOcean;
   uniform sampler2D uRes;
   uniform sampler2D uDis;
+  uniform sampler2D uLife;
   uniform float uCloud;         // 雲の見え方（0 = 出さない、カメラが近いと薄くする）
   uniform vec2 uFieldSize;
   uniform int uMode;
@@ -181,6 +187,7 @@ const fragmentShader = /* glsl */`
     vec4 oc = texture2D(uOcean, uv);
     vec4 rs = texture2D(uRes, uv);
     vec4 ds = texture2D(uDis, uv);
+    vec4 lf = texture2D(uLife, uv);
     vec3 base = vColor;
     if (uMode == 1) base = toLinear(tempColor(f.r));
     else if (uMode == 2) base = toLinear(sunColor(f.b));
@@ -211,6 +218,15 @@ const fragmentShader = /* glsl */`
       c = mix(c, vec3(0.20, 0.45, 0.95), smoothstep(2.0, 6.0, ds.b));
       c = mix(c, vec3(0.95, 0.25, 0.30), smoothstep(0.3, 5.0, ds.r));
       c = mix(c, vec3(1.0, 0.55, 0.10), clamp(ds.a, 0.0, 1.0));
+      base = toLinear(c);
+    }
+    else if (uMode >= 16 && uMode <= 19) {
+      // 生命エンジン：16 有機物（茶→緑）、17 反応（紫→黄）、18 生命誕生の候補（灰→ピンク）、19 選んだ分子（青→白）
+      vec3 c = uWater > 0.5 ? vec3(0.50, 0.60, 0.74) : vec3(0.76, 0.74, 0.70);
+      if (uMode == 16) c = mix(c, ramp4(lf.r, vec3(0.55, 0.45, 0.35), vec3(0.62, 0.55, 0.25), vec3(0.45, 0.70, 0.30), vec3(0.20, 0.85, 0.45)), smoothstep(0.02, 0.15, lf.r));
+      else if (uMode == 17) c = mix(c, ramp4(lf.g, vec3(0.35, 0.20, 0.55), vec3(0.70, 0.25, 0.60), vec3(0.98, 0.55, 0.25), vec3(1.0, 0.95, 0.35)), smoothstep(0.02, 0.15, lf.g));
+      else if (uMode == 18) c = mix(c, vec3(1.0, 0.35, 0.65), 0.15 * step(0.01, lf.b) + 0.85 * clamp(lf.b, 0.0, 1.0));
+      else c = mix(c, ramp4(lf.a, vec3(0.15, 0.25, 0.60), vec3(0.20, 0.55, 0.85), vec3(0.55, 0.85, 0.95), vec3(1.0, 1.0, 1.0)), smoothstep(0.02, 0.15, lf.a));
       base = toLinear(c);
     }
     else if (uMode == 13) {
@@ -264,6 +280,7 @@ export function makeSurfaceMaterial(field: FieldTexture | null, water: boolean) 
       uOcean: { value: field?.oceanTexture ?? null },
       uRes: { value: field?.resTexture ?? null },
       uDis: { value: field?.disTexture ?? null },
+      uLife: { value: field?.lifeTexture ?? null },
       uCloud: { value: 1 },
       uFieldSize: { value: new THREE.Vector2(FIELD_WIDTH, field?.height ?? 1) },
       uMode: { value: 0 },
