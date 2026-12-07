@@ -132,6 +132,21 @@ sim.onState = (s: SimState) => {
 };
 
 /** 地形が変わった（プレートの移動）：地表の量を写し、描画を作り直し、大きな地震を記録・表示する */
+// 画面側の予期しないエラーも表示する（原因を知らせてもらえるように）
+let lastErrToast = 0;
+function showUnexpected(msg: string) {
+  console.error(msg);
+  if (performance.now() - lastErrToast < 5000) return;
+  lastErrToast = performance.now();
+  hud.toast(`⚠️ エラー：${msg.slice(0, 160)}`, 15000);
+}
+window.addEventListener('error', e => showUnexpected(e.message || String(e.error)));
+window.addEventListener('unhandledrejection', e => showUnexpected((e.reason as Error)?.message ?? String(e.reason)));
+sim.onError = (where, message) => {
+  console.error('[sim worker]', where, message);
+  const head = message.split('\n')[0];
+  hud.toast(where === 'life' ? `⚠️ 生命エンジンでエラーが起きたので、化学進化だけ止めました（地球の計算は続きます）：${head}` : `⚠️ 計算を始められませんでした：${head}`, 15000);
+};
 sim.onTerrain = (t: TerrainUpdate) => {
   if (!world || !record) return;
   const w = world;

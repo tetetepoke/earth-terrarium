@@ -26,7 +26,19 @@ let sim: Simulation | null = null;
 /** 生命エンジン（Phase 2-1）。環境を読むだけで、環境エンジンとは別の状態 */
 let life: LifeEngine | null = null;
 let lifeAcc = 0, lastLife = 0, lifeSelected = 4;
-function flushLife() { if (sim && life && lifeAcc > 0) { life.step(lifeAcc, lifeInputs(sim)); lifeAcc = 0; } }
+/** 生命エンジンの失敗で環境の計算を止めない：エラーを伝え、生命エンジンだけ止める */
+let lifeBroken = false;
+function lifeTry<T>(f: () => T, fallback: T): T {
+  if (lifeBroken) return fallback;
+  try { return f(); } catch (e) {
+    lifeBroken = true;
+    const err = e as Error;
+    console.error('生命エンジンのエラー', err);
+    post({ type: 'error', where: 'life', message: `${err?.message ?? String(e)}\n${(err?.stack ?? '').split('\n').slice(0, 4).join('\n')}` });
+    return fallback;
+  }
+}
+function flushLife() { if (sim && life && lifeAcc > 0) { const s = sim, l = life, dt = lifeAcc; lifeAcc = 0; lifeTry(() => l.step(dt, lifeInputs(s)), undefined); } }
 let speed: string | null = null;
 let backlog = 0;
 let last = 0;
@@ -44,10 +56,14 @@ const post = (msg: unknown, transfer: Transferable[] = []) => (self as unknown a
 self.onmessage = (e: MessageEvent<SimRequest>) => {
   const m = e.data;
   if (m.type === 'init') {
-    const { world } = restore(m.record, m.fields);
-    sim = new Simulation(world);
-    life = new LifeEngine(world.grid.cellCount, world.area, m.life);
-    lifeAcc = 0; life.step(1, lifeInputs(sim)); // 条件を計算して表示できるように（1秒ぶん）
+    let world;
+    try { ({ world } = restore(m.record, m.fields)); sim = new Simulation(world); }
+    catch (e) { const err = e as Error; post({ type: 'error', where: 'init', message: `${err?.message ?? String(e)}\n${(err?.stack ?? '').split('\n').slice(0, 4).join('\n')}` }); return; }
+    lifeBroken = false;
+    life = lifeTry(() => new LifeEngine(world.grid.cellCount, world.area, m.life), null);
+    lifeAcc = 0;
+    const s0 = sim, l0 = life;
+    if (l0) lifeTry(() => l0.step(1, lifeInputs(s0)), undefined); // 条件を計算して表示できるように（1秒ぶん）
     backlog = 0; rateWindow = [];
     last = performance.now();
     sendState(0);
@@ -61,11 +77,11 @@ self.onmessage = (e: MessageEvent<SimRequest>) => {
     turbo = m.on; backlog = 0; rateWindow = [];
   } else if (m.type === 'snapshot' && sim) {
     flushLife();
-    const fields = encodeFields(sim.world), lifeFields = life?.encode();
+    const fields = encodeFields(sim.world), lifeFields = life ? lifeTry(() => life!.encode(), undefined) : undefined;
     post({ type: 'snapshot', reqId: m.reqId, fields, life: lifeFields, simTime: sim.world.simTime, rng: sim.world.rng }, [...Object.values(fields), ...Object.values(lifeFields ?? {})].map(f => f.data.buffer));
   } else if (m.type === 'lifeSelect') { lifeSelected = m.s; }
-  else if (m.type === 'lifePoint') { post({ type: 'lifePoint', reqId: m.reqId, info: life?.pointInfo(m.cell) ?? null }); }
-  else if (m.type === 'lifeHistory') { post({ type: 'lifeHistory', reqId: m.reqId, rows: life?.historyRows() ?? [] }); }
+  else if (m.type === 'lifePoint') { post({ type: 'lifePoint', reqId: m.reqId, info: lifeTry(() => life?.pointInfo(m.cell) ?? null, null) }); }
+  else if (m.type === 'lifeHistory') { post({ type: 'lifeHistory', reqId: m.reqId, rows: lifeTry(() => life?.historyRows() ?? [], [] as number[][]) }); }
   else if (m.type === 'lifeLambda') { life?.setLambda(m.h, m.value); }
 };
 
@@ -131,7 +147,7 @@ function sendState(actualRate: number) {
   const sendAtm = stateCount++ % 4 === 0;
   const atm = sendAtm ? { precipMean: w.precipMean.slice(), cloud: w.cloud.slice(), pressure: w.pressure.slice(), wind: w.wind.slice(), vapor: w.vapor.slice(), soilWater: w.soilWater.slice(),
     snow: w.snow.slice(), glacier: w.glacier.slice(), lake: w.lake.slice(), groundwater: w.groundwater.slice(), discharge: w.discharge.slice(),
-    current: w.current.slice(), salinity: w.salinity.slice(), sediment: w.sediment.slice(), erosion: sim.erosion.rate.slice(), disaster: w.disasterField.slice(), deposits: sim.minerals.depositList(), life: life ? life.displayField(lifeSelected) : new Float32Array(n * 4) } : undefined;
+    current: w.current.slice(), salinity: w.salinity.slice(), sediment: w.sediment.slice(), erosion: sim.erosion.rate.slice(), disaster: w.disasterField.slice(), deposits: sim.minerals.depositList(), life: (life && lifeTry(() => life!.displayField(lifeSelected), null)) || new Float32Array(n * 4) } : undefined;
   post({
     type: 'state', t: sim.t, simTime: w.simTime, speed, actualRate,
     temp, ice, insol,
@@ -139,6 +155,6 @@ function sendState(actualRate: number) {
     stats: sim.thermal.stats(), audit: sim.thermal.audit, sweeps: sim.thermal.lastSweeps,
     geo: { budget: sim.plates.budget, last: sim.plates.last, plates: sim.plates.count, heatFlow: sim.thermal.geo * 4 * Math.PI * w.params.planetRadius ** 2,
       kin: { axis: Array.from(sim.plates.axis), speed: Array.from(sim.plates.speed), factor: interiorAt(w.params, w.derived, w.simTime).tectonicSpeed } },
-    atm, atmStats: { ...sim.atmosphere.stats(), budget: sim.atmosphere.budget }, hydroStats: sim.hydrology.stats(), oceanStats: sim.ocean.stats(), chemStats: sim.chemistry.stats(), erosionStats: sim.erosion.stats(), disasterStats: sim.disasters.stats(), mineralStats: sim.minerals.stats(), tlPoint: sendAtm ? timelinePoint(sim) : undefined, mocPsi: sim.mocPsi, lifeStats: sendAtm && life ? life.stats() : undefined, events: sim.terrainChanged ? [] : pendingEvents.splice(0), waterOffset: w.waterOffset[0]
+    atm, atmStats: { ...sim.atmosphere.stats(), budget: sim.atmosphere.budget }, hydroStats: sim.hydrology.stats(), oceanStats: sim.ocean.stats(), chemStats: sim.chemistry.stats(), erosionStats: sim.erosion.stats(), disasterStats: sim.disasters.stats(), mineralStats: sim.minerals.stats(), tlPoint: sendAtm ? timelinePoint(sim) : undefined, mocPsi: sim.mocPsi, lifeStats: sendAtm && life ? lifeTry(() => life!.stats(), undefined) : undefined, events: sim.terrainChanged ? [] : pendingEvents.splice(0), waterOffset: w.waterOffset[0]
   }, [temp.buffer, ice.buffer, insol.buffer, ...(atm ? Object.values(atm).map(a => a.buffer) : [])]);
 }
