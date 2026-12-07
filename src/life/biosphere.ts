@@ -17,36 +17,44 @@ import { SPECIES, SP, S_COUNT, type Element } from './species';
  * - 1 水素で生きる独立栄養（アセトゲン型、ウッド・リュングダール経路）：4 H₂ + 2 CO₂ → 酢酸 + 2 H₂O で得たエネルギーで CO₂ を取り込む
  *   メタンをつくる型は、大気の CH₄ を初期条件のまま保つというユーザーの決定（2026-12-07）のため、Phase 2-3 では入れない
  */
-export const LMAX = 32, NT = 13, RMAX = 4096;
+export const LMAX = 32, NT = 15, RMAX = 4096;
 /** 系統の記録の列（版3は形質12・24列。読み込みで変換する） */
 export const RC = { ID: 0, PARENT: 1, BORN: 2, CELL: 3, MODE: 4, TR: 5, PEAK: 5 + NT, AB: 6 + NT, CELLS: 7 + NT, EXT: 8 + NT, CAUSE: 9 + NT, HYP: 10 + NT, MERGED: 11 + NT } as const;
 export const RK = 12 + NT;
-export const TRAITS = ['rate', 'fidelity', 'heat', 'cold', 'acid', 'alkali', 'salt', 'uv', 'efficiency', 'uptake', 'durability', 'membrane', 'nfix'] as const;
-export const TRAIT_JA = ['複製速度', '複製精度', '耐熱性', '耐寒性', '耐酸性', '耐アルカリ性', '耐塩性', '紫外線耐性', 'エネルギー利用効率', '栄養物質の利用能力', '分解されにくさ', '細胞膜', '窒素固定'];
-export const T = { rate: 0, fid: 1, heat: 2, cold: 3, acid: 4, alk: 5, salt: 6, uv: 7, eff: 8, upt: 9, dur: 10, mem: 11, nfix: 12 } as const;
+export const TRAITS = ['rate', 'fidelity', 'heat', 'cold', 'acid', 'alkali', 'salt', 'uv', 'efficiency', 'uptake', 'durability', 'membrane', 'nfix', 'oxygenic', 'o2tol'] as const;
+export const TRAIT_JA = ['複製速度', '複製精度', '耐熱性', '耐寒性', '耐酸性', '耐アルカリ性', '耐塩性', '紫外線耐性', 'エネルギー利用効率', '栄養物質の利用能力', '分解されにくさ', '細胞膜', '窒素固定', '水を分解する力（酸素発生）', '酸素への耐性'];
+export const T = { rate: 0, fid: 1, heat: 2, cold: 3, acid: 4, alk: 5, salt: 6, uv: 7, eff: 8, upt: 9, dur: 10, mem: 11, nfix: 12, ox: 13, o2tol: 14 } as const;
 export const METABOLISMS = [
   { key: 'ferment', ja: '発酵型の従属栄養（有機物を使う）', short: '発酵', status: '近似モデル：発酵の経路は実在するが、前生物的な有機物で生きる原始的な形は仮説', eats: '有機物', makes: 'CO₂・酢酸・H₂' },
   { key: 'acetogen', ja: '水素で生きる独立栄養（アセトゲン型）', short: '酢酸生成', status: '実在する経路（ウッド・リュングダール経路）を簡略化。最古の代謝とする説（Martin & Russell 2007）は仮説', eats: 'H₂・CO₂', makes: '酢酸' },
   { key: 'methanogen', ja: 'メタン生成（水素・酢酸から）', short: 'メタン生成', status: '実在する経路（水素資化型・酢酸分解型のメタン生成）を簡略化。古い時代の代謝と考えられている（Ueno et al. 2006 の 35億年前の痕跡は議論あり）', eats: 'H₂・CO₂・酢酸', makes: 'CH₄（メタン）' },
-  { key: 'phototroph', ja: '酸素を出さない光合成（硫化水素・水素を使う）', short: '光合成（酸素なし）', status: '実在する経路（緑色硫黄細菌・紅色細菌など）を簡略化。酸素を出す光合成より前に現れたと考えられている', eats: '光・CO₂・H₂S・H₂', makes: '硫酸' },
-  { key: 'sulfate', ja: '硫酸還元（有機物・酢酸を硫酸で分解）', short: '硫酸還元', status: '実在する経路を簡略化。約35億年前の硫黄同位体の痕跡（Shen et al. 2001）は議論あり', eats: '酢酸・有機物・硫酸', makes: 'CO₂・H₂S' }
+  { key: 'phototroph', ja: '酸素を出さない光合成（硫化水素・二価鉄・水素を使う）', short: '光合成（酸素なし）', status: '実在する経路（緑色硫黄細菌・紅色細菌・鉄酸化の光合成細菌など）を簡略化。酸素を出す光合成より前に現れたと考えられている', eats: '光・CO₂・H₂S・Fe²⁺・H₂', makes: '硫酸・酸化鉄' },
+  { key: 'sulfate', ja: '硫酸還元（有機物・酢酸を硫酸で分解）', short: '硫酸還元', status: '実在する経路を簡略化。約35億年前の硫黄同位体の痕跡（Shen et al. 2001）は議論あり', eats: '酢酸・有機物・硫酸', makes: 'CO₂・H₂S' },
+  { key: 'oxyphoto', ja: '酸素を出す光合成（水を分解する）', short: '光合成（酸素あり）', status: '実在する経路（シアノバクテリア）。酸素を出さない光合成から「水を分解する力」を段階的に獲得するしくみは仮説のモデル', eats: '光・CO₂・水', makes: 'O₂（酸素）' },
+  { key: 'ironred', ja: '鉄還元（酸化鉄で有機物を分解）', short: '鉄還元', status: '実在する経路（Geobacter など）を簡略化。古い代謝と考えられている（Vargas et al. 1998）', eats: '酢酸・有機物・酸化鉄', makes: 'CO₂・二価鉄' },
+  { key: 'aerobe', ja: '好気呼吸（酸素で有機物を分解）', short: '好気呼吸', status: '実在する経路を簡略化。酸素が増えてから広がったと考えられている', eats: '有機物・酢酸・O₂', makes: 'CO₂・水' }
 ];
-export const MODE_COUNT = 5;
+export const MODE_COUNT = 8;
 /** 水素を使う代謝（アセトゲン・メタン生成・光合成の電子供与体）。大気の H₂ の配分に使う */
-const USES_H2 = [false, true, true, true, false];
-/** 基質のたまり（セルごと）：有機物（mol C）・H₂（mol）・酢酸（mol C）・H₂S（mol S） */
-const PO = 0, PH = 1, PA = 2, PS = 3;
+const USES_H2 = [false, true, true, true, false, true, false, false];
+/** 基質のたまり（セルごと）：有機物（mol C）・H₂（mol）・酢酸（mol C）・H₂S（mol S）・二価鉄（mol Fe） */
+const PO = 0, PH = 1, PA = 2, PS = 3, PF = 4, NP = 5;
 /** 代謝ごとに使うたまりと、その代謝の基質の単位への換算（1 mol あたり） */
 const POOL_EQ: number[][] = [
-  [1, 0, 0, 0],            // 発酵：有機物 mol C
-  [0, 1, 0, 0],            // アセトゲン：H₂ mol
-  [0, 1, 0.5, 0],          // メタン生成：H₂ 相当 mol（酢酸 1 mol C = ACE_EQ）
-  [0, 1, 0, 4],            // 光合成：H₂ 相当 mol（H₂S 1 mol = 電子 8 = H₂ 4）
-  [1, 0, 1, 0]             // 硫酸還元：mol C（有機物・酢酸）。硫酸で上限
+  [1, 0, 0, 0, 0],         // 発酵：有機物 mol C
+  [0, 1, 0, 0, 0],         // アセトゲン：H₂ mol
+  [0, 1, 0.5, 0, 0],       // メタン生成：H₂ 相当 mol（酢酸 1 mol C = ACE_EQ）
+  [0, 1, 0, 4, 0.5],       // 光合成：H₂ 相当 mol（H₂S 1 mol = 電子 8 = H₂ 4、Fe²⁺ 1 mol = 電子 1 = H₂ 0.5）
+  [1, 0, 1, 0, 0],         // 硫酸還元：mol C（有機物・酢酸）。硫酸で上限
+  [0, 1, 0, 4, 0.5],       // 酸素を出す光合成：水で足りない分の電子供与体（光合成と同じ）
+  [1, 0, 1, 0, 0],         // 鉄還元：mol C。酸化鉄で上限（1 mol C に Fe(III) 4 mol）
+  [1, 0, 1, 0, 0]          // 好気呼吸：mol C。O₂ で上限（1 mol C に O₂ 1 mol）
 ];
-/** 先に計算する代謝（ほかの代謝の基質を作る：発酵 → H₂・酢酸、光合成 → 硫酸）。残りはその後に計算する（同じ場所で H₂ や酢酸を受け渡す共生） */
-const PHASE1 = [true, false, false, true, false];
-export const CAUSES = ['', '環境が合わなくなった（温度・pH・塩分）', '資源（エネルギー・栄養）の不足', '少数で偶然消えた（遺伝的浮動）', '近い形質の系統にまとめた（計算の集約）', '生息地が無くなった（乾燥・マグマ）', '紫外線', '競争に負けた', '光が足りない'];
+/** 先に計算する代謝（ほかの代謝の基質を作る：発酵 → H₂・酢酸、光合成 → 硫酸・酸化鉄・O₂）。残りはその後に計算する（同じ場所で受け渡す共生） */
+const PHASE1 = [true, false, false, true, false, true, false, false];
+/** 偶然の「代謝の型の変化」で移れる型（酸素を出す光合成は、水を分解する形質を段階的に獲得したときだけ） */
+const META_TARGETS = [0, 1, 2, 3, 4, 6, 7];
+export const CAUSES = ['', '環境が合わなくなった（温度・pH・塩分）', '資源（エネルギー・栄養）の不足', '少数で偶然消えた（遺伝的浮動）', '近い形質の系統にまとめた（計算の集約）', '生息地が無くなった（乾燥・マグマ）', '紫外線', '競争に負けた', '光が足りない', '酸素の毒性'];
 
 /** バイオマス 1 mol C あたりの元素 */
 export const BIO: Record<Element, number> = { C: 1, H: 1.8, O: 0.5, N: 0.2, P: 0.01, S: 0.005 };
@@ -55,6 +63,7 @@ const NH3: Partial<Record<Element, number>> = { N: 1, H: 3 }, H2S: Partial<Recor
 const A_CO2: Partial<Record<Element, number>> = { C: 1, O: 2 }, A_H2: Partial<Record<Element, number>> = { H: 2 }, A_P: Partial<Record<Element, number>> = { H: 3, P: 1, O: 4 }, A_H2O: Partial<Record<Element, number>> = { H: 2, O: 1 };
 const A_CH4: Partial<Record<Element, number>> = { C: 1, H: 4 }, A_N2: Partial<Record<Element, number>> = { N: 2 }, A_SO4: Partial<Record<Element, number>> = { H: 2, S: 1, O: 4 };
 const ELS: Element[] = ['C', 'H', 'N', 'O', 'P', 'S'];
+const A_O2: Partial<Record<Element, number>> = { O: 2 };
 
 /** 仮定の値（すべて文献の桁からの仮定。docs/LIFE_ENGINE.md §17） */
 export const BIO_PARAMS = {
@@ -85,8 +94,23 @@ export const BIO_PARAMS = {
   PAR_K: 30,          // W/m²：光合成の光の半飽和（光合成に使える光 = 日射の 45%）
   BURY: 3e-5,         // 1/年：海底の死骸が埋没する速さ（生産の約 0.1% が埋没する現在の海の割合に合う桁：Berner 1982）
   SO4_HYD: 1e7,       // 年：硫酸が熱水の循環で取り除かれる時定数（硬石膏の沈殿）
-  NFIX_COST: 0.4      // 窒素固定の形質 1 のとき収率が 40% 下がる（ニトロゲナーゼ 16 ATP/N₂：Postgate 1982 の桁）
+  NFIX_COST: 0.4,     // 窒素固定の形質 1 のとき収率が 40% 下がる（ニトロゲナーゼ 16 ATP/N₂：Postgate 1982 の桁）
+  // Phase 2-5
+  Y_FERED: 0.1,       // 鉄還元の収率（C-mol/C-mol）
+  Y_AER: 0.4,         // 好気呼吸の収率（C-mol/C-mol。Heijnen & van Dijken 1992 の酸素呼吸の桁）
+  OX_COST: 0.25,      // 水を分解する形質 1 のとき光合成の収率が 25% 下がる（光化学系II・マンガンクラスターの維持と修復：仮定）
+  OX_TOX: 3,          // 1/年：酸素への耐性が 0 の系統の、酸素が多いときの追加の死亡（活性酸素の害。嫌気性菌は数 µM の酸素で増えなくなる）
+  K_OXTOX: 3e-6,      // mol/L：酸素の毒性が半分になる濃さ（約 3 µM：Brune et al. 2000 の嫌気性菌の耐性の桁。仮定）
+  HENRY_O2: 1.3,      // mol/m³/atm（1.3×10⁻³ M/atm）
+  TAU_O2_SEA: 1000,   // 年：海の O₂ が大気と釣り合う時定数（深層まで換気される時間）
+  TAU_O2_LAND: 10,    // 年：陸の水・湖
+  FE_SAT: 5e-5,       // mol/L：二価鉄の溶ける上限（菱鉄鉱・緑泥石の沈殿。太古代の海 0.05〜0.5 mM の推定の下側：Holland 1984。仮定）
+  FE3_BURY: 1e-4,     // 1/年：海底の酸化鉄が堆積物に埋もれる速さ（埋もれる前は鉄還元が使える）
+  PYRITE: 1,          // 二価鉄と H₂S が出会うと速く黄鉄鉱になる（割合/小刻み。FeS → FeS₂ は数年〜数百年：Rickard & Luther 2007）
+  DG_MIN: 20,         // kJ/mol：生物が使える最小のエネルギー（ATP の合成 約1/3：Schink 1997）
+  CHI: 2              // 熱力学の係数の化学量論数（Jin & Bethke 2003）
 };
+const E_FERED = 30, E_AER = 400; // kJ/mol C
 const E_FERM = 35, E_ACETO = 20, E_METH = 25, E_SRB = 40; // kJ：異化 1 mol C（発酵・硫酸還元）・1 mol H₂（酢酸生成・メタン生成）で得るエネルギー（環境の濃さでの ΔG の目安）。光合成は光のエネルギー（数えない）
 
 export interface BioEnv {
@@ -100,7 +124,9 @@ export interface BioEnv {
   /** 光合成に使える光（年平均の日射 × 0.45、W/m²）、火山の SO₂ からできる硫酸（mol S/m²/年） */
   par: Float32Array; so4Prod: Float64Array;
   /** 記録用の全球の値（大気の CH₄ ppm・H₂・CO₂・N₂、平均気温 ℃、海の pH、NH₃ の総量 mol） */
-  globals?: { ch4: number; h2: number; co2: number; n2: number; T: number; pH: number; nh3: number };
+  globals?: { ch4: number; h2: number; co2: number; n2: number; T: number; pH: number; nh3: number; o2?: number; o3?: number; uv?: number };
+  /** 熱水からの二価鉄（mol Fe/m²/年）、大気の分圧（atm：O₂・CO₂・CH₄） */
+  feProd?: Float64Array; gas?: { o2: number; co2: number; ch4: number }; atmO2?: number;
   seed: string;
   /** 化学の量から取った・返した元素（生命エンジンの台帳へ） */
   chemTake(atoms: Partial<Record<Element, number>>, mol: number): void;
@@ -108,11 +134,17 @@ export interface BioEnv {
 }
 
 const LG = { ENV_TAKE: 0, ENV_GIVE: 6, CHEM_TAKE: 12, CHEM_GIVE: 18, E_IN: 24, RNG: 25, RNG_INIT: 29, REG_COUNT: 30, NEXT_ID: 31, CO2: 32, H2: 33, P: 34, H2O: 35, HCOUNT: 36,
-  MERGES: 40, CAPDROPS: 41, CAPFULL: 50, SO4_IN: 51, DROP_AGE: 52, DROP_PEAK: 53, MERGE_PEAK: 54, CH4: 42, N2: 43, BURY_C: 44, SO4: 45, NFIX: 46, SOX: 47, SRED: 48, METH: 49, LEN: 64 } as const;
+  MERGES: 40, CAPDROPS: 41, CAPFULL: 50, SO4_IN: 51, DROP_AGE: 52, DROP_PEAK: 53, MERGE_PEAK: 54, CH4: 42, N2: 43, BURY_C: 44, SO4: 45, NFIX: 46, SOX: 47, SRED: 48, METH: 49,
+  FE_TAKE: 55, FE_GIVE: 56, O2: 57, FEOX: 58, OXY: 59, PYR: 60, BIF: 61, EVN: 62, SID: 63, FERED: 64, RESP: 65, PRESENT: 66, LAST_OX: 67, LAST_COLD: 68, LAST_ALIVE: 69, LEN: 80 } as const;
 /** 生物圏の歴史の列：時刻・バイオマス・生きている系統・絶滅した系統・独立栄養の割合・代謝ごとのバイオマス（5）・CH₄・CO₂・窒素固定・埋没・硫黄の酸化・硫酸還元（mol/年） */
-const BH_MAX = 400, BH_K = 24;
+const BH_MAX = 400, BH_K = 40;
+/** 出来事の記録（時刻・種類・値）：1 新しい代謝が広がった（値 = 型）、2 大量絶滅（値 = 失われた系統の割合）、3 酸素の急増、4 酸素の減少、5 全球凍結、6 全球凍結の終わり */
+const EVB_MAX = 128, EVB_K = 3;
 /** 16〜23：環境（大気の CH₄ ppm・H₂・CO₂・N₂ のモル分率、平均気温 ℃、海の pH、NH₃ の総量 mol、硫酸の総量 mol） */
-export const BH_COLS = { T: 0, BIOMASS: 1, LINEAGES: 2, EXTINCT: 3, AUTO: 4, MODE0: 5, CH4: 10, CO2: 11, NFIX: 12, BURY: 13, SOX: 14, SRED: 15, ATM_CH4: 16, ATM_H2: 17, ATM_CO2: 18, ATM_N2: 19, TEMP: 20, PH: 21, NH3: 22, SO4: 23 } as const;
+export const BH_COLS = { T: 0, BIOMASS: 1, LINEAGES: 2, EXTINCT: 3, AUTO: 4, MODE0: 5, CH4: 10, CO2: 11, NFIX: 12, BURY: 13, SOX: 14, SRED: 15, ATM_CH4: 16, ATM_H2: 17, ATM_CO2: 18, ATM_N2: 19, TEMP: 20, PH: 21, NH3: 22, SO4: 23,
+  MODE5: 24, MODE6: 25, MODE7: 26, ATM_O2: 27, SEA_O2: 28, O3: 29, UV: 30, FE2: 31, BIF: 32, OXY: 33, FEOX: 34, AEROBE: 35, PYR: 36, ACE: 37 } as const;
+/** 歴史の列の代謝ごとのバイオマスの位置 */
+export const MODE_COL = [5, 6, 7, 8, 9, 24, 25, 26];
 const WATER_DRY = 0, WATER_OCEAN = 1, WATER_ICE = 3;
 
 export class Biosphere {
@@ -126,14 +158,19 @@ export class Biosphere {
   so4: Float64Array;       // mol S/m²：硫酸（光合成で H₂S から、火山の SO₂ から。硫酸還元が使う）
   h2loc: Float64Array;     // mol/m²：その場の溶けた H₂（発酵が出し、水素を使う生物がその場で使う。刻みの終わりに残りを大気へ）
   necro: Float64Array;     // mol C/m²
+  fe2: Float64Array;       // mol Fe/m²：溶けた二価鉄（FeO として数える：Fe 1・O 1）
+  fe3: Float64Array;       // mol Fe/m²：海底・水中の酸化鉄（FeO₁.₅ として数える：Fe 1・O 1.5）。鉄還元が使い、ゆっくり埋没（縞状鉄鉱層）
+  o2: Float64Array;        // mol O₂/m²：溶けた酸素
+  bif: Float32Array;       // mol Fe/m²：埋没した酸化鉄の累計（表示用。物質は環境の堆積物へ移した）
+  events: Float64Array;    // EVB_MAX × EVB_K：出来事の記録
   reg: Float64Array;       // RMAX × RK
   ledger: Float64Array;
   /** 直前の刻みの値（表示用） */
   growth: Float32Array;    // セル × LMAX：正味の増える速さ 1/年
   fit: Float32Array;       // セル × LMAX：環境への適応 0〜1
   lastCause: Uint8Array;   // 系統ごとの直近のいちばん大きな死亡の原因
-  pending = { co2: 0, h2: 0, p: 0, ch4: 0, n2: 0, bury: new Float64Array(6) }; // 環境へ返す（+）・取る（−）mol（埋没は元素 C,H,N,O,P,S の mol）
-  rates = { growth: 0, death: 0, co2: 0, h2: 0, energy: 0, ch4: 0, nfix: 0, bury: 0, sox: 0, sred: 0 }; // 全球の直近の速さ（/年）
+  pending = { co2: 0, h2: 0, p: 0, ch4: 0, n2: 0, o2: 0, orgC: 0, bury: new Float64Array(7), crust: new Float64Array(2) }; // 環境へ返す（+）・取る（−）mol（埋没は元素 C,H,N,O,P,S,Fe の mol、crust は海洋地殻から取った Fe・O）
+  rates = { growth: 0, death: 0, co2: 0, h2: 0, energy: 0, ch4: 0, nfix: 0, bury: 0, sox: 0, sred: 0, oxy: 0, feox: 0, bif: 0, pyr: 0, sid: 0, fered: 0, resp: 0, o2sea: 0 }; // 全球の直近の速さ（/年）
   modeBio = new Float64Array(MODE_COUNT);
   private capDrop = false;
   private curFix = 0;
@@ -152,6 +189,8 @@ export class Biosphere {
     this.so4 = new Float64Array(n);
     this.h2loc = new Float64Array(n);
     this.necro = new Float64Array(n);
+    this.fe2 = new Float64Array(n); this.fe3 = new Float64Array(n); this.o2 = new Float64Array(n); this.bif = new Float32Array(n);
+    this.events = new Float64Array(EVB_MAX * EVB_K);
     this.reg = new Float64Array(RMAX * RK);
     this.ledger = new Float64Array(LG.LEN);
     this.growth = new Float32Array(n * LMAX);
@@ -178,15 +217,22 @@ export class Biosphere {
       for (let c = 0; c < this.n; c++) {
         let b = this.necro[c];
         for (let j = 0; j < LMAX; j++) b += this.bio[c * LMAX + j];
-        inv += (b * BIO[el] + (this.doc[c] + this.ace[c]) * (DOC[el] ?? 0) + this.so4[c] * (A_SO4[el] ?? 0) + this.h2loc[c] * (A_H2[el] ?? 0)) * this.area[c];
+        inv += (b * BIO[el] + (this.doc[c] + this.ace[c]) * (DOC[el] ?? 0) + this.so4[c] * (A_SO4[el] ?? 0) + this.h2loc[c] * (A_H2[el] ?? 0)
+          + (el === 'O' ? this.fe2[c] + 1.5 * this.fe3[c] + 2 * this.o2[c] : 0)) * this.area[c];
       }
       out[e] = inv;
     }
     return out;
   }
+  /** 生物圏の中の鉄（mol）と、台帳から決まる量（取った − 出した） */
+  feBalance() {
+    let inv = 0; for (let c = 0; c < this.n; c++) inv += (this.fe2[c] + this.fe3[c]) * this.area[c];
+    return { inventory: inv, flow: this.ledger[LG.FE_TAKE] - this.ledger[LG.FE_GIVE] };
+  }
   conservationError() {
     let worst = 0;
     const I = this.inventory();
+    { const f = this.feBalance(); worst = Math.abs(f.inventory - f.flow) / Math.max(1e-30, this.ledger[LG.FE_TAKE]); if (!(this.ledger[LG.FE_TAKE] > 0)) worst = 0; }
     for (let e = 0; e < 6; e++) {
       const inv = I[e];
       const L = this.ledger, flow = L[LG.ENV_TAKE + e] - L[LG.ENV_GIVE + e] + L[LG.CHEM_TAKE + e] - L[LG.CHEM_GIVE + e];
@@ -200,9 +246,19 @@ export class Biosphere {
   /** 生物圏 → 化学の量 */
   private toChem(e: BioEnv, atoms: Partial<Record<Element, number>>, mol: number) { e.chemTake(atoms, mol); this.add(LG.CHEM_GIVE, atoms, mol); }
   /** 環境との交換を記録（CO₂・H₂・リン酸・水。+ は環境へ） */
-  private env(species: 'CO2' | 'H2' | 'P' | 'H2O' | 'CH4' | 'N2' | 'SO4', mol: number) {
+  /** 鉄の出入り（mol Fe、+ は環境へ）。kind：海洋地殻から（熱水）・酸化鉄（FeO₁.₅）・菱鉄鉱（FeCO₃）・黄鉄鉱（FeS₂）が堆積物へ */
+  private envFe(kind: 'crust' | 'oxide' | 'siderite' | 'pyrite', mol: number) {
+    if (!(mol > 0)) return;
+    const B = this.pending.bury;
+    if (kind === 'crust') { this.add(LG.ENV_TAKE, { O: 1 }, mol); this.ledger[LG.FE_TAKE] += mol; this.pending.crust[0] += mol; this.pending.crust[1] += mol; return; }
+    this.ledger[LG.FE_GIVE] += mol; B[6] += mol;
+    if (kind === 'oxide') { this.add(LG.ENV_GIVE, { O: 1.5 }, mol); B[3] += 1.5 * mol; }
+    else if (kind === 'siderite') { this.add(LG.ENV_GIVE, { C: 1, O: 3 }, mol); B[0] += mol; B[3] += 3 * mol; }
+    else { this.add(LG.ENV_GIVE, { S: 2 }, mol); B[5] += 2 * mol; }
+  }
+  private env(species: 'CO2' | 'H2' | 'P' | 'H2O' | 'CH4' | 'N2' | 'SO4' | 'O2', mol: number) {
     if (mol === 0) return;
-    const atoms = species === 'CO2' ? A_CO2 : species === 'H2' ? A_H2 : species === 'P' ? A_P : species === 'CH4' ? A_CH4 : species === 'N2' ? A_N2 : species === 'SO4' ? A_SO4 : A_H2O;
+    const atoms = species === 'CO2' ? A_CO2 : species === 'H2' ? A_H2 : species === 'P' ? A_P : species === 'CH4' ? A_CH4 : species === 'N2' ? A_N2 : species === 'SO4' ? A_SO4 : species === 'O2' ? A_O2 : A_H2O;
     if (mol > 0) this.add(LG.ENV_GIVE, atoms, mol); else this.add(LG.ENV_TAKE, atoms, -mol);
     switch (species) {
       case 'CO2': this.pending.co2 += mol; this.ledger[LG.CO2] += mol; break;
@@ -210,6 +266,7 @@ export class Biosphere {
       case 'P': this.pending.p += mol; this.ledger[LG.P] += mol; break;
       case 'CH4': this.pending.ch4 += mol; this.ledger[LG.CH4] += mol; break;
       case 'N2': this.pending.n2 += mol; this.ledger[LG.N2] += mol; break;
+      case 'O2': this.pending.o2 += mol; this.ledger[LG.O2] += mol; break;
       case 'SO4': this.ledger[LG.SO4] += mol; if (mol < 0) this.ledger[LG.SO4_IN] -= mol; break; // 火山の硫黄・熱水（環境の硫黄の量へは反映しない）
       default: this.ledger[LG.H2O] += mol;
     }
@@ -297,7 +354,7 @@ export class Biosphere {
     return j;
   }
 
-  private freeSlot(seed: string) {
+  private freeSlot(seed: string, newMode = -1) {
     for (let j = 0; j < LMAX; j++) if (this.slot[j] < 0) return j;
     // 空きが無い：近い形質の2系統をまとめる、それでも無ければ最も少ない希少な系統を消す（遺伝的浮動として）
     // まとめてよいのは、同じ場所に住んでいる（少ない方の生息セルがすべて多い方と重なる）近い系統だけ。隔離された集団はまとめない
@@ -319,13 +376,40 @@ export class Biosphere {
       this.extinguish(small, 4, this.idOf(big));
       return small;
     }
+    // 消す候補は、系統の数がいちばん多い代謝の型の中から（新しい系統と同じ型が最多ならその型から）。少ない代謝の型が上限で消されないように（Phase 2-5）
+    const cnt = new Array(MODE_COUNT).fill(0); for (let j = 0; j < LMAX; j++) if (this.slot[j] >= 0) cnt[this.mode[j]]++;
+    let top = 0; for (let m = 1; m < MODE_COUNT; m++) if (cnt[m] > cnt[top]) top = m;
+    if (newMode >= 0 && cnt[newMode] === cnt[top]) top = newMode;
     let s = -1, sm = Infinity;
-    for (let j = 0; j < LMAX; j++) if (tot[j] < sm) { sm = tot[j]; s = j; }
+    for (let j = 0; j < LMAX; j++) if (this.mode[j] === top && tot[j] < sm) { sm = tot[j]; s = j; }
     const individuals = sm / BIO_PARAMS.UNIT;
     if (s >= 0 && individuals < 1e6 && this.r(seed).next() < Math.exp(-individuals / 1e5)) {
       for (let c = 0; c < this.n; c++) { this.necro[c] += this.bio[c * LMAX + s]; this.bio[c * LMAX + s] = 0; }
       this.capDrop = true; this.extinguish(s, 3, -1); this.capDrop = false;
       return s;
+    }
+    // それでも空かなければ、いちばん多い型のいちばん少ない系統を、同じ型でいちばん形質の近い系統にまとめる（バイオマスは保存。Phase 2-5：
+    // 以前は空きが無いと新しい系統を作れず、代謝の多様化が止まっていた）
+    // まとめる相手は、少ない系統の住むセルをすべて含む系統だけ（隔離された集団はまとめない）。少ない順に相手を探す
+    const order: number[] = []; for (let j = 0; j < LMAX; j++) if (this.slot[j] >= 0 && this.mode[j] === top) order.push(j);
+    order.sort((x, y) => tot[x] - tot[y]);
+    for (let oi = 0; oi < Math.min(6, order.length); oi++) {
+      const sj = order[oi];
+      let near = -1, dn = Infinity;
+      for (let j = 0; j < LMAX; j++) {
+        if (j === sj || this.slot[j] < 0 || this.mode[j] !== this.mode[sj]) continue;
+        let inside = true;
+        for (let c = 0; c < this.n && inside; c++) if (this.bio[c * LMAX + sj] > 0 && !(this.bio[c * LMAX + j] > 0)) inside = false;
+        if (!inside) continue;
+        let d = 0; for (let x = 0; x < NT; x++) d += Math.abs(this.traits[j * NT + x] - this.traits[sj * NT + x]);
+        if (d < dn) { dn = d; near = j; }
+      }
+      if (near >= 0) {
+        const s = sj;
+        for (let c = 0; c < this.n; c++) { this.bio[c * LMAX + near] += this.bio[c * LMAX + s]; this.bio[c * LMAX + s] = 0; }
+        this.extinguish(s, 4, this.idOf(near));
+        return s;
+      }
     }
     this.ledger[LG.CAPFULL]++; // 上限で新しい系統を作れなかった回数
     return -1;
@@ -376,26 +460,30 @@ export class Biosphere {
     const fit = fT * fP * fS * fW * fM;
     const stress = 2 * (1 - fT * fP * fS) + (dry ? 5 : 0);
     const uvD = 5 * (e.uv[c] / 15) * (1 - 0.9 * tr[o + T.uv]);
-    return { fit, stress, uv: uvD, dry };
+    // 酸素の毒性：溶けた O₂ が多いほど、酸素への耐性の低い系統は死ぬ（活性酸素）。海では堆積物の中の酸素の無い所に一部が逃げられる（3割：仮定）
+    const o2c = this.o2[c] / (Math.max(1e-3, e.depth[c]) * 1000);
+    const oxD = BIO_PARAMS.OX_TOX * (o2c / (o2c + BIO_PARAMS.K_OXTOX)) * (1 - tr[o + T.o2tol]) * (isSea(e, c) ? 0.7 : 1);
+    return { fit, stress, uv: uvD, dry, ox: oxD };
   }
 
   /** 形質から決まる速さ（トレードオフ：どの形質にもコストがある） */
   kinetics(j: number) {
     const tr = this.traits, o = j * NT, P = BIO_PARAMS;
     const invest = 0.25 * (tr[o + T.heat] + tr[o + T.cold] + tr[o + T.acid] + tr[o + T.alk] + tr[o + T.salt] + tr[o + T.uv])
-      + 0.3 * (tr[o + T.upt] + tr[o + T.dur] + tr[o + T.mem]) + 0.2 * tr[o + T.rate];
+      + 0.3 * (tr[o + T.upt] + tr[o + T.dur] + tr[o + T.mem]) + 0.2 * tr[o + T.rate] + 0.25 * tr[o + T.o2tol];
     const eff = tr[o + T.eff], fid = tr[o + T.fid];
     const mut = 0.02 + 0.3 * (1 - fid);                    // 複製1回あたりの有害な変異の割合（Eigen の誤りのしきい値の考え方の簡略化）
     const viable = Math.pow(1 - mut, 10);                 // 子のうち生きられる割合
     const rmax = P.R_MAX * (0.2 + 0.8 * tr[o + T.rate]) * (1 - 0.5 * eff) * (1 - 0.5 * fid) * viable / (1 + invest);
     const yieldF = 0.5 + eff;                             // 速さと収率のトレードオフ（Pfeiffer, Schuster & Bonhoeffer 2001）
-    const md = this.mode[j], nfix = tr[o + T.nfix];
-    const Y0 = md === 0 ? P.Y_HET : md === 1 ? P.Y_AUTO : md === 2 ? P.Y_METH : md === 3 ? P.Y_PHOTO : P.Y_SRB;
-    const Y = Y0 * yieldF * (1 - P.NFIX_COST * nfix);      // 窒素固定の酵素（ニトロゲナーゼ）を持つコスト
+    const md = this.mode[j], nfix = tr[o + T.nfix], photo = md === 3 || md === 5;
+    const Y0 = [P.Y_HET, P.Y_AUTO, P.Y_METH, P.Y_PHOTO, P.Y_SRB, P.Y_PHOTO, P.Y_FERED, P.Y_AER][md];
+    // 窒素固定の酵素（ニトロゲナーゼ）を持つコスト、水を分解するしくみ（光化学系II）のコスト（光合成だけ）
+    const Y = Y0 * yieldF * (1 - P.NFIX_COST * nfix) * (photo ? 1 - P.OX_COST * tr[o + T.ox] : 1);
     const maint = P.M0 * (1 + 2 * invest);
     const death = P.D0 * (1 - 0.8 * tr[o + T.dur]) * (1 - 0.5 * tr[o + T.mem]);
-    const K = (md === 0 || md === 4 ? P.K_ORG : P.K_H2) * (1 - 0.9 * tr[o + T.upt]);
-    return { rmax, Y, maint, death, K, mut, invest, nfix };
+    const K = (md === 0 || md === 4 || md === 6 || md === 7 ? P.K_ORG : P.K_H2) * (1 - 0.9 * tr[o + T.upt]);
+    return { rmax, Y, maint, death, K, mut, invest, nfix, ox: photo ? tr[o + T.ox] : 0 };
   }
 
   // ───────── 1刻み ─────────
@@ -405,11 +493,11 @@ export class Biosphere {
     const n = this.n, P = BIO_PARAMS;
     const live: number[] = []; for (let j = 0; j < LMAX; j++) if (this.slot[j] >= 0) live.push(j);
     // 死骸と DOC の分解（生き物がいなくても進む）
-    if (live.length === 0 && !this.anyMatter()) { this.record(t, e); return; }
+    if (live.length === 0 && !this.anyMatter() && !e.feProd?.some(x => x > 0)) { this.record(t, e); this.detectEvents(t, e); return; }
     const nsub = Math.max(1, Math.min(8, Math.ceil(years / P.SUB_TAU)));
     const h = years / nsub;
     const kin = live.map(j => this.kinetics(j));
-    this.rates = { growth: 0, death: 0, co2: 0, h2: 0, energy: 0, ch4: 0, nfix: 0, bury: 0, sox: 0, sred: 0 };
+    this.rates = { growth: 0, death: 0, co2: 0, h2: 0, energy: 0, ch4: 0, nfix: 0, bury: 0, sox: 0, sred: 0, oxy: 0, feox: 0, bif: 0, pyr: 0, sid: 0, fered: 0, resp: 0, o2sea: 0 };
     const births = new Float64Array(LMAX);
     const h2Rate = new Float64Array(n);
     if (this.h2Left.length !== n) this.h2Left = new Float64Array(n);
@@ -425,6 +513,7 @@ export class Biosphere {
       Biosphere.prof.cell += performance.now() - t0; t0 = performance.now();
       this.decompose(h, e);
       this.mixOcean(e);
+      this.exchangeO2(h, e);
       Biosphere.prof.dec += performance.now() - t0; t0 = performance.now();
       this.disperse(h, live, e);
       Biosphere.prof.disp += performance.now() - t0;
@@ -435,20 +524,22 @@ export class Biosphere {
     this.bookkeep(live);
     for (const k of Object.keys(this.rates) as (keyof Biosphere['rates'])[]) this.rates[k] /= years;
     this.record(t, e); // 速さ（/年）にしてから記録する
+    this.detectEvents(t, e);
     Biosphere.prof.rest += performance.now() - t1;
     this.saveRng();
   }
 
   /** 硫酸は海の中でよく混ざっている（滞留時間が混合の時間 約千年より長い）とし、海のセルで面積の重みで平らにする */
   private mixOcean(e: BioEnv) {
-    let tot = 0, ar = 0;
-    for (let c = 0; c < this.n; c++) if (isSea(e, c)) { tot += this.so4[c] * e.area[c]; ar += e.area[c]; }
+    // 硫酸・酢酸・二価鉄・O₂ は海の中でよく混ざっているとする（どれも滞留時間が海の混合 約千年より長い。仮定）
+    let ar = 0; const tot = [0, 0, 0, 0], arrs = [this.so4, this.ace, this.fe2, this.o2];
+    for (let c = 0; c < this.n; c++) if (isSea(e, c)) { const a = e.area[c] * Math.max(1e-3, e.depth[c]); ar += a; for (let k = 0; k < 4; k++) tot[k] += arrs[k][c] * e.area[c]; }
     if (!(ar > 0)) return;
-    const m = tot / ar;
-    for (let c = 0; c < this.n; c++) if (isSea(e, c)) this.so4[c] = m;
+    // 量は水の深さに比例して配る（濃さが一様）
+    for (let c = 0; c < this.n; c++) if (isSea(e, c)) { const f = Math.max(1e-3, e.depth[c]) / ar; for (let k = 0; k < 4; k++) arrs[k][c] = tot[k] * f; }
   }
 
-  private anyMatter() { for (let c = 0; c < this.n; c++) if (this.doc[c] > 0 || this.ace[c] > 0 || this.necro[c] > 0 || this.so4[c] > 0 || this.h2loc[c] > 0) return true; return false; }
+  private anyMatter() { for (let c = 0; c < this.n; c++) if (this.doc[c] > 0 || this.ace[c] > 0 || this.necro[c] > 0 || this.so4[c] > 0 || this.h2loc[c] > 0 || this.fe2[c] > 0 || this.fe3[c] > 0 || this.o2[c] > 0) return true; return false; }
 
   /**
    * 1つのセルの個体群（小刻み h 年）。系統 j のバイオマス B について
@@ -467,53 +558,66 @@ export class Biosphere {
     // その場でできる量のうち、この小刻みのあいだに分解されてしまう分だけを「先に取れる」とする（長く残る分は、すでにたまっている量に入っている）
     const orgRate = orgStock / h + e.prodOrgC[c] * decayShare(orgStock, e.prodOrgC[c], h);
     const h2Rate = this.h2Rate[c];
-    const nCap = A[base + SP.nh3] / BIO.N, pCap = e.phosphate[c] * depthL / BIO.P, sCap = A[base + SP.h2s] / BIO.S; // 栄養で作れるバイオマス（mol C/m²）
+    const nCap = A[base + SP.nh3] / BIO.N, pCap = e.phosphate[c] * depthL / BIO.P, sCap = (A[base + SP.h2s] + this.so4[c]) / BIO.S; // 栄養で作れるバイオマス（mol C/m²）
     // 濃さ：たまっている量 ＋ この小刻みにできて分解される前の量（できる速さだけで、たまりが無い場所でも 0 にしない）
     const orgConc = orgRate * h / depthL, h2Conc = e.h2Conc[c] + this.h2loc[c] / depthL;
     const aceConc = this.ace[c] / depthL, h2sConc = A[base + SP.h2s] / depthL, so4Conc = this.so4[c] / depthL;
+    const fe2Conc = this.fe2[c] / depthL, fe3Conc = this.fe3[c] / depthL, o2Conc = this.o2[c] / depthL;
+    // 熱力学の制限（Jin & Bethke 2003：F = 1 − exp((ΔG + ΔG_min)/(χRT))）。酢酸生成・メタン生成は、産物がたまり H₂ が薄いと進まない
+    const th = this.thermo(c, e, h2Conc, aceConc);
     // 光：年平均の日射のうち光合成に使える分（光合成をする生物は水の表層の光の届く層に住むとする）。氷の下は 5%（仮定）
     const kd = e.kind[c];
     const light = (e.par[c] / (e.par[c] + P.PAR_K)) * (kd === WATER_ICE ? 0.05 : 1);
     const L = live.length;
     const mu = this.sMu.length >= L ? this.sMu : (this.sMu = new Float64Array(LMAX));
     const wt = this.sWt, fitv = this.sFit, dth = this.sDth, cause = this.sCause;
-    const W = this.sW; W.fill(0); // 0〜3：1回目の代謝の重み、4〜7：2回目の代謝の重み（たまりごと）
+    const W = this.sW; W.fill(0); // 0〜4：1回目の代謝の重み、5〜9：2回目の代謝の重み（たまりごと）
     let wAll = 0;
+    const WX = this.sWX; WX.fill(0);
     for (let i = 0; i < L; i++) {
       mu[i] = 0; wt[i] = 0;
       const j = live[i], B = this.bio[o + j]; if (!(B > 0)) continue;
       // 局所でごくわずか（セルの 10⁻⁹ 未満）になった系統は、その場の競争で消えたとする（計算の集約。死骸へ）
       if (B < 1e-9 * Btot) { this.necro[c] += B; this.bio[o + j] = 0; continue; }
       const kx = kin[i], f = this.envFit(j, c, e), md = this.mode[j];
-      const conc = md === 0 ? orgConc : md === 1 ? h2Conc : md === 2 ? Math.max(h2Conc, P.ACE_EQ * aceConc)
-        : md === 3 ? Math.max(h2Conc, 4 * h2sConc) : Math.min(orgConc + aceConc, 2 * so4Conc);
-      const fL = md === 3 ? light : 1;
+      const photo = md === 3 || md === 5;
+      // 光合成：電子供与体の濃さ。水を分解する形質の割合だけ、水（いつも十分）から電子を取れる
+      const donor = Math.max(h2Conc, 4 * h2sConc, 0.5 * fe2Conc);
+      const conc = md === 0 ? orgConc : md === 1 ? h2Conc * th.aceto : md === 2 ? Math.max(h2Conc * th.methH, P.ACE_EQ * aceConc * th.methA)
+        : photo ? (1 - kx.ox) * donor + kx.ox * 1e-3 : md === 4 ? Math.min(orgConc + aceConc, 2 * so4Conc)
+        : md === 6 ? Math.min(orgConc + aceConc, 0.25 * fe3Conc) : Math.min(orgConc + aceConc, o2Conc);
+      const fL = photo ? light : 1;
       mu[i] = kx.rmax * f.fit * fL * conc / (kx.K + conc);
       wt[i] = (mu[i] + kx.maint) * B / kx.Y * (1 + 3 * this.traits[j * NT + T.upt]);
-      const eq = POOL_EQ[md], off = PHASE1[md] ? 0 : 4; for (let p = 0; p < 4; p++) if (eq[p] > 0) W[off + p] += wt[i];
-      wAll += wt[i];
-      fitv[i] = f.fit; dth[i] = kx.death + f.stress + f.uv;
-      cause[i] = f.dry ? 5 : md === 3 && light < 0.05 ? 8 : f.stress > Math.max(kx.death, f.uv) ? 1 : f.uv > kx.death ? 6 : 7;
+      const eq = POOL_EQ[md], off = PHASE1[md] ? 0 : NP; for (let p = 0; p < NP; p++) if (eq[p] > 0) W[off + p] += wt[i];
+      wAll += wt[i]; if (md === 4 || md === 6 || md === 7) WX[md] += wt[i];
+      fitv[i] = f.fit; dth[i] = kx.death + f.stress + f.uv + f.ox;
+      cause[i] = f.dry ? 5 : photo && light < 0.05 ? 8 : f.ox > Math.max(kx.death, f.uv, f.stress) ? 9 : f.stress > Math.max(kx.death, f.uv) ? 1 : f.uv > kx.death ? 6 : 7;
     }
     const nutCap = Math.min(nCap, pCap, sCap);
     const rate = this.sRate;
     let newB = 0, deadB = 0;
     for (let phase = 1; phase <= 2; phase++) {
       // たまりの供給の速さ（mol/m²/年）。2回目は、1回目の代謝が作った H₂・酢酸・硫酸を含めて計算し直す（その場の受け渡し）
-      if (phase === 1) { rate[PO] = orgRate; rate[PH] = h2Rate + this.h2loc[c] / h; rate[PA] = this.ace[c] / h; rate[PS] = A[base + SP.h2s] / h; }
+      if (phase === 1) { rate[PO] = orgRate; rate[PH] = h2Rate + this.h2loc[c] / h; rate[PA] = this.ace[c] / h; rate[PS] = A[base + SP.h2s] / h; rate[PF] = this.fe2[c] / h; }
       else {
         let st = this.doc[c]; for (const s2 of ORG) st += A[base + s2] * (SPECIES[s2].atoms.C ?? 0);
         rate[PO] = Math.min(orgRate, st / h + e.prodOrgC[c] * decayShare(st, e.prodOrgC[c], h));
-        rate[PH] = this.h2Left[c] + this.h2loc[c] / h; rate[PA] = this.ace[c] / h; rate[PS] = A[base + SP.h2s] / h;
+        rate[PH] = this.h2Left[c] + this.h2loc[c] / h; rate[PA] = this.ace[c] / h; rate[PS] = A[base + SP.h2s] / h; rate[PF] = this.fe2[c] / h;
       }
       for (let i = 0; i < L; i++) {
         const j = live[i], B0 = this.bio[o + j]; if (!(B0 > 0) || !(wt[i] > 0)) continue;
         const md = this.mode[j]; if (PHASE1[md] !== (phase === 1)) continue;
-        const kx = kin[i], eq = POOL_EQ[md], sh = this.sSh, off = phase === 1 ? 0 : 4;
+        const kx = kin[i], eq = POOL_EQ[md], sh = this.sSh, off = phase === 1 ? 0 : NP;
         let sRate = 0;
         // 1回目の代謝は、たまりを1回目と2回目の代謝の重みの比で分けた分だけ使い、2回目の代謝は残りを2回目どうしで分ける（どちらも先に取る有利は無い）
-        for (let p = 0; p < 4; p++) { sh[p] = eq[p] > 0 ? rate[p] * wt[i] / Math.max(1e-300, phase === 1 ? W[p] + W[4 + p] : W[off + p]) * eq[p] : 0; sRate += sh[p]; }
-        if (md === 4) sRate = Math.min(sRate, 2 * (this.so4[c] / h) * wt[i] / Math.max(1e-300, W[4 + PO])); // 硫酸 1 mol で有機物 2 mol C
+        for (let p = 0; p < NP; p++) { sh[p] = eq[p] > 0 ? rate[p] * wt[i] / Math.max(1e-300, phase === 1 ? W[p] + W[NP + p] : W[off + p]) * eq[p] : 0; sRate += sh[p]; }
+        // 酸化剤で上限：硫酸 1 mol で有機物 2 mol C、Fe(III) 4 mol で 1 mol C、O₂ 1 mol で 1 mol C（同じ酸化剤を使う系統で重みの比で分ける）
+        if (md === 4) sRate = Math.min(sRate, 2 * (this.so4[c] / h) * wt[i] / Math.max(1e-300, WX[4]));
+        else if (md === 6) sRate = Math.min(sRate, 0.25 * (this.fe3[c] / h) * wt[i] / Math.max(1e-300, WX[6]));
+        else if (md === 7) sRate = Math.min(sRate, (this.o2[c] / h) * wt[i] / Math.max(1e-300, WX[7]));
+        // 光合成：水から取れる分だけ電子供与体が少なくて済む（水を分解する形質 1 なら電子供与体は要らない）
+        if (md === 3 || md === 5) sRate = kx.ox >= 0.999 ? 1e300 : sRate / (1 - kx.ox);
         // 栄養（N・P・S）は死骸の分解（約30年）でくり返し使われるので、上限は「その場にいられる量」にかける
         const capShare = B0 + nutCap * (wt[i] / Math.max(1e-300, wAll));
         const r = solvePop(B0, mu[i], kx.maint, dth[i], kx.Y * sRate, h, Math.min(P.KCAP * B0 / Btot + Math.max(0, P.KCAP - Btot) * wt[i] / Math.max(1e-300, wAll), capShare));
@@ -521,7 +625,7 @@ export class Biosphere {
         const undec = h > 0 ? Math.min(1, P.NECRO_TAU / h * (1 - Math.exp(-h / P.NECRO_TAU))) : 1;
         // N・S の正確な確認：このセルの NH₃・H₂S で足りる分しか作れない（窒素固定の形質の割合は大気の N₂ から取れる）
         for (const [idx, f] of [[SP.nh3, BIO.N * (1 - kx.nfix)], [SP.h2s, BIO.S]] as const) {
-          const need = (Math.max(0, B1 - B0) + dth[i] * intB * undec) * f, avail = A[base + idx];
+          const need = (Math.max(0, B1 - B0) + dth[i] * intB * undec) * f, avail = A[base + idx] + (idx === SP.h2s ? this.so4[c] : 0);
           if (need > avail && need > 0) {
             const phi = Math.max(0, avail / need);
             if (B1 > B0) B1 = B0 + phi * (B1 - B0);
@@ -538,8 +642,9 @@ export class Biosphere {
         if (recycled > 0) this.remineralize(c, recycled, e);
         const before = this.bio[o + j];
         this.curFix = kx.nfix;
-        let tot = 0; for (let p = 0; p < 4; p++) tot += sh[p];
-        for (let p = 0; p < 4; p++) sh[p] = tot > 0 ? sh[p] / tot : 0; // 使った基質の、たまりごとの割合
+        let tot = 0; for (let p = 0; p < NP; p++) tot += sh[p];
+        for (let p = 0; p < NP; p++) sh[p] = tot > 0 ? sh[p] / tot : 0; // 使った基質の、たまりごとの割合
+        this.curOx = kx.ox;
         this.metabolize(md, c, used, Pg, sh, e);
         this.curFix = 0;
         const grown = this.bio[o + j] - before;
@@ -557,7 +662,29 @@ export class Biosphere {
     this.rates.growth += newB * a; this.rates.death += deadB * a;
   }
   private sMu = new Float64Array(LMAX); private sWt = new Float64Array(LMAX); private sFit = new Float64Array(LMAX); private sDth = new Float64Array(LMAX);
-  private sCause = new Uint8Array(LMAX); private sW = new Float64Array(8); private sRate = new Float64Array(4); private sSh = new Float64Array(4);
+  private sCause = new Uint8Array(LMAX); private sW = new Float64Array(2 * NP); private sRate = new Float64Array(NP); private sSh = new Float64Array(NP);
+  private curOx = 0;
+  private sWX = new Float64Array(MODE_COUNT);
+
+  /**
+   * 熱力学の係数（0〜1）：F = max(0, 1 − exp((ΔG + ΔG_min)/(χRT)))。ΔG は気体の分圧（atm）と溶けた酢酸・炭酸水素の濃さ（M）で
+   * - 酢酸生成：4 H₂ + 2 HCO₃⁻ + H⁺ → CH₃COO⁻ + 4 H₂O、ΔG°' = −104.6 kJ
+   * - 水素資化のメタン生成：4 H₂ + CO₂ → CH₄ + 2 H₂O、ΔG°' = −131 kJ
+   * - 酢酸分解のメタン生成：CH₃COO⁻ + H₂O → CH₄ + HCO₃⁻、ΔG°' = −31 kJ（Thauer, Jungermann & Decker 1977）
+   * 溶けた H₂ の分圧 = 濃さ ÷ ヘンリー定数。炭酸水素 = 0.034·p_CO₂·10^(pH−6.35)
+   */
+  private thermo(c: number, e: BioEnv, h2Conc: number, aceConc: number) {
+    const P = BIO_PARAMS, RT = 0.008314 * Math.max(250, e.T[c]);
+    const g = e.gas ?? { o2: 0, co2: 0.1, ch4: 1e-5 };
+    const pH2 = Math.max(1e-12, h2Conc * 1000 / P.HENRY_H2), pCO2 = Math.max(1e-6, g.co2), pCH4 = Math.max(1e-9, g.ch4);
+    const hco3 = Math.max(1e-6, 0.034 * pCO2 * Math.pow(10, e.pH[c] - 6.35)), ace = Math.max(1e-12, aceConc / 2);
+    const F = (dG: number) => Math.max(0, 1 - Math.exp((dG + P.DG_MIN) / (P.CHI * RT)));
+    return {
+      aceto: F(-104.6 + RT * Math.log(ace / (pH2 ** 4 * hco3 * hco3))),
+      methH: F(-131 + RT * Math.log(pCH4 / (pH2 ** 4 * pCO2))),
+      methA: F(-31 + RT * Math.log(pCH4 * hco3 / ace))
+    };
+  }
 
   /** 代謝ごとの物質の出入り（used：使った基質（代謝の単位）、g：作ったバイオマス mol C/m²、fr：基質のたまりごとの割合） */
   private metabolize(md: number, c: number, used: number, g: number, fr: Float64Array, e: BioEnv) {
@@ -565,8 +692,10 @@ export class Biosphere {
     if (md === 0) this.heterotroph(c, used, g, e);
     else if (md === 1) this.autotroph(c, used, g, e);
     else if (md === 2) this.methanogen(c, used, g, fr, e);
-    else if (md === 3) this.phototroph(c, g, fr, e);
-    else this.sulfateReducer(c, used, g, fr, e);
+    else if (md === 3 || md === 5) this.phototroph(c, g, fr, e);
+    else if (md === 4) this.sulfateReducer(c, used, g, fr, e);
+    else if (md === 6) this.ironReducer(c, used, g, fr, e);
+    else this.aerobe(c, used, g, fr, e);
   }
 
   /** CO₂ からバイオマス g を作る同化（N・P・S を栄養で合わせる）。H・O の差を返す（H₂ は呼ぶ側が closeHO で合わせる） */
@@ -609,18 +738,62 @@ export class Biosphere {
   private phototroph(c: number, g: number, fr: Float64Array, e: BioEnv) {
     const a = e.area[c], A = e.amounts, i = c * S_COUNT + SP.h2s;
     const { dH, dO, h2Ana } = this.assimilateCO2(c, g, e);
-    const fS = fr[PS] + fr[PH] > 0 ? fr[PS] / (fr[PS] + fr[PH]) : 0;
-    const s = Math.min(A[i], h2Ana * fS / 4); // 酸化する H₂S（mol S/m²）
+    // 水を分解する形質の割合だけ水から電子（2 H₂O → O₂ + 2 H₂ 相当）、残りを H₂S・Fe²⁺・H₂ から（供給の割合で）
+    const ox = this.curOx, hw = h2Ana * ox;
+    if (hw > 0) {
+      this.env('H2O', -hw * a); this.o2[c] += hw / 2; this.h2loc[c] += hw;
+      this.rates.oxy += hw / 2 * a; this.ledger[LG.OXY] += hw / 2 * a;
+    }
+    const rest = h2Ana - hw, fd = fr[PS] + fr[PF] + fr[PH];
+    const fS = fd > 0 ? fr[PS] / fd : 0, fF = fd > 0 ? fr[PF] / fd : 0;
+    const s = Math.min(A[i], rest * fS / 4); // 酸化する H₂S（mol S/m²）：H₂S + 4 H₂O → H₂SO₄ + 4 H₂ 相当
     if (s > 0) {
       A[i] -= s; this.fromChem(e, H2S, s * a);
       this.env('H2O', -4 * s * a);
       this.so4[c] += s; this.h2loc[c] += 4 * s;
       this.rates.sox += s * a; this.ledger[LG.SOX] += s * a;
     }
+    const fe = Math.min(this.fe2[c], rest * fF / 0.5); // 酸化する Fe²⁺：2 FeO + H₂O → 2 FeO₁.₅ + H₂ 相当（鉄を酸化する光合成：Widdel et al. 1993）
+    if (fe > 0) {
+      this.fe2[c] -= fe; this.fe3[c] += fe;
+      this.env('H2O', -fe / 2 * a); this.h2loc[c] += fe / 2;
+      this.rates.feox += fe * a; this.ledger[LG.FEOX] += fe * a;
+    }
     this.closeHO(dH, dO, c);
     this.bio[c * LMAX + this.curJ] += g;
     this.rates.co2 -= g * a;
   }
+
+  /**
+   * 酸化剤で有機物を分解する呼吸（同化は基質の有機物から）
+   * - 鉄還元：CH₂O + 4 FeO₁.₅ → CO₂ + H₂O + 4 FeO（Lovley 1991）
+   * - 好気呼吸：CH₂O + O₂ → CO₂ + H₂O
+   */
+  private respire(c: number, used: number, g: number, fr: Float64Array, e: BioEnv, kind: 'fe' | 'o2') {
+    const a = e.area[c];
+    const fA = fr[PA] + fr[PO] > 0 ? fr[PA] / (fr[PA] + fr[PO]) : 0;
+    const xa = Math.min(this.ace[c], used * fA);
+    this.ace[c] -= xa;
+    const el = this.consumeOrganics(c, used - xa, e, 0);
+    el.C += xa; el.H += 2 * xa; el.O += xa;
+    g = Math.min(g, el.C);
+    let cat = el.C - g;
+    const ox = Math.min(cat, kind === 'fe' ? this.fe3[c] / 4 : this.o2[c]);
+    const back = cat - ox; cat = ox;
+    if (back > 0) this.doc[c] += back;
+    if (kind === 'fe') { this.fe3[c] -= 4 * cat; this.fe2[c] += 4 * cat; this.rates.fered += 4 * cat * a; this.ledger[LG.FERED] += 4 * cat * a; }
+    else { this.o2[c] -= cat; this.rates.resp += cat * a; this.ledger[LG.RESP] += cat * a; }
+    this.env('CO2', cat * a);
+    // O：基質 − バイオマス − DOC − CO₂ ＋ 酸化剤の O（鉄：FeO₁.₅ → FeO で 0.5 × 4、O₂：2）。どちらも 2·cat なので CO₂ の分と打ち消す
+    let dH = el.H - g * BIO.H - 2 * back, dO = el.O - g * BIO.O - back;
+    ({ dH, dO } = this.nutrients(c, el.N - g * BIO.N, el.P - g * BIO.P, el.S - g * BIO.S, dH, dO, e));
+    this.closeHO(dH, dO, c);
+    this.bio[c * LMAX + this.curJ] += g;
+    const eIn = cat * (kind === 'fe' ? E_FERED : E_AER) * a;
+    this.ledger[LG.E_IN] += eIn; this.rates.energy += eIn; this.rates.co2 += cat * a;
+  }
+  private ironReducer(c: number, used: number, g: number, fr: Float64Array, e: BioEnv) { this.respire(c, used, g, fr, e, 'fe'); }
+  private aerobe(c: number, used: number, g: number, fr: Float64Array, e: BioEnv) { this.respire(c, used, g, fr, e, 'o2'); }
 
   /** 硫酸還元：2 CH2O + H₂SO₄ → H₂S + 2 CO₂ + 2 H₂O（酢酸・有機物を使う）。同化は基質の有機物から */
   private sulfateReducer(c: number, used: number, g: number, fr: Float64Array, e: BioEnv) {
@@ -700,7 +873,15 @@ export class Biosphere {
   private nutrients(c: number, dN: number, dP: number, dS: number, dH: number, dO: number, e: BioEnv) {
     // 余れば化学の量へ返す。足りなければたまっている量から取る（それでも足りない分は環境から：丸めの誤差程度）
     dH -= this.nut(c, dN, SP.nh3, NH3, 3, e);
-    dH -= this.nut(c, dS, SP.h2s, H2S, 2, e);
+    // S：足りなければ H₂S、それでも足りなければ硫酸から（同化型の硫酸還元：H₂SO₄ + 4 H₂ → H₂S + 4 H₂O、H₂ は closeHO で）
+    if (dS < 0) {
+      const want = -dS, A = e.amounts, i = c * S_COUNT + SP.h2s, a = e.area[c];
+      const fromH2S = Math.min(want, A[i]); A[i] -= fromH2S; this.fromChem(e, H2S, fromH2S * a);
+      const fromSO4 = Math.min(want - fromH2S, this.so4[c]); this.so4[c] -= fromSO4;
+      const rest = want - fromH2S - fromSO4;
+      if (rest > 0) this.add(LG.ENV_TAKE, H2S, rest * a);
+      dH += 2 * (fromH2S + rest) + 2 * fromSO4; dO += 4 * fromSO4;
+    } else dH -= this.nut(c, dS, SP.h2s, H2S, 2, e);
     // P：リン酸（環境の海のリン）
     if (dP !== 0) { this.env('P', dP * e.area[c]); dH -= 3 * dP; dO -= 4 * dP; }
     return { dH, dO };
@@ -783,7 +964,7 @@ export class Biosphere {
           const B = this.pending.bury, x = mb * a;
           B[0] += x; B[1] += x * BIO.H; B[2] += x * BIO.N; B[3] += x * BIO.O; B[4] += x * BIO.P; B[5] += x * BIO.S;
           this.add(LG.ENV_GIVE, BIO, x);
-          this.rates.bury += x; this.ledger[LG.BURY_C] += x;
+          this.rates.bury += x; this.ledger[LG.BURY_C] += x; this.pending.orgC += x;
         }
       }
       // 硫酸：火山の SO₂ からできる分（海）、熱水の循環で取り除かれる分
@@ -792,6 +973,7 @@ export class Biosphere {
         if (add > 0) { this.so4[c] += add; this.env('SO4', -add * a); }
         if (this.so4[c] > 0) { const rm = this.so4[c] * (1 - Math.exp(-h / P.SO4_HYD)); this.so4[c] -= rm; this.env('SO4', rm * a); }
       }
+      this.ironOxygen(c, h, e);
       // その場の溶けた H₂ の残りは大気へ（ガスの交換は数年〜数十年で、小刻み（約千年）より十分速い）
       if (this.h2loc[c] > 0) { this.env('H2', this.h2loc[c] * a); this.h2loc[c] = 0; }
       if ((this.doc[c] > 0 || this.ace[c] > 0) && isSea(e, c)) {
@@ -802,6 +984,75 @@ export class Biosphere {
       }
     }
   }
+
+  /**
+   * 鉄と酸素の化学（生物によらない反応。元素は正確に数える）
+   * - 熱水から二価鉄（FeO として海洋地殻から）
+   * - O₂ による二価鉄の酸化（4 FeO + O₂ → 4 FeO₁.₅、中性の水では数分〜数時間：Millero et al. 1987 → 小刻みのうちに終わる）
+   * - O₂ による H₂S の酸化（H₂S + 2 O₂ → H₂SO₄）
+   * - 黄鉄鉱の沈殿（FeO + 2 H₂S → FeS₂ + H₂O + H₂：Rickard 1997）→ 堆積物
+   * - 二価鉄が溶ける上限を超えた分は菱鉄鉱（FeO + CO₂ → FeCO₃）→ 堆積物
+   * - 海底の酸化鉄はゆっくり埋没（縞状鉄鉱層・鉄に富む堆積物）
+   */
+  private ironOxygen(c: number, h: number, e: BioEnv) {
+    const P = BIO_PARAMS, a = e.area[c], A = e.amounts, ih = c * S_COUNT + SP.h2s, sea = isSea(e, c);
+    const depthL = Math.max(1e-3, e.depth[c]) * 1000;
+    if (e.feProd && e.feProd[c] > 0) { const x = e.feProd[c] * h; this.fe2[c] += x; this.envFe('crust', x * a); }
+    if (this.o2[c] > 0 && this.fe2[c] > 0) {
+      const x = Math.min(this.fe2[c], 4 * this.o2[c]);
+      this.fe2[c] -= x; this.fe3[c] += x; this.o2[c] = Math.max(0, this.o2[c] - x / 4);
+      this.rates.feox += x * a; this.ledger[LG.FEOX] += x * a;
+    }
+    if (this.o2[c] > 0 && A[ih] > 0) {
+      const sx = Math.min(A[ih], this.o2[c] / 2);
+      A[ih] -= sx; this.fromChem(e, H2S, sx * a); this.so4[c] += sx; this.o2[c] = Math.max(0, this.o2[c] - 2 * sx);
+      this.rates.sox += sx * a; this.ledger[LG.SOX] += sx * a;
+    }
+    if (this.fe2[c] > 0 && A[ih] > 0) {
+      const x = Math.min(this.fe2[c], A[ih] / 2) * Math.min(1, P.PYRITE);
+      if (x > 0) {
+        this.fe2[c] -= x; A[ih] -= 2 * x; this.fromChem(e, H2S, 2 * x * a);
+        this.env('H2O', x * a); this.env('H2', x * a); this.envFe('pyrite', x * a);
+        this.rates.pyr += x * a; this.ledger[LG.PYR] += x * a;
+      }
+    }
+    const cap = P.FE_SAT * depthL;
+    if (this.fe2[c] > cap) {
+      const x = this.fe2[c] - cap;
+      this.fe2[c] = cap; this.env('CO2', -x * a); this.envFe('siderite', x * a);
+      this.rates.sid += x * a; this.ledger[LG.SID] += x * a;
+    }
+    if (sea && this.fe3[c] > 0) {
+      const y = this.fe3[c] * (1 - Math.exp(-h * P.FE3_BURY));
+      this.fe3[c] -= y; this.bif[c] += y; this.envFe('oxide', y * a);
+      this.rates.bif += y * a; this.ledger[LG.BIF] += y * a;
+    }
+  }
+
+  /** 海の O₂ を大気と釣り合う量（ヘンリー則 × 水の深さ）へ近づける（海は約千年、陸の水は約10年）。大気から取る量は大気にある量まで */
+  private exchangeO2(h: number, e: BioEnv) {
+    const P = BIO_PARAMS, pO2 = e.gas?.o2 ?? 0;
+    let want = 0;
+    const d = this.sD.length === this.n ? this.sD : (this.sD = new Float64Array(this.n));
+    for (let c = 0; c < this.n; c++) {
+      d[c] = 0;
+      if (e.kind[c] === WATER_DRY && !(this.o2[c] > 0)) continue;
+      const eq = P.HENRY_O2 * 1e-3 * pO2 * Math.max(1e-3, e.depth[c]) * 1000;
+      const tau = isSea(e, c) ? P.TAU_O2_SEA : P.TAU_O2_LAND;
+      d[c] = (this.o2[c] - eq) * (1 - Math.exp(-h / tau)); // + は大気へ
+      if (d[c] < 0) want -= d[c] * e.area[c];
+    }
+    const avail = Math.max(0, e.atmO2 ?? 0) * 0.5, sc = want > avail ? avail / want : 1;
+    let net = 0;
+    for (let c = 0; c < this.n; c++) {
+      if (d[c] === 0) continue;
+      const x = d[c] < 0 ? d[c] * sc : d[c];
+      this.o2[c] -= x; net += x * e.area[c];
+    }
+    if (net !== 0) this.env('O2', net);
+    this.rates.o2sea += net;
+  }
+  private sD = new Float64Array(0);
 
   /** 移動：水のつながったセルどうしの拡散 + 海流（風上の流れ）、陸の水は川の終点へ */
   private disperse(h: number, live: number[], e: BioEnv) {
@@ -870,9 +1121,10 @@ export class Biosphere {
     let x = r.next() * tot, cell = -1;
     for (let c = 0; c < this.n; c++) { const v = this.bio[c * LMAX + j] * this.area[c]; if (v > 0) { cell = c; x -= v; if (x <= 0) break; } }
     if (cell < 0) return;
-    const k = this.freeSlot(e.seed);
+    const k = this.freeSlot(e.seed, mode);
     if (k < 0 || this.slot[j] < 0) return;
     const tr = this.traits.slice(j * NT, j * NT + NT);
+    if (mode !== 5) tr[T.ox] = 0; // 光合成を新しく獲得した系統は、水を分解する力をもたない状態から始まる
     const row = this.newRecord(this.idOf(j), t, cell, mode, tr, this.reg[this.slot[j] * RK + RC.HYP]);
     if (row < 0) return;
     this.reg[row * RK + RC.MERGED] = -3;
@@ -886,7 +1138,10 @@ export class Biosphere {
     live.forEach((j, i) => {
       if (this.slot[j] < 0) return;
       // 代謝の型の変化：形質の小さな変異とは別の、まれな出来事として数える（刻みの長さによらない速さ）
-      if (births[j] > 0 && r.next() < 1 - Math.exp(-P.META_RATE * years)) this.spawn(j, t, r, e, (this.mode[j] + 1 + Math.floor(r.next() * (MODE_COUNT - 1))) % MODE_COUNT);
+      if (births[j] > 0 && r.next() < 1 - Math.exp(-P.META_RATE * years)) {
+        const cand = META_TARGETS.filter(m => m !== this.mode[j]);
+        this.spawn(j, t, r, e, cand[Math.floor(r.next() * cand.length)]);
+      }
       const theta = births[j] / P.UNIT / Math.max(1e-30, years) * kin[i].mut; // 変異の供給 /年
       const lam = Math.min(P.MUT_MAX, theta * P.MUT_SUPPLY);
       if (!(r.next() < 1 - Math.exp(-lam * years))) return;
@@ -894,13 +1149,18 @@ export class Biosphere {
       let cell = -1, best = 0;
       for (let c = 0; c < this.n; c++) { const v = this.bio[c * LMAX + j] * this.area[c]; if (v > best) { best = v; cell = c; } }
       if (cell < 0) return;
-      const k = this.freeSlot(e.seed);
+      const k = this.freeSlot(e.seed, this.mode[j]);
       if (k < 0 || this.slot[j] < 0) return;
       const tr = new Float32Array(NT);
       for (let x = 0; x < NT; x++) tr[x] = clamp01(this.traits[j * NT + x] + P.MUT_SD * this.gauss(r));
+      // 水を分解する形質は光合成の系統でだけ変わる（光化学系をもたない系統では意味がない）
+      if (this.mode[j] !== 3 && this.mode[j] !== 5) tr[T.ox] = 0;
       let kind = 'point';
       if (r.next() < 0.1) { tr[Math.floor(r.next() * NT)] = 0; kind = 'deletion'; } // 遺伝情報の欠失：1つの形質を失う
-      const mode = this.mode[j];
+      // 光合成の系統は、水を分解する形質が 0.5 以上になると「酸素を出す光合成」、0.5 未満なら「酸素を出さない光合成」と呼ぶ（形質は少しずつ変わる）
+      let mode = this.mode[j];
+      if (mode === 3 && tr[T.ox] >= 0.5) { mode = 5; kind = 'metabolism'; }
+      else if (mode === 5 && tr[T.ox] < 0.5) { mode = 3; kind = 'metabolism'; }
       const row = this.newRecord(this.idOf(j), t, cell, mode, tr, this.reg[this.slot[j] * RK + RC.HYP]);
       if (row < 0) return;
       this.reg[row * RK + RC.MERGED] = kind === 'deletion' ? -2 : kind === 'metabolism' ? -3 : -1;
@@ -926,16 +1186,53 @@ export class Biosphere {
 
   /** 生物圏の歴史（時刻・バイオマス・生きている系統・絶滅した系統・独立栄養の割合）を間引いて記録（最大 BH_MAX 行） */
   hist = new Float64Array(BH_MAX * BH_K);
+  
   private record(t: number, e?: BioEnv) {
     const L = this.ledger, cnt = L[LG.HCOUNT];
     const last = cnt > 0 ? this.hist[((cnt - 1) % BH_MAX) * BH_K] : -Infinity;
     if (cnt > 0 && t - last < Math.max(1, t / 400) && t >= last) return;
     const s = this.summary();
-    const r = s.rates;
-    this.hist.set([t, s.biomass, s.lineages, s.extinct, s.lineages ? s.autotrophs / s.lineages : 0, ...s.byMode, r.ch4, r.co2, r.nfix, r.bury, r.sox, r.sred,
-      ...(e?.globals ? [e.globals.ch4, e.globals.h2, e.globals.co2, e.globals.n2, e.globals.T, e.globals.pH, e.globals.nh3, s.pools.so4] : [0, 0, 0, 0, 0, 0, 0, s.pools.so4])], (cnt % BH_MAX) * BH_K);
+    const r = s.rates, G = e?.globals;
+    this.hist.set([t, s.biomass, s.lineages, s.extinct, s.lineages ? s.autotrophs / s.lineages : 0, ...s.byMode.slice(0, 5), r.ch4, r.co2, r.nfix, r.bury, r.sox, r.sred,
+      ...(G ? [G.ch4, G.h2, G.co2, G.n2, G.T, G.pH, G.nh3, s.pools.so4] : [0, 0, 0, 0, 0, 0, 0, s.pools.so4]),
+      s.byMode[5], s.byMode[6], s.byMode[7], G?.o2 ?? 0, s.pools.o2, G?.o3 ?? 0, G?.uv ?? 0, s.pools.fe2, r.bif, r.oxy, r.feox, s.biomass > 0 ? s.aerobic / s.biomass : 0, r.pyr, s.pools.ace], (cnt % BH_MAX) * BH_K);
     L[LG.HCOUNT] = cnt + 1;
   }
+  /** 好気性（好気呼吸、または酸素への耐性 0.5 以上） */
+  isAerobic(j: number) { return this.mode[j] === 7 || this.traits[j * NT + T.o2tol] >= 0.5; }
+  /** 出来事を記録する（時刻・種類・値） */
+  private addEvent(t: number, kind: number, v: number) {
+    const L = this.ledger, k = L[LG.EVN];
+    this.events.set([t, kind, v], (k % EVB_MAX) * EVB_K);
+    L[LG.EVN] = k + 1;
+  }
+  eventRows() {
+    const k = this.ledger[LG.EVN], out: { time: number; kind: number; value: number; index: number }[] = [];
+    for (let i = Math.max(0, k - EVB_MAX); i < k; i++) { const o = (i % EVB_MAX) * EVB_K; out.push({ time: this.events[o], kind: this.events[o + 1], value: this.events[o + 2], index: i }); }
+    return out;
+  }
+  /**
+   * 歴史年表へ自動で記録する出来事（閾値はどれも表示のための目安で、計算には影響しない）
+   * - 新しい代謝が広がった：その型のバイオマスが初めて全体の 1%（かつ 10⁶ mol C）を超えた
+   * - 大量絶滅：1刻みでバイオマスが 1/10 以下になった（10⁶ mol C 以上から）
+   * - 酸素の急増：大気の O₂ が 10⁻³（現在の約 0.5%）を超えた／減少：10⁻⁴ を下回った
+   * - 全球凍結：平均気温が −15 ℃ を下回った／終わり：0 ℃ を超えた
+   */
+  private detectEvents(t: number, e: BioEnv) {
+    const L = this.ledger, s = this.summary();
+    for (let m = 0; m < MODE_COUNT; m++) if (s.byMode[m] > Math.max(1e6, 0.01 * s.biomass) && !((L[LG.PRESENT] >> m) & 1)) { L[LG.PRESENT] += 1 << m; this.addEvent(t, 1, m); }
+    if (L[LG.LAST_ALIVE] > 1e6 && s.biomass < 0.1 * L[LG.LAST_ALIVE]) this.addEvent(t, 2, 1 - s.biomass / L[LG.LAST_ALIVE]);
+    L[LG.LAST_ALIVE] = s.biomass;
+    const G = e.globals;
+    if (G) {
+      const o2 = G.o2 ?? 0;
+      if (L[LG.LAST_OX] !== 1 && o2 > 1e-3) { L[LG.LAST_OX] = 1; this.addEvent(t, 3, o2); }
+      else if (L[LG.LAST_OX] === 1 && o2 < 1e-4) { L[LG.LAST_OX] = 0; this.addEvent(t, 4, o2); }
+      if (L[LG.LAST_COLD] !== 1 && G.T < -15) { L[LG.LAST_COLD] = 1; this.addEvent(t, 5, G.T); }
+      else if (L[LG.LAST_COLD] === 1 && G.T > 0) { L[LG.LAST_COLD] = 0; this.addEvent(t, 6, G.T); }
+    }
+  }
+
   historyRows() {
     const cnt = this.ledger[LG.HCOUNT], out: number[][] = [];
     for (let i = Math.max(0, cnt - BH_MAX); i < cnt; i++) out.push(Array.from(this.hist.subarray((i % BH_MAX) * BH_K, (i % BH_MAX + 1) * BH_K)));
@@ -943,7 +1240,7 @@ export class Biosphere {
   }
 
   /** 環境へ渡す物質（取ったら −、出したら +）を取り出す */
-  drainExchange() { const p = { ...this.pending }; this.pending = { co2: 0, h2: 0, p: 0, ch4: 0, n2: 0, bury: new Float64Array(6) }; return p; }
+  drainExchange() { const p = { ...this.pending }; this.pending = { co2: 0, h2: 0, p: 0, ch4: 0, n2: 0, o2: 0, orgC: 0, bury: new Float64Array(7), crust: new Float64Array(2) }; return p; }
 
   // ───────── 表示・保存 ─────────
   cellTotal(c: number) { let s = 0; for (let j = 0; j < LMAX; j++) s += this.bio[c * LMAX + j]; return s; }
@@ -959,23 +1256,26 @@ export class Biosphere {
   }
   summary() {
     const tot = this.totals();
-    const byMode = [0, 0, 0, 0, 0], linMode = [0, 0, 0, 0, 0];
-    let biomass = 0, aliveN = 0, auto = 0, membrane = 0, fixers = 0;
+    const byMode = new Array(MODE_COUNT).fill(0), linMode = new Array(MODE_COUNT).fill(0);
+    let biomass = 0, aliveN = 0, auto = 0, membrane = 0, fixers = 0, aerobic = 0;
     for (let j = 0; j < LMAX; j++) if (this.slot[j] >= 0) {
       aliveN++; biomass += tot[j]; byMode[this.mode[j]] += tot[j]; linMode[this.mode[j]]++;
-      if (this.mode[j] >= 1 && this.mode[j] <= 3) auto++;
+      if ((this.mode[j] >= 1 && this.mode[j] <= 3) || this.mode[j] === 5) auto++;
+      if (this.isAerobic(j)) aerobic += tot[j];
       if (this.traits[j * NT + T.mem] >= 0.5) membrane++;
       if (this.traits[j * NT + T.nfix] >= 0.5) fixers++;
     }
     let extinct = 0; for (let i = 0; i < this.regCount; i++) if (this.reg[i * RK + RC.EXT] >= 0) extinct++;
     let cells = 0; for (let c = 0; c < this.n; c++) if (this.cellTotal(c) > 0) cells++;
     const L = this.ledger;
-    let so4 = 0, ace = 0; for (let c = 0; c < this.n; c++) { so4 += this.so4[c] * this.area[c]; ace += this.ace[c] * this.area[c]; }
+    let so4 = 0, ace = 0, fe2 = 0, fe3 = 0, o2 = 0, bif = 0;
+    for (let c = 0; c < this.n; c++) { const a = this.area[c]; so4 += this.so4[c] * a; ace += this.ace[c] * a; fe2 += this.fe2[c] * a; fe3 += this.fe3[c] * a; o2 += this.o2[c] * a; bif += this.bif[c] * a; }
     return {
-      biomass, lineages: aliveN, autotrophs: auto, protocells: membrane, fixers, byMode, linMode, recorded: this.regCount, extinct, cells, rates: { ...this.rates },
+      biomass, lineages: aliveN, autotrophs: auto, protocells: membrane, fixers, aerobic, byMode, linMode, recorded: this.regCount, extinct, cells, rates: { ...this.rates },
       exchange: { co2: L[LG.CO2], h2: L[LG.H2], p: L[LG.P], water: L[LG.H2O], ch4: L[LG.CH4], n2: L[LG.N2], buriedC: L[LG.BURY_C], fallbackN: L[LG.ENV_TAKE + 2] - L[LG.NFIX], fallbackS: L[LG.ENV_TAKE + 5] - L[LG.SO4_IN] },
-      totals: { methane: L[LG.METH], nfix: L[LG.NFIX], sox: L[LG.SOX], sred: L[LG.SRED] },
-      pools: { so4, ace },
+      totals: { methane: L[LG.METH], nfix: L[LG.NFIX], sox: L[LG.SOX], sred: L[LG.SRED], oxygen: L[LG.OXY], feox: L[LG.FEOX], bif: L[LG.BIF], pyrite: L[LG.PYR], siderite: L[LG.SID], fered: L[LG.FERED], resp: L[LG.RESP], o2ToAir: L[LG.O2] },
+      pools: { so4, ace, fe2, fe3, o2, bif },
+      iron: this.feBalance(),
       cap: { merges: L[LG.MERGES], drops: L[LG.CAPDROPS], full: L[LG.CAPFULL], dropMeanAge: L[LG.CAPDROPS] > 0 ? L[LG.DROP_AGE] / L[LG.CAPDROPS] : 0, dropMaxPeak: L[LG.DROP_PEAK], mergeMaxPeak: L[LG.MERGE_PEAK] },
       energy: L[LG.E_IN], error: this.conservationError()
     };
@@ -987,7 +1287,7 @@ export class Biosphere {
       const B = this.bio[c * LMAX + j]; if (this.slot[j] < 0 || !(B > 0)) continue;
       out.push({ id: this.idOf(j), mode: this.mode[j], biomass: B, individuals: B * this.area[c] / BIO_PARAMS.UNIT, growth: this.growth[c * LMAX + j], fit: this.fit[c * LMAX + j], traits: Array.from(this.traits.subarray(j * NT, j * NT + NT)) });
     }
-    return { lineages: out.sort((a, b) => b.biomass - a.biomass), doc: this.doc[c], ace: this.ace[c], necro: this.necro[c], so4: this.so4[c] };
+    return { lineages: out.sort((a, b) => b.biomass - a.biomass), doc: this.doc[c], ace: this.ace[c], necro: this.necro[c], so4: this.so4[c], fe2: this.fe2[c], fe3: this.fe3[c], o2: this.o2[c], bif: this.bif[c] };
   }
 
   encode(): Record<string, { type: string; data: Uint8Array }> {
@@ -999,10 +1299,11 @@ export class Biosphere {
       for (let i = 0; i < arr.length; i++) if (arr[i] !== 0) { idx.push(i); val.push(arr[i]); }
       return { idx: Float64Array.from(idx), val: Float64Array.from(val), stride };
     };
-    const b = sparse(this.bio, LMAX), dc = sparse(this.doc, 1), ne = sparse(this.necro, 1), ac = sparse(this.ace, 1), so = sparse(this.so4, 1);
+    const b = sparse(this.bio, LMAX), dc = sparse(this.doc, 1), ne = sparse(this.necro, 1), ac = sparse(this.ace, 1), so = sparse(this.so4, 1), f2 = sparse(this.fe2, 1), f3 = sparse(this.fe3, 1), ox = sparse(this.o2, 1), bf = sparse(Float64Array.from(this.bif), 1);
     return {
       bioSlot: f64(Float64Array.from(this.slot)), bioTraits: f32(this.traits), bioMode: f64(Float64Array.from(this.mode)), bioCause: f64(Float64Array.from(this.lastCause)),
       bioIdx: f64(b.idx), bioVal: f64(b.val), docIdx: f64(dc.idx), docVal: f64(dc.val), necroIdx: f64(ne.idx), necroVal: f64(ne.val), aceIdx: f64(ac.idx), aceVal: f64(ac.val), so4Idx: f64(so.idx), so4Val: f64(so.val), bioNT: f64(Float64Array.of(NT, BH_K)),
+      fe2Idx: f64(f2.idx), fe2Val: f64(f2.val), fe3Idx: f64(f3.idx), fe3Val: f64(f3.val), o2Idx: f64(ox.idx), o2Val: f64(ox.val), bifIdx: f64(bf.idx), bifVal: f64(bf.val), bioEvents: f64(this.events),
       bioReg: f64(this.reg.slice(0, this.regCount * RK)), bioLedger: f64(this.ledger), bioHist: f64(this.hist)
     };
   }
@@ -1018,7 +1319,9 @@ export class Biosphere {
     const md = f64('bioMode'); if (md) for (let j = 0; j < LMAX; j++) this.mode[j] = md[j] ?? 0;
     const cs = f64('bioCause'); if (cs) for (let j = 0; j < LMAX; j++) this.lastCause[j] = cs[j] ?? 0;
     const fill = (arr: Float64Array, ik: string, vk: string) => { const i = f64(ik), v = f64(vk); if (i && v) for (let q = 0; q < i.length; q++) if (i[q] < arr.length) arr[i[q]] = v[q]; };
-    fill(this.bio, 'bioIdx', 'bioVal'); fill(this.doc, 'docIdx', 'docVal'); fill(this.necro, 'necroIdx', 'necroVal'); fill(this.ace, 'aceIdx', 'aceVal'); fill(this.so4, 'so4Idx', 'so4Val');
+    fill(this.bio, 'bioIdx', 'bioVal'); fill(this.doc, 'docIdx', 'docVal'); fill(this.necro, 'necroIdx', 'necroVal'); fill(this.ace, 'aceIdx', 'aceVal'); fill(this.so4, 'so4Idx', 'so4Val'); fill(this.fe2, 'fe2Idx', 'fe2Val'); fill(this.fe3, 'fe3Idx', 'fe3Val'); fill(this.o2, 'o2Idx', 'o2Val');
+    { const bf = new Float64Array(this.n); fill(bf, 'bifIdx', 'bifVal'); this.bif.set(bf); }
+    const ev = f64('bioEvents'); if (ev && ev.length === this.events.length) this.events.set(ev);
     const rg = f64('bioReg');
     if (rg) {
       const rows = Math.min(RMAX, Math.floor(rg.length / rk0));

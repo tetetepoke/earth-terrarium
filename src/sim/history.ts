@@ -85,6 +85,7 @@ export function encodeFields(w: WorldState): Record<string, { type: string; data
     out[f] = { type: a.constructor.name, data: new Uint8Array(a.buffer.slice(a.byteOffset, a.byteOffset + a.byteLength)) };
   }
   // プレートの状態（プレート座標系の地殻と回転）。物理状態のハッシュには含めない（地表の量から決まるため）
+  out['chemState'] = { type: 'Float64Array', data: new Uint8Array(w.chemState.buffer.slice(w.chemState.byteOffset, w.chemState.byteOffset + w.chemState.byteLength)) };
   out['deposits'] = { type: 'Float64Array', data: new Uint8Array(w.deposits.buffer.slice(w.deposits.byteOffset, w.deposits.byteOffset + w.deposits.byteLength)) };
   const pl = w.plates;
   if (pl) {
@@ -131,6 +132,7 @@ export function restore(record: WorldlineRecord, fields?: Record<string, { type:
       const claim = (k: string) => { const f = fields[k]; return f && f.data.byteLength === n * 4 ? new Int32Array(f.data.buffer.slice(f.data.byteOffset, f.data.byteOffset + f.data.byteLength)) : undefined; };
       world.plates = new Plates(world, m, { owned: arr('plates.owned', Uint8Array, 1), thick: arr('plates.thick', Float32Array, 4), cont: arr('plates.cont', Float32Array, 4), age: arr('plates.age', Float32Array, 4), rock: arr('plates.rock', Uint8Array, 1), claimP: claim('plates.claimP'), claimL: claim('plates.claimL') });
     }
+    const cs = fields['chemState']; if (cs && cs.data.byteLength === world.chemState.byteLength) world.chemState.set(new Float64Array(cs.data.buffer.slice(cs.data.byteOffset, cs.data.byteOffset + cs.data.byteLength)));
     const dep = fields['deposits'];
     if (dep && dep.data.byteLength % 8 === 0) world.deposits = new Float64Array(dep.data.buffer.slice(dep.data.byteOffset, dep.data.byteOffset + dep.data.byteLength));
     world.simTime = record.simTime;

@@ -4,7 +4,7 @@ import type { CellSample, Quantity } from '../sim/api';
 import type { HistoryEvent, WorldlineRecord } from '../sim/history';
 import type { WorldState } from '../sim/world';
 import { lifeCardEasy, lifeCardExpert, lifePointHtml, LIFE_SPECIES } from './life-ui';
-import { PROTOCELL_CHANNEL, BIOMASS_CHANNEL, type PointChem } from '../life/engine';
+import { PROTOCELL_CHANNEL, BIOMASS_CHANNEL, O2_CHANNEL, IRON_CHANNEL, BIF_CHANNEL, UV_CHANNEL, AEROBE_CHANNEL, type PointChem } from '../life/engine';
 import { openMicro, openTree } from './life-observe';
 import type { MapMode } from '../render/palette';
 import type { PerfStats } from '../render/planet-view';
@@ -62,6 +62,11 @@ const MODES: { id: MapMode; label: string; help: string; expertOnly?: boolean; l
   { id: 'origin', label: '🌱 生命誕生の候補', help: 'origin', legend: 'ピンクほど、生命の起源の仮説の条件がそろっている（仮説の目安で、確率ではありません）', expertLegend: '7つの仮説のそろい具合の最大（0 → 1）' },
   { id: 'molecules', label: '🔬 分子の分布', help: 'molecules', expertOnly: true, legend: '白いほど、選んだ分子が濃い', expertLegend: '選んだ分子の濃さ 10⁻¹⁴ → 10⁻² mol/L（対数）。分子は「分子の分布」の説明から選べます' },
   { id: 'biomass', label: '🦠 生命の分布', help: 'biosphere', legend: '緑が濃いほど、生命（自己複製系・原始細胞）が多い　地点をタップすると、そこにいる生命を観察できます', expertLegend: 'バイオマスの炭素 10⁻¹⁴ → 1 mol C/m²（対数）' },
+  { id: 'aerobe', label: '🫁 酸素を使う生命', help: 'oxygen', legend: '水色＝酸素を使う・酸素に耐える生命が多い　紫＝酸素を嫌う（嫌気性の）生命が多い　灰色＝生命がいない', expertLegend: 'バイオマスのうち好気性（好気呼吸・酸素への耐性 0.5 以上）の割合 0 → 1' },
+  { id: 'oxygen', label: '🫧 水の酸素', help: 'oxygen', legend: '青いほど、水に酸素が溶けている', expertLegend: '溶けた O₂ 10⁻⁹ → 10⁻³ mol/L（対数）。現在の海の表層 約 2×10⁻⁴' },
+  { id: 'iron', label: '🟠 水の鉄', help: 'iron', legend: 'オレンジが濃いほど、水に鉄（二価鉄）が溶けている', expertLegend: '溶けた Fe²⁺ 10⁻⁹ → 10⁻³ mol/L（対数）' },
+  { id: 'bif', label: '🟥 酸化鉄の地層', help: 'iron', legend: '赤いほど、酸化鉄（さび）が海の底にたまった（縞状鉄鉱層のもと）', expertLegend: '埋没した酸化鉄の累計 10⁻² → 10⁵ mol Fe/m²（対数）' },
+  { id: 'uv', label: '☀️ 紫外線', help: 'oxygen', legend: '紫が濃いほど、地表に届く紫外線が強い（酸素からできるオゾンが紫外線を弱める）', expertLegend: '地表の紫外線（200〜300 nm）0 → 15 W/m²（水の中は深さ平均）' },
   { id: 'protocells', label: '🫧 原始細胞', help: 'protocells', legend: '水色ほど、脂肪酸の膜の小さな袋（原始細胞のもと）ができやすい　緑の点＝最初の自己複製系がいる場所（仮説のモデル）', expertLegend: '原始細胞のできやすさ 10⁻¹² → 1（対数）。緑＝自己複製系が生まれたセル' },
   { id: 'disasters', label: '🚨 災害', help: 'disasters', legend: '赤＝津波が来た海岸　オレンジ＝噴火・衝突　茶＝干ばつ　青＝洪水', expertLegend: '直近の津波の高さ 0.3 → 5 m、干ばつの強さ、洪水（流量 ÷ 平年 2 → 6）、噴火・衝突の印（30日で薄れる）' },
   { id: 'pressure', label: '🌀 気圧', help: 'modePressure', expertOnly: true, legend: '', expertLegend: '海面更正気圧の偏差 −12（青・低気圧）→ +12 hPa（赤・高気圧）' },
@@ -158,7 +163,8 @@ export class Hud {
       this.updateLegend();
       h.mode(this.mode);
       // 生命の表示の4番目の量：原始細胞のモードでは原始細胞、それ以外は選んだ分子
-      h.lifeSpecies(this.mode === 'protocells' ? PROTOCELL_CHANNEL : this.mode === 'biomass' ? BIOMASS_CHANNEL : this.lifeSel);
+      const ch: Partial<Record<MapMode, number>> = { protocells: PROTOCELL_CHANNEL, biomass: BIOMASS_CHANNEL, oxygen: O2_CHANNEL, iron: IRON_CHANNEL, bif: BIF_CHANNEL, uv: UV_CHANNEL, aerobe: AEROBE_CHANNEL };
+      h.lifeSpecies(ch[this.mode] ?? this.lifeSel);
     });
     $('modeHelp').onclick = e => { e.stopPropagation(); import('./help').then(m => m.showHelp(MODES.find(x => x.id === this.mode)!.help, this.expert)); };
     $('tNorth').onclick = () => h.north();

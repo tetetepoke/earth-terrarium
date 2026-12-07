@@ -152,9 +152,11 @@ describe('Phase 2-2：原始細胞・最初の自己複製系・光化学・初�
     expect(x.H2).toBeGreaterThan(2e-4); expect(x.H2).toBeLessThan(5e-3);
     // CH₄ は Phase 2-4 で保持を解除：生物のいない放出と光分解の平衡（数 ppm）へ下がる
     expect(x.CH4).toBeGreaterThan(1e-6); expect(x.CH4).toBeLessThan(2e-5);
+    // 酸素のある大気（Phase 2-5 から光化学を計算）：H₂・CH₄ は O₂ と反応してごくわずかになる
     const m = run('modern', 'h2', 2, 2).sim.chemistry.stats();
-    expect(m.photo.active).toBe(false);
-    expect((m.composition as Record<string, number>).H2 ?? 0).toBe(0);
+    expect(m.photo.active).toBe(true);
+    expect((m.composition as Record<string, number>).H2 ?? 0).toBeLessThan(1e-7);
+    expect((m.composition as Record<string, number>).CH4 ?? 0).toBeLessThan(1e-7);
   }, 120000);
 
   it('原始細胞：脂肪酸が臨界小胞濃度を超え、塩が少なく中性に近いときだけできる', async () => {

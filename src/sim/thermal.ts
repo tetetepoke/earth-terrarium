@@ -162,6 +162,20 @@ export class ThermalModel {
     return H;
   }
 
+  iceRate = new Float64Array(0);
+  /**
+   * 地質の速さ：直前の熱収支の刻みで凍る温度に留まった海のセルは、その時の熱の出入り（氷の増減の速さ）が続くとして、残りの seconds ぶん海氷を増減する
+   * （上限は ICE_MAX と水深、下限 0。全球のエネルギーの監査には入れない：氷床の外挿と同じ長期近似）
+   */
+  advanceSeaIce(seconds: number) {
+    const w = this.w;
+    if (!(seconds > 0) || this.iceRate.length !== this.n) return;
+    for (let c = 0; c < this.n; c++) {
+      const r = this.iceRate[c]; if (!r || !(w.waterDepth[c] > 0)) continue;
+      const cap = Math.min(ICE_MAX, w.waterDepth[c]);
+      w.seaIce[c] = Math.min(cap, Math.max(0, w.seaIce[c] + r * seconds));
+    }
+  }
   /** dt 秒進める。Q は大気上端の日射量 [W/m²]（瞬間値または日平均） */
   step(dt: number, Q: Float32Array, tol = 1e-8, extra?: Float64Array) {
     const w = this.w, n = this.n, T = w.surfaceTemperature, kc = this.kc;
@@ -195,26 +209,39 @@ export class ThermalModel {
     const delta = (expected - dH) / capSum;
     for (let c = 0; c < n; c++) this.next[c] += delta;
     // 潜熱（海の凍結・融解、マグマの固化）
+    // 海氷：凍る温度に留まるあいだも、そのときの放射・熱輸送で熱は出入りし続ける。陰解法の解 Tn からの線形化で、
+    // 凍る温度に固定したときの刻み全体のエネルギーの過不足は (C + D'·dt)(T_f − Tn)（D' = 4kσT³ + 隣への熱輸送の係数 = diag − C/dt）。
+    // 以前は C(T_f − Tn) だけを氷に変えていたため、長い刻みでは氷のでき方・とけ方が刻みの数で決まった（Phase 2-5 で修正：docs/LIFE_ENGINE.md §32）
     const solidus = w.params.solidusTemperature;
+    let latentExtra = 0;
+    if (this.iceRate.length !== n) this.iceRate = new Float64Array(n);
     for (let c = 0; c < n; c++) {
       let t = this.next[c];
       const C = this.cap[c];
+      const Ce = this.diag[c] * dt; // C + D'·dt
       if (w.surfaceState[c] === 1) {
         if (t < solidus) { w.magmaLatent[c] += C * (solidus - t); t = solidus; }
         else if (w.magmaLatent[c] > 0) { const back = Math.min(w.magmaLatent[c], C * (t - solidus)); w.magmaLatent[c] -= back; t -= back / C; }
       } else if (w.waterDepth[c] > 0) {
         const cap = Math.min(ICE_MAX, w.waterDepth[c]);
+        const e0 = C * t - L_FUSION * RHO_ICE * w.seaIce[c], ice0 = w.seaIce[c];
         if (t < T_FREEZE_SEA && w.seaIce[c] < cap) {
-          const dh = Math.min(C * (T_FREEZE_SEA - t) / (L_FUSION * RHO_ICE), cap - w.seaIce[c]);
-          w.seaIce[c] += dh; t += dh * L_FUSION * RHO_ICE / C;
+          const E = Ce * (T_FREEZE_SEA - t);
+          const dh = Math.min(E / (L_FUSION * RHO_ICE), cap - w.seaIce[c]);
+          w.seaIce[c] += dh; t = T_FREEZE_SEA - (E - dh * L_FUSION * RHO_ICE) / Ce;
         } else if (t > T_FREEZE_SEA && w.seaIce[c] > 0) {
-          const dh = Math.min(w.seaIce[c], C * (t - T_FREEZE_SEA) / (L_FUSION * RHO_ICE));
-          w.seaIce[c] -= dh; t -= dh * L_FUSION * RHO_ICE / C;
+          const E = Ce * (t - T_FREEZE_SEA);
+          const dh = Math.min(w.seaIce[c], E / (L_FUSION * RHO_ICE));
+          w.seaIce[c] -= dh; t = T_FREEZE_SEA + (E - dh * L_FUSION * RHO_ICE) / Ce;
           if (w.seaIce[c] < 1e-9) w.seaIce[c] = 0;
         }
+        latentExtra += (C * t - L_FUSION * RHO_ICE * w.seaIce[c] - e0) * w.area[c]; // 凍る温度に留まるあいだの放射・輸送の分
+        // 凍る温度に留まった海氷の増減の速さ（m/s。地質の速さで残りの年数ぶん外挿する）
+        this.iceRate[c] = Math.abs(t - T_FREEZE_SEA) < 1e-6 ? (w.seaIce[c] - ice0) / dt : 0;
       }
       T[c] = t;
     }
+    emitted -= latentExtra / dt; // 凍る温度に留まるあいだに出入りした熱は、放射・輸送で出入りしたものとして数える
     const H1 = this.storedEnergy();
     const net = (absorbed + geothermal + latentIn - emitted) * dt;
     const scale = (absorbed + emitted + geothermal) * dt;

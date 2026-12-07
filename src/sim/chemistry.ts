@@ -38,6 +38,12 @@ export const H2_OUTGAS0 = 3e12;      // mol/年
 export const CH4_ABIOTIC0 = 1e11;    // mol/年
 export const CH4_LIFETIME = 1e4;     // 年
 export const ESCAPE_COEF = 2.5e17;   // 分子/m²/s（× f_T）
+/** O₂ と CH₄ の反応の速さの係数（1/年）：現在の大気（f_O₂ 0.21）で CH₄ の寿命 約10年になる値（Phase 2-5） */
+export const K_OX0 = 69;
+/** オゾンの遮蔽が効き始める O₂ のモル分率（仮定） */
+export const O_SHIELD = 1e-5;
+/** 酸化的風化の速さ（1/年）：現在の地球の有機炭素の風化 約10¹³ mol/年 ÷ 堆積岩の有機炭素 1.25×10²¹ mol（Berner 1999 の桁） */
+export const KW_OX = 8e-9;
 export const IMPACT_FE = 0.3;        // 衝突天体の質量に占める金属鉄の割合（仮定）
 export const F_VOLC0 = 5e11;      // kg CO₂ / 年
 export const W0 = 5e11;           // kg CO₂ / 年
@@ -47,6 +53,20 @@ export const OCEAN_BUFFER = 50;
 export const T_WEATHER = 13.7;    // K
 export const BETA_CO2 = 0.3;
 export const OCEAN_MASS0 = 1.4e21; // kg（現在の地球の海）
+
+/** 4×4 の連立一次方程式（ガウスの消去法、部分ピボット） */
+function solve4(A: number[][], b: number[]) {
+  const n = 4, M = A.map((r, i) => [...r, b[i]]);
+  for (let k = 0; k < n; k++) {
+    let pi = k; for (let i = k + 1; i < n; i++) if (Math.abs(M[i][k]) > Math.abs(M[pi][k])) pi = i;
+    [M[k], M[pi]] = [M[pi], M[k]];
+    const d = M[k][k] || 1e-300;
+    for (let i = k + 1; i < n; i++) { const f = M[i][k] / d; for (let j = k; j <= n; j++) M[i][j] -= f * M[k][j]; }
+  }
+  const x = new Array(n).fill(0);
+  for (let i = n - 1; i >= 0; i--) { let s = M[i][n]; for (let j = i + 1; j < n; j++) s -= M[i][j] * x[j]; x[i] = s / (M[i][i] || 1e-300); }
+  return x;
+}
 
 export class Chemistry {
   /** 温室効果の光学的厚さ（いまの値） */
@@ -154,7 +174,7 @@ export class Chemistry {
     if (next.N2 < 0) return;
     p.atmosphereComposition = next as typeof p.atmosphereComposition;
     p.dryAtmosphereMass += d * 0.0280134;
-    this.lastDryMass += d * 0.0280134;
+    this.lastDryMass += d * 0.0280134; this.massTouched = true;
     const gen = w.derived, dd = derive(p);
     w.derived = { ...dd, vaporMass: gen.vaporMass, liquidWaterMass: gen.liquidWaterMass, waterPhase: gen.waterPhase, molten: gen.molten };
   }
@@ -166,47 +186,113 @@ export class Chemistry {
   get bioCH4Source() { return this.w.climateState[6]; }
   set bioCH4Source(v: number) { this.w.climateState[6] = v; }
   /** 直前の光化学の値（表示用） */
-  photo = { h2Source: 0, h2Escape: 0, ch4Source: 0, ch4Bio: 0, ch4Sink: 0, ch4Equilibrium: 0, ch4Lifetime: 0, impactFlux: 1, active: false };
+  photo = { h2Source: 0, h2Escape: 0, ch4Source: 0, ch4Bio: 0, ch4Sink: 0, ch4Equilibrium: 0, ch4Lifetime: 0, impactFlux: 1, active: false, o2Sink: 0, weatherOx: 0 };
 
   /** 酸素の無い大気の H₂・CH₄（モル分率を平衡値へ近づける。増減の分は N₂ で埋めて合計を保つ） */
   private photochemistry(years: number, tect: number) {
-    const w = this.w, p = w.params, comp = p.atmosphereComposition;
+    const w = this.w, p = w.params, comp = p.atmosphereComposition as Record<string, number>;
     const flux = impactFluxFactor(p, w.simTime);
     this.photo.impactFlux = flux;
-    const o2 = comp.O2 ?? 0;
-    this.photo.active = !(o2 >= 1e-3 || w.derived.molten || years <= 0 || !(p.dryAtmosphereMass > 0));
+    this.photo.active = !(w.derived.molten || years <= 0 || !(p.dryAtmosphereMass > 0));
     if (!this.photo.active) return;
-    const nAtm = p.dryAtmosphereMass / Math.max(1e-6, w.derived.meanMolarMass); // mol
+    const n = p.dryAtmosphereMass / Math.max(1e-6, w.derived.meanMolarMass); // mol
     const area = 4 * Math.PI * p.planetRadius ** 2;
     const kEsc = ESCAPE_COEF * area / 6.02214076e23 * YEAR; // mol/年（× f_T）
     const sH2 = Math.max(0, H2_OUTGAS0 * tect + impactMassFlux(p, w.simTime) * IMPACT_FE / 0.055845 - this.bioH2Sink); // 生物が使った分は宇宙へ逃げる前に減る
     const sAbio = CH4_ABIOTIC0 * tect, sCH4 = Math.max(0, sAbio + this.bioCH4Source);
-    const h0 = comp.H2 ?? 0, m0 = comp.CH4 ?? 0;
-    // CH₄：光分解（寿命）と散逸（2 f_CH₄）
-    const kCH4 = nAtm / CH4_LIFETIME + 2 * kEsc; // mol/年 × f
-    const mEq = sCH4 / kCH4, tm = nAtm / kCH4;
-    const em = Math.exp(-years / tm);
-    const m1 = mEq + (m0 - mEq) * em;
-    // 分解した CH₄（mol）= 放出 − 増えた量。CH₄ + 2 H₂O → CO₂ + 4 H₂ として炭素と水素を戻す
-    const destroyed = Math.max(0, sCH4 * years - (m1 - m0) * nAtm);
-    w.carbon[0] += destroyed * 0.0440095;
-    const h2FromCH4 = 4 * destroyed; // mol：H₂ の大気の量に足す（そのあと散逸で平衡へ）
-    this.photo.ch4Sink = years > 0 ? destroyed / years : 0; this.photo.ch4Bio = this.bioCH4Source;
-    this.photo.ch4Equilibrium = mEq; this.photo.ch4Lifetime = tm;
-    // H₂：散逸
-    const hEq = sH2 / kEsc, th = nAtm / kEsc;
-    const h1 = hEq + (h0 + h2FromCH4 / nAtm - hEq) * Math.exp(-years / th);
-    const dN2 = -(h1 - h0) - (m1 - m0); // 合計 1 を保つ
-    if ((comp.N2 ?? 0) + dN2 < 0) return; // 窒素で埋められない大気は変えない
-    const next = { ...comp, H2: h1, CH4: m1, N2: (comp.N2 ?? 0) + dN2 };
-    if (h1 < 1e-12) delete (next as Record<string, number>).H2;
-    if (m1 < 1e-12) delete (next as Record<string, number>).CH4;
-    p.atmosphereComposition = next as typeof comp;
-    // 組成から決まる量（平均モル質量など）を計算し直す（保存→復元で同じ値になるように。水の分け方は変えない）
+    const cs = w.chemState, landF = this.landFraction();
+    const H0 = (comp.H2 ?? 0) * n, M0 = (comp.CH4 ?? 0) * n, O0 = (comp.O2 ?? 0) * n;
+    // O₂ との反応の速さ（mol/年）。オゾンができると光化学が弱まる（k が √f_O₂ に反比例して小さくなる：Goldblatt et al. 2006 の考え方の簡単な形。仮定）
+    const kOx = (O: number) => K_OX0 / (1 + Math.sqrt(Math.max(0, O / n) / O_SHIELD));
+    // 酸化的風化：堆積物の有機炭素（生命が埋めた分）が陸で O₂ と反応する（Berner 2006 の √(O₂) の依存。速さは陸の割合・地殻の動きやすさに比例）
+    const kW = KW_OX * tect * landF;
+    const f = (H: number, M: number, O: number, C: number) => {
+      const o = Math.max(0, O) / n, k = kOx(O);
+      const rMO = k * o * Math.max(0, M), rHO = 5 * k * o * Math.max(0, H), wox = kW * Math.max(0, C) * Math.sqrt(o / 0.21);
+      return [
+        sH2 + 4 * M / CH4_LIFETIME - kEsc * H / n - 2 * rHO,
+        sCH4 - M / CH4_LIFETIME - 2 * kEsc * M / n - rMO,
+        -2 * rMO - rHO - wox,
+        -wox
+      ];
+    };
+    // 陰的オイラー法（小刻み）＋ニュートン法：反応はとても速いので、長い刻みでも安定に釣り合いへ近づく
+    const nsub = years > 1e3 ? 24 : years > 1 ? 4 : 1, tau = years / nsub;
+    let H = H0, M = M0, O = O0, C = cs[0], destroyed = 0, oxidizedC = 0, rmoSum = 0, rhoSum = 0;
+    for (let s = 0; s < nsub; s++) {
+      const x0 = [H, M, O, C];
+      let x = [...x0];
+      for (let it = 0; it < 40; it++) {
+        const fx = f(x[0], x[1], x[2], x[3]);
+        const F = x.map((v, i) => v - x0[i] - tau * fx[i]);
+        const J: number[][] = [];
+        for (let jx = 0; jx < 4; jx++) {
+          const hdx = Math.max(1e-6 * Math.abs(x[jx]), 1e-3 * n * 1e-12 + 1);
+          const xp = [...x]; xp[jx] += hdx;
+          const fp = f(xp[0], xp[1], xp[2], xp[3]);
+          for (let i = 0; i < 4; i++) { J[i] = J[i] ?? []; J[i][jx] = (i === jx ? 1 : 0) - tau * (fp[i] - fx[i]) / hdx; }
+        }
+        const dx = solve4(J, F.map(v => -v));
+        let worst = 0;
+        for (let i = 0; i < 4; i++) { const nx = Math.max(0, x[i] + dx[i]); worst = Math.max(worst, Math.abs(nx - x[i]) / Math.max(1, Math.abs(x[i]))); x[i] = nx; }
+        if (worst < 1e-10) break;
+      }
+      const o = x[2] / n, k = kOx(x[2]);
+      const rMO = k * o * x[1], rHO = 5 * k * o * x[0], wox = kW * x[3] * Math.sqrt(o / 0.21);
+      destroyed += tau * (x[1] / CH4_LIFETIME + 2 * kEsc * x[1] / n + rMO);
+      oxidizedC += tau * wox; rmoSum += tau * rMO; rhoSum += tau * rHO;
+      [H, M, O, C] = x;
+    }
+    // 炭素：分解・酸化した CH₄ と、風化で酸化した有機炭素は CO₂ へ
+    w.carbon[0] += (destroyed + oxidizedC) * 0.0440095;
+    cs[0] = C;
+    this.photo.ch4Sink = destroyed / years; this.photo.ch4Bio = this.bioCH4Source;
+    const kCH4 = n / CH4_LIFETIME + 2 * kEsc + kOx(O) * (O / n) * n;
+    this.photo.ch4Equilibrium = sCH4 / kCH4; this.photo.ch4Lifetime = n / kCH4;
+    this.photo.o2Sink = (2 * rmoSum + rhoSum + oxidizedC) / years; this.photo.weatherOx = oxidizedC / years;
+    // 組成：H₂・CH₄ の増減は N₂ で埋める（Phase 2-2 と同じ）。O₂ は mol をそのまま増減し、乾燥大気の質量も変える
+    const moles: Record<string, number> = {};
+    for (const [g, x] of Object.entries(comp)) moles[g] = x * n;
+    moles.N2 = (moles.N2 ?? 0) - (H - H0) - (M - M0);
+    if (moles.N2 < 0) return; // 窒素で埋められない大気は変えない
+    moles.H2 = H; moles.CH4 = M; moles.O2 = O;
+    this.setMoles(moles, (O - O0) * 0.031998);
+    this.photo.h2Source = sH2; this.photo.h2Escape = kEsc * H / n; this.photo.ch4Source = sAbio;
+  }
+
+  /** 陸の割合（酸化的風化の面積） */
+  private landFraction() {
+    const w = this.w; let land = 0, all = 0;
+    for (let c = 0; c < w.grid.cellCount; c++) { all += w.area[c]; if (!(w.waterDepth[c] > 0)) land += w.area[c]; }
+    return all > 0 ? land / all / 0.29 : 1; // 現在の地球（陸 29%）= 1
+  }
+  /** 各気体の mol から組成を作り直す（dMass：乾燥大気の質量の変化 kg） */
+  private setMoles(moles: Record<string, number>, dMass: number) {
+    const w = this.w, p = w.params;
+    let total = 0; for (const v of Object.values(moles)) total += Math.max(0, v);
+    if (!(total > 0)) return;
+    const next: Record<string, number> = {};
+    for (const [g, v] of Object.entries(moles)) { const x = Math.max(0, v) / total; if (x >= 1e-12 || g === 'N2') next[g] = x; }
+    p.atmosphereComposition = next as typeof p.atmosphereComposition;
+    if (dMass) { p.dryAtmosphereMass += dMass; this.lastDryMass += dMass; this.massTouched = true; }
     const gen = w.derived, d = derive(p);
     w.derived = { ...d, vaporMass: gen.vaporMass, liquidWaterMass: gen.liquidWaterMass, waterPhase: gen.waterPhase, molten: gen.molten };
-    this.photo.h2Source = sH2; this.photo.h2Escape = kEsc * h1; this.photo.ch4Source = sAbio;
   }
+  private massTouched = false;
+  /** 大気の O₂ を mol だけ増減する（生命エンジンとの交換。負にはしない）。実際に変えた mol を返す */
+  addO2(mol: number) {
+    const w = this.w, p = w.params, comp = p.atmosphereComposition as Record<string, number>;
+    const n = p.dryAtmosphereMass / Math.max(1e-6, w.derived.meanMolarMass);
+    if (!(n > 0) || !mol) return 0;
+    const moles: Record<string, number> = {};
+    for (const [g, x] of Object.entries(comp)) moles[g] = x * n;
+    const o0 = moles.O2 ?? 0, o1 = Math.max(0, o0 + mol);
+    moles.O2 = o1;
+    this.setMoles(moles, (o1 - o0) * 0.031998);
+    return o1 - o0;
+  }
+  /** 堆積物の有機炭素（mol）を増やす（生命の有機炭素の埋没） */
+  addSedimentOrganic(mol: number) { if (mol > 0) this.w.chemState[0] += mol; }
 
   /** CO₂ の増減を乾燥大気の質量と組成に反映し、0.1% 以上変わったら気圧に依存する量を計算し直す */
   private updateAtmosphereMass() {
@@ -215,7 +301,8 @@ export class Chemistry {
     // CO₂ 以外の気体の質量は変えない
     const others = this.lastDryMassOthers();
     const newMass = others + w.carbon[0];
-    this.pressureChanged = false;
+    // 光化学・生命との交換で乾燥大気の質量が少しでも変わったら、気圧に依存する量も計算し直す（保存→復元で同じ結果にするため）
+    this.pressureChanged = this.massTouched; this.massTouched = false;
     if (Math.abs(newMass - this.lastDryMass) / this.lastDryMass < 1e-3) return;
     // 組成（モル分率）を計算し直す
     const moles: Record<string, number> = {};

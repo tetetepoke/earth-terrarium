@@ -98,6 +98,8 @@ export interface WorldState {
   geoLatent: Float64Array;
   /** 鉱床の記録（可変長、DEPOSIT_STRIDE ずつ） */
   deposits: Float64Array;
+  /** 大気化学の状態（Phase 2-5）：0 堆積物の有機炭素 mol（生命の埋没から。酸化的風化で減る）、1〜7 予備 */
+  chemState: Float64Array;
   /** 災害（Phase 1-9）：[0] 成層圏のエアロゾルの光学的厚さ、[1] 刻みの番号（乱数）、[2] 最後の洪水の時刻 年、[3] 最後の干ばつの時刻 年 */
   disasterState: Float64Array;
   /** 川の流量の1年の移動平均 [kg/s]・降水の90日の移動平均 [kg/m²/s]（洪水・干ばつの判定） */
@@ -274,7 +276,7 @@ export function generateWorld(seed: string, params: PlanetParams): WorldState {
     plateId: new Int16Array(n).fill(-1), crustAge, rockType: new Uint8Array(n), volcanism: new Float32Array(n), seismicity: new Float32Array(n),
     vapor: new Float32Array(n), soilWater: new Float32Array(n), precipMean: new Float32Array(n),
     snow: new Float32Array(n), glacier: new Float32Array(n), groundwater: new Float32Array(n), lake: new Float32Array(n), discharge: new Float32Array(n), waterOffset: new Float64Array(2),
-    salinity: new Float32Array(n), current: new Float32Array(n * 3), streamfunction: new Float64Array(n), oceanState: new Float64Array(3), curlSum: new Float64Array(n), carbon: new Float64Array(3), sediment: new Float32Array(n), erosionRate: new Float32Array(n), disasterState: new Float64Array(4), climateState: new Float64Array(8), seaLevelState: new Float64Array(2), elements: new Float64Array(118 * 9), geoLatent: new Float64Array(n + 1), deposits: new Float64Array(0), dischargeMean: new Float32Array(n), precip90: new Float32Array(n), disasterField: new Float32Array(n * 4), riverMouth: new Float64Array(n),
+    salinity: new Float32Array(n), current: new Float32Array(n * 3), streamfunction: new Float64Array(n), oceanState: new Float64Array(3), curlSum: new Float64Array(n), carbon: new Float64Array(3), sediment: new Float32Array(n), erosionRate: new Float32Array(n), disasterState: new Float64Array(4), climateState: new Float64Array(8), seaLevelState: new Float64Array(2), elements: new Float64Array(118 * 9), geoLatent: new Float64Array(n + 1), deposits: new Float64Array(0), chemState: new Float64Array(8), dischargeMean: new Float32Array(n), precip90: new Float32Array(n), disasterField: new Float32Array(n * 4), riverMouth: new Float64Array(n),
     pressure: new Float32Array(n).fill(derived.surfacePressure), wind: new Float32Array(n * 3), cloud: new Float32Array(n), precipitation: new Float32Array(n),
     // ↑ 熱収支の状態は倍精度（単精度だと丸め誤差がエネルギー収支誤差 約1e-4 になるため）
     seaLevel: null, stats: undefined as unknown as WorldStats
