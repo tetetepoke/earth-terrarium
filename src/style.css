@@ -278,3 +278,13 @@ input[type=range]:disabled::-webkit-slider-thumb { background: #9a9ab8; box-shad
 .pc-steps li { margin: 6px 0; }
 .pc-steps a { font-weight: 700; }
 @media (min-width: 900px) { .tl-charts { grid-template-columns: 1fr 1fr; } }
+
+/* Phase 2-3：生命観察（系統樹・顕微鏡風の模式図） */
+.panel.life-observe { left: 50%; transform: translateX(-50%); top: 70px; bottom: 90px; width: min(94vw, 420px); overflow-y: auto; z-index: 8; }
+.lo-tree line { cursor: pointer; }
+.lo-card { border-left: 4px solid; padding: 6px 8px; margin-top: 8px; border-radius: 8px; background: rgba(255,255,255,0.05); line-height: 1.6; }
+.lo-micro { display: block; margin: 4px auto 8px; max-width: 320px; }
+.lo-micro .lo-cell { animation: lo-wiggle 4s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+@keyframes lo-wiggle { 0%, 100% { translate: 0 0; } 50% { translate: 2px -2px; } }
+.lo-dot { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+.life-point .lo-btns { display: flex; gap: 6px; margin-top: 6px; }

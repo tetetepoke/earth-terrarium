@@ -181,6 +181,7 @@ export async function runJob(job: Job, cfg: PcConfig, auth: TokenSource | CloudB
   const sim = new Simulation(world);
   // 生命エンジン（Phase 2-1）：環境を読むだけの独立した計算。保存も別の領域（domains.life）
   const life = new LifeEngine(world.grid.cellCount, world.area, lifeFields);
+  let lifeAcc = 0, lifeCost = 0, envSince = 0;
   const events: HistoryEvent[] = [];
   engine.setProvider(async () => {
     recordTimeline(record, sim, events.splice(0));
@@ -188,7 +189,9 @@ export async function runJob(job: Job, cfg: PcConfig, auth: TokenSource | CloudB
   });
   let saves = 0;
   const save = async (kind: 'auto' | 'manual' | 'snapshot', label?: string) => {
-    const bad = healthCheck(sim) ?? (life.conservationError() > 1e-6 ? `生命エンジンの元素の保存の誤差 ${life.conservationError().toExponential(1)}` : null);
+    if (lifeAcc > 0) { life.step(lifeAcc, lifeInputs(sim)); sim.applyLifeExchange(life.drainExchange(), lifeAcc / 31557600); lifeAcc = 0; envSince = 0; }
+    const lifeErr = Math.max(life.conservationError(), life.bio.conservationError());
+    const bad = healthCheck(sim) ?? (lifeErr > 1e-6 ? `生命エンジンの元素の保存の誤差 ${lifeErr.toExponential(1)}` : null);
     if (bad) throw new Error(`異常な状態なので保存しません：${bad}`);
     emit({ state: 'saving', message: 'Dropbox に保存しています' });
     engine.markDirty();
@@ -218,7 +221,14 @@ export async function runJob(job: Job, cfg: PcConfig, auth: TokenSource | CloudB
     // 計算（1刻み）と休み（CPU の上限）
     const t0 = performance.now();
     if (tier.geo) sim.stepGeo(tier.dt); else sim.step(tier.dt);
-    life.step(tier.dt, lifeInputs(sim));
+    // 生命エンジン：環境の刻みをためて、生命の計算が全体の約2割になる間隔で進める（式は刻みの長さによらない）
+    lifeAcc += tier.dt; envSince += performance.now() - t0;
+    if (envSince >= 4 * lifeCost || world.simTime >= job.targetYears) {
+      const tl = performance.now();
+      life.step(lifeAcc, lifeInputs(sim));
+      sim.applyLifeExchange(life.drainExchange(), lifeAcc / 31557600);
+      lifeCost = performance.now() - tl; lifeAcc = 0; envSince = 0;
+    }
     if (tier.geo) events.push(...sim.plates.events);
     events.push(...sim.disasters.drainEvents());
     if (events.length > 20000) events.splice(0, events.length - 20000);

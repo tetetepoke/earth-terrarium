@@ -223,6 +223,17 @@
 | 衝突の頻度 | Neukum, Ivanov & Hartmann (2001) Space Sci. Rev. 96；Bottke & Norman (2017) Annu. Rev. Earth Planet. Sci. 45 |
 | 光化学 | Walker (1977) *Evolution of the Atmosphere*；Hunten (1973) J. Atmos. Sci. 30；Holland (2002) GCA 66；Kasting (1993) Science 259；Kasting (2005) Precambrian Res. 137；Zahnle et al. (2020) Planet. Sci. J. 1；Wordsworth & Pierrehumbert (2013) Science 339；Parkos et al. (2018) JGR Planets 123 |
 
+## 15d. Phase 2-3（自己複製・代謝・遺伝・自然選択）
+
+すべて 📖。
+
+| 用途 | 文献 |
+| --- | --- |
+| 増殖 | Monod (1949) Annu. Rev. Microbiol. 3（モノーの式）；Tilman (1982) *Resource Competition and Community Structure*（R*） |
+| 代謝 | Martin & Russell (2007) Phil. Trans. R. Soc. B 362（アセトゲン・ウッド・リュングダール経路）；Heijnen & van Dijken (1992) Biotechnol. Bioeng. 39（バイオマスの組成・収率）；Thauer, Jungermann & Decker (1977) Bacteriol. Rev. 41（発酵のエネルギー）；Kharecha, Kasting & Siefert (2005) Geobiology 3（水素を食べる生物圏と大気） |
+| 遺伝・選択 | Eigen (1971) Naturwissenschaften 58（誤りのしきい値）；Pfeiffer, Schuster & Bonhoeffer (2001) Science 292（速さと収率のトレードオフ）；Kimura (1983) *The Neutral Theory of Molecular Evolution*（浮動） |
+| 耐性・寿命 | Takai et al. (2008) PNAS 105（122 ℃）；Li & Breaker (1999) JACS 121（RNA の加水分解） |
+
 ## 16. 今後参照する予定
 
 - エネルギー収支の観測：Trenberth, Fasullo & Kiehl (2009) BAMS 90；CERES EBAF（NASA）。

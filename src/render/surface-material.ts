@@ -220,6 +220,12 @@ const fragmentShader = /* glsl */`
       c = mix(c, vec3(1.0, 0.55, 0.10), clamp(ds.a, 0.0, 1.0));
       base = toLinear(c);
     }
+    else if (uMode == 21) {
+      // 生命の分布（灰 → 緑）
+      vec3 c = uWater > 0.5 ? vec3(0.40, 0.46, 0.58) : vec3(0.70, 0.68, 0.64);
+      c = mix(c, ramp4(lf.a, vec3(0.30, 0.55, 0.40), vec3(0.35, 0.75, 0.40), vec3(0.55, 0.90, 0.35), vec3(0.85, 1.0, 0.45)), smoothstep(0.02, 0.2, lf.a));
+      base = toLinear(c);
+    }
     else if (uMode == 20) {
       // 原始細胞のできやすさ（灰→水色）、自己複製系のいるセル（a = 1）は緑
       vec3 c = uWater > 0.5 ? vec3(0.40, 0.46, 0.58) : vec3(0.70, 0.68, 0.64);

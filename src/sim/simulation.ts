@@ -1,3 +1,4 @@
+import { EL } from './elements';
 import { YEAR } from './constants';
 import { celestialAt, luminosityFactor, type CelestialState } from './celestial';
 import { dailyMeanInsolation, instantInsolation } from './insolation';
@@ -249,6 +250,26 @@ export class Simulation {
   /**
    * 年平均の日射量（軌道上の36点の日平均を平均。形は一度だけ計算し、恒星の明るさの変化（luminosityFactor）をかける）
    */
+  /**
+   * 生命エンジンとの物質交換の共通API（Phase 2-3）。mol で、+ は環境へ返す・− は環境から取る。
+   * 環境の量が負にならないよう、取る量は今ある量までにし、実際に反映した量を返す（元素の二重計上・消失を防ぐ）。
+   * - co2：大気（と交換できる海）の CO₂（w.carbon[0]）
+   * - h2：H₂（使った分は大気化学の H₂ の放出の速さから引く。出した分も同じく速さとして足す）
+   * - p：海の溶けたリン（元素・鉱物エンジンの海の貯蔵庫）
+   */
+  applyLifeExchange(f: { co2: number; h2: number; p: number }, dtYears = 1) {
+    const w = this.world;
+    const applied = { co2: 0, h2: 0, p: 0 };
+    if (f.co2) { const kg = f.co2 * 0.0440095; const next = Math.max(0, w.carbon[0] + kg); applied.co2 = (next - w.carbon[0]) / 0.0440095; w.carbon[0] = next; }
+    // H₂：大気の量から直接引かず、放出の速さから引く（生物圏が使った H₂ は宇宙へ逃げる前の H₂。大気の H₂ は光化学で新しい平衡へ近づく）
+    // 長い刻みで振動しないよう、前の値と半分ずつ混ぜる（大気の H₂ が、生物の増える速さと死ぬ速さが釣り合う濃さへ近づく：Tilman の R*）
+    const sink = dtYears > 0 ? -f.h2 / dtYears : 0;
+    this.chemistry.bioH2Sink = 0.5 * this.chemistry.bioH2Sink + 0.5 * sink;
+    applied.h2 = f.h2;
+    if (f.p && this.minerals.initialized) applied.p = this.minerals.addOcean(EL.P, f.p * 0.030974) / 0.030974;
+    return applied;
+  }
+
   annualInsolation() {
     const f = luminosityFactor(this.world.params, (this.t ?? this.world.simTime * YEAR) / YEAR);
     const base = this.annualBase();

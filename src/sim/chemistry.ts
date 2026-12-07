@@ -125,6 +125,21 @@ export class Chemistry {
     this.updateTau();
   }
 
+  /** 微量の気体を mol だけ増減する（生命エンジンとの交換。負にはしない。増減の分は N₂ で埋める）。実際に変えた mol を返す */
+  addTraceGas(gas: 'H2', mol: number) {
+    const w = this.w, p = w.params, comp = p.atmosphereComposition as Record<string, number>;
+    const nAtm = p.dryAtmosphereMass / Math.max(1e-6, w.derived.meanMolarMass);
+    if (!(nAtm > 0)) return 0;
+    const x0 = comp[gas] ?? 0, x1 = Math.max(0, x0 + mol / nAtm), dx = x1 - x0;
+    if (!dx || (comp.N2 ?? 0) - dx < 0) return 0;
+    p.atmosphereComposition = { ...comp, [gas]: x1, N2: (comp.N2 ?? 0) - dx } as typeof p.atmosphereComposition;
+    const gen = w.derived, d = derive(p);
+    w.derived = { ...d, vaporMass: gen.vaporMass, liquidWaterMass: gen.liquidWaterMass, waterPhase: gen.waterPhase, molten: gen.molten };
+    return dx * nAtm;
+  }
+
+  /** 生物圏が使う H₂ の速さ [mol/年]（生命エンジンとの交換。負なら生物圏が出している） */
+  bioH2Sink = 0;
   /** 直前の光化学の値（表示用） */
   photo = { h2Source: 0, h2Escape: 0, ch4Source: 0, ch4Equilibrium: 0, ch4Lifetime: 0, impactFlux: 1, active: false };
 
@@ -139,7 +154,7 @@ export class Chemistry {
     const nAtm = p.dryAtmosphereMass / Math.max(1e-6, w.derived.meanMolarMass); // mol
     const area = 4 * Math.PI * p.planetRadius ** 2;
     const kEsc = ESCAPE_COEF * area / 6.02214076e23 * YEAR; // mol/年（× f_T）
-    const sH2 = H2_OUTGAS0 * tect + impactMassFlux(p, w.simTime) * IMPACT_FE / 0.055845;
+    const sH2 = Math.max(0, H2_OUTGAS0 * tect + impactMassFlux(p, w.simTime) * IMPACT_FE / 0.055845 - this.bioH2Sink); // 生物が使った分は宇宙へ逃げる前に減る
     const sCH4 = CH4_ABIOTIC0 * tect;
     const h0 = comp.H2 ?? 0, m0 = comp.CH4 ?? 0;
     // CH₄：光分解（寿命）と散逸（2 f_CH₄）

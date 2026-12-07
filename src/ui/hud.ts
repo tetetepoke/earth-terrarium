@@ -4,7 +4,8 @@ import type { CellSample, Quantity } from '../sim/api';
 import type { HistoryEvent, WorldlineRecord } from '../sim/history';
 import type { WorldState } from '../sim/world';
 import { lifeCardEasy, lifeCardExpert, lifePointHtml, LIFE_SPECIES } from './life-ui';
-import { PROTOCELL_CHANNEL, type PointChem } from '../life/engine';
+import { PROTOCELL_CHANNEL, BIOMASS_CHANNEL, type PointChem } from '../life/engine';
+import { openMicro, openTree } from './life-observe';
 import type { MapMode } from '../render/palette';
 import type { PerfStats } from '../render/planet-view';
 import type { DisplaySettings } from '../render/terrain-sampler';
@@ -31,6 +32,7 @@ export interface HudHandlers {
   closePoint(): void;
   lifeLambda(log10: number): void;
   lifeSpecies(s: number): void;
+  lifeTree(): Promise<import('../life/biosphere').LineageRecord[] | null>;
   expertChanged(expert: boolean): void;
   speed(id: string | null): void;
   sunlight(v: boolean): void;
@@ -59,6 +61,7 @@ const MODES: { id: MapMode; label: string; help: string; expertOnly?: boolean; l
   { id: 'reactions', label: '⚗️ 化学反応', help: 'reactions', legend: '黄色いほど化学反応がさかん', expertLegend: '反応の量 10⁻¹² → 10⁻² mol/m²/年（対数）：ストレッカー・ホルモース・HCN の重合・ヌクレオチド・ペプチド・RNA' },
   { id: 'origin', label: '🌱 生命誕生の候補', help: 'origin', legend: 'ピンクほど、生命の起源の仮説の条件がそろっている（仮説の目安で、確率ではありません）', expertLegend: '7つの仮説のそろい具合の最大（0 → 1）' },
   { id: 'molecules', label: '🔬 分子の分布', help: 'molecules', expertOnly: true, legend: '白いほど、選んだ分子が濃い', expertLegend: '選んだ分子の濃さ 10⁻¹⁴ → 10⁻² mol/L（対数）。分子は「分子の分布」の説明から選べます' },
+  { id: 'biomass', label: '🦠 生命の分布', help: 'biosphere', legend: '緑が濃いほど、生命（自己複製系・原始細胞）が多い　地点をタップすると、そこにいる生命を観察できます', expertLegend: 'バイオマスの炭素 10⁻¹⁴ → 1 mol C/m²（対数）' },
   { id: 'protocells', label: '🫧 原始細胞', help: 'protocells', legend: '水色ほど、脂肪酸の膜の小さな袋（原始細胞のもと）ができやすい　緑の点＝最初の自己複製系がいる場所（仮説のモデル）', expertLegend: '原始細胞のできやすさ 10⁻¹² → 1（対数）。緑＝自己複製系が生まれたセル' },
   { id: 'disasters', label: '🚨 災害', help: 'disasters', legend: '赤＝津波が来た海岸　オレンジ＝噴火・衝突　茶＝干ばつ　青＝洪水', expertLegend: '直近の津波の高さ 0.3 → 5 m、干ばつの強さ、洪水（流量 ÷ 平年 2 → 6）、噴火・衝突の印（30日で薄れる）' },
   { id: 'pressure', label: '🌀 気圧', help: 'modePressure', expertOnly: true, legend: '', expertLegend: '海面更正気圧の偏差 −12（青・低気圧）→ +12 hPa（赤・高気圧）' },
@@ -108,7 +111,7 @@ export class Hud {
       </div>
       <div class="clock" id="clock"></div>
       <div class="topbar">
-        <div class="logo"><span class="logo-earth">EARTH</span><span class="logo-terr">TERRARIUM</span><small class="expert-only">Phase 2-2 · 原始細胞と最初の自己複製系 <i id="build"></i></small></div>
+        <div class="logo"><span class="logo-earth">EARTH</span><span class="logo-terr">TERRARIUM</span><small class="expert-only">Phase 2-3 · 自己複製・代謝・遺伝・自然選択 <i id="build"></i></small></div>
       </div>
       <button class="save-chip muted" id="saveChip">☁️ 確認中…</button>
       <div class="pause-banner hidden" id="pauseBanner"></div>
@@ -155,7 +158,7 @@ export class Hud {
       this.updateLegend();
       h.mode(this.mode);
       // 生命の表示の4番目の量：原始細胞のモードでは原始細胞、それ以外は選んだ分子
-      h.lifeSpecies(this.mode === 'protocells' ? PROTOCELL_CHANNEL : this.lifeSel);
+      h.lifeSpecies(this.mode === 'protocells' ? PROTOCELL_CHANNEL : this.mode === 'biomass' ? BIOMASS_CHANNEL : this.lifeSel);
     });
     $('modeHelp').onclick = e => { e.stopPropagation(); import('./help').then(m => m.showHelp(MODES.find(x => x.id === this.mode)!.help, this.expert)); };
     $('tNorth').onclick = () => h.north();
@@ -417,7 +420,13 @@ export class Hud {
   showLifePoint(cell: number, info: PointChem | null) {
     if (info || this.lifeInfo?.cell !== cell) this.lifeInfo = { cell, info };
     const el = this.pointPanel.querySelector('#pLife');
-    if (el) el.innerHTML = this.lifeHtml(cell);
+    if (el) { el.innerHTML = this.lifeHtml(cell); this.bindLifeButtons(el as HTMLElement); }
+  }
+  private bindLifeButtons(el: HTMLElement) {
+    const info = this.lifeInfo?.info;
+    const mic = el.querySelector('[data-lo=micro]') as HTMLElement | null, tree = el.querySelector('[data-lo=tree]') as HTMLElement | null;
+    if (mic && info) mic.onclick = () => openMicro(info.life.lineages, (this.pointPanel.querySelector('h3, .place b') as HTMLElement | null)?.textContent ?? 'この場所');
+    if (tree) tree.onclick = () => { void this.h.lifeTree().then(t => openTree(t ?? [])); };
   }
   private lifeInfo: { cell: number; info: PointChem | null } | null = null;
   private lifeHtml(cell: number) { return this.lifeInfo?.cell === cell ? lifePointHtml(this.lifeInfo.info, this.expert) : ''; }
@@ -472,6 +481,7 @@ export class Hud {
     (this.pointPanel.querySelector('#pClose') as HTMLElement).onclick = () => { this.pointPanel.classList.add('hidden'); this.h.closePoint(); };
     (this.pointPanel.querySelector('#pDescend') as HTMLElement).onclick = () => this.h.descend();
     (this.pointPanel.querySelector('#pRegion') as HTMLElement).onclick = () => this.h.region();
+    const pl = this.pointPanel.querySelector('#pLife') as HTMLElement | null; if (pl) this.bindLifeButtons(pl);
   }
 
   /** かんたん表示：数値は出さず、その場所の様子だけをやさしい言葉で伝える */
@@ -493,6 +503,7 @@ export class Hud {
     (this.pointPanel.querySelector('#pClose') as HTMLElement).onclick = () => { this.pointPanel.classList.add('hidden'); this.h.closePoint(); };
     (this.pointPanel.querySelector('#pDescend') as HTMLElement).onclick = () => this.h.descend();
     (this.pointPanel.querySelector('#pRegion') as HTMLElement).onclick = () => this.h.region();
+    const pl = this.pointPanel.querySelector('#pLife') as HTMLElement | null; if (pl) this.bindLifeButtons(pl);
   }
 
   hidePoint() { this.pointPanel.classList.add('hidden'); }

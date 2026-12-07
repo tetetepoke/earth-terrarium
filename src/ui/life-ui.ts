@@ -3,6 +3,8 @@
  * 「実験室で確認された反応」と「仮説」をいつも分けて書く。生命が生まれる確率は仮定 Λ のもとでの値と明記する。
  */
 import type { LifeEngine, PointChem } from '../life/engine';
+import { TRAIT_JA } from '../life/biosphere';
+import { lineageColor } from './life-observe';
 
 export type LifeStats = ReturnType<LifeEngine['stats']>;
 type Row = (label: string, value: string, help?: string) => string;
@@ -47,6 +49,7 @@ export function lifePointHtml(info: PointChem | null, expert: boolean): string {
       <p>いまの段階：<b>${STAGE_JA[info.stage]}</b></p>
       ${info.replicator ? `<p>🟢 ${ageAgo(info.replicator.time)}に、ここで最初の${info.replicator.kind === 'rna' ? '自己複製する RNA' : '自分を増やす化学反応の輪（代謝）'}が生まれました <small class="tag hyp">仮説のモデル</small></p>` : ''}
       ${info.vesicle ? `<p>🫧 ${vesicleWords(info.vesicle)}</p>` : ''}
+      ${lifeHere(info, false)}
       ${best && best.score > 0.01 ? `<p>「${esc(best.ja)}」説の条件が <b>${Math.round(best.score * 100)}%</b> ぐらいそろっています <small class="tag hyp">仮説</small></p>` : '<p>生命の起源の仮説の条件は、ここではほとんどそろっていません。</p>'}</div>`;
   }
   return `<details class="life-point" open><summary>🧪 化学進化（Phase 2-1）</summary>
@@ -58,6 +61,7 @@ export function lifePointHtml(info: PointChem | null, expert: boolean): string {
     ${info.vesicle ? `<div class="row"><span>原始細胞（脂肪酸の小胞）</span><b>局所の脂肪酸 ${fmt(info.vesicle.local)} mol/L（臨界小胞濃度 0.02）・集合 ${fmt(info.vesicle.assembly)}・pH ${fmt(info.vesicle.ph)}・塩 ${fmt(info.vesicle.salt)}・温度 ${fmt(info.vesicle.temp)} → ${fmt(info.vesicle.score)}</b></div>
     <div class="row"><span>小胞の数 / 小胞1つの RNA</span><b>${fmt(info.vesicle.density)} /L・${fmt(info.vesicle.rnaPerVesicle)} 残基</b></div>` : ''}
     ${info.replicator ? `<div class="row"><span>自己複製系 <small class="tag hyp">仮説</small></span><b>${fmtYears(info.replicator.time)}に誕生（${esc(info.replicator.ja)}・${info.replicator.kind === 'rna' ? 'RNA' : '代謝'}）</b></div>` : ''}
+    ${lifeHere(info, true)}
     ${why ? `<p class="note">${why}</p>` : ''}</details>`;
 }
 
@@ -69,7 +73,32 @@ function vesicleWords(v: NonNullable<PointChem['vesicle']>) {
   const why = v.assembly < 0.01 ? `脂肪酸がうすすぎます（膜の袋ができる濃さの ${pctSmall(v.local / 0.02)}）` : v.salt < 0.1 ? '塩が多くて、膜の袋がこわれてしまいます' : v.ph < 0.1 ? '酸性・アルカリ性が強くて、膜の袋が安定しません' : v.temp < 0.1 ? '熱すぎて、膜の袋が保てません' : '条件がそろっていません';
   return `膜の袋（原始細胞のもと）はまだできません：${why}`;
 }
+function blockWords(z: NonNullable<LifeStats['sensitivity']>) {
+  const k = z.limiting;
+  if (k === '脂肪酸の濃さ') return `脂肪酸がうすすぎます（膜の袋ができる濃さの ${pctSmall(1 / z.faNeeded)}）`;
+  if (k === 'pH') return '水が酸性すぎます（二酸化炭素の多い空気で、雨や水たまりが酸性になる）';
+  if (k === '塩分') return '海の塩が膜の袋をこわしてしまいます';
+  if (k === '温度') return '熱すぎて膜の袋が保てません';
+  return '条件がそろっていません';
+}
 function pctSmall(x: number) { return x >= 0.01 ? `${Math.round(x * 100)}%` : x > 0 ? `${x.toExponential(0).replace('e', '×10^')}倍` : '0'; }
+
+/** その地点の生命（Phase 2-3） */
+function lifeHere(info: PointChem, expert: boolean) {
+  const L = info.life?.lineages ?? [];
+  const btns = `<div class="lo-btns"><button class="mini" data-lo="micro" ${L.length ? '' : 'disabled'}>🔬 顕微鏡で見る</button><button class="mini" data-lo="tree">🌳 系統樹</button></div>`;
+  if (!L.length) return `<p>🦠 ここには生命はいません。</p>${btns}`;
+  const tot = L.reduce((a, b) => a + b.biomass, 0);
+  if (!expert) {
+    const top = L[0], grow = top.growth > 1e-6 ? '増えています' : top.growth < -1e-6 ? '減っています' : '増えも減りもしていません';
+    return `<div class="life-here"><b>🦠 ここにいる生命（${L.length}系統）</b>
+      <p>いちばん多いのは<b style="color:${lineageColor(top.id)}">系統 #${top.id}</b>：${top.traits[11] >= 0.5 ? '膜でつつまれた小さな袋（原始細胞）' : '膜のない、鉱物の表面にくっついた自己複製する分子'}で、${top.mode === 1 ? '水素と二酸化炭素からエネルギーと体をつくっています' : 'まわりの有機物を食べて（発酵して）生きています'}。いまは${grow}。環境への合い方 ${Math.round(top.fit * 100)}%</p>
+      <small>生命の量 約 ${(tot * 12).toExponential(1).replace('e', '×10^')} g C/m²（計算は個体群のまとまり。1つずつは数えていません）</small>${btns}</div>`;
+  }
+  return `<details class="life-here" open><summary>🦠 生命（Phase 2-3）：${L.length} 系統・${fmt(tot)} mol C/m²</summary>
+    ${L.slice(0, 6).map(x => `<div class="row"><span><i class="lo-dot" style="background:${lineageColor(x.id)}"></i>#${x.id} ${x.mode === 1 ? '独立栄養' : '発酵'}・${x.traits[11] >= 0.5 ? '膜あり' : '膜なし'}<small>${x.traits.map((v, i) => [TRAIT_JA[i], v] as const).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([n, v]) => `${n}${(v * 100).toFixed(0)}`).join('・')}</small></span><b>${fmt(x.biomass)} mol C/m²・増える速さ ${fmt(x.growth)}/年・適応 ${fmt(x.fit)}</b></div>`).join('')}
+    <div class="row"><span>溶けた有機物（分解しやすい / 酢酸）・死骸</span><b>${fmt(info.life.doc)} / ${fmt(info.life.ace)} / ${fmt(info.life.necro)} mol C/m²</b></div>${btns}</details>`;
+}
 
 /** 惑星カード（かんたん表示）の行 */
 export function lifeCardEasy(s: LifeStats | undefined, row: (icon: string, label: string, v: string, help?: string) => string): string {
@@ -83,7 +112,9 @@ export function lifeCardEasy(s: LifeStats | undefined, row: (icon: string, label
   const alive = reps.filter(r => r.alive).length;
   return `${row('🧬', '生命の材料（有機物）', v, 'organics')}${best && best.rate > 0 ? row('🌱', '生命誕生の条件がいちばんそろう説', `${best.ja}（仮説）`, 'origin') : ''}
     ${row('🫧', '原始細胞（膜の小さな袋）', (s.protocellArea ?? 0) > 0 ? `できやすい場所が ${Math.round(s.protocellArea / 1e6).toLocaleString()} km²` : 'まだできる場所がありません', 'protocells')}
-    ${row('🟢', '最初の自己複製系', reps.length ? `${reps.length}回生まれた（いま ${alive}つ）・最初は${fmtYears(reps[0].time)}目の「${reps[0].ja}」（仮説のモデル）` : 'まだ生まれていません', 'replicator')}`;
+    ${row('🟢', '最初の自己複製系', reps.length ? `${reps.length}回生まれた（いま ${alive}つ）・最初は${fmtYears(reps[0].time)}目の「${reps[0].ja}」（仮説のモデル）` : 'まだ生まれていません', 'replicator')}
+    ${s.bio && s.bio.lineages > 0 ? row('🦠', 'いま生きている生命', `${s.bio.lineages} 系統・${s.bio.cells.toLocaleString()} か所・絶滅した系統 ${s.bio.extinct}`, 'biosphere') : s.bio && s.bio.recorded > 0 ? row('🦠', '生命', `いまはいません（これまでに ${s.bio.recorded} 系統が生まれ、すべて絶滅）`, 'biosphere') : ''}
+    ${s.sensitivity && !(s.protocellArea > 0) ? row('🔎', '原始細胞ができない、いちばんの理由', blockWords(s.sensitivity), 'protocells') : ''}`;
 }
 /** mol → 分かりやすい重さ（分子量 g/mol） */
 function tonsOf(mol: number, gPerMol: number) {
@@ -105,6 +136,12 @@ export function lifeCardExpert(s: LifeStats | undefined, row: Row): string {
     <div class="row"><span>生命誕生の速さの係数 Λ（仮定・1/(km²·年)）</span><b><select id="lifeLambda">${opts}</select></b></div>
     ${s.hypotheses.map(h => row(`仮説：${h.ja}`, `λ ${fmt(h.rate)} /年・P ${fmt(h.probability)}・∫λdt ${fmt(h.hazard)} / しきい値 ${fmt(h.next)}`, 'origin')).join('')}
     ${row('原始細胞：できやすさの最大 / 0.01 を超える面積', `${fmt(s.protocellBest ?? 0)} / ${fmt((s.protocellArea ?? 0) / 1e6)} km²`, 'protocells')}
+    ${s.sensitivity ? row('原始細胞を妨げている係数（いちばん高い場所：' + (s.sensitivity.vesicle ? '' : '—') + '）', `${Object.entries(s.sensitivity.factors).map(([k, v]) => `${k} ${fmt(v)}`).join('・')}　→ いちばん効いている：${s.sensitivity.limiting ?? '—'}・脂肪酸はあと ${fmt(s.sensitivity.faNeeded)} 倍`, 'protocells') : ''}
+    ${s.sensitivity ? row('仮説ごとの最大のそろい具合', s.sensitivity.hypotheses.map(h => `${h.ja} ${fmt(h.best)}（${h.kind}）`).join('・'), 'origin') : ''}
+    ${s.bio ? row('生物圏：系統（生存 / 記録 / 絶滅）・独立栄養・膜あり', `${s.bio.lineages} / ${s.bio.recorded} / ${s.bio.extinct}・${s.bio.autotrophs}・${s.bio.protocells}`, 'biosphere') : ''}
+    ${s.bio ? row('バイオマス / 生息セル / 増える・死ぬ速さ', `${fmt(s.bio.biomass)} mol C / ${s.bio.cells} / ${fmt(s.bio.rates.growth)}・${fmt(s.bio.rates.death)} mol C/年`, 'biosphere') : ''}
+    ${s.bio ? row('環境との交換（累計、+ は環境へ）CO₂・H₂・リン酸', `${fmt(s.bio.exchange.co2)}・${fmt(s.bio.exchange.h2)}・${fmt(s.bio.exchange.p)} mol（環境から借りた N ${fmt(s.bio.exchange.fallbackN)}：近似の誤差）`, 'biosphere') : ''}
+    ${s.bio ? row('化学エネルギーの利用（累計・熱として散逸）/ 元素の保存の誤差', `${fmt(s.bio.energy)} kJ / ${fmt(s.bio.error)}`, 'biosphere') : ''}
     ${(s.replicators ?? []).map(r => row(`🟢 自己複製系（${r.kind === 'rna' ? 'RNA' : '代謝'}）`, `${fmtYears(r.time)}・${esc(r.ja)}・セル #${r.cell}・${r.alive ? '生存' : `途絶（${fmtYears(r.extinctAt ?? 0)}）`}`, 'replicator')).join('') || row('自己複製系', 'まだ生まれていない', 'replicator')}
     <p class="note">P は「その仮説の条件 × 仮定の Λ」から計算した目安で、生命が生まれる本当の確率ではありません。∫λdt が乱数で決めたしきい値を超えると、その仮説の「最初の自己複製系」が生まれます（Phase 2-2。増える・進化するのは Phase 2-3 以降）。</p>`;
 }

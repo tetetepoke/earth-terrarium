@@ -17,6 +17,9 @@ export interface LifeInputs {
   hydrothermalRate: number;             // 海嶺でできる地殻の面積の速さ（現在の地球 = 1 とした比）
   sulfurOutgas: number;                 // 火山の硫黄の放出 [mol/年]
   impactFlux: number;                   // 天体衝突の頻度の倍率（現在の地球 = 1。初期の重爆撃：sim/bombardment.ts）
+  atmH2Mol: number;                     // 大気の H₂ の量 [mol]（Phase 2-3：生物圏が使える量の上限）
+  h2Outgas: number;                     // H₂ の放出 [mol/年]（大気化学エンジンの光化学）
+  surfacePressureAtm: number;           // 地表の気圧 [atm]
 }
 
 export const WATER = { DRY: 0, OCEAN: 1, LAKE: 2, ICE: 3 } as const;

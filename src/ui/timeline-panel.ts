@@ -37,7 +37,8 @@ export class TimelinePanel {
   private mapIndex = -1;
   private life: number[][] = [];
   /** 化学進化の歴史（生命エンジンの記録。生命の保存領域に入っている） */
-  setLife(rows: number[][] | null) { this.life = rows ?? []; if (this.isOpen) this.render(); }
+  setLife(rows: number[][] | null, bio: number[][] | null = null) { this.life = rows ?? []; this.bio = bio ?? []; if (this.isOpen) this.render(); }
+  private bio: number[][] = [];
   constructor(root: HTMLElement, private a: TimelineActions) {
     this.el = document.createElement('section');
     this.el.className = 'panel timeline hidden';
@@ -60,7 +61,7 @@ export class TimelinePanel {
     const charts = pts.length >= 2 ? SERIES.filter(s => pts.some(p => Number.isFinite(p[s.key] as number) && (s.key !== 'o2' || (p.o2 ?? 0) > 0))).map(s => chart(pts, s)).join('') : '<p class="note">まだ記録がありません。保存するたびに1点ずつ増えます（PC 計算では自動保存のたび）。</p>';
     const maps = tl?.maps ?? [];
     const counts = tl?.counts ?? {};
-    const KIND: Record<string, string> = { earthquake: '📳 地震', tsunami: '🌊 津波', eruption: '🌋 噴火', flood: '🌧️ 洪水', drought: '🏜️ 干ばつ', impact: '☄️ 天体の衝突', cyclone: '🌀 台風', storm: '⛈️ 暴風雨', cooling: '🥶 寒冷化', warming: '🥵 温暖化', iceAgeStart: '🧊 氷河期', iceAgeEnd: '🌤️ 氷河期の終わり', seaRise: '🌊 海面上昇', seaFall: '🏖️ 海面低下', replicator: '🟢 最初の自己複製系' };
+    const KIND: Record<string, string> = { earthquake: '📳 地震', tsunami: '🌊 津波', eruption: '🌋 噴火', flood: '🌧️ 洪水', drought: '🏜️ 干ばつ', impact: '☄️ 天体の衝突', cyclone: '🌀 台風', storm: '⛈️ 暴風雨', cooling: '🥶 寒冷化', warming: '🥵 温暖化', iceAgeStart: '🧊 氷河期', iceAgeEnd: '🌤️ 氷河期の終わり', seaRise: '🌊 海面上昇', seaFall: '🏖️ 海面低下', replicator: '🟢 最初の自己複製系', extinction: '🪦 生命の絶滅' };
     const evs = [...(tl?.events ?? [])].sort((x, y) => y.time - x.time).slice(0, 40);
     this.el.innerHTML = `
       <div class="tl-head"><h3>📜 地球の歴史 ${helpButton('timeline')}</h3><button class="x" id="tlClose" aria-label="閉じる">✕</button></div>
@@ -68,7 +69,8 @@ export class TimelinePanel {
       <div class="tl-charts">${charts}</div>
       <h4>🧬 化学進化の歴史 ${helpButton('organics')}</h4>
       ${this.life.length >= 2 ? `<div class="tl-charts">${LIFE_SERIES.map(ls => lifeChart(this.life, ls)).join('')}</div>
-        <p class="note">生命エンジン（Phase 2-1）の記録。「起こりやすさ」は仮定の係数 Λ のもとでの目安で、生命はまだ生まれません。</p>` : '<p class="note">時間を進めると記録されます。</p>'}
+        <p class="note">生命エンジンの記録。「起こりやすさ」は仮定の係数 Λ のもとでの目安です。</p>` : '<p class="note">時間を進めると記録されます。</p>'}
+      ${this.bio.length >= 2 && this.bio.some(r => r[1] > 0) ? `<h4>🦠 生命の歴史</h4><div class="tl-charts">${[{ key: 'b', label: '生命の量（バイオマスの炭素）', col: 1, unit: 'mol C', log: true }, { key: 'l', label: '生きている系統の数', col: 2, unit: '', log: false }, { key: 'x', label: '絶滅した系統の数（累計）', col: 3, unit: '', log: false }].map(ls => lifeChart(this.bio, ls)).join('')}</div>` : ''}
       ${maps.length ? `<h4>🧩 大陸の移動</h4>
         <canvas id="tlMap" width="${MAP_N * 12}" height="${MAP_N * 6}" class="tl-map"></canvas>
         <input type="range" id="tlMapRange" min="0" max="${maps.length - 1}" value="${this.mapIndex}" class="tl-range">

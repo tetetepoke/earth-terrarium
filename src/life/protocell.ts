@@ -16,16 +16,16 @@ import { WATER } from './environment';
  * - 小胞のできやすさ v = x⁴/(1 + x⁴)、x = 局所の濃さ / CVC（自己集合は協同的で急に起こる）
  * - 小胞（半径 50 nm）の脂肪酸の数 ≈ 2·4πr²/0.3 nm² ≈ 2×10⁵ 個、内側の体積 5.2×10⁻¹⁹ L
  */
-export const CVC = 0.02;            // mol/L（仮定）
+/** 仮定の値（感度分析のため変更できる：scripts/life-sensitivity.mts） */
+export const PROTO_PARAMS = { CVC: 0.02, DRYWET_CONC: 1000, THERMO_CONC: 1000, SALT_HALF: 5 };
 export const VESICLE_LIPIDS = 2.1e5;
 export const VESICLE_VOLUME = 5.2e-19; // L
-export const DRYWET_CONC = 1000, THERMO_CONC = 1000;
 const NA = 6.02214076e23;
 
 /** その場所での局所的な濃縮の倍率 */
 export function localConcentration(c: number, k: Conditions) {
-  const dry = k.kind[c] === WATER.LAKE || k.kind[c] === WATER.DRY ? 1 + DRYWET_CONC * k.dryWet[c] : 1;
-  const thermo = 1 + THERMO_CONC * Math.min(1, k.alkVent[c] / 0.1);
+  const dry = k.kind[c] === WATER.LAKE || k.kind[c] === WATER.DRY ? 1 + PROTO_PARAMS.DRYWET_CONC * k.dryWet[c] : 1;
+  const thermo = 1 + PROTO_PARAMS.THERMO_CONC * Math.min(1, k.alkVent[c] / 0.1);
   return Math.max(dry, thermo, k.freeze[c]);
 }
 
@@ -41,14 +41,14 @@ export interface VesicleInfo {
 export function vesicleInfo(c: number, k: Conditions, faMolL: number, rnaMolL: number): VesicleInfo {
   const F = localConcentration(c, k);
   const local = faMolL * F;
-  const x = local / CVC, x4 = x * x * x * x;
+  const x = local / PROTO_PARAMS.CVC, x4 = x * x * x * x;
   const assembly = x4 / (1 + x4);
   const ph = Math.exp(-(((k.pH[c] - 7) / 0.8) ** 2));
-  const salt = 1 / (1 + (k.salinity[c] / 5) ** 2);
+  const salt = 1 / (1 + (k.salinity[c] / PROTO_PARAMS.SALT_HALF) ** 2);
   const Tc = k.T[c] - 273.15;
   const temp = k.kind[c] === WATER.ICE || Tc < 0 ? 0.3 : Tc <= 90 ? 1 : Tc >= 110 ? 0 : (110 - Tc) / 20;
   const wet = k.kind[c] !== WATER.DRY || k.dryWet[c] > 0.05 ? 1 : 0;
   const score = assembly * ph * salt * temp * wet;
-  const density = Math.max(0, local - CVC) * NA / VESICLE_LIPIDS;
+  const density = Math.max(0, local - PROTO_PARAMS.CVC) * NA / VESICLE_LIPIDS;
   return { local, assembly, ph, salt, temp, score, density, rnaPerVesicle: rnaMolL * F * NA * VESICLE_VOLUME };
 }

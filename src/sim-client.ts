@@ -44,6 +44,8 @@ export interface TerrainUpdate {
 }
 export interface SimSnapshot { fields: Record<string, { type: string; data: Uint8Array }>; life?: Record<string, { type: string; data: Uint8Array }>; simTime: number; rng: RngState }
 
+type LifeReply = { info?: import('./life/engine').PointChem | null; rows?: number[][]; bio?: number[][]; tree?: import('./life/biosphere').LineageRecord[] };
+
 export class SimClient {
   private worker: Worker;
   private reqId = 0;
@@ -65,7 +67,7 @@ export class SimClient {
       else if (m.type === 'error') this.onError(m.where, m.message);
       else if (m.type === 'lifeField') this.onLifeField(m.field);
       else if (m.type === 'snapshot') { this.waiting.get(m.reqId)?.(m); this.waiting.delete(m.reqId); }
-      else if (m.type === 'lifePoint' || m.type === 'lifeHistory') { this.lifeWaiting.get(m.reqId)?.(m); this.lifeWaiting.delete(m.reqId); }
+      else if (m.type === 'lifePoint' || m.type === 'lifeHistory' || m.type === 'lifeTree') { this.lifeWaiting.get(m.reqId)?.(m); this.lifeWaiting.delete(m.reqId); }
     };
   }
   private send(m: SimRequest, transfer: Transferable[] = []) { this.worker.postMessage(m, transfer); }
@@ -74,8 +76,8 @@ export class SimClient {
     this.last = null;
     this.send({ type: 'init', record, fields, life });
   }
-  private lifeWaiting = new Map<number, (m: { info?: import('./life/engine').PointChem | null; rows?: number[][] }) => void>();
-  private lifeAsk<T>(msg: (id: number) => SimRequest, pick: (m: { info?: import('./life/engine').PointChem | null; rows?: number[][] }) => T): Promise<T | null> {
+  private lifeWaiting = new Map<number, (m: LifeReply) => void>();
+  private lifeAsk<T>(msg: (id: number) => SimRequest, pick: (m: LifeReply) => T): Promise<T | null> {
     const id = ++this.reqId;
     return new Promise(resolve => {
       const timer = setTimeout(() => { this.lifeWaiting.delete(id); resolve(null); }, 5000);
@@ -84,7 +86,8 @@ export class SimClient {
     });
   }
   lifePoint(cell: number) { return this.lifeAsk(id => ({ type: 'lifePoint', reqId: id, cell }), m => m.info ?? null); }
-  lifeHistory() { return this.lifeAsk(id => ({ type: 'lifeHistory', reqId: id }), m => m.rows ?? []); }
+  lifeHistory() { return this.lifeAsk(id => ({ type: 'lifeHistory', reqId: id }), m => ({ rows: m.rows ?? [], bio: m.bio ?? [] })); }
+  lifeTree() { return this.lifeAsk(id => ({ type: 'lifeTree', reqId: id }), m => m.tree ?? []); }
   lifeSelect(s: number) { this.send({ type: 'lifeSelect', s }); }
   lifeLambda(h: number, value: number) { this.send({ type: 'lifeLambda', h, value }); }
   setSpeed(id: string | null) { this.send({ type: 'speed', id }); }

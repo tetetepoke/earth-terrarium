@@ -18,6 +18,7 @@ export type SimRequest =
   | { type: 'lifePoint'; reqId: number; cell: number }
   | { type: 'lifeHistory'; reqId: number }
   | { type: 'lifeLambda'; h: number; value: number }
+  | { type: 'lifeTree'; reqId: number }
   | { type: 'speed'; id: string | null }
   | { type: 'snapshot'; reqId: number }
   | { type: 'turbo'; on: boolean };
@@ -25,7 +26,7 @@ export type SimRequest =
 let sim: Simulation | null = null;
 /** 生命エンジン（Phase 2-1）。環境を読むだけで、環境エンジンとは別の状態 */
 let life: LifeEngine | null = null;
-let lifeAcc = 0, lastLife = 0, lifeSelected = 4;
+let lifeAcc = 0, lastLife = 0, lifeSelected = 4, lifeCost = 0;
 /** 生命エンジンの失敗で環境の計算を止めない：エラーを伝え、生命エンジンだけ止める */
 let lifeBroken = false;
 function lifeTry<T>(f: () => T, fallback: T): T {
@@ -38,7 +39,11 @@ function lifeTry<T>(f: () => T, fallback: T): T {
     return fallback;
   }
 }
-function flushLife() { if (sim && life && lifeAcc > 0) { const s = sim, l = life, dt = lifeAcc; lifeAcc = 0; lifeTry(() => l.step(dt, lifeInputs(s)), undefined); } }
+function flushLife() {
+  if (!(sim && life && lifeAcc > 0)) return;
+  const s = sim, l = life, dt = lifeAcc; lifeAcc = 0;
+  lifeTry(() => { l.step(dt, lifeInputs(s)); s.applyLifeExchange(l.drainExchange(), dt / 31557600); }, undefined); // 生物圏が使った・出した物質を環境へ（共通API）
+}
 let speed: string | null = null;
 let backlog = 0;
 let last = 0;
@@ -86,7 +91,8 @@ self.onmessage = (e: MessageEvent<SimRequest>) => {
     if (f) post({ type: 'lifeField', field: f }, [f.buffer]);
   }
   else if (m.type === 'lifePoint') { post({ type: 'lifePoint', reqId: m.reqId, info: lifeTry(() => life?.pointInfo(m.cell) ?? null, null) }); }
-  else if (m.type === 'lifeHistory') { post({ type: 'lifeHistory', reqId: m.reqId, rows: lifeTry(() => life?.historyRows() ?? [], [] as number[][]) }); }
+  else if (m.type === 'lifeTree') { post({ type: 'lifeTree', reqId: m.reqId, tree: lifeTry(() => life?.bio.tree() ?? [], []) }); }
+  else if (m.type === 'lifeHistory') { post({ type: 'lifeHistory', reqId: m.reqId, rows: lifeTry(() => life?.historyRows() ?? [], [] as number[][]), bio: lifeTry(() => life?.bio.historyRows() ?? [], [] as number[][]) }); }
   else if (m.type === 'lifeLambda') { life?.setLambda(m.h, m.value); }
 };
 
@@ -108,7 +114,8 @@ function tick() {
     backlog = turbo ? 0 : backlog - simulated;
     // 生命エンジン：たまった時間をまとめて進める（約0.5秒ごと。式はどの刻みでも同じ）
     lifeAcc += simulated;
-    if (now - lastLife > 500) { flushLife(); lastLife = now; }
+    // 生命の計算に使う時間を全体の約2割までにする（重いときは間隔を広げる。式は刻みの長さによらない）
+    if (now - lastLife > Math.max(500, 4 * lifeCost)) { const t0 = performance.now(); flushLife(); lifeCost = performance.now() - t0; lastLife = performance.now(); }
   }
   rateWindow.push({ real, sim: simulated });
   if (rateWindow.length > 60) rateWindow.shift();

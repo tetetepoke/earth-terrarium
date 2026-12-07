@@ -80,6 +80,13 @@ export class Minerals {
 
   get M() { return this.w.elements; }
   mass(e: number, r: number) { return this.w.elements[e * COLS + r]; }
+  /** 海の溶けた元素を kg だけ増減する（生命エンジンとの交換。負にはしない）。実際に変えた kg を返す */
+  addOcean(e: number, kg: number) {
+    const i = e * COLS + RES.OCEAN, next = Math.max(0, this.w.elements[i] + kg), d = next - this.w.elements[i];
+    this.w.elements[i] = next;
+    this.w.elements[e * COLS + RES_COUNT] += d; // 生命エンジンへ移った分は総量の基準からも動かす（移った量は生命エンジンの台帳が数える）
+    return d;
+  }
   get initialized() { return this.w.elements[O * COLS + RES_COUNT] > 0; }
 
   /** 開始時の量を文献の組成から決める（保存データに元素の量が無いとき） */

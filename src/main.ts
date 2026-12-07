@@ -53,7 +53,7 @@ const sim = new SimClient();
 
 const view = new PlanetView(canvas);
 const hud = new Hud(uiRoot, {
-  history() { if (record && world) { record.simTime = world.simTime; timelinePanel.open(record, cloud.listCommits()); void sim.lifeHistory().then(rows => timelinePanel.setLife(rows)); } },
+  history() { if (record && world) { record.simTime = world.simTime; timelinePanel.open(record, cloud.listCommits()); void sim.lifeHistory().then(h => timelinePanel.setLife(h?.rows ?? null, h?.bio ?? null)); } },
   observe() { cloudPanel.open(); hud.toast(cloud.status.connected ? '見たい地球の「👀 見る」を押してください' : 'Dropbox に接続すると、保存された地球を見られます', 4000); },
   turbo() { setTurbo(appMode !== 'turbo'); },
   pcEngine() { showPcEngine(); },
@@ -61,6 +61,7 @@ const hud = new Hud(uiRoot, {
   mode(m) { mode = m; view.setMode(m); },
   lifeLambda(x) { for (let h = 0; h < H_COUNT; h++) sim.lifeLambda(h, Math.pow(10, x)); hud.toast(`生命誕生の係数 Λ を 10^${x} にしました（仮定の値）`); },
   lifeSpecies(s) { sim.lifeSelect(s); },
+  lifeTree() { return sim.lifeTree(); },
   north() { view.cam.northUp(); },
   overview() { view.overview(); },
   save() { void persist('manual'); },
@@ -97,7 +98,7 @@ sim.onState = (s: SimState) => {
   if (s.simTime !== world.simTime && performance.now() - lastDirty > 5000) { lastDirty = performance.now(); cloud.markDirty(); }
   world.simTime = s.simTime;
   if (s.events?.length) handleEvents(s.events);
-  if (s.lifeStats) noticeReplicators(s.lifeStats.replicators);
+  if (s.lifeStats) { noticeReplicators(s.lifeStats.replicators); noticeExtinction(s.lifeStats.bio?.lineages ?? 0, s.simTime); }
   view.setSimState(s.temp, s.ice, s.insol, { sunDir: s.sunDir, moonDir: s.moonDir, moonPhase: s.moonPhase, hasMoon: world.params.moonMass > 0 });
   if (s.atm) {
     const a = s.atm;
@@ -218,7 +219,7 @@ async function showWorld(w: WorldState, r: WorldlineRecord, savedView?: unknown,
   view.setPlanet(makeRenderSource(w), display, w.derived.surfacePressure);
   view.setMode(mode);
   sim.start(r, encodeFields(w), lifeFields);
-  knownReplicators = -1;
+  knownReplicators = -1; lastLineages = -1;
   setSpeed(speed);
   const v = savedView as { camera?: Parameters<typeof view.cam.fromJSON>[0]; display?: DisplaySettings; presetId?: string } | undefined;
   if (v?.camera) view.cam.fromJSON(v.camera);
@@ -687,6 +688,17 @@ function noticeReplicators(list: { time: number; cell: number; ja: string; kind:
     hud.toast(`🟢 ${r.ja}のモデルで、最初の${r.kind === 'rna' ? '自己複製する RNA' : '自分を増やす化学反応の輪'}が生まれました（仮説のモデル・偶然で決まります）`, 12000);
   }
   knownReplicators = list.length;
+}
+
+/** すべての生命が絶滅したら知らせて記録する */
+let lastLineages = -1;
+function noticeExtinction(n: number, t: number) {
+  if (lastLineages > 0 && n === 0 && record) {
+    const e: HistoryEvent = { time: t, kind: 'extinction', cause: 'すべての系統が絶滅（環境の変化・資源の不足など）' };
+    record.events.push(e); pendingTimelineEvents.push(e);
+    hud.toast('🪦 すべての生命が絶滅しました（また生まれることもあります）', 10000);
+  }
+  lastLineages = n;
 }
 
 /** 出来事（地震・津波・噴火・洪水・干ばつ・衝突）を記録し、大きなものは画面に印を出す */

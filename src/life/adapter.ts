@@ -21,6 +21,9 @@ export function lifeInputs(sim: Simulation): LifeInputs {
     heatFlow: sim.thermal.geo,
     hydrothermalRate: tect,
     sulfurOutgas: DEGAS.S * tect / 0.03206,
-    impactFlux: impactFluxFactor(w.params, w.simTime)
+    impactFlux: impactFluxFactor(w.params, w.simTime),
+    atmH2Mol: ((ch.composition as Record<string, number>).H2 ?? 0) * w.params.dryAtmosphereMass / Math.max(1e-6, w.derived.meanMolarMass),
+    h2Outgas: sim.chemistry.photo.h2Source,
+    surfacePressureAtm: w.derived.surfacePressure / 101325
   };
 }
