@@ -365,7 +365,7 @@ export class Hud {
         return `${row('CO₂（分圧 / モル分率）', `${num(c.pCO2, 3)} Pa / ${c.co2Ppm >= 1e4 ? (c.co2Ppm / 1e4).toFixed(1) + '%' : num(c.co2Ppm, 4) + ' ppm'}`, 'co2')}
       ${row('火山からの放出 / ケイ酸塩の風化', `${fixed(c.outgassing / 1e12, 3)} / ${fixed(c.weathering / 1e12, 3)} Gt CO₂/年`, 'weathering')}
       ${row('天体衝突の頻度（現在の何倍）', `${num(c.photo.impactFlux, 3)} 倍（月のクレーターの年代学）`, 'disasters')}
-      ${c.photo.active ? row('光化学：H₂ の放出 / 宇宙への散逸', `${num(c.photo.h2Source, 3)} / ${num(c.photo.h2Escape, 3)} mol/年（CH₄ の生物なしの平衡 ${num(c.photo.ch4Equilibrium * 1e6, 2)} ppm・大気には未反映）`, 'gas') : row('光化学', '酸素のある大気・マグマの惑星では計算しない', 'gas')}
+      ${c.photo.active ? row('光化学：H₂ の放出 / 宇宙への散逸', `${num(c.photo.h2Source, 3)} / ${num(c.photo.h2Escape, 3)} mol/年（CH₄ の生物なしの平衡 ${num(c.photo.ch4Equilibrium * 1e6, 2)} ppm。大気の CH₄ は初期条件を保つ仮定）`, 'gas') : row('光化学', '酸素のある大気・マグマの惑星では計算しない', 'gas')}
       ${row('CO₂ の放射強制力 / 温室効果 τ', `${fixed(c.forcing, 2)} W/m² / ${fixed(c.tau, 3)}`, 'co2')}
       ${row('乾燥大気の組成', comp, 'co2')}
       ${row('地表気圧 / 大気にある炭素の割合', `${num(c.surfacePressure / 1e5, 4)} bar / ${pct(c.share)}`, 'co2')}`; })() : ''}
