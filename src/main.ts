@@ -233,6 +233,7 @@ async function createPlanet(canCancel: boolean) {
     const w = generateWorld(res.seed, res.params);
     const r = newRecord(w);
     await cloud.close();
+    leaveObserve();
     await showWorld(w, r);
     cloud.detachWorld(worldName());
     const msg = hud.expert ? `生成しました（${w.grid.cellCount.toLocaleString()} セル・${Math.round(w.stats.generationMs)} ms）` : '惑星が生まれました 🌍';
@@ -339,6 +340,7 @@ async function importFile(f: File) {
   try {
     const data = fromFileJSON(await f.text());
     await cloud.close();
+    leaveObserve();
     await load(data, '保存ファイルを読み込みました（Dropbox にはまだ保存されていません）');
     cloud.detachWorld(worldName());
   } catch (e) { hud.toast('読み込めませんでした：' + (e as Error).message, 5000); }
@@ -448,6 +450,13 @@ async function pollObserve(force = false) {
       observeBanner(r.payload.name, r.payload.simTime);
     }
   } catch (e) { console.warn('観察の更新に失敗', e); }
+}
+/** 観察モード・過去の地球を見ている状態から、ふつうの地球へ（別の地球を開く・新しく作るとき）。自動保存を元に戻す */
+function leaveObserve() {
+  if (observing) { clearInterval(observing.timer); observing = null; }
+  recomputeTarget = null;
+  if (appMode === 'observe') { appMode = 'normal'; hud.setModeBanner(null); }
+  cloud.setAutoSave(true);
 }
 /** 観察をやめる。backToNow = 過去の地球から、保存の最新へ戻る（読むだけのまま） */
 async function stopObserve(backToNow: boolean) {
@@ -581,6 +590,7 @@ async function openCloudWorld(id: string, opt: { takeOver?: boolean; seq?: numbe
   hud.setLoading('Dropbox から読み込んでいます…');
   try {
     const r = await cloud.open(id, { takeOver: opt.takeOver, seq: opt.seq });
+    leaveObserve();
     await applyPayload(r.payload, r.skipped.length ? `読み込みました（注意：${r.skipped[0]}）` : opt.seq ? `保存 #${r.seq} を読み込みました` : 'おかえりなさい 🌍');
     local?.setItem(LAST_WORLD_KEY, id);
     if (cloudPanel.isOpen) void cloudPanel.refresh();

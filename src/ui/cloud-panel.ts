@@ -36,6 +36,7 @@ export function statusText(s: SaveStatus, saved: boolean): { text: string; tone:
   if (saved) return { text: `✅ 保存済み ${fmtTime(s.lastSavedAt)}`, tone: 'ok' };
   if (!s.worldId && s.dirty) return { text: '● まだ一度も保存していません', tone: 'warn' };
   // 時間が進んでいる間は保存の直後から変化が始まる。最後に保存した時刻を示し、それ以降は未保存と明記する
+  if (s.dirty && s.lastSavedAt && s.autoSave && s.worldId) return { text: `✅ ${fmtTime(s.lastSavedAt)} 保存・自動保存中（${s.autoSaveIntervalMs < 60000 ? Math.round(s.autoSaveIntervalMs / 1000) + '秒' : Math.round(s.autoSaveIntervalMs / 60000) + '分'}ごと）`, tone: 'ok' };
   if (s.dirty) return { text: s.lastSavedAt ? `● ${fmtTime(s.lastSavedAt)} 保存・以降は未保存` : '● 未保存の変更あり', tone: 'warn' };
   return { text: '☁️ 接続中', tone: 'muted' };
 }
