@@ -54,6 +54,14 @@ console.log('vapor\t', row('wv'));
 console.log('cloud\t', row('cl', x => x.toFixed(2)));
 console.log('seaice\t', row('ice', x => x.toFixed(2)));
 console.log(`GLOBAL T=${(glob('T') - 273.15).toFixed(2)}C albedo=${glob('A').toFixed(3)} Q=${glob('Q').toFixed(1)} abs=${glob('sabs').toFixed(1)} OLR=${glob('olr').toFixed(1)} vapor=${glob('wv').toFixed(1)} cloud=${glob('cl').toFixed(3)} ice=${glob('ice').toFixed(3)}`);
+// 子午面の熱輸送（大気上端の収支から逆算：緯度帯ごとに 吸収 − 外向き を北極側から積分）PW
+{
+  const R = w.params.planetRadius, Atot = 4 * Math.PI * R * R; let cum = 0; const out: string[] = [];
+  const net = Array.from({ length: nb }, (_, i) => (acc.sabs[i] - acc.olr[i]));
+  let mean = 0, at = 0; for (let i = 0; i < nb; i++) { mean += net[i]; at += acc.area[i]; } mean /= at;
+  for (let i = nb - 1; i > 0; i--) { cum += (net[i] - mean * acc.area[i]) / acc.area.reduce((a, b) => a + b, 0) * Atot; out.push(`${(-90 + i * 180 / nb).toFixed(0)}°: ${(-cum / 1e15).toFixed(2)}`); }
+  console.log('heat transport northward (PW) at band edges', out.reverse().join('  '));
+}
 const ts = sim.thermal.stats();
 console.log(`ocean ice frac=${ts.iceFraction.toFixed(3)} landfrac=${(1 - w.stats.oceanFraction).toFixed(3)}`);
 void YEAR;

@@ -13,6 +13,7 @@ import { LifeEngine } from '../src/life/engine';
 import { lifeInputs } from '../src/life/adapter';
 import { HYPOTHESES } from '../src/life/hypotheses';
 import { METABOLISMS, Biosphere } from '../src/life/biosphere';
+import { SPECIES, S_COUNT } from '../src/life/species';
 
 const a = process.argv.slice(2).filter(x => x !== '--');
 const [out = '/tmp/gyr.json', preset = 'prebiotic', seed = 's2', yearsArg = '1e9', dtArg = '250000', nArg = '16'] = a;
@@ -37,7 +38,8 @@ const zone = () => {
 };
 const rows: Record<string, unknown>[] = [];
 const t0 = performance.now();
-let envMs = 0, lifeMs = 0, steps = 0, next = 0, worstLife = 0, worstChem = 0, nan = false;
+let envMs = 0, lifeMs = 0, steps = 0, next = 0, worstLife = 0, worstChem = 0, nan = false, nFix = 0, nDen = 0, nBur = 0;
+const chemN = () => { let s = 0; for (let c = 0; c < life.n; c++) for (let k = 0; k < S_COUNT; k++) s += life.amounts[c * S_COUNT + k] * (SPECIES[k].atoms.N ?? 0) * life.area[c]; return s; };
 const record = () => {
   const b = life.bio.summary(), st = sim.chemistry.stats(), c = st.composition as Record<string, number>, z = zone(), th = sim.thermal.stats();
   const mem = process.memoryUsage();
@@ -49,7 +51,7 @@ const record = () => {
     rates: { nfix: b.rates.nfix, nitr: b.rates.nitr, denit: b.rates.denit, amm: b.rates.amm, oxy: b.rates.oxy, resp: b.rates.resp, bury: b.rates.bury, ch4: b.rates.ch4 },
     lifeErr: b.error, chemErr: life.conservationError(), waterErr: (water() - water0) / water0, worstLife, worstChem,
     msPerStep: (envMs + lifeMs) / Math.max(1, steps), envMs: envMs / Math.max(1, steps), lifeMs: lifeMs / Math.max(1, steps), heapMB: mem.heapUsed / 2 ** 20, rssMB: mem.rss / 2 ** 20,
-    corg: w.chemState[0], freeH2: w.chemState[2], o2mol: (c.O2 ?? 0) * w.params.dryAtmosphereMass / w.derived.meanMolarMass, totals: b.totals, cap: b.cap
+    corg: w.chemState[0], freeH2: w.chemState[2], n2mol: (c.N2 ?? 0) * w.params.dryAtmosphereMass / w.derived.meanMolarMass, nBudget: { fixed: nFix, denit: nDen, buried: nBur, bio: life.bio.inventory()[2], chem: chemN() }, oceanP: lifeInputs(sim).oceanP, oceanFrac: w.stats.oceanFraction, o2mol: (c.O2 ?? 0) * w.params.dryAtmosphereMass / w.derived.meanMolarMass, totals: b.totals, cap: b.cap
   };
   rows.push(row);
   const mod = b.byMode.map((x, k) => x > 0 ? `${METABOLISMS[k].short}${x.toExponential(1)}` : '').filter(Boolean).join(' ');
@@ -62,7 +64,8 @@ while (w.simTime < years) {
   envMs += performance.now() - te;
   const tl = performance.now();
   life.step(dt, lifeInputs(sim));
-  sim.applyLifeExchange(life.drainExchange(), dtY);
+  const ex = life.drainExchange(); nBur += ex.bury[2]; if ((ex.n2 ?? 0) < 0) nFix -= 2 * ex.n2; else nDen += 2 * (ex.n2 ?? 0);
+  sim.applyLifeExchange(ex, dtY);
   lifeMs += performance.now() - tl; steps++;
   if (steps % 20 === 0) { worstLife = Math.max(worstLife, life.bio.conservationError()); worstChem = Math.max(worstChem, life.conservationError()); }
   if (!Number.isFinite(zone().mean)) { nan = true; console.log('NaN'); break; }

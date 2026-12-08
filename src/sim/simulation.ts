@@ -131,6 +131,8 @@ export class Simulation {
   /** 大気の CO₂ を進め、温室効果と（変わったら）気圧に依存する量を更新する。元素の数え方にも炭素の出入りを渡す */
   private stepChemistry(dt: number, geo = false) {
     this.chemistry.step(dt);
+    // 黄鉄鉱の風化で海へ戻った硫黄（元素の数え方：堆積物 → 海水。Phase 2-7）
+    { const sw = this.chemistry.photo.so4Weather * dt / YEAR; if (sw > 0 && this.minerals.initialized) this.minerals.moveElement(EL.S, RES.SEDIMENT, RES.OCEAN, sw * 0.03206); }
     if (!geo) {
       const years = dt / YEAR, [exch, atm] = this.co2Pools();
       this.minerals.carbonOnly(this.chemistry.outgassing * years, this.chemistry.weathering * years, exch, atm);
@@ -268,7 +270,7 @@ export class Simulation {
    * - h2：H₂（使った分は大気化学の H₂ の放出の速さから引く。出した分も同じく速さとして足す）
    * - p：海の溶けたリン（元素・鉱物エンジンの海の貯蔵庫）
    */
-  applyLifeExchange(f: { co2: number; h2: number; p: number; ch4?: number; n2?: number; o2?: number; orgC?: number; bury?: ArrayLike<number>; crust?: ArrayLike<number> }, dtYears = 1) {
+  applyLifeExchange(f: { co2: number; h2: number; p: number; ch4?: number; n2?: number; o2?: number; orgC?: number; pyr?: number; bury?: ArrayLike<number>; crust?: ArrayLike<number> }, dtYears = 1) {
     const w = this.world;
     const applied = { co2: 0, h2: 0, p: 0, ch4: 0, n2: 0, buryC: 0, o2: 0 };
     // CO₂ は交換できる炭素 R（大気＋海）との出入り。大気の量 carbon[0] は R × 大気の割合なので、割合をかけて足す（Phase 2-5 で修正：以前は 1/割合 倍に効いていた）
@@ -301,6 +303,8 @@ export class Simulation {
     applied.o2 = f.o2 ?? 0;
     // 埋没した有機炭素は、酸化的風化で O₂ を使う元として大気化学が数える
     if (f.orgC) this.chemistry.addSedimentOrganic(f.orgC);
+    // 埋没した黄鉄鉱は、酸化的風化で O₂ を使う元として大気化学が数える（Phase 2-7）
+    if (f.pyr) this.chemistry.addSedimentPyrite(f.pyr);
     return applied;
   }
 

@@ -109,7 +109,7 @@ function lifeHere(info: PointChem, expert: boolean) {
       ${L.slice(0, 5).map(x => `<div class="row"><span><i class="lo-dot" style="background:${lineageColor(x.id)}"></i>#${x.id} ${METABOLISMS[x.mode]?.short ?? ''}</span><b>食べる：${METABOLISMS[x.mode]?.eats ?? ''}${(x.traits[12] ?? 0) >= 0.5 ? '・N₂' : ''} → 出す：${METABOLISMS[x.mode]?.makes ?? ''}</b></div>`).join('')}
       <small>生命の量 約 ${(tot * 12).toExponential(1).replace('e', '×10^')} g C/m²（計算は個体群のまとまり。1つずつは数えていません）</small>${btns}</div>`;
   }
-  return `<details class="life-here" open><summary>🦠 生命（Phase 2-6）：${L.length} 系統・${fmt(tot)} mol C/m²</summary>
+  return `<details class="life-here" open><summary>🦠 生命（Phase 2-7）：${L.length} 系統・${fmt(tot)} mol C/m²</summary>
     ${L.slice(0, 6).map(x => `<div class="row"><span><i class="lo-dot" style="background:${lineageColor(x.id)}"></i>#${x.id} ${METABOLISMS[x.mode]?.short ?? ''}（${METABOLISMS[x.mode]?.eats ?? ''}${(x.traits[12] ?? 0) >= 0.5 ? '・N₂' : ''} → ${METABOLISMS[x.mode]?.makes ?? ''}）・${x.traits[11] >= 0.5 ? '膜あり' : '膜なし'}<small>${x.traits.map((v, i) => [TRAIT_JA[i], v] as const).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([n, v]) => `${n}${(v * 100).toFixed(0)}`).join('・')}</small></span><b>${fmt(x.biomass)} mol C/m²・増える速さ ${fmt(x.growth)}/年・適応 ${fmt(x.fit)}</b></div>`).join('')}
     <div class="row"><span>溶けた有機物（分解しやすい / 酢酸）・死骸</span><b>${fmt(info.life.doc)} / ${fmt(info.life.ace)} / ${fmt(info.life.necro)} mol C/m²</b></div>
     <div class="row"><span>硫酸</span><b>${fmt(info.life.so4 ?? 0)} mol S/m²</b></div>

@@ -217,6 +217,8 @@ export class Minerals {
     return worst;
   }
 
+  /** ほかのエンジンから元素を置き場所のあいだで動かす（量は動かせる分まで。実際に動かした kg を返す） */
+  moveElement(e: number, from: number, to: number, kg: number) { return this.move(e, from, to, kg); }
   private move(e: number, from: number, to: number, kg: number) {
     const M = this.w.elements, a = e * COLS + from;
     const m = Math.min(Math.max(0, kg), M[a]);
@@ -242,12 +244,16 @@ export class Minerals {
     this.move(O, from, to, kg - moved);
   }
 
+  private oceanStart = new Float64Array(0);
   step(dt: number, inp: MineralInputs) {
     const w = this.w, years = dt / YEAR, p = w.params;
     if (years <= 0 || !this.initialized) return;
     if (w.derived.molten) { this.stepCarbon(inp); return; }
     const ρo = p.oceanicCrustDensity, ρc = p.continentalCrustDensity;
     const L = this.last = { ridge: 0, arc: 0, erosion: 0, porphyry: 0, sms: 0, evaporite: 0, placer: 0, bauxite: 0, subductedOre: 0 };
+    // 海水の元素の、この刻みのはじめの量（析出を「刻みのあいだ続く供給」として解くため。Phase 2-7）
+    if (this.oceanStart.length !== ELEMENT_COUNT) this.oceanStart = new Float64Array(ELEMENT_COUNT);
+    for (let e = 0; e < ELEMENT_COUNT; e++) this.oceanStart[e] = this.mass(e, RES.OCEAN);
 
     // 鉱床の場所（今のセル）と、プレートとともに起きた変化
     this.updateDeposits(years, inp.deposit);
@@ -326,7 +332,13 @@ export class Minerals {
         if (e === C || e === O) continue; // CO₂ は大気化学エンジンが扱う
         const m = this.mass(e, RES.OCEAN);
         if (m <= 0) continue;
-        const r = m * (1 - Math.exp(-years / ELEMENTS[e].tau));
+        // 刻みのあいだに入った量 I は、刻みのあいだ一定の速さで入り続けたとして dm/dt = I/Δt − m/τ を厳密に解く。
+        // Phase 2-7 で修正：以前は I を刻みのはじめに全部足してから m(1 − e^(−Δt/τ)) を取り除いていたので、
+        // 滞留時間の短い元素（リン 約2〜5万年）は刻みの終わりにほとんど残らず、その量が e^(−Δt/τ) に比例した
+        // （海のリン：25万年の刻みで 10⁻⁸ M、100万年の刻みで 10⁻¹³ M → 100万年の刻みで生物圏が育たない原因）
+        const x = years / ELEMENTS[e].tau, ex = Math.exp(-x), m0 = this.oceanStart[e], I = m - m0;
+        const mEnd = I >= 0 ? m0 * ex + I * (x > 1e-9 ? (1 - ex) / x : 1) : m * ex;
+        const r = m - mEnd;
         if (r <= 0) continue;
         const sym = ELEMENTS[e].symbol;
         if (sym === 'Mg') { this.move(e, RES.OCEAN, RES.OCEANIC, r); continue; }

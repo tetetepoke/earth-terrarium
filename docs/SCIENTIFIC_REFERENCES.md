@@ -281,6 +281,17 @@
 | 脱窒と酸素の抑制 | Seitzinger (1988) Limnol. Oceanogr. 33；Zumft (1997) Microbiol. Mol. Biol. Rev. 61 |
 | 窒素循環の進化（硝化・脱窒は酸素の後） | Canfield, Glazer & Falkowski (2010) Science 330；Stüeken et al. (2016) Earth-Sci. Rev. 160 |
 
+## 15h. Phase 2-7（酸素・リン・硫黄のフィードバック、析出の解き方）
+
+| 内容 | 文献 |
+| --- | --- |
+| 有機炭素の埋没の効率と O₂（酸素にさらされる時間） | Hartnett, Keil, Hedges & Devol (1998) Nature 391；Canfield (1994) Chem. Geol. 114 |
+| 埋没する有機物の C/P と O₂（無酸素でのリンの再生） | Ingall & Van Cappellen (1990) GCA 54；Van Cappellen & Ingall (1994, 1996) Paleoceanography 9・Science 271 |
+| 黄鉄鉱の酸化的風化 | Berner (2006) GCA 70；Bolton, Berner & Petsch (2006) Am. J. Sci. 306；Lasaga & Ohmoto (2002) GCA 66 |
+| 海のリンの滞留時間 | Ruttenberg (2003) Treatise on Geochemistry 8 |
+| 子午面の熱輸送の観測 | Trenberth & Caron (2001) J. Climate 14 |
+| 酸素の安定のしくみ（COPSE の考え方） | Bergman, Lenton & Watson (2004) Am. J. Sci. 304；Lenton & Watson (2000) GBC 14 |
+
 ## 16. 今後参照する予定
 
 - 気候の比較：NOAA の全球気温、ERA5（ECMWF）。

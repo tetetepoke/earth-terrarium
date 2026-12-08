@@ -189,7 +189,7 @@ export class Chemistry {
   set bioO2Source(v: number) { this.w.chemState[1] = v; }
   set bioCH4Source(v: number) { this.w.climateState[6] = v; }
   /** 直前の光化学の値（表示用） */
-  photo = { h2Source: 0, h2Escape: 0, ch4Source: 0, ch4Bio: 0, ch4Sink: 0, ch4Equilibrium: 0, ch4Lifetime: 0, impactFlux: 1, active: false, o2Sink: 0, weatherOx: 0 };
+  photo = { h2Source: 0, h2Escape: 0, ch4Source: 0, ch4Bio: 0, ch4Sink: 0, ch4Equilibrium: 0, ch4Lifetime: 0, impactFlux: 1, active: false, o2Sink: 0, weatherOx: 0, pyrWeather: 0, so4Weather: 0 };
 
   /** 酸素の無い大気の H₂・CH₄（モル分率を平衡値へ近づける。増減の分は N₂ で埋めて合計を保つ） */
   private photochemistry(years: number, tect: number) {
@@ -258,13 +258,19 @@ export class Chemistry {
     const kCH4 = n / CH4_LIFETIME + 2 * kEsc + kOx(O) * (O / n) * n;
     this.photo.ch4Equilibrium = sCH4 / kCH4; this.photo.ch4Lifetime = n / kCH4;
     this.photo.o2Sink = (2 * rmoSum + rhoSum + oxidizedC) / years; this.photo.weatherOx = oxidizedC / years;
-    // 組成：H₂・CH₄ の増減は N₂ で埋める（Phase 2-2 と同じ）。O₂ は mol をそのまま増減し、乾燥大気の質量も変える
+    // 組成：H₂・CH₄・O₂ は mol をそのまま増減し、乾燥大気の質量も変える（Phase 2-7：以前は H₂・CH₄ の増減を N₂ で埋めており、
+    // 窒素の量が H₂・CH₄ の変化の分だけ増減していた＝窒素の保存の誤り）
     const moles: Record<string, number> = {};
     for (const [g, x] of Object.entries(comp)) moles[g] = x * n;
-    moles.N2 = (moles.N2 ?? 0) - (H - H0) - (M - M0);
-    if (moles.N2 < 0) return; // 窒素で埋められない大気は変えない
+    // 黄鉄鉱の酸化的風化（Phase 2-7）：FeS₂ + 15/4 O₂ + 7/2 H₂O → Fe(OH)₃ + 2 H₂SO₄。速さは有機炭素の風化と同じ形
+    //（陸の割合・地殻の動きやすさ・√(f_O₂/0.21)：Berner 2006、Bolton et al. 2006）。O₂ は大気から、硫酸は海へ（生命の硫酸のたまりへ）
+    const pyr = cs[3] ?? 0, oEnd = Math.max(0, O) / n;
+    let wpy = pyr > 0 && oEnd > 0 ? Math.min(pyr, kW * pyr * Math.sqrt(oEnd / 0.21) * years) : 0;
+    wpy = Math.min(wpy, 0.5 * Math.max(0, O) / 3.75);
+    if (wpy > 0) { cs[3] = pyr - wpy; O -= 3.75 * wpy; }
+    this.photo.pyrWeather = wpy / years; this.photo.so4Weather = 2 * wpy / years;
     moles.H2 = H; moles.CH4 = M; moles.O2 = O;
-    this.setMoles(moles, (O - O0) * 0.031998);
+    this.setMoles(moles, (O - O0) * 0.031998 + (H - H0) * 0.0020159 + (M - M0) * 0.0160425);
     this.photo.h2Source = sH2; this.photo.h2Escape = kEsc * H / n; this.photo.ch4Source = sAbio;
   }
 
@@ -301,6 +307,8 @@ export class Chemistry {
   }
   /** 堆積物の有機炭素（mol）を増やす（生命の有機炭素の埋没） */
   addSedimentOrganic(mol: number) { if (mol > 0) this.w.chemState[0] += mol; }
+  /** 生命が埋めた黄鉄鉱（FeS₂ の mol）。酸化的風化で O₂ を使う元（chemState[3]。Phase 2-7） */
+  addSedimentPyrite(mol: number) { if (mol > 0) this.w.chemState[3] += mol; }
 
   /** CO₂ の増減を乾燥大気の質量と組成に反映し、0.1% 以上変わったら気圧に依存する量を計算し直す */
   private updateAtmosphereMass() {

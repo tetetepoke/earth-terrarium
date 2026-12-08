@@ -38,7 +38,7 @@ export const SRC = {
   LAKE_OUT: 1000 // 年（湖から海へ）
 };
 /** 生命の保存領域の版：1 = Phase 2-1、2 = Phase 2-2（ledger 64・events・rep）、3 = Phase 2-3（生物圏：bio*・evFounder。版1・2も読める） */
-export const LIFE_DOMAIN_VERSION = 6;
+export const LIFE_DOMAIN_VERSION = 7;
 const L = { TAKEN: 0, RELEASED: 6, HAZARD: 12, LOGLAMBDA: 19, LAST: 26, HCOUNT: 27, INIT: 28, NEXT: 32, RNG: 40, RNG_INIT: 44, EVCOUNT: 45, LEN: 64 } as const;
 /** 最初の自己複製系の記録（1行：時刻・セル・仮説・種類（0 代謝 1 RNA）・生きている(1)/途絶えた(0)・途絶えた時刻） */
 export const EV_MAX = 64, EV_K = 6;
@@ -482,7 +482,7 @@ export class LifeEngine {
     // 酸素の無い大気では火山の硫黄の 2 割が硫酸、残りは単体の硫黄（S₈）として落ちる（Pavlov & Kasting 2002 の幅の中の仮定。Phase 2-4 は 5 割）。
     // 酸素があれば SO₂ は硫酸に酸化される（O₂ のモル分率 10⁻⁵ で 1 に近づく）
     const o2f = inp.composition.O2 ?? 0, fSO4 = 0.2 + 0.8 * Math.min(1, o2f / 1e-5);
-    const sTot = fSO4 * (inp.sulfurOutgas ?? 0);
+    const sTot = fSO4 * (inp.sulfurOutgas ?? 0) + (inp.so4Weather ?? 0); // 黄鉄鉱の風化の硫酸も海へ（Phase 2-7）
     if (oceanA > 0) for (let c = 0; c < n; c++) if (w.waterDepth[c] > 0) so4[c] = sTot / oceanA;
     // 熱水の二価鉄：噴出孔の強さに比例して配る
     const fe = new Float64Array(n);
