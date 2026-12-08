@@ -94,19 +94,38 @@ export class FieldTexture {
 }
 
 const vertexShader = /* glsl */`
+  #include <common>
+  #include <logdepthbuf_pars_vertex>
   attribute float cellIndex;
+  uniform float uWater;
+  uniform float uTime;
+  uniform float uWaveAmp;      // 水面の波の高さ（描画単位、表示だけ。0 = 波なし）
   varying vec3 vColor;
   varying vec3 vWorld;
+  varying vec3 vView;
   varying float vCell;
   void main() {
     vColor = color;
     vCell = cellIndex;
     vec4 wp = modelMatrix * vec4(position, 1.0);
+    if (uWater > 0.5 && uWaveAmp > 0.0) {
+      // 表示だけの波（物理の海面は変えない）。地表に近いときだけ振幅を持つ
+      vec3 p = wp.xyz;
+      float w = sin(dot(p, vec3(91.0, 37.0, 53.0)) + uTime * 1.3) * 0.5
+              + sin(dot(p, vec3(-43.0, 77.0, 29.0)) + uTime * 1.7) * 0.35
+              + sin(dot(p, vec3(23.0, -31.0, 97.0)) * 1.9 + uTime * 2.3) * 0.15;
+      wp.xyz += normalize(p) * w * uWaveAmp;
+    }
     vWorld = wp.xyz;
-    gl_Position = projectionMatrix * viewMatrix * wp;
+    vec4 mv = viewMatrix * wp;
+    vView = mv.xyz;
+    gl_Position = projectionMatrix * mv;
+    #include <logdepthbuf_vertex>
   }`;
 
 const fragmentShader = /* glsl */`
+  #include <common>
+  #include <logdepthbuf_pars_fragment>
   uniform sampler2D uField;
   uniform sampler2D uGeo;
   uniform sampler2D uAtm;
@@ -124,8 +143,13 @@ const fragmentShader = /* glsl */`
   uniform float uSunlight;      // 1 = 天体の太陽で照らす（昼と夜）、0 = 観察用の光
   uniform vec3 uSunDir;
   uniform vec3 uViewLight;
+  uniform vec3 uHazeColor;      // 空気の遠景の色（大気の濃さで決める表示の色）
+  uniform float uHazeDensity;   // 遠景のかすみ（描画単位あたり）
+  uniform float uNightGlow;
+  uniform float uLifeTint;      // いつもの表示で水に生命の量の色をつける（1）     // 夜側の火山の光（火山の活動度は計算値）
   varying vec3 vColor;
   varying vec3 vWorld;
+  varying vec3 vView;
   varying float vCell;
 
   vec3 toLinear(vec3 c) { return pow(c, vec3(2.2)); }
@@ -269,7 +293,11 @@ const fragmentShader = /* glsl */`
       }
       base = toLinear(c);
     }
-    else if (uWater > 0.5) base = mix(base, toLinear(vec3(0.93, 0.97, 1.0)), smoothstep(0.0, 0.5, f.g));
+    else if (uWater > 0.5) {
+      // 水の中の微生物（生命エンジンのバイオマス、いつもの表示では選ぶ量がバイオマス）：緑みがかった水
+      base = mix(base, toLinear(vec3(0.22, 0.78, 0.62)), smoothstep(0.25, 0.85, lf.a) * 0.4 * uLifeTint);
+      base = mix(base, toLinear(vec3(0.93, 0.97, 1.0)), smoothstep(0.0, 0.5, f.g));
+    }
     else {
       // 陸：大きな川と湖は水色、雪と氷河は白
       base = mix(base, toLinear(vec3(0.30, 0.60, 0.88)), smoothstep(2.5, 4.5, hy.b) * 0.85);
@@ -279,17 +307,43 @@ const fragmentShader = /* glsl */`
     // 雲（いつもの表示のときだけ）：雲量に応じて白く
     if (uMode == 0) base = mix(base, vec3(0.92, 0.94, 0.97), clamp(a.g, 0.0, 1.0) * 0.72 * uCloud);
 
-    vec3 n = normalize(cross(dFdx(vWorld), dFdy(vWorld)));
-    if (dot(n, vWorld) < 0.0) n = -n;
-    vec3 light;
-    if (uSunlight > 0.5) {
-      float d = dot(n, uSunDir);
-      float day = smoothstep(-0.05, 0.25, dot(normalize(vWorld), uSunDir));
-      light = mix(vec3(0.16, 0.18, 0.34), vec3(0.42, 0.40, 0.46), day) + vec3(1.0, 0.97, 0.9) * max(d, 0.0) * 1.15;
-    } else {
-      light = vec3(0.62, 0.60, 0.66) + vec3(1.0, 0.98, 0.94) * max(dot(n, uViewLight), 0.0) * 0.75;
+    #include <logdepthbuf_fragment>
+    // 面の向き：カメラ基準の座標の微分で求める（地表の近くでも精度が落ちない）→ 世界座標へ
+    vec3 nv = normalize(cross(dFdx(vView), dFdy(vView)));
+    vec3 n = normalize((vec4(nv, 0.0) * viewMatrix).xyz);
+    vec3 up = normalize(vWorld);
+    if (dot(n, up) < -0.2 && uWater < 0.5) n = -n;
+    if (uWater > 0.5 && dot(n, up) < 0.0) n = -n;
+    vec3 V = normalize(cameraPosition - vWorld);
+    vec3 L = uSunlight > 0.5 ? uSunDir : uViewLight;
+    float day = uSunlight > 0.5 ? smoothstep(-0.08, 0.22, dot(up, uSunDir)) : 1.0;
+    float dif = max(dot(n, L), 0.0);
+    // ポップなローポリの光：空の光（上から）＋太陽の光＋縁の明るさ
+    vec3 skyAmb = mix(vec3(0.12, 0.14, 0.30), vec3(0.56, 0.58, 0.68), day);
+    vec3 light = skyAmb * (0.75 + 0.25 * dot(n, up)) + vec3(1.0, 0.95, 0.86) * dif * (uSunlight > 0.5 ? 1.2 : 0.8);
+    if (uSunlight < 0.5) light += vec3(0.18, 0.17, 0.20);
+    else light += vec3(0.20, 0.20, 0.24) * max(dot(n, uViewLight), 0.0) * (0.35 + 0.65 * day); // 立体感のための弱い補助の光（表示だけ）
+    if (uWater < 0.5 && uMode == 0 && uEmissive < 0.5) {
+      // 急な面は岩っぽく少し暗く、平らな面は明るく（面の向きだけで決める表示の陰影）
+      float flat_ = smoothstep(0.55, 0.95, dot(n, up));
+      base = mix(base * vec3(0.78, 0.74, 0.80), base * 1.06, flat_);
     }
     vec3 col = base * light + base * uEmissive;
+    if (uWater > 0.5 && uMode == 0) {
+      // 水面：浅い角度ほど空を映す（フレネル）、太陽のきらめき（面ごと）
+      float fr = pow(1.0 - max(dot(n, V), 0.0), 4.0);
+      vec3 skyRefl = mix(vec3(0.05, 0.08, 0.20), vec3(0.62, 0.82, 1.0), day);
+      col = mix(col, skyRefl, fr * 0.55);
+      vec3 H = normalize(L + V);
+      float sp = pow(max(dot(n, H), 0.0), 90.0) * (uSunlight > 0.5 ? day : 0.6);
+      col += vec3(1.0, 0.96, 0.85) * sp * 1.6;
+    }
+    // 夜側：活発な火山（地質エンジンの活動度）がほのかに光る
+    if (uMode == 0 && uWater < 0.5 && uNightGlow > 0.0) col += vec3(1.0, 0.36, 0.10) * smoothstep(0.6, 1.0, q.g) * (1.0 - day) * uNightGlow;
+    // 遠景のかすみ（大気の厚さで濃さが変わる）
+    float dist = length(cameraPosition - vWorld);
+    float haze = 1.0 - exp(-dist * uHazeDensity);
+    col = mix(col, uHazeColor * mix(0.25, 1.0, day), clamp(haze, 0.0, 0.85));
     gl_FragColor = vec4(pow(col, vec3(1.0 / 2.2)), uOpacity);
   }`;
 
@@ -314,7 +368,13 @@ export function makeSurfaceMaterial(field: FieldTexture | null, water: boolean) 
       uOpacity: { value: water ? 0.9 : 1 },
       uSunlight: { value: 1 },
       uSunDir: { value: new THREE.Vector3(0, 0, 1) },
-      uViewLight: { value: new THREE.Vector3(0, 0, 1) }
+      uViewLight: { value: new THREE.Vector3(0, 0, 1) },
+      uTime: { value: 0 },
+      uWaveAmp: { value: 0 },
+      uHazeColor: { value: new THREE.Color(0.55, 0.72, 0.95) },
+      uHazeDensity: { value: 0 },
+      uNightGlow: { value: 1 },
+      uLifeTint: { value: 0 }
     }
   });
 }

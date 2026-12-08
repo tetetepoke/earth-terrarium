@@ -48,7 +48,7 @@ const GAS_FRIENDLY: Record<string, string> = { N2: 'ちっ素', O2: '酸素', CO
 
 /** 見え方の切り替え。かんたん表示では4つ、専門表示ではすべて */
 const MODES: { id: MapMode; label: string; help: string; expertOnly?: boolean; legend: string; expertLegend: string }[] = [
-  { id: 'normal', label: '🌍 いつもの', help: 'modeNormal', legend: '岩や砂の色で表示中（生命が生まれる前なので草や森はありません）', expertLegend: '岩石の種類と標高から着色（植生なし）、白い海＝海氷' },
+  { id: 'normal', label: '🌍 いつもの', help: 'modeNormal', legend: '岩・砂・海・雲・氷・雪はすべて計算した量から（草や森はまだありません）。海が緑がかって見える所は微生物が多い所', expertLegend: '岩石の種類と標高から着色（植生なし）、白い海＝海氷、雲＝雲量、水の緑み＝バイオマス 10⁻¹⁴ → 1 mol C/m²（対数）' },
   { id: 'temperature', label: '🌡️ 気温', help: 'modeTemp', legend: '紫・青＝こおる寒さ　黄＝あたたかい　赤＝とても暑い', expertLegend: '地表温度 −50℃（紫）→ 0℃（水色）→ 15℃（黄）→ 30℃（橙）→ 50℃（赤）' },
   { id: 'rain', label: '🌧️ 雨', help: 'modeRain', legend: '茶色＝雨がほとんど降らない砂漠　緑＝ほどよく降る　青＝とても雨が多い', expertLegend: '年降水量（1年の移動平均）10 → 4000 mm/年（対数）' },
   { id: 'wind', label: '🌬️ 風', help: 'modeWind', legend: '矢印が風の吹く向き。黄色・赤ほど強い風', expertLegend: '地上風（気圧傾度・コリオリ・摩擦のつり合い）0 → 15 m/s、矢印は風下の向き' },
@@ -118,7 +118,7 @@ export class Hud {
       </div>
       <div class="clock" id="clock"></div>
       <div class="topbar">
-        <div class="logo"><span class="logo-earth">EARTH</span><span class="logo-terr">TERRARIUM</span><small class="expert-only">Phase 2-7 · 刻み依存の原因・酸素とリンと硫黄のフィードバック・窒素の収支 <i id="build"></i></small></div>
+        <div class="logo"><span class="logo-earth">EARTH</span><span class="logo-terr">TERRARIUM</span><small class="expert-only">Phase 2-7 ＋ Visual Phase 1（確認用ブランチ） <i id="build"></i></small></div>
       </div>
       <button class="save-chip muted" id="saveChip">☁️ 確認中…</button>
       <div class="pause-banner hidden" id="pauseBanner"></div>
@@ -165,7 +165,7 @@ export class Hud {
       this.updateLegend();
       h.mode(this.mode);
       // 生命の表示の4番目の量：原始細胞のモードでは原始細胞、それ以外は選んだ分子
-      const ch: Partial<Record<MapMode, number>> = { protocells: PROTOCELL_CHANNEL, biomass: BIOMASS_CHANNEL, oxygen: O2_CHANNEL, iron: IRON_CHANNEL, bif: BIF_CHANNEL, uv: UV_CHANNEL, aerobe: AEROBE_CHANNEL, deepO2: DEEP_O2_CHANNEL, nitrate: NO3_CHANNEL };
+      const ch: Partial<Record<MapMode, number>> = { normal: BIOMASS_CHANNEL, protocells: PROTOCELL_CHANNEL, biomass: BIOMASS_CHANNEL, oxygen: O2_CHANNEL, iron: IRON_CHANNEL, bif: BIF_CHANNEL, uv: UV_CHANNEL, aerobe: AEROBE_CHANNEL, deepO2: DEEP_O2_CHANNEL, nitrate: NO3_CHANNEL };
       h.lifeSpecies(ch[this.mode] ?? this.lifeSel);
     });
     $('modeHelp').onclick = e => { e.stopPropagation(); import('./help').then(m => m.showHelp(MODES.find(x => x.id === this.mode)!.help, this.expert)); };
@@ -197,6 +197,9 @@ export class Hud {
   }
 
   private updateSunLabel() { (this.root.querySelector('#mSun') as HTMLElement).textContent = this.sunlightWanted ? '🌗 昼と夜を表示しない' : '🌗 昼と夜を表示する'; }
+
+  /** 📜 地球の歴史（Visual Phase 1 のタイムラインから） */
+  historyOpen() { this.h.history(); }
 
   setSpeed(id: string | null) {
     this.speed = id;

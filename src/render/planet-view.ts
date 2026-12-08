@@ -4,7 +4,10 @@ import { PlanetLOD, type LodStats } from './quadtree';
 import { GlobeCamera, attachControls } from './globe-camera';
 import { TerrainSampler, type DisplaySettings, type RenderSource } from './terrain-sampler';
 import type { MapMode } from './palette';
-import { FieldTexture, makeSurfaceMaterial } from './surface-material';
+import { FieldTexture, makeSurfaceMaterial, FIELD_WIDTH } from './surface-material';
+import { makeAtmosphereRim, makeCloudLayer, makeSkyDome } from './sky';
+import { stageOfDistance, ZOOM_STAGES } from './zoom-stages';
+import { Scenery, type SceneryLife } from './scenery';
 
 /** 動く量で色をつける表示モード（メッシュを作り直さずシェーダーで塗る） */
 export const FIELD_MODES: Partial<Record<MapMode, number>> = { temperature: 1, insolation: 2, plates: 3, geology: 4, crustAge: 5, rock: 6, rain: 7, pressure: 8, wind: 9, water: 10, current: 11, salinity: 12, erosion: 13, resources: 14, disasters: 15, organics: 16, reactions: 17, origin: 18, molecules: 19, protocells: 20, biomass: 21, oxygen: 22, iron: 23, bif: 24, uv: 25, aerobe: 26, deepO2: 27, nitrate: 28 };
@@ -25,6 +28,17 @@ export class PlanetView {
   private sampler: TerrainSampler | null = null;
   private source: RenderSource | null = null;
   private atmosphere: THREE.Mesh;
+  private skyDome: THREE.Mesh;
+  private clouds: THREE.Mesh | null = null;
+  /** 大気の水の循環が計算されている（雲量がある）か */
+  private cloudsActive = false;
+  /** 大気の濃さの表示の強さ（地表気圧から） */
+  private airStrength = 0.6;
+  private startTime = performance.now();
+  /** いまの視点の段階（1〜5）。変わると onStage を呼ぶ */
+  stage = 1;
+  readonly scenery = new Scenery();
+  onStage: (stage: number) => void = () => {};
   private marker: THREE.Group;
   private dirty = true;
   private raf = 0;
@@ -54,7 +68,7 @@ export class PlanetView {
   onFrame: () => void = () => {};
 
   constructor(readonly canvas: HTMLCanvasElement) {
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance', logarithmicDepthBuffer: true });
     this.pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
     this.renderer.setPixelRatio(this.pixelRatio);
     this.renderer.setClearColor(0x000000, 0);
@@ -92,8 +106,12 @@ export class PlanetView {
     this.arrows = new THREE.InstancedMesh(makeArrow(), new THREE.MeshBasicMaterial({ color: 0x1d2a55, side: THREE.DoubleSide }), 1600);
     this.arrows.count = 0; this.arrows.frustumCulled = false; this.arrows.visible = false;
     this.scene.add(this.arrows);
-    this.atmosphere = makeAtmosphere();
+    this.atmosphere = makeAtmosphereRim();
     this.scene.add(this.atmosphere);
+    this.skyDome = makeSkyDome();
+    this.scene.add(this.skyDome);
+    this.lod.maxLevel = 14;
+    this.scene.add(this.scenery.group);
     this.marker = makeMarker();
     this.marker.visible = false;
     this.scene.add(this.marker);
@@ -113,14 +131,26 @@ export class PlanetView {
     this.field = new FieldTexture(source.cellHeight.length);
     this.terrainMat = makeSurfaceMaterial(this.field, false);
     this.waterMat = makeSurfaceMaterial(this.field, true);
+    this.waterMat.uniforms.uLifeTint.value = this.lifeTint ? 1 : 0;
     this.terrainMat.uniforms.uEmissive.value = source.molten ? 0.9 : 0;
+    this.terrainMat.uniforms.uNightGlow.value = source.molten ? 0 : 1;
     this.lod.terrainMaterial = this.terrainMat;
+    // 雲の層（大気エンジンの雲量で塗る面を決める）
+    if (this.clouds) { this.scene.remove(this.clouds); this.clouds.geometry.dispose(); (this.clouds.material as THREE.Material).dispose(); }
+    const grid = this.sampler.grid;
+    this.clouds = makeCloudLayer(source.seed, (x, y, z) => grid.cellAt(x, y, z), this.field.atmTexture, new THREE.Vector2(FIELD_WIDTH, this.field.height));
+    this.clouds.scale.setScalar(this.sampler.radiusOf((source.seaLevel ?? 0) + 2500));
+    this.clouds.visible = false; this.cloudsActive = false;
+    this.scene.add(this.clouds);
     this.lod.waterMaterial = this.waterMat;
     this.sky = null;
     this.lod.setSource(source, display);
     // 大気の見え方：地表気圧（物理量）に応じて濃さだけ変える（色・形は表示上の演出）
     const p = Math.max(1, surfacePressure);
-    (this.atmosphere.material as THREE.ShaderMaterial).uniforms.strength.value = THREE.MathUtils.clamp(Math.log10(p / 100) / 3.5, 0.05, 1.1);
+    this.airStrength = THREE.MathUtils.clamp(Math.log10(p / 100) / 3.5, 0.05, 1.1);
+    (this.atmosphere.material as THREE.ShaderMaterial).uniforms.strength.value = this.airStrength;
+    (this.skyDome.material as THREE.ShaderMaterial).uniforms.uStrength.value = this.airStrength;
+    (this.skyDome.material as THREE.ShaderMaterial).uniforms.uTint.value.set(source.molten ? 0xffb07a : 0x8fc8ff);
     (this.atmosphere.material as THREE.ShaderMaterial).uniforms.tint.value.set(source.molten ? 0xffc89a : 0x9fd8ff);
     this.marker.visible = false;
     this.cam.distance = this.cam.fitDistance();
@@ -174,6 +204,7 @@ export class PlanetView {
   /** 大気の量（降水・雲・気圧・風）を表示に反映する。雲が null なら雲は出さない（水の循環が未計算の大気） */
   updateAtmosphere(precipMean: ArrayLike<number>, cloud: ArrayLike<number> | null, pressure: ArrayLike<number>, wind: ArrayLike<number>, ps: number, centers: Float64Array) {
     this.field?.updateAtm(precipMean, cloud, pressure, wind, ps);
+    this.cloudsActive = cloud !== null;
     if (this.mode === 'wind') this.placeArrows(wind, centers, null, 10);
     this.dirty = true;
   }
@@ -223,6 +254,13 @@ export class PlanetView {
   }
 
   setSunlight(v: boolean) { this.sunlight = v; this.dirty = true; }
+  /** 注視点のセルの生命（生命エンジンの計算値）。地表の風景の微生物の数と色に使う */
+  setSceneryLife(life: SceneryLife | null) { if (this.scenery.setLife(life)) this.dirty = true; }
+  /** いつもの表示で水に生命の量の色をつけるか（生命の表示の量がバイオマスのときだけ） */
+  setLifeTint(on: boolean) { if (this.waterMat) this.waterMat.uniforms.uLifeTint.value = on ? 1 : 0; this.lifeTint = on; this.dirty = true; }
+  private lifeTint = false;
+  /** 注視点の単位ベクトル */
+  focusDir() { return this.cam.up(); }
 
   /** 地形が変わったとき（プレートの移動）：メッシュを作り直し、地質の量と火山の印を更新する */
   updateTerrain(source: RenderSource, display: DisplaySettings, geo: { plate: ArrayLike<number>; volcanism: ArrayLike<number>; seismicity: ArrayLike<number>; age: ArrayLike<number>; rock: ArrayLike<number> }, centers: Float64Array) {
@@ -287,6 +325,42 @@ export class PlanetView {
     this.dirty = true;
   }
 
+  /** 噴火（災害エンジンが記録した噴火）の場所に、噴煙の玉を数秒間のぼらせる */
+  showEruption(dir: THREE.Vector3, magnitude: number) {
+    const r = this.sampler ? this.sampler.surfaceRadiusAt([dir.x, dir.y, dir.z], 8) : DISPLAY_RADIUS;
+    const n = 14, g = new THREE.Group();
+    const mats: THREE.MeshLambertMaterial[] = [];
+    const geo = new THREE.IcosahedronGeometry(1, 0);
+    const up = dir.clone().normalize();
+    const side = new THREE.Vector3(0, 1, 0).cross(up).normalize();
+    if (side.lengthSq() < 0.5) side.set(1, 0, 0);
+    const side2 = up.clone().cross(side);
+    for (let i = 0; i < n; i++) {
+      const m = new THREE.MeshLambertMaterial({ color: i < 3 ? 0xff7a3a : 0x8a8494, flatShading: true, transparent: true, opacity: 0.9 });
+      mats.push(m);
+      const puff = new THREE.Mesh(geo, m);
+      puff.userData = { k: i / n, a: Math.random() * 6.28 };
+      g.add(puff);
+    }
+    this.scene.add(g);
+    const t0 = performance.now(), size = 3 + Math.max(0, magnitude - 4) * 2.5;
+    const anim = () => {
+      const t = (performance.now() - t0) / 4000;
+      if (t >= 1) { this.scene.remove(g); geo.dispose(); mats.forEach(m => m.dispose()); this.dirty = true; return; }
+      g.children.forEach(o => {
+        const { k, a } = o.userData as { k: number; a: number };
+        const life = Math.min(1, Math.max(0, t * 1.6 - k * 0.6));
+        const h = life * size * 6;
+        o.position.copy(up).multiplyScalar(r + h).addScaledVector(side, Math.cos(a) * life * size).addScaledVector(side2, Math.sin(a) * life * size);
+        o.scale.setScalar(size * (0.3 + life));
+        ((o as THREE.Mesh).material as THREE.MeshLambertMaterial).opacity = 0.9 * (1 - life) * (life > 0 ? 1 : 0);
+      });
+      this.dirty = true;
+      requestAnimationFrame(anim);
+    };
+    anim();
+  }
+
   /** 大きな地震の場所に、広がる輪を数秒間表示する */
   showQuake(dir: THREE.Vector3, magnitude: number) {
     const ring = new THREE.Mesh(new THREE.RingGeometry(0.8, 1, 24), new THREE.MeshBasicMaterial({ color: 0xffe14a, transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false }));
@@ -312,8 +386,39 @@ export class PlanetView {
     const view = new THREE.Vector3(-0.6, 0.9, 0.5).normalize().applyQuaternion(cam.quaternion);
     const useSun = this.sunlight && !!this.sky;
     // 雲は宇宙から見るときだけ（地上に近づくと薄くする）
-    const fade = this.showClouds ? THREE.MathUtils.smoothstep(this.cam.distance, DISPLAY_RADIUS * 1.12, DISPLAY_RADIUS * 1.5) : 0;
-    for (const m of [this.terrainMat, this.waterMat]) if (m) m.uniforms.uCloud.value = fade;
+    // 雲は別の層（makeCloudLayer）で描くので、地表の色には混ぜない
+    for (const m of [this.terrainMat, this.waterMat]) if (m) m.uniforms.uCloud.value = 0;
+    const d = this.cam.distance;
+    const showCloudLayer = this.showClouds && this.cloudsActive && this.mode === 'normal';
+    if (this.clouds) {
+      this.clouds.visible = showCloudLayer;
+      const cu = (this.clouds.material as THREE.ShaderMaterial).uniforms;
+      cu.uActive.value = showCloudLayer ? 1 : 0;
+      cu.uSunlight.value = this.sunlight && this.sky ? 1 : 0;
+      if (this.sky) cu.uSunDir.value.set(...this.sky.sunDir);
+      cu.uViewLight.value.copy(view);
+      // 地域より近いときは雲を少し薄くして地表を見やすく
+      const below = this.cam.camera.position.length() < this.clouds.scale.x;
+      cu.uOpacity.value = below ? 0.85 : 0.86 * THREE.MathUtils.smoothstep(d, DISPLAY_RADIUS * 0.25, DISPLAY_RADIUS * 0.9);
+      if (cu.uOpacity.value < 0.01) this.clouds.visible = false;
+    }
+    // 地上の空：高度が低いほど見える。遠景のかすみ：大気の厚さと高度から
+    const alt = this.cam.camera.position.length() - DISPLAY_RADIUS;
+    const skyAlpha = 1 - THREE.MathUtils.smoothstep(alt, 15, 140);
+    const su = (this.skyDome.material as THREE.ShaderMaterial).uniforms;
+    su.uAlpha.value = skyAlpha;
+    su.uUp.value.copy(this.cam.camera.position).normalize();
+    su.uSunDir.value.copy(this.sky && this.sunlight ? new THREE.Vector3(...this.sky.sunDir) : view);
+    this.skyDome.visible = skyAlpha > 0.001;
+    this.skyDome.position.copy(this.cam.camera.position);
+    this.skyDome.scale.setScalar(this.cam.camera.far * 0.7);
+    const haze = this.airStrength * 0.0016 * THREE.MathUtils.clamp(40 / (alt + 4), 0.02, 1);
+    const wave = this.stage >= 4 ? Math.min(0.004, d * 0.002) : 0;
+    const t = (performance.now() - this.startTime) / 1000;
+    for (const m of [this.terrainMat, this.waterMat]) if (m) { m.uniforms.uHazeDensity.value = haze; m.uniforms.uTime.value = t; m.uniforms.uWaveAmp.value = wave; }
+    const au = (this.atmosphere.material as THREE.ShaderMaterial).uniforms;
+    au.uSunlight.value = this.sunlight && this.sky ? 1 : 0;
+    if (this.sky) au.uSunDir.value.set(...this.sky.sunDir);
     const sun = this.sky ? new THREE.Vector3(...this.sky.sunDir) : view;
     for (const m of [this.terrainMat, this.waterMat]) {
       if (!m) continue;
@@ -350,6 +455,10 @@ export class PlanetView {
     this.lastFrame = now;
     const moved = this.cam.update();
     if (moved) this.dirty = true;
+    const st = stageOfDistance(this.cam.distance);
+    if (st !== this.stage) { this.stage = st; this.onStage(st); }
+    if (this.stage >= 4) this.dirty = true; // 地表に近いときは水面が動くので毎フレーム描く
+    this.scenery.update(this.cam.up(), this.stage >= 5 ? 5 : 0, this.sampler);
     if (!this.dirty && this.stats.pending === 0) { this.idleStats(); return; }
     this.updateSky();
     const lodStats = this.lod.update(this.cam.camera);
@@ -431,20 +540,13 @@ export class PlanetView {
   /** 選んだ地点へ地上視点で降りる */
   descendTo(dir: THREE.Vector3) { this.cam.flyTo(dir, 0.8, 1.15); this.dirty = true; }
   overview() { this.cam.flyTo(this.cam.up(), this.cam.fitDistance(), 0); }
-}
-
-function makeAtmosphere() {
-  const mat = new THREE.ShaderMaterial({
-    uniforms: { strength: { value: 0.6 }, tint: { value: new THREE.Color(0x9fd8ff) } },
-    vertexShader: `varying vec3 vN; varying vec3 vV;
-      void main(){ vec4 mv = modelViewMatrix * vec4(position,1.0); vN = normalize(normalMatrix*normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix*mv; }`,
-    fragmentShader: `uniform float strength; uniform vec3 tint; varying vec3 vN; varying vec3 vV;
-      void main(){ float rim = 1.0 - abs(dot(vN, vV)); float a = pow(rim, 5.0) * strength * 0.8; gl_FragColor = vec4(tint, a); }`,
-    transparent: true, side: THREE.BackSide, depthWrite: false, blending: THREE.AdditiveBlending
-  });
-  const m = new THREE.Mesh(new THREE.IcosahedronGeometry(DISPLAY_RADIUS * 1.03, 5), mat);
-  m.renderOrder = 2;
-  return m;
+  /** 視点の段階（1〜5）へなめらかに移動する。dir があればその地点へ */
+  flyToStage(stage: number, dir?: THREE.Vector3) {
+    const z = ZOOM_STAGES[Math.max(0, Math.min(4, stage - 1))];
+    const d = stage === 1 ? Math.max(z.distance, this.cam.fitDistance()) : z.distance;
+    this.cam.flyTo(dir ?? this.cam.up(), d, z.tilt);
+    this.dirty = true;
+  }
 }
 
 function makeSun() {

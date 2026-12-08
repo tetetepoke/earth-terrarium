@@ -17,7 +17,7 @@ export class GlobeCamera {
   tilt = 0;
   /** ユーザーが傾きを手動で変えたか（遠くへズームアウトすると自動に戻る） */
   manualTilt = false;
-  readonly minDistance = 0.04;
+  readonly minDistance = 0.012;
   readonly maxDistance = DISPLAY_RADIUS * 5;
   /** 地表の表示半径を返す関数（めり込み防止と注視点の高さに使う） */
   surfaceRadius: (d: Vec3) => number = () => DISPLAY_RADIUS;
@@ -39,7 +39,7 @@ export class GlobeCamera {
 
   /** 距離に応じた最大の傾き（遠いと0、地表付近で約74度） */
   maxTilt(d = this.distance) {
-    const t = THREE.MathUtils.clamp(1 - Math.log(d / 0.05) / Math.log(DISPLAY_RADIUS * 2 / 0.05), 0, 1);
+    const t = THREE.MathUtils.clamp(1 - Math.log(d / 0.3) / Math.log(DISPLAY_RADIUS * 1.4 / 0.3), 0, 1);
     return 1.32 * t ** 0.8;
   }
 
@@ -68,8 +68,13 @@ export class GlobeCamera {
     this.tilt = THREE.MathUtils.clamp(this.tilt + delta, 0, this.maxTilt());
     this.changed = true;
   }
+  /** いちばん近い距離でさらに近づこうとしたとき（顕微鏡の視点へ進むため） */
+  onPastMin: () => void = () => {};
+  private pastMin = 1;
   zoom(factor: number) {
     this.anim = null;
+    if (factor < 1 && this.distance <= this.minDistance * 1.02) { this.pastMin *= factor; if (this.pastMin < 0.5) { this.pastMin = 1; this.onPastMin(); } }
+    else if (factor > 1) this.pastMin = 1;
     this.distance = THREE.MathUtils.clamp(this.distance * factor, this.minDistance, this.maxDistance);
     if (this.distance > DISPLAY_RADIUS * 1.2) this.manualTilt = false;
     this.changed = true;
@@ -125,7 +130,7 @@ export class GlobeCamera {
       const dir = pos.clone().normalize();
       const ground = this.surfaceRadius([dir.x, dir.y, dir.z]);
       const clearance = pos.length() - ground;
-      const need = 0.025 + this.distance * 0.05;
+      const need = 0.006 + this.distance * 0.05;
       if (clearance >= need) break;
       this.distance = Math.min(this.maxDistance, this.distance + (need - clearance) * 1.2);
     }
@@ -134,8 +139,8 @@ export class GlobeCamera {
     this.camera.lookAt(pivot);
     // 近クリップ面は地表からの高さに合わせて動かす（深度バッファの精度を保つ）
     const alt = Math.max(0.005, pos.length() - pivotR);
-    this.camera.near = Math.max(0.002, Math.min(alt * 0.3, this.distance * 0.2));
-    this.camera.far = pos.length() + DISPLAY_RADIUS * 1.5;
+    this.camera.near = Math.max(0.0005, Math.min(alt * 0.3, this.distance * 0.2));
+    this.camera.far = pos.length() + DISPLAY_RADIUS * 2.5;
     this.camera.updateProjectionMatrix();
     this.changed = false;
     return true;

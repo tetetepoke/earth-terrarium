@@ -39,8 +39,8 @@ export function buildNodeMesh(sampler: TerrainSampler, key: NodeKey, mode: MapMo
     const k = j * V + i;
     const s = s0 + size * i / S, t = t0 + size * j / S;
     faceToDir(key.f, s, t, d);
-    const h = sampler.displayHeight(key.f, s, t, d);
-    const r = sampler.radiusOf(h);
+    const h = sampler.displayHeight(key.f, s, t, d, key.level);
+    const r = sampler.radiusAt(key.f, s, t, d, key.level, h);
     px[k * 3] = d[0] * r; px[k * 3 + 1] = d[1] * r; px[k * 3 + 2] = d[2] * r;
     dirs[k * 3] = d[0]; dirs[k * 3 + 1] = d[1]; dirs[k * 3 + 2] = d[2];
     hgt[k] = h;
@@ -49,7 +49,7 @@ export function buildNodeMesh(sampler: TerrainSampler, key: NodeKey, mode: MapMo
     slope[k] = g.interpolate(src.cornerSlope, key.f, s, t);
   }
   const cd = faceToDir(key.f, s0 + size / 2, t0 + size / 2);
-  const cr = sampler.radiusOf(sampler.displayHeight(key.f, s0 + size / 2, t0 + size / 2, cd));
+  const cr = sampler.radiusAt(key.f, s0 + size / 2, t0 + size / 2, cd, key.level);
   const center: Vec3 = [cd[0] * cr, cd[1] * cr, cd[2] * cr];
 
   const tris = S * S * 2;

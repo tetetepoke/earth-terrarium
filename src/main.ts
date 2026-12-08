@@ -29,8 +29,13 @@ import { TimelinePanel } from './ui/timeline-panel';
 import { generateRegion } from './sim/regional';
 import { LIFE_DOMAIN_VERSION } from './life/engine';
 import { H_COUNT } from './life/hypotheses';
+import { BIOMASS_CHANNEL } from './life/engine';
 import { helpButton } from './ui/help';
-import { escapeHtml } from './ui/format';
+import { escapeHtml, latlon } from './ui/format';
+import { VisualUI } from './ui/visual-ui';
+import { openMicroscope } from './ui/microscope';
+import { openSection } from './ui/section-view';
+import { ROCK_NAMES } from './sim/tectonics';
 
 /**
  * アプリの組み立て。シミュレーション（sim/）・描画（render/）・保存（storage/）・UI（ui/）をつなぐだけで、
@@ -61,7 +66,7 @@ const hud = new Hud(uiRoot, {
   region() { if (world && selected) showRegion(world.grid.cellAt(selected.x, selected.y, selected.z)); },
   mode(m) { mode = m; view.setMode(m); },
   lifeLambda(x) { for (let h = 0; h < H_COUNT; h++) sim.lifeLambda(h, Math.pow(10, x)); hud.toast(`生命誕生の係数 Λ を 10^${x} にしました（仮定の値）`); },
-  lifeSpecies(s) { sim.lifeSelect(s); },
+  lifeSpecies(s) { selectLifeChannel(s); },
   lifeTree() { return sim.lifeTree(); },
   north() { view.cam.northUp(); },
   overview() { view.overview(); },
@@ -72,11 +77,71 @@ const hud = new Hud(uiRoot, {
   newPlanet() { void createPlanet(true); },
   display(d) { display = d; view.setDisplay(d); cloud.markDirty(); },
   descend() { if (selected) view.descendTo(selected); },
-  closePoint() { selected = null; view.showMarker(null); },
+  closePoint() { selected = null; view.showMarker(null); visual.setSelected(false); },
   expertChanged() { selected = null; view.showMarker(null); },
   speed(id) { setSpeed(id); },
   sunlight(v) { view.setSunlight(v); }
 }, display);
+
+// ───────── Visual Phase 1：視点の段階・7つの表示モード・タイムライン・顕微鏡・内部の断面 ─────────
+const visual = new VisualUI(uiRoot, {
+  flyStage(st) { view.flyToStage(st, selected ?? undefined); },
+  openMicroscope() { void showMicroscope(); },
+  openSection() { showSection(); },
+  history() { hud.historyOpen(); },
+  events: () => record?.events ?? [],
+  simTime: () => world?.simTime ?? 0,
+  zoomStep(f) { const c = view.cam, d = THREE.MathUtils.clamp(c.distance * f, c.minDistance, c.maxDistance); c.flyTo(c.up(), d, c.maxTilt(d) * 0.85); }
+});
+view.onStage = st => { visual.setStage(st); if (st >= 4) void refreshSceneryLife(true); };
+view.cam.onPastMin = () => { if (view.stage >= 5) void showMicroscope(); };
+/** 注視点の場所（地点を選んでいればその場所）のセル */
+function focusCell() { if (!world) return -1; const d = selected ?? view.focusDir(); return world.grid.cellAt(d.x, d.y, d.z); }
+let sceneryAsked = 0;
+/** 地表の風景の微生物：注視点のセルの生命（生命エンジンの計算値）を約2秒ごとに聞く */
+async function refreshSceneryLife(force = false) {
+  if (!world || view.stage < 4) return;
+  if (!force && performance.now() - sceneryAsked < 2000) return;
+  sceneryAsked = performance.now();
+  const c = world.grid.cellAt(...view.focusDir().toArray() as [number, number, number]);
+  const info = await sim.lifePoint(c);
+  if (!info) return; // 計算が忙しくて答えが来なかった：前の表示のまま
+  view.setSceneryLife(info.life ? { lineages: info.life.lineages.map(L => ({ mode: L.mode, layers: L.layers ?? [L.biomass, 0, 0] })), waterDepth: world.waterDepth[c] } : null);
+}
+function placeName(c: number) {
+  if (!world) return '';
+  const g = world.grid.center;
+  return latlon(Math.asin(Math.max(-1, Math.min(1, g[c * 3 + 1]))) * 180 / Math.PI, Math.atan2(g[c * 3], g[c * 3 + 2]) * 180 / Math.PI);
+}
+async function showMicroscope() {
+  if (!world) return;
+  const c = focusCell(), kind = world.waterDepth[c] > 0 ? '海' : '陸';
+  openMicroscope(null, placeName(c), kind);
+  // 計算が忙しいと答えが遅れるので、届くまで聞き直す（最大約30秒）
+  for (let k = 0; k < 6; k++) {
+    const info = await sim.lifePoint(c);
+    if (!document.querySelector('.micro-view')) return;
+    if (info) { openMicroscope(info, placeName(c), String(info.conditions?.['水'] ?? kind)); return; }
+  }
+}
+function showSection() {
+  if (!world || !selected) return;
+  const w = world, c = focusCell();
+  void sim.lifePoint(c).then(info => openSection({
+    place: placeName(c), elevation: w.seaLevel === null ? w.surfaceHeight[c] : w.surfaceHeight[c] - w.seaLevel, waterDepth: w.waterDepth[c], seaIce: w.seaIce[c],
+    sediment: w.sediment[c], crustThickness: w.crustThickness[c], continentality: w.continentality[c], rockName: ROCK_NAMES[w.rockType[c]] ?? '—', rockType: w.rockType[c],
+    volcanism: w.volcanism[c], seismicity: w.seismicity[c], crustAge: w.crustAge[c], temperature: w.surfaceTemperature[c],
+    deposits: depositsAt(c).map(x => ({ name: x.name, depth: x.depth })), life: info
+  }, w.waterDepth[c] > 0 ? 'ocean' : 'ground'));
+}
+
+/** 生命の表示の量を選ぶ。いつもの表示の水の緑み（生命の量）は、バイオマスの量が届いてから出す（ほかの量で色をつけない） */
+let lifeTintPending = false;
+function selectLifeChannel(s: number) {
+  lifeTintPending = s === BIOMASS_CHANNEL;
+  view.setLifeTint(false);
+  sim.lifeSelect(s);
+}
 
 function setSpeed(id: string | null) {
   if (observing && id !== null && recomputeTarget === null) { hud.toast('👀 観察モードでは計算しません（「この端末で計算する」で切り替え）', 3500); hud.setSpeed(null); return; }
@@ -93,12 +158,16 @@ let lastHud = 0, lastCard = 0, lastDirty = 0;
 const pendingTimelineEvents: HistoryEvent[] = [];
 /** 鉱床の一覧（Worker から約2回/秒） */
 let deposits = new Float32Array(0);
+/** 生命の表示の量（いつもの表示ではバイオマス）：開発・確認用の移動に使う */
+let lastLifeField: Float32Array | null = null;
+let lastLifeStats: SimState['lifeStats'] | null = null;
 sim.onState = (s: SimState) => {
   if (!world || !record) return;
   for (let c = 0; c < world.grid.cellCount; c++) { world.surfaceTemperature[c] = s.temp[c]; world.seaIce[c] = s.ice[c]; }
   if (s.simTime !== world.simTime && performance.now() - lastDirty > 5000) { lastDirty = performance.now(); cloud.markDirty(); }
   world.simTime = s.simTime;
   if (s.events?.length) handleEvents(s.events);
+  if (s.lifeStats) lastLifeStats = s.lifeStats;
   if (s.lifeStats) { noticeReplicators(s.lifeStats.replicators); noticeExtinction(s.lifeStats.bio?.lineages ?? 0, s.simTime); noticeBioEvents(s.lifeStats.bioEvents ?? []); }
   view.setSimState(s.temp, s.ice, s.insol, { sunDir: s.sunDir, moonDir: s.moonDir, moonPhase: s.moonPhase, hasMoon: world.params.moonMass > 0 });
   if (s.atm) {
@@ -113,7 +182,7 @@ sim.onState = (s: SimState) => {
     view.updateResources(resField);
     view.updateDisasters(a.disaster);
     deposits = a.deposits;
-    view.updateLife(a.life);
+    view.updateLife(a.life); lastLifeField = a.life;
     view.updateDeposits(deposits, world.grid.center);
   }
   if (recomputeTarget !== null && s.simTime >= recomputeTarget) {
@@ -130,7 +199,7 @@ sim.onState = (s: SimState) => {
   }
   if (appMode === 'turbo' && performance.now() - lastTurboBanner > 1000) { lastTurboBanner = performance.now(); turboBanner(s); }
   const now = performance.now();
-  if (now - lastHud > 240) { lastHud = now; hud.updateTime(s, world); }
+  if (now - lastHud > 240) { lastHud = now; hud.updateTime(s, world); visual.updateTime(s.simTime, s.speed, s.actualRate); void refreshSceneryLife(); }
   if (now - lastCard > 1000) { lastCard = now; hud.updateGlobal(world, record, s); if (selected) refreshPoint(false); }
 };
 
@@ -145,7 +214,7 @@ function showUnexpected(msg: string) {
 }
 window.addEventListener('error', e => showUnexpected(e.message || String(e.error)));
 window.addEventListener('unhandledrejection', e => showUnexpected((e.reason as Error)?.message ?? String(e.reason)));
-sim.onLifeField = f => view.updateLife(f);
+sim.onLifeField = f => { view.updateLife(f); lastLifeField = f; view.setLifeTint(lifeTintPending); };
 sim.onError = (where, message) => {
   console.error('[sim worker]', where, message);
   const head = message.split('\n')[0];
@@ -209,6 +278,7 @@ function plateVelocity(st: SimState, p: number, d: [number, number, number]) {
 view.onPick = dir => {
   if (!dir || !world || !record) return;
   selected = dir;
+  visual.setSelected(true);
   refreshPoint(true);
 };
 let perfTimer = 0;
@@ -220,6 +290,7 @@ async function showWorld(w: WorldState, r: WorldlineRecord, savedView?: unknown,
   view.setPlanet(makeRenderSource(w), display, w.derived.surfacePressure);
   view.setMode(mode);
   sim.start(r, encodeFields(w), lifeFields);
+  if (mode === 'normal') selectLifeChannel(BIOMASS_CHANNEL); else view.setLifeTint(false);
   knownReplicators = -1; lastLineages = -1;
   setSpeed(speed);
   const v = savedView as { camera?: Parameters<typeof view.cam.fromJSON>[0]; display?: DisplaySettings; presetId?: string } | undefined;
@@ -381,7 +452,30 @@ function makeStars(el: HTMLElement) {
     const g = world.grid.center;
     const d = new THREE.Vector3(g[best * 3], g[best * 3 + 1], g[best * 3 + 2]);
     view.showMarker(d); view.descendTo(d);
-  }
+  },
+  /** 視点の段階へ移動する（where：'coast' 海岸の陸、'high' 最も高い所、なければ今の場所） */
+  goto(stage: number, where?: 'coast' | 'high' | 'life') {
+    if (!world) return;
+    const g = world.grid.center;
+    let best = -1;
+    if (where === 'high') { best = 0; for (let c = 1; c < world.grid.cellCount; c++) if (world.surfaceHeight[c] > world.surfaceHeight[best]) best = c; }
+    if (where === 'life' && lastLifeField) { let v = 0; for (let c = 0; c < world.grid.cellCount; c++) if (lastLifeField[c * 4 + 3] > v && world.waterDepth[c] > 0 && world.waterDepth[c] < 400) { v = lastLifeField[c * 4 + 3]; best = c; } }
+    if (where === 'coast') {
+      let score = -Infinity;
+      for (let c = 0; c < world.grid.cellCount; c++) {
+        if (world.waterDepth[c] > 0) continue;
+        let sea = 0; for (let k = 0; k < 4; k++) if (world.waterDepth[world.grid.neighbors[c * 4 + k]] > 0) sea++;
+        const sc = sea > 0 && sea < 4 ? world.surfaceHeight[c] - Math.abs(g[c * 3 + 1]) * 3000 : -Infinity;
+        if (sc > score) { score = sc; best = c; }
+      }
+    }
+    view.flyToStage(stage, best >= 0 ? new THREE.Vector3(g[best * 3], g[best * 3 + 1], g[best * 3 + 2]) : undefined);
+  },
+  stage: () => view.stage,
+  lifePointAt: async () => { const c = focusCell(); const t0 = performance.now(); const i = await sim.lifePoint(c); return { c, ms: Math.round(performance.now() - t0), ok: !!i, lin: i?.life?.lineages.length ?? -1, water: i?.conditions?.['水'] }; },
+  /** 生命誕生の係数 Λ（画面の設定と同じ操作） */
+  setLambda(x: number) { for (let h = 0; h < H_COUNT; h++) sim.lifeLambda(h, Math.pow(10, x)); },
+  life: () => lastLifeStats ? { bio: lastLifeStats.bio, replicators: lastLifeStats.replicators.length, maxField: lastLifeField ? Math.max(...Array.from({ length: lastLifeField.length / 4 }, (_, c) => lastLifeField![c * 4 + 3])) : 0 } : null
 };
 
 // ───────── Dropbox 保存 ─────────
@@ -686,7 +780,7 @@ function noticeReplicators(list: { time: number; cell: number; ja: string; kind:
     const lat = Math.asin(Math.max(-1, Math.min(1, y))) * 180 / Math.PI, lon = Math.atan2(x, z) * 180 / Math.PI;
     const e: HistoryEvent = { time: r.time, kind: 'replicator', cause: `最初の自己複製系（${r.kind === 'rna' ? 'RNA' : '代謝'}）：${r.ja}の仮説のモデル`, location: { lat, lon } };
     record.events.push(e); pendingTimelineEvents.push(e);
-    hud.toast(`🟢 ${r.ja}のモデルで、最初の${r.kind === 'rna' ? '自己複製する RNA' : '自分を増やす化学反応の輪'}が生まれました（仮説のモデル・偶然で決まります）`, 12000);
+    visual.banner('🟢', '生命のはじまり', `${r.ja}のモデルで、最初の${r.kind === 'rna' ? '自己複製する RNA' : '自分を増やす化学反応の輪'}が生まれました（仮説のモデル・偶然で決まります）`, 12000);
   }
   knownReplicators = list.length;
 }
@@ -708,7 +802,8 @@ function noticeBioEvents(list: { time: number; kind: number; value: number; inde
       : ev.kind === 5 ? `平均気温 ${ev.value.toFixed(0)} ℃（全球凍結）` : `平均気温 ${ev.value.toFixed(0)} ℃（全球凍結の終わり）`;
     const e: HistoryEvent = { time: ev.time, kind, cause };
     record.events.push(e); pendingTimelineEvents.push(e);
-    if (ev.kind !== 1 || ev.value === 5 || ev.value === 7) hud.toast(`${ev.kind === 1 ? '🧫' : ev.kind === 2 ? '💀' : ev.kind === 3 ? '🫧' : ev.kind === 5 ? '❄️' : '🌤️'} ${cause}`, 10000);
+    const title = ['', '新しい生命が広がった', '大量絶滅', '酸素が増えた', '酸素が減った', '全球凍結', '全球凍結の終わり'][ev.kind];
+    if (ev.kind !== 1 || ev.value === 3 || ev.value === 5 || ev.value === 7) visual.banner(ev.kind === 1 ? '🧫' : ev.kind === 2 ? '💀' : ev.kind === 3 ? '🫧' : ev.kind === 4 ? '🌫️' : ev.kind === 5 ? '❄️' : '🌤️', title, cause, 10000);
   }
   knownBioEvent = Math.max(knownBioEvent, last);
 }
@@ -719,7 +814,7 @@ function noticeExtinction(n: number, t: number) {
   if (lastLineages > 0 && n === 0 && record) {
     const e: HistoryEvent = { time: t, kind: 'extinction', cause: 'すべての系統が絶滅（環境の変化・資源の不足など）' };
     record.events.push(e); pendingTimelineEvents.push(e);
-    hud.toast('🪦 すべての生命が絶滅しました（また生まれることもあります）', 10000);
+    visual.banner('🪦', 'すべての生命が絶滅', 'すべての系統がいなくなりました（また生まれることもあります）', 10000);
   }
   lastLineages = n;
 }
@@ -730,13 +825,17 @@ function handleEvents(events: HistoryEvent[]) {
   let shown = 0;
   pendingTimelineEvents.push(...events);
   if (pendingTimelineEvents.length > 5000) pendingTimelineEvents.splice(0, pendingTimelineEvents.length - 5000);
+  let puffs = 0;
   for (const e of events) {
     record.events.push(e);
+    // 記録された噴火（場所つき）は小さなものも噴煙で見せる（1回の更新で3つまで）
+    if (e.kind === 'eruption' && e.location && (e.magnitude ?? 0) < 6 && puffs < 3) { puffs++; const la = e.location.lat * Math.PI / 180, lo = e.location.lon * Math.PI / 180; view.showEruption(new THREE.Vector3(Math.cos(la) * Math.sin(lo), Math.sin(la), Math.cos(la) * Math.cos(lo)), e.magnitude ?? 4); }
     const big = (e.kind === 'earthquake' && (e.magnitude ?? 0) >= 8) || e.kind === 'impact' || (e.kind === 'eruption' && (e.magnitude ?? 0) >= 6) || e.kind === 'tsunami' || (e.kind === 'cyclone' && (e.magnitude ?? 0) >= 4);
     if (big && e.location && shown < 2) {
       shown++;
       const la = e.location.lat * Math.PI / 180, lo = e.location.lon * Math.PI / 180;
-      view.showQuake(new THREE.Vector3(Math.cos(la) * Math.sin(lo), Math.sin(la), Math.cos(la) * Math.cos(lo)), e.kind === 'earthquake' ? e.magnitude! : 9);
+      const dir = new THREE.Vector3(Math.cos(la) * Math.sin(lo), Math.sin(la), Math.cos(la) * Math.cos(lo));
+      if (e.kind === 'eruption') view.showEruption(dir, e.magnitude ?? 6); else view.showQuake(dir, e.kind === 'earthquake' ? e.magnitude! : 9);
     }
   }
   hud.noteEvents(events);
