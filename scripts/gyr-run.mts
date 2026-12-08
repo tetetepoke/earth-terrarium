@@ -28,6 +28,18 @@ for (let h = 0; h < HYPOTHESES.length; h++) life.setLambda(h, Number(process.env
 const n = w.grid.cellCount;
 const water = () => { let s = 0; for (let c = 0; c < n; c++) s += (w.vapor[c] + w.soilWater[c] + w.snow[c] + w.glacier[c] + w.groundwater[c] + w.lake[c]) * w.area[c]; return s + w.stats.oceanVolume * 1025 + (w.waterOffset[0] - w.waterOffset[1]); }; // 海面の計算し直しを待っている海の水（waterOffset[0] − [1]）も数える
 const water0 = water();
+// 水の置き場所と地形の内訳（診断のみ。海の面積の変化の原因を調べる）
+const watParts = () => {
+  const r = { ocean: w.stats.oceanVolume * 1025, glacier: 0, snow: 0, ground: 0, lake: 0, soil: 0, vapor: 0, sea: w.seaLevel ?? 0, hMean: 0, hLand: 0, sed: 0, crust: 0 };
+  let A = 0, AL = 0;
+  for (let c = 0; c < n; c++) {
+    const a = w.area[c]; A += a;
+    r.glacier += w.glacier[c] * a; r.snow += w.snow[c] * a; r.ground += w.groundwater[c] * a; r.lake += w.lake[c] * a; r.soil += w.soilWater[c] * a; r.vapor += w.vapor[c] * a;
+    r.hMean += w.surfaceHeight[c] * a; r.sed += w.sediment[c] * a; r.crust += w.crustThickness[c] * a;
+    if (w.surfaceHeight[c] > r.sea) { r.hLand += w.surfaceHeight[c] * a; AL += a; }
+  }
+  r.hMean /= A; r.hLand /= Math.max(1, AL); r.sed /= A; r.crust /= A; return r;
+};
 const zone = () => {
   let s = 0, A = 0, eq = 0, ea = 0, po = 0, pa = 0;
   for (let c = 0; c < n; c++) {
@@ -51,7 +63,7 @@ const record = () => {
     rates: { nfix: b.rates.nfix, nitr: b.rates.nitr, denit: b.rates.denit, amm: b.rates.amm, oxy: b.rates.oxy, resp: b.rates.resp, bury: b.rates.bury, ch4: b.rates.ch4 },
     lifeErr: b.error, chemErr: life.conservationError(), waterErr: (water() - water0) / water0, worstLife, worstChem,
     msPerStep: (envMs + lifeMs) / Math.max(1, steps), envMs: envMs / Math.max(1, steps), lifeMs: lifeMs / Math.max(1, steps), heapMB: mem.heapUsed / 2 ** 20, rssMB: mem.rss / 2 ** 20,
-    corg: w.chemState[0], freeH2: w.chemState[2], n2mol: (c.N2 ?? 0) * w.params.dryAtmosphereMass / w.derived.meanMolarMass, nBudget: { fixed: nFix, denit: nDen, buried: nBur, bio: life.bio.inventory()[2], chem: chemN() }, oceanP: lifeInputs(sim).oceanP, oceanFrac: w.stats.oceanFraction, o2mol: (c.O2 ?? 0) * w.params.dryAtmosphereMass / w.derived.meanMolarMass, totals: b.totals, cap: b.cap
+    corg: w.chemState[0], freeH2: w.chemState[2], n2mol: (c.N2 ?? 0) * w.params.dryAtmosphereMass / w.derived.meanMolarMass, nBudget: { fixed: nFix, denit: nDen, buried: nBur, bio: life.bio.inventory()[2], chem: chemN() }, oceanP: lifeInputs(sim).oceanP, oceanFrac: w.stats.oceanFraction, wat: watParts(), o2mol: (c.O2 ?? 0) * w.params.dryAtmosphereMass / w.derived.meanMolarMass, totals: b.totals, cap: b.cap
   };
   rows.push(row);
   const mod = b.byMode.map((x, k) => x > 0 ? `${METABOLISMS[k].short}${x.toExponential(1)}` : '').filter(Boolean).join(' ');
