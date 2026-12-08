@@ -229,6 +229,7 @@ sim.onTerrain = (t: TerrainUpdate) => {
   w.seaLevel = t.seaLevel; w.stats = t.stats;
   handleEvents(t.events);
   view.updateTerrain(makeRenderSource(w), display, { plate: w.plateId, volcanism: w.volcanism, seismicity: w.seismicity, age: w.crustAge, rock: w.rockType }, w.grid.center);
+  if (t.tectonics) view.updateTectonics(t.tectonics, w.grid.center);
   if (selected) refreshPoint(false);
 };
 

@@ -10,10 +10,10 @@ import type { WorldPayload } from './cloud/format';
 /**
  * 保存データ（Dropbox の environment 領域）と RAM の地球の変換。ブラウザ（main.ts）と PC 計算エンジン（pc/）で共通。
  * 地球環境の領域（environment）のデータ形式の版。encodeFields の形を変えたら上げる
- * 2: プレート、3: 水蒸気・土壌・降水、4: 陸の水、5: 塩分・海流、6: 大気の CO₂、7: 堆積物、8: 災害の状態、9: 元素・鉱床・気候の見張り、10: 海面の値、11: 大気化学の状態（堆積物の有機炭素・生物の O₂ の放出：chemState）。
+ * 2: プレート、3: 水蒸気・土壌・降水、4: 陸の水、5: 塩分・海流、6: 大気の CO₂、7: 堆積物、8: 災害の状態、9: 元素・鉱床・気候の見張り、10: 海面の値、11: 大気化学の状態（堆積物の有機炭素・生物の O₂ の放出：chemState）、12: プレートの格子の堆積物（plates.sed）・プレートの再編の状態（plates.meta の pending・reorg）。
  * 古い版の地球は足りない量を生成時の値で補って読み込む
  */
-export const ENV_DOMAIN_VERSION = 11;
+export const ENV_DOMAIN_VERSION = 12;
 
 /** 記録に今の時刻・乱数・最新のスナップショットの見出しを書く（保存の直前に呼ぶ） */
 export function stampRecord(record: WorldlineRecord, simTime: number, rng: WorldlineRecord['rng'], fields: Record<string, { type: string; data: Uint8Array }>) {

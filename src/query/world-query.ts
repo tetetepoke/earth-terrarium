@@ -13,14 +13,18 @@ import { createEnvironmentAPI, type Quantity } from '../sim/api';
 import { elevationOf } from '../sim/world';
 import { METABOLISMS } from '../life/biosphere';
 import { SPECIES, S_COUNT } from '../life/species';
+import { boundaryType } from '../sim/tectonics';
+import { BOUNDARY_NAMES } from './tectonics-query';
 
 /** この形の版。項目の意味・単位を変えたら上げる */
-export const WORLD_QUERY_VERSION = 1;
+export const WORLD_QUERY_VERSION = 2; // 2：Phase 2-8 の geology.tectonics を追加
 
 export interface CellResources {
   version: number;
   cell: number; lat: number; lon: number; time: Quantity;
-  geology: { elevation: Quantity; rockType: Quantity<string>; crustType: Quantity<string>; crustAge: Quantity; volcanism: Quantity; seismicity: Quantity; sediment: Quantity };
+  geology: { elevation: Quantity; rockType: Quantity<string>; crustType: Quantity<string>; crustAge: Quantity; volcanism: Quantity; seismicity: Quantity; sediment: Quantity;
+    /** Phase 2-8：プレートの動き・境界・地殻の生成と還流 */
+    tectonics: { plate: Quantity; velocity: Quantity<{ east: number; north: number }>; boundary: Quantity<string>; crustThickness: Quantity; recycleRate: Quantity; arcRate: Quantity; thickenRate: Quantity } };
   minerals: {
     prospect: Quantity<Record<string, number>>;
     deposits: Quantity<{ type: string; masses: Record<string, number>; depth: number; formed: number }[]>;
@@ -77,7 +81,7 @@ export function createWorldQuery(sim: Simulation, life?: LifeEngine) {
     const hydro = land && (s.riverDischarge.value ?? 0) > 0 ? 1000 * w.derived.gravity * (s.riverDischarge.value ?? 0) * Math.max(0, elevationOf(w, c)) : 0;
     return {
       version: WORLD_QUERY_VERSION, cell: c, lat: s.lat, lon: s.lon, time: { value: w.simTime, unit: '年' },
-      geology: { elevation: s.elevation, rockType: s.rockType, crustType: s.crustType, crustAge: s.crustAge, volcanism: s.volcanism, seismicity: s.seismicity, sediment: s.sediment },
+      geology: { elevation: s.elevation, rockType: s.rockType, crustType: s.crustType, crustAge: s.crustAge, volcanism: s.volcanism, seismicity: s.seismicity, sediment: s.sediment, tectonics: tect(c) },
       minerals: {
         prospect: s.minerals as unknown as Quantity<Record<string, number>>,
         deposits: deps ? { value: deps, unit: '金属の量 kg・深さ m・できた時刻 年' } : NOT('', 'Phase 1-8（元素・鉱物エンジンの初期化前）'),
@@ -94,6 +98,26 @@ export function createWorldQuery(sim: Simulation, life?: LifeEngine) {
         geothermal: { value: sim.thermal.geo, unit: 'W/m²（全球平均の内部熱流量。火山の場所の違いは volcanism）' },
         chemical: chemE
       }
+    };
+  }
+  /** プレートの動き・境界・地殻の生成と還流（Phase 2-8） */
+  function tect(c: number): CellResources['geology']['tectonics'] {
+    const pl = sim.plates, p = w.plateId[c], d = w.grid.center.subarray(c * 3, c * 3 + 3);
+    let east = 0, north = 0;
+    if (p >= 0 && p < pl.count) {
+      const v = pl.velocity(p, d, pl.lastFactor);
+      const ex = d[2], ez = -d[0], el = Math.hypot(ex, ez) || 1;
+      const nx = -d[1] * d[0], ny = 1 - d[1] * d[1], nz = -d[1] * d[2], nl = Math.hypot(nx, ny, nz) || 1;
+      east = (v[0] * ex + v[2] * ez) / el; north = (v[0] * nx + v[1] * ny + v[2] * nz) / nl;
+    }
+    return {
+      plate: { value: p, unit: 'プレート番号' },
+      velocity: { value: { east, north }, unit: 'm/年（東向き・北向き）' },
+      boundary: { value: BOUNDARY_NAMES[boundaryType(pl, c)], unit: '' },
+      crustThickness: { value: w.crustThickness[c], unit: 'm' },
+      recycleRate: { value: pl.recycleRate[c], unit: 'm/年（マントルへ戻る地殻：沈み込み・前弧の侵食・下部地殻の剥離・衝突帯）' },
+      arcRate: { value: pl.arcRate[c], unit: 'm/年（火山弧で加わる地殻）' },
+      thickenRate: { value: pl.thickenRate[c], unit: 'm/年（地殻の厚さの変化：正 = 山脈の形成）' }
     };
   }
   /** 全球の資源のまとめ（鉱床の種類ごとの金属・埋没した有機炭素と酸化鉄・バイオマス） */

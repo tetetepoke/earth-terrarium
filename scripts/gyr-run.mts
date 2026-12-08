@@ -5,6 +5,7 @@
  * 記録：気温（平均・赤道・極）・海氷・CO₂・O₂・CH₄・N₂・海の O₂（表層・深層・堆積物）・硝酸・バイオマス（代謝・層ごと）・系統・絶滅・
  *       出来事・元素の保存（生命の台帳・生命エンジン全体・環境の水）・速さ・メモリ
  */
+import { tectonicsGlobal } from '../src/query/tectonics-query';
 import fs from 'node:fs';
 import { generateWorld } from '../src/sim/world';
 import { presetById } from '../src/sim/planet';
@@ -63,7 +64,7 @@ const record = () => {
     rates: { nfix: b.rates.nfix, nitr: b.rates.nitr, denit: b.rates.denit, amm: b.rates.amm, oxy: b.rates.oxy, resp: b.rates.resp, bury: b.rates.bury, ch4: b.rates.ch4 },
     lifeErr: b.error, chemErr: life.conservationError(), waterErr: (water() - water0) / water0, worstLife, worstChem,
     msPerStep: (envMs + lifeMs) / Math.max(1, steps), envMs: envMs / Math.max(1, steps), lifeMs: lifeMs / Math.max(1, steps), heapMB: mem.heapUsed / 2 ** 20, rssMB: mem.rss / 2 ** 20,
-    corg: w.chemState[0], freeH2: w.chemState[2], n2mol: (c.N2 ?? 0) * w.params.dryAtmosphereMass / w.derived.meanMolarMass, nBudget: { fixed: nFix, denit: nDen, buried: nBur, bio: life.bio.inventory()[2], chem: chemN() }, oceanP: lifeInputs(sim).oceanP, oceanFrac: w.stats.oceanFraction, wat: watParts(), o2mol: (c.O2 ?? 0) * w.params.dryAtmosphereMass / w.derived.meanMolarMass, totals: b.totals, cap: b.cap
+    corg: w.chemState[0], freeH2: w.chemState[2], n2mol: (c.N2 ?? 0) * w.params.dryAtmosphereMass / w.derived.meanMolarMass, nBudget: { fixed: nFix, denit: nDen, buried: nBur, bio: life.bio.inventory()[2], chem: chemN() }, oceanP: lifeInputs(sim).oceanP, oceanFrac: w.stats.oceanFraction, wat: watParts(), tect: (() => { const g = tectonicsGlobal(w, sim.plates); return { crust: g.meanCrustThickness, contArea: g.continentalArea, contVol: g.continentalVolume, plates: g.plates.length, splits: g.splits, merges: g.merges, created: g.budget.created, arc: g.budget.arc, toMantle: g.budget.toMantle, ero: g.budget.subductionErosion, delam: g.budget.delamination, coll: g.budget.collisionLoss }; })(), o2mol: (c.O2 ?? 0) * w.params.dryAtmosphereMass / w.derived.meanMolarMass, totals: b.totals, cap: b.cap
   };
   rows.push(row);
   const mod = b.byMode.map((x, k) => x > 0 ? `${METABOLISMS[k].short}${x.toExponential(1)}` : '').filter(Boolean).join(' ');

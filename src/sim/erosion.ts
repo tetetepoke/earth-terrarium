@@ -166,13 +166,13 @@ export class Erosion {
       const dl = Math.max(-plates.thick[i], d * w.area[c] / w.area[L]);
       plates.thick[i] += dl; cut[c] = -dl;
       removed += -dl * w.area[L];
-      w.sediment[c] = Math.max(0, w.sediment[c] + d);
+      plates.sed[i] = Math.max(0, plates.sed[i] + dl); // 削られた所は堆積物から先に減る（Phase 2-8：堆積物はプレートとともに動く）
     }
     // 削った量がためられる量（プレートに属するセルの堆積）より多いときは、多い分を削らなかったことにして戻す
     // （Phase 2-6 で修正：以前は倍率 removed/wanted が大きくなり、少数のセルに数十 km の堆積物が積もった。体積は保存）
     if (removed > wanted && removed > 0) {
       const back = (removed - wanted) / removed;
-      for (let c = 0; c < n; c++) if (cut[c] > 0) { const i = owner(c); if (i >= 0) plates.thick[i] += cut[c] * back; }
+      for (let c = 0; c < n; c++) if (cut[c] > 0) { const i = owner(c); if (i >= 0) { plates.thick[i] += cut[c] * back; } }
       removed = wanted;
     }
     const scale = wanted > 0 ? removed / wanted : 0;
@@ -187,7 +187,7 @@ export class Erosion {
       plates.cont[i] = (k0 * t0 + 0.9 * dl) / (t0 + dl);
       plates.thick[i] = t0 + dl;
       if (d > 50) { plates.rock[i] = ROCK.SEDIMENT; w.rockType[c] = ROCK.SEDIMENT; }
-      w.sediment[c] += d;
+      plates.sed[i] += dl;
     }
     for (let c = 0; c < n; c++) this.lastDeposit[c] = Math.max(0, dep[c] + hill[c]);
     plates.rebuild();

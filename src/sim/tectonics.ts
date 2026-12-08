@@ -32,7 +32,52 @@ export const V_OCEANIC = 0.06;     // m/年（海洋プレート：沈み込む�
 export const V_CONTINENTAL = 0.025; // m/年（大陸が大きいプレートは遅い）
 /** 沈み込む大陸性の成分のうち付加体として残る割合 */
 export const ACCRETION = 0.3;
-export const ARC_RATE = 0.4e-3;     // m/年（火山弧で加わる地殻の厚さ。世界の火山弧の生産量 約2〜3 km³/年 から）
+export const ARC_RATE = 0.4e-3;     // m/年（Phase 2-7 まで：火山弧で加わる地殻の厚さ。Phase 2-8 から K_ARC に置き換え、テストの比較用に残す）
+/**
+ * Phase 2-8：地殻の生成と還流を「沈み込んだ海洋底の面積あたり」の量にした（刻みの長さ・格子によらない）。
+ * 現在の地球：海洋底の沈み込み 約3 km²/年、火山弧の生産 約2.7 km³/年（Scholl & von Huene 2009）、
+ * 前弧の沈み込み侵食 約1.3 km³/年・堆積物の沈み込み 約1.65 km³/年・下部地殻の剥離 約1.1 km³/年・
+ * 衝突帯での大陸縁の沈み込み 約0.4 km³/年（Clift, Vannucchi & Phipps Morgan 2009）。
+ */
+export const K_ARC = 900;           // m：沈み込んだ面積 1 m² あたりの火山弧の地殻 [m³]（2.7 / 3.0 km）
+export const K_EROSION = 430;       // m：沈み込んだ面積 1 m² あたり、上のプレートの前弧から削られてマントルへ戻る地殻 [m³]（1.3 / 3.0 km）
+/** 浮力で沈み込みにくくなる地殻の厚さ。Cloos (1993)：大陸・島弧の地殻が約 15 km より厚いと沈み込み帯を詰まらせる（玄武岩の海洋台地は約 17 km でも沈み込む） */
+export const H_BUOY = 15000;        // m
+/**
+ * 浮力を持つ地殻の厚さ：大陸・島弧の地殻（大陸らしさ 0.3 以上：苦鉄質の下部も含めて全体が浮く）は厚さ全体、
+ * 海洋地殻（玄武岩）とそれにのった薄い堆積物は大陸性の成分だけ（Phase 2-8）
+ */
+export function buoyantThickness(thick: number, cont: number) { return cont >= 0.3 ? thick : thick * cont; }
+/** 下部地殻の剥離：この厚さを超えた分が時間 TAU_DELAM でマントルへ沈む（深い下部地殻はエクロジャイトになり重くなる：Kay & Kay 1993） */
+export const H_DELAM = 45000;       // m
+export const TAU_DELAM = 50e6;      // 年（全球の剥離 約1.1 km³/年 の桁になる仮定）
+/** 大陸衝突で下のプレートの地殻のうちマントルへ沈む割合（衝突帯での大陸縁の沈み込み、仮定） */
+export const COLLISION_LOSS = 0.2;
+/**
+ * プレートの再編（Phase 2-8）：大陸の分裂と、小さなプレートの合体。
+ * 面積が地表の SPLIT_AREA を超えたプレートは、時間 TAU_SPLIT（内部熱が多いほど短い）で2つに割れる。割れ目は、プレートに大陸があれば
+ * その大陸の中心を通る大円（大陸の下に熱がこもって割れる：超大陸の分裂の近似）、なければプレートの中心を通る大円で、向きは乱数。
+ * 割れた2つは V_RIFT の速さで離れはじめる（新しい海嶺）。面積が MERGE_AREA より小さくなったプレートは、境界を最も長く接する隣と合体する。
+ * どれも地球の観察の桁に合わせた仮定（超大陸のくり返し 約4〜6億年、最大のプレート 太平洋 約20%）
+ */
+export const SPLIT_AREA = 0.18;
+export const TAU_SPLIT = 150e6;     // 年
+export const V_RIFT = 0.02;         // m/年
+export const MERGE_AREA = 0.008;
+export const MAX_PLATES = 18;
+/** 表示・API用の速さをなめらかにする時定数 [年] */
+export const RATE_TAU = 5e6;
+/** プレートを動かす内部の刻み [年]（Phase 2-8） */
+export const DT_TECT = 1e6;
+/**
+ * プレートの格子を地表の格子に描き直す間隔 [年]（Phase 2-8）。回転した格子どうしの対応は1対1でないため、長く回すと
+ * 同じ格子を2つのセルが使ったり（重複）、どのセルにも使われない格子（隙間）が増え、海嶺と沈み込みが運動学の約2倍に増えていた。
+ * 描き直しは体積・大陸性の成分・堆積物を保つ
+ */
+export const REGRID = 10e6;
+/** 近づく境界でない所の重なりを、沈み込ませずに上のプレートへ移すか（離散化の扱い、Phase 2-8 の検討用） */
+export let TRANSFER_NONCONVERGENT = false;
+export function setTransferNonconvergent(v: boolean) { TRANSFER_NONCONVERGENT = v; }
 export const HOTSPOT_RATE = 0.5e-3; // m/年
 export const MAX_CRUST = 75000;     // m
 export const MU = 3e10;             // Pa（剛性率）
@@ -44,6 +89,10 @@ export interface TectonicBudget {
   subductedContinental: number; // m³（沈み込んだ地殻に含まれていた大陸性の成分：厚さ×大陸らしさ×面積）
   arc: number;          // m³（火山弧）
   hotspot: number;      // m³
+  /** Phase 2-8：マントルへ戻った地殻（沈み込みの侵食・下部地殻の剥離・衝突帯の沈み込み） m³ と、そのうち大陸性の成分 */
+  eroded: number; erodedContinental: number;
+  delaminated: number; delaminatedContinental: number;
+  collisionLoss: number; collisionLossContinental: number;
   continental0: number; // m³（開始時の大陸地殻の体積：厚さ×大陸らしさ×面積）
   steps: number;
   time: number;         // 年
@@ -58,6 +107,8 @@ export interface PlateMeta {
   rng: RngState;
   budget: TectonicBudget;
   solidifiedCells: number;
+  /** Phase 2-8：まだ1刻みにならない時間 [年]、再編の回数 */
+  pending?: number; reorg?: { splits: number; merges: number }; untilRegrid?: number;
 }
 
 export class Plates {
@@ -65,39 +116,69 @@ export class Plates {
   count: number;
   quat: Float64Array; axis: Float64Array; speed: Float64Array;
   owned: Uint8Array; thick: Float32Array; cont: Float32Array; age: Float32Array; rock: Uint8Array;
+  /** Phase 2-8：プレートの格子ごとの堆積物の厚さ [m]（地殻の厚さの一部。プレートとともに動き、沈み込みで消える） */
+  sed: Float32Array;
   hotspots: Float64Array;
   rng: Rng;
   budget: TectonicBudget;
   /** 直近ステップの統計 */
   last = { ridgeArea: 0, subductedArea: 0, collisions: 0, quakes: 0, maxMw: 0, magma: 0 };
+  /** 診断：沈み込んだ大陸性の成分の体積を、沈み込んだ地殻の大陸性の厚さ（0〜1・1〜3・3〜7・7〜15 km）で分けた累計 [m³] */
+  readonly subHc = new Float64Array(4);
   /** このステップで大陸衝突により上のプレートへ移った格子の組 [i, ti, …]（鉱床を一緒に動かすため） */
   merges: number[] = [];
+  /** このステップでプレートの再編により別のプレートへ移った格子の組 [i, ti, …]（深さは変えずに鉱床を動かす） */
+  moves: number[] = [];
+  /** プレートの再編（分裂・合体）をするか（テストで刻みの長さの比べをするときに止める） */
+  reorganizeEnabled = true;
+  /** 直近のステップの内部熱による速さの係数（速度の表示用） */
+  lastFactor = 1;
+  /** 累計：分裂・合体の回数 */
+  reorg = { splits: 0, merges: 0 };
   /** このステップで新しい海洋地殻ができたセル・火山弧の地殻が加わったセル */
   ridgeCells: number[] = [];
   arcCells: number[] = [];
   events: HistoryEvent[] = [];
+  /** Phase 2-8：直近のステップで地表のセルからマントルへ戻った地殻の厚さ [m]（沈み込み・侵食・剥離・衝突）と、火山弧で加わった厚さ [m]（表示・API用、保存しない） */
+  recycle: Float32Array; arcAdd: Float32Array;
+  /**
+   * Phase 2-8：表示・API用のなめらかな速さ（時定数 RATE_TAU、保存しない）。地表のセルごと [m/年]：
+   * マントルへ戻る地殻、火山弧で加わる地殻、地殻の厚さの変化（正 = 厚くなる：山脈の形成）
+   */
+  recycleRate: Float32Array; arcRate: Float32Array; thickenRate: Float32Array;
   /** 各セルの持ち主（プレートと、そのプレート座標系のセル）。ちらつき防止に使うので保存する */
   claimP: Int32Array; claimL: Int32Array;
 
-  constructor(readonly w: WorldState, meta?: PlateMeta, arrays?: { owned: Uint8Array; thick: Float32Array; cont: Float32Array; age: Float32Array; rock: Uint8Array; claimP?: Int32Array; claimL?: Int32Array }) {
+  constructor(readonly w: WorldState, meta?: PlateMeta, arrays?: { owned: Uint8Array; thick: Float32Array; cont: Float32Array; age: Float32Array; rock: Uint8Array; claimP?: Int32Array; claimL?: Int32Array; sed?: Float32Array }) {
     this.n = w.grid.cellCount;
     if (meta && arrays) {
       this.count = meta.count;
       this.quat = Float64Array.from(meta.quat); this.axis = Float64Array.from(meta.axis); this.speed = Float64Array.from(meta.speed);
-      this.hotspots = Float64Array.from(meta.hotspots); this.rng = new Rng(meta.rng); this.budget = Object.assign({ subductedContinental: 0 }, meta.budget);
+      this.hotspots = Float64Array.from(meta.hotspots); this.rng = new Rng(meta.rng); this.budget = Object.assign({ subductedContinental: 0, eroded: 0, erodedContinental: 0, delaminated: 0, delaminatedContinental: 0, collisionLoss: 0, collisionLossContinental: 0 }, meta.budget);
       this.owned = arrays.owned; this.thick = arrays.thick; this.cont = arrays.cont; this.age = arrays.age; this.rock = arrays.rock;
+      this.pending = meta.pending ?? 0;
+      this.untilRegrid = meta.untilRegrid ?? REGRID;
+      if (meta.reorg) this.reorg = { ...meta.reorg };
     } else {
       const init = initialPlates(w);
       this.count = init.count; this.quat = init.quat; this.axis = init.axis; this.speed = init.speed;
       this.owned = init.owned; this.thick = init.thick; this.cont = init.cont; this.age = init.age; this.rock = init.rock;
       this.hotspots = init.hotspots; this.rng = init.rng; this.budget = init.budget;
     }
+    this.recycle = new Float32Array(this.n); this.arcAdd = new Float32Array(this.n);
+    this.recycleRate = new Float32Array(this.n); this.arcRate = new Float32Array(this.n); this.thickenRate = new Float32Array(this.n);
     this.claimP = arrays?.claimP ?? new Int32Array(this.n).fill(-1);
     this.claimL = arrays?.claimL ?? new Int32Array(this.n).fill(-1);
+    if (arrays?.sed && arrays.sed.length === this.count * this.n) this.sed = arrays.sed;
+    else {
+      // 古い保存・新しい世界：地表の堆積物の厚さを、そのセルの持ち主の格子へ（地殻の厚さの半分まで）
+      this.sed = new Float32Array(this.count * this.n);
+      for (let c = 0; c < this.n; c++) { const p = this.claimP[c], L = this.claimL[c]; if (p >= 0 && L >= 0) { const i = p * this.n + L; this.sed[i] = Math.min(w.sediment[c], this.thick[i] * 0.5); } }
+    }
   }
 
   meta(): PlateMeta {
-    return { count: this.count, quat: [...this.quat], axis: [...this.axis], speed: [...this.speed], hotspots: [...this.hotspots], rng: this.rng.state(), budget: { ...this.budget }, solidifiedCells: 0 };
+    return { count: this.count, quat: [...this.quat], axis: [...this.axis], speed: [...this.speed], hotspots: [...this.hotspots], rng: this.rng.state(), budget: { ...this.budget }, solidifiedCells: 0, pending: this.pending, reorg: { ...this.reorg }, untilRegrid: this.untilRegrid };
   }
 
   /** プレート p の、地表の方向 d での速度ベクトル [m/年] */
@@ -115,6 +196,20 @@ export class Plates {
     for (let p = 0; p < this.count; p++) for (let c = 0; c < this.n; c++) { const i = p * this.n + c; if (this.owned[i]) v += this.thick[i] * this.cont[i] * a[c]; }
     return v;
   }
+  /** 地表のどのセルにも持ち主として使われていない地殻の体積（他のプレートの下に隠れた地殻）[m³]（診断用） */
+  hiddenVolume() {
+    const n = this.n, a = this.w.area;
+    let gap = 0, under = 0, dead = 0;
+    const areas = this.plateAreas();
+    for (let p = 0; p < this.count; p++) for (let L = 0; L < n; L++) {
+      const i = p * n + L; if (!this.owned[i]) continue;
+      const c = this.cellOf(p, L);
+      if (this.claimP[c] === p && this.claimL[c] === L) continue;
+      const v = this.thick[i] * a[L];
+      if (areas[p] <= 0) dead += v; else if (this.claimP[c] === p) gap += v; else under += v;
+    }
+    return { gap, under, dead, total: gap + under + dead };
+  }
   totalVolume() {
     let v = 0;
     const a = this.w.area;
@@ -122,15 +217,36 @@ export class Plates {
     return v;
   }
 
-  /** dt 年進める（地殻を動かし、地表の量を作り直す） */
+  /** まだプレートの1刻みにならない時間 [年]（保存する） */
+  pending = 0;
+  /** 次にプレートの格子を描き直すまでの時間 [年]（保存する） */
+  untilRegrid = REGRID;
+  /**
+   * dt 年進める。プレートは内部では DT_TECT（100万年）ごとに動かす（Phase 2-8：外の刻みの長さで沈み込み・海嶺の面積が
+   * 変わっていた：25万年刻みでは 100万年刻みの約2倍。格子の上でプレートを動かす離散化のため）。返り値は内部で進んだ刻みの数
+   */
   step(dt: number) {
+    this.pending += dt;
+    let k = 0;
+    // この呼び出しの統計（内部の刻みが2回以上なら合計・最大）
+    this.last = { ridgeArea: 0, subductedArea: 0, collisions: 0, quakes: 0, maxMw: 0, magma: 0 };
+    this.merges = []; this.moves = []; this.ridgeCells = []; this.arcCells = []; this.events = [];
+    while (this.pending >= DT_TECT * (1 - 1e-9)) {
+      this.pending -= DT_TECT; this.stepCore(DT_TECT); k++;
+      this.untilRegrid -= DT_TECT;
+      if (this.untilRegrid <= 0) { this.untilRegrid += REGRID; for (let p = 0; p < this.count; p++) this.regrid(p); this.relaxThickness(); this.rebuild(); this.normalizeSpeeds(); }
+    }
+    if (Math.abs(this.pending) < 1e-6) this.pending = 0;
+    return k;
+  }
+
+  private stepCore(dt: number) {
     const w = this.w, n = this.n, g = w.grid, P = this.count;
     const interior = interiorAt(w.params, w.derived, w.simTime);
     const factor = interior.tectonicSpeed;
+    this.lastFactor = factor;
     const molten = w.surfaceState.reduce((s, v) => s + v, 0) > n / 2;
-    this.last = { ridgeArea: 0, subductedArea: 0, collisions: 0, quakes: 0, maxMw: 0, magma: 0 };
-    this.merges.length = 0; this.ridgeCells.length = 0; this.arcCells.length = 0;
-    this.events = [];
+    this.recycle.fill(0); this.arcAdd.fill(0);
     const solidify = this.solidify();
     if (molten) { this.budget.time += dt; if (solidify) this.rebuild(); return; }
 
@@ -148,6 +264,9 @@ export class Plates {
       const rl = Math.hypot(r[0], r[1], r[2], r[3]);
       o[0] = r[0] / rl; o[1] = r[1] / rl; o[2] = r[2] / rl; o[3] = r[3] / rl;
     }
+
+    // 1b. プレートの再編（分裂・合体）
+    if (this.reorganizeEnabled) this.reorganize(dt, factor);
 
     // 2. 持ち主の判定（候補は自分と4近傍のプレート）
     const prev = w.plateId;
@@ -170,16 +289,28 @@ export class Plates {
         if (this.owned[p * n + L]) {
           claims.push([p, L]);
           const i = p * n + L;
-          const score = this.cont[i] * 1000 - this.age[i] / 1e6;
+          // 浮きやすさ：大陸性の地殻が H_BUOY より厚い（沈み込まない）> 若い海洋 > 古い海洋（Phase 2-8：大陸らしさではなく大陸性の地殻の厚さで決める。
+          // 以前は堆積物で大陸らしさが 0.5 を超えた海洋プレートが沈み込まなくなり、地殻が厚くなり続けた）
+          const hc = buoyantThickness(this.thick[i], this.cont[i]);
+          const score = (hc >= H_BUOY ? 1e4 : 0) + hc / 1000 - this.age[i] / 1e6;
           if (score > topScore) { topScore = score; top = p; topL = L; }
         }
       }
-      if (claims.length === 0) {
+      // 格子の離散化でできた小さな隙間（離れる境界でない所）は、新しい地殻をつくらず、隣の格子の地殻で覆う（Phase 2-8）
+      if (claims.length === 0 && !this.diverging(c, factor)) {
+        for (let k = 0; k < nc && top < 0; k++) {
+          const p = cands[k], L0 = this.local(p, g.center, c);
+          let best = -1, bd = -2;
+          for (let q = 0; q < 4; q++) { const L = g.neighbors[L0 * 4 + q]; if (!this.owned[p * n + L]) continue; const dd = this.dotTo(p, L, c); if (dd > bd) { bd = dd; best = L; } }
+          if (best >= 0) { top = p; topL = best; }
+        }
+      }
+      if (claims.length === 0 && top < 0) {
         // 海嶺：最初の候補のプレートに新しい海洋地殻
         const p = cands[0] >= 0 ? cands[0] : 0;
         const L = this.local(p, g.center, c);
         const i = p * n + L;
-        this.owned[i] = 1; this.thick[i] = w.params.oceanicCrustThickness; this.cont[i] = 0; this.age[i] = 0; this.rock[i] = ROCK.BASALT;
+        this.owned[i] = 1; this.thick[i] = w.params.oceanicCrustThickness; this.cont[i] = 0; this.age[i] = 0; this.rock[i] = ROCK.BASALT; this.sed[i] = 0;
         created += w.params.oceanicCrustThickness * area[L];
         this.last.ridgeArea += area[c];
         w.volcanism[c] = Math.max(w.volcanism[c], 0.4);
@@ -191,44 +322,14 @@ export class Plates {
           if (p === top) continue;
           const i = p * n + L;
           if (!this.owned[i]) continue;
-          if (this.cont[i] < 0.5) {
-            // 沈み込み。沈み込む地殻にのった大陸性の成分（堆積物など）の 30% は削り取られて上のプレートに付く（付加体：
-            // Scholl & von Huene 2007・Clift & Vannucchi 2004 の、海溝に入る堆積物のうち付加される割合の世界平均の概数：Phase 1-10）
-            const acc = ACCRETION * this.thick[i] * this.cont[i] * area[L];
-            subducted += this.thick[i] * area[L] - acc;
-            this.budget.subductedContinental += this.thick[i] * this.cont[i] * area[L] - acc;
-            if (acc > 0) {
-              const dha = acc / area[topL];
-              this.cont[ti] = (this.cont[ti] * this.thick[ti] + 0.9 * dha) / (this.thick[ti] + dha);
-              this.thick[ti] += dha;
-            }
-            this.owned[i] = 0;
-            this.last.subductedArea += area[c];
-            subductCells.push(c);
-            // 火山弧：上のプレートに大陸性の地殻を加える
-            const dh = ARC_RATE * dt;
-            this.cont[ti] = (this.cont[ti] * this.thick[ti] + dh) / (this.thick[ti] + dh);
-            this.thick[ti] += dh;
-            if (this.rock[ti] === ROCK.BASALT) this.rock[ti] = ROCK.ARC;
-            arc += dh * area[topL];
-            w.volcanism[c] = 1;
-            this.arcCells.push(c);
-          } else {
-            // 大陸衝突：厚さを上へ移す
-            const vol = this.thick[i] * area[L];
-            const hTop = this.thick[ti];
-            const addH = vol / area[topL];
-            this.cont[ti] = (this.cont[ti] * hTop + this.cont[i] * addH) / (hTop + addH);
-            this.thick[ti] = hTop + addH;
-            this.rock[ti] = ROCK.METAMORPHIC;
-            this.owned[i] = 0;
-            this.merges.push(i, ti);
-            this.last.collisions++;
-          }
+          const r = this.conflict(i, L, ti, topL, c, subductCells);
+          subducted += r[0]; arc += r[1];
         }
       }
       this.claimP[c] = top; this.claimL[c] = topL;
     }
+
+    { const r = this.resolveHidden(subductCells); subducted += r[0]; arc += r[1]; }
 
     // 3. ホットスポット
     let hot = 0;
@@ -243,15 +344,143 @@ export class Plates {
       w.volcanism[c] = 1;
     }
 
-    // 4. 年齢、厚すぎる地殻の広がり
+    // 4. 年齢、下部地殻の剥離（Phase 2-8）、厚すぎる地殻の広がり
     for (let i = 0; i < P * n; i++) if (this.owned[i]) this.age[i] += dt;
+    subducted += this.delaminate(dt);
     this.relaxThickness();
 
     const b = this.budget;
     b.created += created; b.subducted += subducted; b.arc += arc; b.hotspot += hot; b.steps++; b.time += dt;
     this.last.magma = (created + arc + hot) / dt;
+    const th0 = w.crustThickness.slice(), pid0 = w.plateId.slice();
     this.rebuild();
+    // 表示用の速さ（なめらかにする）
+    const al = 1 - Math.exp(-dt / RATE_TAU);
+    for (let c = 0; c < n; c++) {
+      this.recycleRate[c] += al * (this.recycle[c] / dt - this.recycleRate[c]);
+      this.arcRate[c] += al * (this.arcAdd[c] / dt - this.arcRate[c]);
+      const dth = pid0[c] === w.plateId[c] ? (w.crustThickness[c] - th0[c]) / dt : 0;
+      this.thickenRate[c] += al * (dth - this.thickenRate[c]);
+    }
     this.earthquakes(factor, subductCells);
+  }
+
+  /**
+   * 2つのプレートの地殻が同じ場所で重なったときの処理（Phase 2-8 でまとめた）：下の地殻 i（格子 L）が上の地殻 ti（格子 topL）の下へ
+   * 沈み込むか（浮力を持つ地殻が H_BUOY 未満）、衝突して上へ移るか。返り値は [マントルへ戻った体積, 火山弧の体積] [m³]
+   */
+  private conflict(i: number, L: number, ti: number, topL: number, c: number, subductCells: number[]): [number, number] {
+    const w = this.w, area = w.area;
+    let subducted = 0, arc = 0;
+    if (TRANSFER_NONCONVERGENT && !this.converging(c)) {
+      // 近づく境界でない所の重なりは格子の離散化によるもの：沈み込ませず、上のプレートの格子へ移す（体積を保つ。Phase 2-8）
+      const add = this.thick[i] * area[L] / area[topL];
+      this.cont[ti] = (this.cont[ti] * this.thick[ti] + this.cont[i] * add) / (this.thick[ti] + add);
+      this.thick[ti] += add;
+      this.sed[ti] += this.sed[i] * area[L] / area[topL];
+      this.owned[i] = 0; this.sed[i] = 0;
+      this.moves.push(i, ti);
+      return [0, 0];
+    }
+    if (buoyantThickness(this.thick[i], this.cont[i]) < H_BUOY) {
+      // 沈み込み。沈み込む地殻にのった大陸性の成分（堆積物など）の 30% は削り取られて上のプレートに付く（付加体：
+      // Scholl & von Huene 2007・Clift & Vannucchi 2004 の、海溝に入る堆積物のうち付加される割合の世界平均の概数：Phase 1-10）
+      const acc = ACCRETION * this.thick[i] * this.cont[i] * area[L];
+      { const hc0 = this.thick[i] * this.cont[i]; this.subHc[hc0 < 1000 ? 0 : hc0 < 3000 ? 1 : hc0 < 7000 ? 2 : 3] += hc0 * area[L] - acc; }
+      subducted += this.thick[i] * area[L] - acc;
+      this.budget.subductedContinental += this.thick[i] * this.cont[i] * area[L] - 0.9 * acc; // 付加した分は大陸らしさ 0.9 で上へ
+      if (acc > 0) {
+        const dha = acc / area[topL];
+        this.cont[ti] = (this.cont[ti] * this.thick[ti] + 0.9 * dha) / (this.thick[ti] + dha);
+        this.thick[ti] += dha;
+        this.sed[ti] += Math.min(dha, ACCRETION * this.sed[i] * area[L] / area[topL]); // 付加体は堆積物
+      }
+      this.owned[i] = 0; this.sed[i] = 0;
+      this.last.subductedArea += area[c];
+      this.recycle[c] += this.thick[i] - acc / area[L];
+      subductCells.push(c);
+      // 前弧の沈み込み侵食（Phase 2-8）：上のプレートの地殻を、沈み込んだ面積 × K_EROSION だけマントルへ（5 km は残す）
+      const eroV = Math.min(K_EROSION * area[L], Math.max(0, this.thick[ti] - 5000) * area[topL]);
+      if (eroV > 0) {
+        this.thick[ti] -= eroV / area[topL];
+        this.sed[ti] = Math.min(this.sed[ti], this.thick[ti]);
+        this.budget.eroded += eroV; this.budget.erodedContinental += eroV * this.cont[ti];
+        subducted += eroV; this.budget.subductedContinental += eroV * this.cont[ti];
+        this.recycle[c] += eroV / area[c];
+      }
+      // 火山弧（Phase 2-8：沈み込んだ面積 × K_ARC。刻みの長さによらない）：上のプレートに大陸性の地殻を加える
+      const dh = K_ARC * area[L] / area[topL];
+      this.cont[ti] = (this.cont[ti] * this.thick[ti] + dh) / (this.thick[ti] + dh);
+      this.thick[ti] += dh;
+      if (this.rock[ti] === ROCK.BASALT) this.rock[ti] = ROCK.ARC;
+      arc += dh * area[topL];
+      this.arcAdd[c] += dh;
+      w.volcanism[c] = 1;
+      this.arcCells.push(c);
+    } else {
+      // 大陸衝突：厚さを上へ移す。下のプレートの地殻の COLLISION_LOSS はマントルへ沈む（Phase 2-8）
+      const lost = COLLISION_LOSS * this.thick[i] * area[L];
+      this.budget.collisionLoss += lost; this.budget.collisionLossContinental += lost * this.cont[i];
+      subducted += lost; this.budget.subductedContinental += lost * this.cont[i];
+      this.recycle[c] += lost / area[c];
+      const vol = this.thick[i] * area[L] - lost;
+      const hTop = this.thick[ti];
+      const addH = vol / area[topL];
+      this.cont[ti] = (this.cont[ti] * hTop + this.cont[i] * addH) / (hTop + addH);
+      this.thick[ti] = hTop + addH;
+      this.rock[ti] = ROCK.METAMORPHIC;
+      this.sed[ti] += this.sed[i] * area[L] / area[topL] * (1 - COLLISION_LOSS);
+      this.owned[i] = 0; this.sed[i] = 0;
+      this.merges.push(i, ti);
+      this.last.collisions++;
+    }
+    return [subducted, arc];
+  }
+
+  /** 地表のセル c の持ち主とはならずに、別のプレートの地殻の下に残った地殻を、重なりとして処理する（Phase 2-8：以前は隠れたまま残った） */
+  private resolveHidden(subductCells: number[]): [number, number] {
+    const n = this.n;
+    let sub = 0, arc = 0;
+    for (let p = 0; p < this.count; p++) for (let L = 0; L < n; L++) {
+      const i = p * n + L;
+      if (!this.owned[i]) continue;
+      const c = this.cellOf(p, L), tp = this.claimP[c], tL = this.claimL[c];
+      if (tp < 0 || tp === p || tL < 0 || !this.owned[tp * n + tL]) continue;
+      const r = this.conflict(i, L, tp * n + tL, tL, c, subductCells);
+      sub += r[0]; arc += r[1];
+    }
+    return [sub, arc];
+  }
+
+  /** プレート p の格子 L の地殻と、地表のセル c の中心の向きの内積 */
+  private dotTo(p: number, L: number, c: number) {
+    const q = this.quat, o = p * 4, g = this.w.grid.center;
+    const v = qrot(q[o], q[o + 1], q[o + 2], q[o + 3], g[L * 3], g[L * 3 + 1], g[L * 3 + 2]);
+    return v[0] * g[c * 3] + v[1] * g[c * 3 + 1] + v[2] * g[c * 3 + 2];
+  }
+
+  /** セル c のまわりで、隣どうしの別のプレートが離れているか（相対速度の、隣のセルを結ぶ向きの成分が負） */
+  private diverging(c: number, factor: number) {
+    const w = this.w, g = w.grid;
+    for (let a = 0; a < 4; a++) {
+      const ja = g.neighbors[c * 4 + a], pa = w.plateId[ja];
+      if (pa < 0) continue;
+      for (let b = a + 1; b < 4; b++) {
+        const jb = g.neighbors[c * 4 + b], pb = w.plateId[jb];
+        if (pb < 0 || pb === pa) continue;
+        const da = g.center.subarray(ja * 3, ja * 3 + 3), db = g.center.subarray(jb * 3, jb * 3 + 3);
+        const va = this.velocity(pa, da, factor), vb = this.velocity(pb, db, factor);
+        const nx = db[0] - da[0], ny = db[1] - da[1], nz = db[2] - da[2];
+        if ((va[0] - vb[0]) * nx + (va[1] - vb[1]) * ny + (va[2] - vb[2]) * nz < 0) return true;
+      }
+    }
+    return false;
+  }
+
+  /** セル c が近づく境界（直前の地表のプレートの配置で）にあるか。境界の判定ができない所（内部）は近づくとみなす */
+  private converging(c: number) {
+    const t = boundaryType(this, c);
+    return t === 2 || t === 0;
   }
 
   /** 地表の方向 → プレート p の座標系でのセル */
@@ -279,35 +508,291 @@ export class Plates {
   }
 
   /**
-   * 75 km を超えた地殻を、同じプレートの隣のセルへ広げる（重力による広がり＝高原の拡大の近似）。
-   * 体積と大陸性の成分は保存する。最大 20 回くり返し、余りが残れば次のステップへ持ち越す。
+   * 75 km を超えた地殻を、同じプレートの 75 km 未満の隣へ入るだけ広げ、入りきらない分はマントルへ（Phase 2-8）。
    */
   private relaxThickness() {
+    // Phase 2-8：75 km を超えた分は、同じプレートの 75 km 未満の隣へ、入るだけ広げる（重力による広がり＝高原の拡大の近似）。
+    // 入りきらない分は、重さで不安定になった根がマントルへ沈む（体積は剥離として収支に記録）。どのセルも 75 km を超えない
     const n = this.n, g = this.w.grid, a = this.w.area;
-    for (let it = 0; it < 20; it++) {
-      let moved = false;
-      for (let i = 0; i < this.count * n; i++) {
-        if (!this.owned[i] || this.thick[i] <= MAX_CRUST) continue;
-        const p = Math.floor(i / n), L = i - p * n;
-        let nb: number[] = [];
-        for (let q = 0; q < 4; q++) { const j = g.neighbors[L * 4 + q]; if (this.owned[p * n + j] && this.thick[p * n + j] < this.thick[i]) nb.push(j); }
-        if (!nb.length) {
-          // 同じプレートに薄い隣が無ければ、プレートの外側へ広げる（プレートが少し広がる）
-          for (let q = 0; q < 4; q++) { const j = g.neighbors[L * 4 + q], k = p * n + j; if (!this.owned[k]) { this.owned[k] = 1; this.thick[k] = 0; this.cont[k] = this.cont[i]; this.age[k] = 0; this.rock[k] = ROCK.METAMORPHIC; nb.push(j); } }
-          if (!nb.length) nb = [0, 1, 2, 3].map(q => g.neighbors[L * 4 + q]);
-        }
-        const excess = (this.thick[i] - MAX_CRUST) * a[L];
-        this.thick[i] = MAX_CRUST;
-        for (const j of nb) {
-          const k = p * n + j, addH = excess / nb.length / a[j];
-          this.cont[k] = this.thick[k] + addH > 0 ? (this.cont[k] * this.thick[k] + this.cont[i] * addH) / (this.thick[k] + addH) : this.cont[i];
-          this.thick[k] += addH;
-          this.rock[k] = ROCK.METAMORPHIC;
-        }
-        moved = true;
+    for (let i = 0; i < this.count * n; i++) {
+      if (!this.owned[i] || this.thick[i] <= MAX_CRUST) continue;
+      const p = Math.floor(i / n), L = i - p * n;
+      let excess = (this.thick[i] - MAX_CRUST) * a[L];
+      this.thick[i] = MAX_CRUST;
+      for (let q = 0; q < 4 && excess > 0; q++) {
+        const j = g.neighbors[L * 4 + q], k = p * n + j;
+        if (!this.owned[k] || this.thick[k] >= MAX_CRUST) continue;
+        const room = (MAX_CRUST - this.thick[k]) * a[j], v = Math.min(room, excess / (4 - q)), addH = v / a[j];
+        this.cont[k] = (this.cont[k] * this.thick[k] + this.cont[i] * addH) / (this.thick[k] + addH);
+        this.thick[k] += addH;
+        if (addH > 100) this.rock[k] = ROCK.METAMORPHIC;
+        excess -= v;
       }
-      if (!moved) break;
+      if (excess > 0) {
+        this.budget.delaminated += excess; this.budget.delaminatedContinental += excess * this.cont[i];
+        this.budget.subducted += excess; this.budget.subductedContinental += excess * this.cont[i];
+        this.recycle[this.cellOf(p, L)] += excess / a[L];
+      }
     }
+  }
+
+
+  /**
+   * プレート p の地殻を、いまの位置の地表の格子に描き直す（回転を単位にする）。体積・大陸性の成分・堆積物を保つ。
+   * 地表のセルの持ち主になっている格子は、そのセルたちに体積を等分し、どのセルにも使われていない格子は、
+   * その格子のある地表のセル（同じプレートのものなら）か、その隣の同じプレートのセルに足す
+   */
+  regrid(p: number) {
+    const n = this.n, a = this.w.area, g = this.w.grid;
+    const vol = new Float64Array(n), vc = new Float64Array(n), vs = new Float64Array(n), va = new Float64Array(n), rk = new Int16Array(n).fill(-1), rv = new Float64Array(n);
+    const claimCount = new Int32Array(n);
+    let any = false;
+    for (let c = 0; c < n; c++) if (this.claimP[c] === p && this.claimL[c] >= 0 && this.owned[p * n + this.claimL[c]]) claimCount[this.claimL[c]]++;
+    const put = (c: number, i: number, frac: number) => {
+      const v = this.thick[i] * a[i % n] * frac;
+      vol[c] += v; vc[c] += v * this.cont[i]; vs[c] += this.sed[i] * a[i % n] * frac; va[c] += v * this.age[i];
+      if (v > rv[c]) { rv[c] = v; rk[c] = this.rock[i]; }
+    };
+    const firstNew = new Int32Array(n).fill(-1), bestDot = new Float64Array(n).fill(-2);
+    // 同じ格子を2つ以上のセルが使っている（引き伸ばし）ときは、いちばん近いセルにだけ地殻を置く。ほかのセルは空にして、
+    // 次の刻みで、離れる境界なら新しい海洋地殻を、そうでなければ隣の地殻で覆う
+    for (let c = 0; c < n; c++) {
+      if (this.claimP[c] !== p) continue;
+      const L = this.claimL[c]; if (L < 0 || !this.owned[p * n + L]) continue;
+      const d = this.dotTo(p, L, c);
+      if (d > bestDot[L]) { bestDot[L] = d; firstNew[L] = c; }
+    }
+    for (let L = 0; L < n; L++) if (firstNew[L] >= 0) { put(firstNew[L], p * n + L, 1); any = true; }
+    for (let c = 0; c < n; c++) if (this.claimP[c] === p && (this.claimL[c] < 0 || firstNew[this.claimL[c]] !== c)) { this.claimP[c] = -1; this.claimL[c] = -1; }
+    if (!any) return;
+    for (let L = 0; L < n; L++) {
+      const i = p * n + L;
+      if (!this.owned[i] || claimCount[L] > 0) continue;
+      let c = this.cellOf(p, L);
+      if (this.claimP[c] !== p) {
+        let to = -1;
+        for (let q = 0; q < 4; q++) { const j = g.neighbors[c * 4 + q]; if (this.claimP[j] === p && vol[j] > 0) { to = j; break; } }
+        if (to < 0) continue; // 他のプレートの下：次の刻みで重なりとして処理する（格子は残す）
+        c = to;
+      }
+      put(c, i, 1);
+      firstNew[L] = c;
+    }
+    // 移す（鉱床の参照のため、古い格子 → 新しい格子を記録）
+    for (let L = 0; L < n; L++) {
+      const i = p * n + L;
+      if (!this.owned[i]) continue;
+      if (firstNew[L] >= 0) { this.moves.push(i, p * n + firstNew[L]); this.owned[i] = 0; }
+    }
+    // 残った格子（他のプレートの下）は新しい格子の座標へそのまま写す
+    const keep: number[] = [];
+    for (let L = 0; L < n; L++) { const i = p * n + L; if (this.owned[i]) { keep.push(this.cellOf(p, L), this.thick[i], this.cont[i], this.age[i], this.rock[i], this.sed[i], L); this.owned[i] = 0; } }
+    for (let c = 0; c < n; c++) {
+      if (vol[c] <= 0) continue;
+      const i = p * n + c;
+      this.owned[i] = 1; this.thick[i] = vol[c] / a[c]; this.cont[i] = vc[c] / vol[c]; this.age[i] = va[c] / vol[c]; this.rock[i] = Math.max(0, rk[c]); this.sed[i] = Math.min(vs[c] / a[c], this.thick[i]);
+      this.claimL[c] = c;
+    }
+    for (let k = 0; k < keep.length; k += 7) {
+      const c = keep[k], i = p * n + c, L = keep[k + 6];
+      const v = keep[k + 1] * a[L];
+      if (this.owned[i]) { const add = v / a[c]; this.cont[i] = (this.cont[i] * this.thick[i] + keep[k + 2] * add) / (this.thick[i] + add); this.thick[i] += add; this.sed[i] += keep[k + 5] * a[L] / a[c]; }
+      else { this.owned[i] = 1; this.thick[i] = v / a[c]; this.cont[i] = keep[k + 2]; this.age[i] = keep[k + 3]; this.rock[i] = keep[k + 4]; this.sed[i] = keep[k + 5] * a[L] / a[c]; }
+      this.moves.push(p * n + L, i);
+    }
+    // 回転を単位に（新しい格子の番号 = 地表のセルの番号）
+    this.quat[p * 4] = 1; this.quat[p * 4 + 1] = 0; this.quat[p * 4 + 2] = 0; this.quat[p * 4 + 3] = 0;
+    for (let c = 0; c < n; c++) if (this.claimP[c] === p) this.claimL[c] = c;
+  }
+
+  /**
+   * プレートの速さを、大陸の割合で決まる値に戻す（初期配置と同じ規則：海洋 V_OCEANIC、大陸の多いプレート V_CONTINENTAL）。
+   * 回転の向き（オイラー極）はそのまま。分裂のたびに離れる速さを足すと速さが増え続けたため（Phase 2-8）
+   */
+  private normalizeSpeeds() {
+    const w = this.w, area = new Float64Array(this.count), cont = new Float64Array(this.count);
+    for (let c = 0; c < this.n; c++) { const p = this.claimP[c]; if (p < 0) continue; area[p] += w.area[c]; cont[p] += w.area[c] * w.continentality[c]; }
+    for (let p = 0; p < this.count; p++) if (area[p] > 0) { const f = cont[p] / area[p]; this.speed[p] = V_OCEANIC + (V_CONTINENTAL - V_OCEANIC) * Math.min(1, f * 2); }
+  }
+
+  /** 地表に持ち主のセルが無くなったプレートに残った地殻を、その場所の持ち主のプレートへ移す（空いた番号を使えるように） */
+  private absorbDead(p: number) {
+    const n = this.n, a = this.w.area, g = this.w.grid;
+    for (let L = 0; L < n; L++) {
+      const i = p * n + L;
+      if (!this.owned[i]) continue;
+      const c = this.cellOf(p, L);
+      let to = this.claimP[c];
+      if (to < 0 || to === p) for (let q = 0; q < 4 && (to < 0 || to === p); q++) to = this.claimP[g.neighbors[c * 4 + q]];
+      if (to < 0 || to === p) continue;
+      const Lt = this.local(to, g.center, c), ti = to * n + Lt, v = this.thick[i] * a[L];
+      if (this.owned[ti]) { const add = v / a[Lt]; this.cont[ti] = (this.cont[ti] * this.thick[ti] + this.cont[i] * add) / (this.thick[ti] + add); this.thick[ti] += add; this.sed[ti] += this.sed[i] * a[L] / a[Lt]; }
+      else { this.owned[ti] = 1; this.thick[ti] = v / a[Lt]; this.cont[ti] = this.cont[i]; this.age[ti] = this.age[i]; this.rock[ti] = this.rock[i]; this.sed[ti] = this.sed[i] * a[L] / a[Lt]; }
+      this.owned[i] = 0; this.sed[i] = 0;
+      this.moves.push(i, ti);
+    }
+  }
+
+  /** プレート p の格子に地殻が1つも無いか（空きの番号として使えるか） */
+  private empty(p: number) { const n = this.n; for (let L = 0; L < n; L++) if (this.owned[p * n + L]) return false; return true; }
+
+  /** プレートの数を増やす（配列を広げる） */
+  private grow() {
+    const n = this.n, P = this.count, Q = P + 1;
+    const g8 = (a: Uint8Array) => { const b = new Uint8Array(Q * n); b.set(a); return b; };
+    const g32 = (a: Float32Array) => { const b = new Float32Array(Q * n); b.set(a); return b; };
+    this.owned = g8(this.owned); this.rock = g8(this.rock); this.thick = g32(this.thick); this.cont = g32(this.cont); this.age = g32(this.age); this.sed = g32(this.sed);
+    const q = new Float64Array(Q * 4); q.set(this.quat); this.quat = q;
+    const ax = new Float64Array(Q * 3); ax.set(this.axis); this.axis = ax;
+    const sp = new Float64Array(Q); sp.set(this.speed); this.speed = sp;
+    this.count = Q;
+    return P;
+  }
+
+  /** 各プレートの地表での面積（直前の持ち主の判定から） */
+  plateAreas() {
+    const out = new Float64Array(this.count), w = this.w;
+    for (let c = 0; c < this.n; c++) { const p = this.claimP[c]; if (p >= 0 && p < this.count) out[p] += w.area[c]; }
+    return out;
+  }
+
+  /** プレートの角速度ベクトル [rad/年]（地表の座標系） */
+  private omega(p: number, factor: number): [number, number, number] {
+    const k = this.speed[p] / this.w.params.planetRadius * factor;
+    return [this.axis[p * 3] * k, this.axis[p * 3 + 1] * k, this.axis[p * 3 + 2] * k];
+  }
+  private setOmega(p: number, om: number[], factor: number) {
+    const l = Math.hypot(om[0], om[1], om[2]);
+    if (l <= 0) return;
+    this.axis[p * 3] = om[0] / l; this.axis[p * 3 + 1] = om[1] / l; this.axis[p * 3 + 2] = om[2] / l;
+    this.speed[p] = l * this.w.params.planetRadius / factor;
+  }
+
+  /** プレートの再編（Phase 2-8）：大きなプレートの分裂と、小さなプレートの合体 */
+  private reorganize(dt: number, factor: number) {
+    const w = this.w, n = this.n, g = w.grid, total = 4 * Math.PI;
+    const areas = this.plateAreas();
+    let sum = 0; for (const a of areas) sum += a;
+    if (sum <= 0) return;
+    // 合体：小さすぎるプレート（0 より大きい）を、境界を最も長く接する隣へ
+    for (let p = 0; p < this.count; p++) {
+      if (areas[p] <= 0 || areas[p] / sum >= MERGE_AREA) continue;
+      const contact = new Float64Array(this.count);
+      for (let c = 0; c < n; c++) {
+        if (this.claimP[c] !== p) continue;
+        for (let q = 0; q < 4; q++) { const pj = this.claimP[g.neighbors[c * 4 + q]]; if (pj >= 0 && pj !== p) contact[pj] += 1; }
+      }
+      let to = -1, best = 0;
+      for (let k = 0; k < this.count; k++) if (contact[k] > best) { best = contact[k]; to = k; }
+      if (to < 0) continue;
+      this.mergeInto(p, to);
+      areas[to] += areas[p]; areas[p] = 0;
+      this.reorg.merges++;
+    }
+    // 地表から消えたプレートに残った地殻を、その場所のプレートへ
+    for (let p = 0; p < this.count; p++) if (areas[p] <= 0 && !this.empty(p)) this.absorbDead(p);
+    // 分裂：面積が SPLIT_AREA を超えたプレートが、時間 TAU_SPLIT / 内部熱の係数 で割れる
+    const prob = 1 - Math.exp(-dt * factor / TAU_SPLIT);
+    for (let p = 0; p < this.count; p++) {
+      if (areas[p] / sum < SPLIT_AREA) continue;
+      const u = this.rng.next();
+      if (u >= prob) continue;
+      let slot = -1;
+      for (let k = 0; k < this.count; k++) if (areas[k] <= 0 && k !== p && this.empty(k)) { slot = k; break; }
+      if (slot < 0) { if (this.count >= MAX_PLATES) continue; slot = this.grow(); }
+      this.split(p, slot, factor);
+      areas[slot] = 1; // この刻みでは同じ空きを使わない
+      this.reorg.splits++;
+      void total;
+    }
+  }
+
+  /** プレート p をプレート to へ合体する（p の地殻を to の座標系へ移す。重なりは厚さを足す） */
+  private mergeInto(p: number, to: number) {
+    const n = this.n, a = this.w.area;
+    for (let L = 0; L < n; L++) {
+      const i = p * n + L;
+      if (!this.owned[i]) continue;
+      const c = this.cellOf(p, L), Lt = this.local(to, this.w.grid.center, c), ti = to * n + Lt;
+      const v = this.thick[i] * a[L];
+      if (this.owned[ti]) {
+        const add = v / a[Lt];
+        this.cont[ti] = (this.cont[ti] * this.thick[ti] + this.cont[i] * add) / (this.thick[ti] + add);
+        this.thick[ti] += add;
+        this.sed[ti] += this.sed[i] * a[L] / a[Lt];
+      } else {
+        this.owned[ti] = 1; this.thick[ti] = v / a[Lt]; this.cont[ti] = this.cont[i]; this.age[ti] = this.age[i]; this.rock[ti] = this.rock[i]; this.sed[ti] = this.sed[i] * a[L] / a[Lt];
+      }
+      this.owned[i] = 0; this.sed[i] = 0;
+      this.moves.push(i, ti);
+    }
+    for (let c = 0; c < n; c++) if (this.claimP[c] === p) { this.claimP[c] = -1; this.claimL[c] = -1; }
+    this.events.push({ time: this.w.simTime, kind: 'plateMerge', cause: `小さくなったプレートが隣のプレートと合体（プレート ${p} → ${to}）` });
+  }
+
+  /** プレート p を大円で2つに割り、片側を新しいプレート q にする（大陸の分裂） */
+  private split(p: number, q: number, factor: number) {
+    const w = this.w, n = this.n, gc = w.grid.center, a = w.area;
+    // プレートの中心と、大陸の中心（地表の座標）
+    const cen = [0, 0, 0], ccen = [0, 0, 0];
+    let contA = 0, plA = 0;
+    for (let c = 0; c < n; c++) {
+      if (this.claimP[c] !== p) continue;
+      const k = w.continentality[c] > 0.5 ? 1 : 0;
+      for (let d = 0; d < 3; d++) { cen[d] += gc[c * 3 + d] * a[c]; ccen[d] += gc[c * 3 + d] * a[c] * k; }
+      plA += a[c]; contA += a[c] * k;
+    }
+    const pick = contA > 0.3 * plA ? ccen : cen;
+    const gl = Math.hypot(pick[0], pick[1], pick[2]) || 1;
+    const G = [pick[0] / gl, pick[1] / gl, pick[2] / gl];
+    // 割れ目の大円の法線：G に垂直な乱数の向き
+    const r = [this.rng.next() - 0.5, this.rng.next() - 0.5, this.rng.next() - 0.5];
+    const dot = r[0] * G[0] + r[1] * G[1] + r[2] * G[2];
+    let N = [r[0] - dot * G[0], r[1] - dot * G[1], r[2] - dot * G[2]];
+    const nl = Math.hypot(N[0], N[1], N[2]) || 1; N = N.map(v => v / nl);
+    // 新しいプレート：p と同じ回転で、法線の側の地殻を移す
+    this.quat.copyWithin(q * 4, p * 4, p * 4 + 4);
+    let moved = 0;
+    for (let L = 0; L < n; L++) {
+      const i = p * n + L;
+      if (!this.owned[i]) continue;
+      const c = this.cellOf(p, L);
+      if (gc[c * 3] * N[0] + gc[c * 3 + 1] * N[1] + gc[c * 3 + 2] * N[2] <= 0) continue;
+      const j = q * n + L;
+      this.owned[j] = 1; this.thick[j] = this.thick[i]; this.cont[j] = this.cont[i]; this.age[j] = this.age[i]; this.rock[j] = this.rock[i]; this.sed[j] = this.sed[i];
+      this.owned[i] = 0; this.sed[i] = 0;
+      this.moves.push(i, j);
+      moved++;
+    }
+    for (let c = 0; c < n; c++) if (this.claimP[c] === p && this.claimL[c] >= 0 && this.owned[q * n + this.claimL[c]]) this.claimP[c] = q;
+    // 離れる向きの回転：軸は割れ目の大円の上で G に垂直（A = N × G）。G の点で新しいプレートが +N の向きへ動く
+    const A = [N[1] * G[2] - N[2] * G[1], N[2] * G[0] - N[0] * G[2], N[0] * G[1] - N[1] * G[0]];
+    const k = V_RIFT / w.params.planetRadius * factor / 2;
+    const op = this.omega(p, factor);
+    // A のまわりの回転で G は A × G = -N の向きへ動くので、新しいプレートには -A、もとのプレートには +A を足す
+    this.setOmega(q, [op[0] - A[0] * k, op[1] - A[1] * k, op[2] - A[2] * k], factor);
+    this.setOmega(p, [op[0] + A[0] * k, op[1] + A[1] * k, op[2] + A[2] * k], factor);
+    const lat = Math.asin(Math.max(-1, Math.min(1, G[1]))) * 180 / Math.PI, lon = Math.atan2(G[0], G[2]) * 180 / Math.PI;
+    this.events.push({ time: w.simTime, kind: 'rift', cause: contA > 0.3 * plA ? `大陸が割れはじめた（プレート ${p} が2つに分かれ、新しい海嶺ができる）` : `大きなプレートが2つに分かれた（プレート ${p}）`, location: { lat, lon }, detail: { plate: p, newPlate: q, moved } });
+  }
+
+  /**
+   * 下部地殻の剥離（Phase 2-8）：H_DELAM を超えた分が時間 TAU_DELAM でマントルへ沈む（体積は収支に記録）。返り値はマントルへ戻った体積 [m³]
+   */
+  private delaminate(dt: number) {
+    const n = this.n, a = this.w.area, f = 1 - Math.exp(-dt / TAU_DELAM);
+    let tot = 0;
+    for (let i = 0; i < this.count * n; i++) {
+      if (!this.owned[i] || this.thick[i] <= H_DELAM) continue;
+      const L = i % n, dh = (this.thick[i] - H_DELAM) * f, v = dh * a[L];
+      this.thick[i] -= dh;
+      tot += v;
+      this.budget.delaminated += v; this.budget.delaminatedContinental += v * this.cont[i];
+      this.budget.subductedContinental += v * this.cont[i];
+      const c = this.cellOf(Math.floor(i / n), L);
+      this.recycle[c] += dh;
+    }
+    return tot;
   }
 
   /** マグマオーシャンの固化：放出した熱が固化潜熱（10 km ぶん）に達したセルに、最初の玄武岩地殻をつくる */
@@ -321,7 +806,7 @@ export class Plates {
       w.magmaLatent[c] -= need;
       const p = Math.max(0, w.plateId[c]);
       const L = this.local(p, w.grid.center, c), i = p * n + L;
-      this.owned[i] = 1; this.thick[i] = 10000; this.cont[i] = 0; this.age[i] = 0; this.rock[i] = ROCK.BASALT;
+      this.owned[i] = 1; this.thick[i] = 10000; this.cont[i] = 0; this.age[i] = 0; this.rock[i] = ROCK.BASALT; this.sed[i] = 0;
       any = true;
     }
     return any;
@@ -346,6 +831,7 @@ export class Plates {
       w.continentality[c] = k;
       w.crustAge[c] = this.age[i];
       w.rockType[c] = this.rock[i];
+      w.sediment[c] = Math.min(this.sed[i], this.thick[i]);
       w.crustDensity[c] = ρo + (ρc - ρo) * k;
       OXIDES.forEach((ox, q) => { w.rockOxides[c * OXIDES.length + q] = OCEANIC_CRUST_OXIDES[ox] + (CONTINENTAL_CRUST_OXIDES[ox] - OCEANIC_CRUST_OXIDES[ox]) * k; });
     }
@@ -378,7 +864,7 @@ export class Plates {
       const M0 = bestM0 * RECURRENCE;
       const Mw = 2 / 3 * Math.log10(M0) - 6.07;
       const d = g.center.subarray(best * 3, best * 3 + 3);
-      this.last.maxMw = Mw;
+      this.last.maxMw = Math.max(this.last.maxMw, Mw);
       this.last.quakes++;
       this.events.push({ time: w.simTime, kind: 'earthquake', cause: subd.has(best) ? 'プレートの沈み込み' : 'プレート境界のずれ', location: { lat: Math.asin(d[1]) * 180 / Math.PI, lon: Math.atan2(d[0], d[2]) * 180 / Math.PI }, magnitude: Math.round(Mw * 10) / 10 });
     }
@@ -431,7 +917,7 @@ function initialPlates(w: WorldState) {
   }
   let cv = 0;
   for (let c = 0; c < n; c++) cv += w.crustThickness[c] * w.continentality[c] * w.area[c];
-  const budget: TectonicBudget = { created: 0, subducted: 0, subductedContinental: 0, arc: 0, hotspot: 0, continental0: cv, steps: 0, time: 0 };
+  const budget: TectonicBudget = { created: 0, subducted: 0, subductedContinental: 0, arc: 0, hotspot: 0, continental0: cv, steps: 0, time: 0, eroded: 0, erodedContinental: 0, delaminated: 0, delaminatedContinental: 0, collisionLoss: 0, collisionLossContinental: 0 };
   return { count, quat, axis, speed, owned, thick, cont, age, rock, hotspots, rng, budget };
 }
 

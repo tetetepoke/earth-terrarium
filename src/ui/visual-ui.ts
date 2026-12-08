@@ -25,7 +25,7 @@ interface Group { id: string; icon: string; label: string; modes: string[]; note
 const GROUPS: Group[] = [
   { id: 'normal', icon: '🌍', label: '通常', modes: ['normal'], note: '岩・海・雲・氷・雪の見た目（すべて計算した量から）' },
   { id: 'climate', icon: '🌡️', label: '気候', modes: ['temperature', 'rain', 'wind', 'insolation', 'pressure', 'water'], note: '気温・雨・風・日ざし・気圧・川と湖' },
-  { id: 'geology', icon: '🌋', label: '地質', modes: ['plates', 'geology', 'elevation', 'crust', 'erosion', 'disasters', 'crustAge', 'rock', 'thickness', 'slope', 'chunks'], note: 'プレート・火山と地震・高さ・岩・侵食と堆積・災害' },
+  { id: 'geology', icon: '🌋', label: '地質', modes: ['plates', 'tectonics', 'geology', 'elevation', 'crust', 'erosion', 'disasters', 'crustAge', 'rock', 'thickness', 'slope', 'chunks'], note: 'プレートの動き・沈み込みと還流・火山と地震・高さ・岩・侵食と堆積・災害' },
   { id: 'ocean', icon: '🌊', label: '海洋', modes: ['current', 'depth', 'salinity', 'deepO2', 'nitrate'], note: '海流・水深・塩分・深い海の酸素・硝酸' },
   { id: 'life', icon: '🦠', label: '生命', modes: ['biomass', 'aerobe', 'origin', 'organics', 'reactions', 'protocells', 'oxygen', 'iron', 'uv', 'molecules'], note: '生命の分布・酸素を使う生命・生命誕生の候補・有機物・化学反応' },
   { id: 'minerals', icon: '💎', label: '鉱物', modes: ['resources', 'bif'], note: '鉱床（宝石の印）・酸化鉄の地層' },

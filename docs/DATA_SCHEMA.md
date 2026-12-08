@@ -118,7 +118,7 @@
 
 - スナップショットは「生成時」と「最新の保存時」の2件（差分スナップショットは 1-10）。速さの変更はイベントとして記録。
 - 版 1.1.0・1.2.0 の保存も読める（新しい項目は省略可能。温室効果 τ が無い保存はその場で仮定値を補う。プレートの配列が無い保存は、読み込んだ地殻からプレートを作り直す）。
-- Dropbox の environment 領域の版：1 = 1.2.0 まで、2 = プレート（plates.*）を追加（1.3.0）、3 = 水蒸気・土壌の水・降水の年平均（1.4.0）、4 = 雪・氷河・地下水・湖・海の水の増減（1.5.0）、5 = 塩分・流線関数・海流の状態（1.6.0）、6 = 大気の CO₂（1.7.0。変わった組成と乾燥大気の量は params に保存される）、7 = 堆積物（1.8.0）、8 = 災害の状態（1.9.0）、9 = 元素・鉱床・気候の見張り（1.10.0）、10 = 海面の値（1.11.0）。
+- Dropbox の environment 領域の版：1 = 1.2.0 まで、2 = プレート（plates.*）を追加（1.3.0）、3 = 水蒸気・土壌の水・降水の年平均（1.4.0）、4 = 雪・氷河・地下水・湖・海の水の増減（1.5.0）、5 = 塩分・流線関数・海流の状態（1.6.0）、6 = 大気の CO₂（1.7.0。変わった組成と乾燥大気の量は params に保存される）、7 = 堆積物（1.8.0）、8 = 災害の状態（1.9.0）、9 = 元素・鉱床・気候の見張り（1.10.0）、10 = 海面の値（1.11.0）、11 = 大気化学の状態（chemState）、12 = プレートの格子の堆積物 `plates.sed`（Float32Array、プレート数×セル）と `plates.meta` の `pending`（まだ1刻みにならない年）・`untilRegrid`・`reorg`（分裂・合体の回数）・予算の `eroded`・`delaminated`・`collisionLoss`（とその大陸性の成分）（1.20.0、アプリ 0.22.0。無い保存は、堆積物を地表の値から（地殻の厚さの半分まで）補う。プレートの数は分裂で増えることがあり、配列の大きさは `plates.meta.count` × セル）。
 
 ## 6b. 生命エンジンの保存領域（`domains.life`、版7、アプリ 0.21.0。版1〜6も読める）
 
@@ -169,7 +169,7 @@
 `createEnvironmentAPI(world).sample(lat, lon)` → `CellSample`。各量は `{ value, unit, phase? }`。
 未計算の量は `value: null` と、それを計算するフェーズ名を返す（推測値は返さない）。
 
-## 9. 世界の情報の窓口（Phase 2-7、`src/query/world-query.ts`、WORLD_QUERY_VERSION = 1）
+## 9. 世界の情報の窓口（Phase 2-7、`src/query/world-query.ts`、WORLD_QUERY_VERSION = 2：Phase 2-8 で `geology.tectonics`（プレート・速度 m/年 東北・境界の種類・地殻の厚さ・マントルへ戻る地殻 m/年・火山弧の生産 m/年・地殻の厚さの変化 m/年）を追加）
 
 将来のゲームの仕組みが読む決まった形（読むだけ）。値はどれも `{ value, unit, phase? }`（未計算は value: null と段階）。
 
@@ -184,3 +184,8 @@
 | energy | solar（吸収日射 W/m²）・wind（1/2ρv³）・hydro（流量 × g × 標高 W）・geothermal（W/m²）・chemical |
 
 `global()` は鉱床の種類ごとの金属・埋没した有機炭素・縞状鉄鉱層・バイオマスの合計。項目の意味・単位を変えたら版を上げる。
+
+## 10. 地殻・プレートの窓口（Phase 2-8、`src/query/tectonics-query.ts`、TECTONICS_QUERY_VERSION = 1）
+
+説明は docs/TECTONICS_DATA_FOR_RENDER.md。セルごと（`TectonicsFields`）：velocity（Float32Array セル×3、m/年）・boundary（0 内部 / 1 離れる / 2 近づく / 3 すれちがう）・convergentRole（0 / 1 沈み込む側 / 2 上にのる側 / 3 大陸衝突）・recycleRate・arcRate・thickenRate（m/年）・buoyant（m）。全球（`TectonicsGlobal`）：プレートごとの面積・大陸の面積・速さ・極、分裂・合体の回数、地殻の体積の累計の収支（m³）、大陸地殻の体積・面積、平均の地殻の厚さ。ブラウザでは `TerrainUpdate.tectonics`・`TerrainUpdate.tectonicsGlobal`。保存しない（計算した状態から作る）。
+

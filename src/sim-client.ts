@@ -41,6 +41,9 @@ export interface TerrainUpdate {
   slope: Float32Array; waterDepth: Float32Array; plateId: Int16Array; crustAge: Float32Array; rockType: Uint8Array;
   volcanism: Float32Array; seismicity: Float32Array; rockOxides: Float32Array; surfaceState: Uint8Array;
   events: HistoryEvent[];
+  /** Phase 2-8：地殻・プレートの量（src/query/tectonics-query.ts） */
+  tectonics?: import('./query/tectonics-query').TectonicsFields;
+  tectonicsGlobal?: import('./query/tectonics-query').TectonicsGlobal;
 }
 export interface SimSnapshot { fields: Record<string, { type: string; data: Uint8Array }>; life?: Record<string, { type: string; data: Uint8Array }>; simTime: number; rng: RngState }
 

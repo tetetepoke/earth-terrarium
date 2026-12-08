@@ -1,5 +1,6 @@
 import { LifeEngine } from '../life/engine';
 import { lifeInputs } from '../life/adapter';
+import { tectonicsFields, tectonicsGlobal } from '../query/tectonics-query';
 import { samplePoint } from '../sim/timeline';
 /// <reference lib="webworker" />
 import { restore, encodeFields, type WorldlineRecord } from '../sim/history';
@@ -139,9 +140,12 @@ function sendTerrain() {
     surfaceHeight: pack(w.surfaceHeight), continentality: pack(w.continentality), crustThickness: pack(w.crustThickness), crustDensity: pack(w.crustDensity),
     slope: pack(w.slope), waterDepth: pack(w.waterDepth), plateId: pack(w.plateId), crustAge: pack(w.crustAge), rockType: pack(w.rockType),
     volcanism: pack(w.volcanism), seismicity: pack(w.seismicity), rockOxides: pack(w.rockOxides), surfaceState: pack(w.surfaceState),
-    events: pendingEvents.splice(0)
+    events: pendingEvents.splice(0),
+    // Phase 2-8：地殻・プレートの量（描画・UI用、src/query/tectonics-query.ts）
+    tectonics: tectonicsFields(w, sim.plates), tectonicsGlobal: tectonicsGlobal(w, sim.plates)
   };
-  post(msg, [msg.surfaceHeight, msg.continentality, msg.crustThickness, msg.crustDensity, msg.slope, msg.waterDepth, msg.plateId, msg.crustAge, msg.rockType, msg.volcanism, msg.seismicity, msg.rockOxides, msg.surfaceState].map(a => a.buffer));
+  const t = msg.tectonics;
+  post(msg, [msg.surfaceHeight, msg.continentality, msg.crustThickness, msg.crustDensity, msg.slope, msg.waterDepth, msg.plateId, msg.crustAge, msg.rockType, msg.volcanism, msg.seismicity, msg.rockOxides, msg.surfaceState, t.velocity, t.boundary, t.convergentRole, t.recycleRate, t.arcRate, t.thickenRate, t.buoyant].map(a => a.buffer));
 }
 
 function timelinePoint(s: Simulation) {

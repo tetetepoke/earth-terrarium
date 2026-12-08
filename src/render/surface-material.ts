@@ -39,6 +39,9 @@ export class FieldTexture {
   /** 災害：r 津波の高さ m（直近）, g 干ばつ 0〜1, b 洪水（流量 ÷ 平年） , a 噴火・衝突の印 0〜1 */
   readonly disTexture: THREE.DataTexture;
   readonly lifeTexture: THREE.DataTexture;
+  /** Phase 2-8：地殻・プレート：r = 境界の種類（0 内部, 1 海嶺, 2 トランスフォーム, 3 沈み込む側, 4 上にのる側, 5 大陸衝突）, g = マントルへ戻る地殻 m/年, b = 地殻の厚さの変化 m/年, a = 火山弧の生産 m/年 */
+  readonly tectTexture: THREE.DataTexture;
+  private tectData: Float32Array;
   private lifeData: Float32Array;
   readonly disData: Float32Array;
   readonly height: number;
@@ -51,11 +54,22 @@ export class FieldTexture {
     const r = floatTexture(FIELD_WIDTH, this.height); this.resTexture = r.t; this.resData = r.data;
     const x = floatTexture(FIELD_WIDTH, this.height); this.disTexture = x.t; this.disData = x.data;
     const lf = floatTexture(FIELD_WIDTH, this.height); this.lifeTexture = lf.t; this.lifeData = lf.data;
+    const tt = floatTexture(FIELD_WIDTH, this.height); this.tectTexture = tt.t; this.tectData = tt.data;
   }
   updateOcean(current: ArrayLike<number>, salinity: ArrayLike<number>, erosion?: ArrayLike<number>, sediment?: ArrayLike<number>) {
     const d = this.oceanData;
     for (let c = 0; c < this.cells; c++) { d[c * 4] = Math.hypot(current[c * 3], current[c * 3 + 1], current[c * 3 + 2]); d[c * 4 + 1] = salinity[c]; d[c * 4 + 2] = erosion ? erosion[c] * 1000 : 0; d[c * 4 + 3] = sediment ? sediment[c] : 0; }
     this.oceanTexture.needsUpdate = true;
+  }
+  /** 地殻・プレートの量（Phase 2-8） */
+  updateTectonics(boundary: ArrayLike<number>, role: ArrayLike<number>, recycle: ArrayLike<number>, thicken: ArrayLike<number>, arc: ArrayLike<number>) {
+    const d = this.tectData;
+    for (let c = 0; c < this.cells; c++) {
+      const b = boundary[c], r = role[c];
+      d[c * 4] = b === 1 ? 1 : b === 3 ? 2 : r === 1 ? 3 : r === 2 ? 4 : r === 3 ? 5 : b === 2 ? 4 : 0;
+      d[c * 4 + 1] = recycle[c]; d[c * 4 + 2] = thicken[c]; d[c * 4 + 3] = arc[c];
+    }
+    this.tectTexture.needsUpdate = true;
   }
   updateResources(field: Float32Array) { this.resData.set(field.subarray(0, this.cells * 4)); this.resTexture.needsUpdate = true; }
   updateDisasters(field: Float32Array) { this.disData.set(field.subarray(0, this.cells * 4)); this.disTexture.needsUpdate = true; }
@@ -134,6 +148,7 @@ const fragmentShader = /* glsl */`
   uniform sampler2D uRes;
   uniform sampler2D uDis;
   uniform sampler2D uLife;
+  uniform sampler2D uTect;
   uniform float uCloud;         // 雲の見え方（0 = 出さない、カメラが近いと薄くする）
   uniform vec2 uFieldSize;
   uniform int uMode;
@@ -212,6 +227,7 @@ const fragmentShader = /* glsl */`
     vec4 rs = texture2D(uRes, uv);
     vec4 ds = texture2D(uDis, uv);
     vec4 lf = texture2D(uLife, uv);
+    vec4 tc = texture2D(uTect, uv);
     vec3 base = vColor;
     if (uMode == 1) base = toLinear(tempColor(f.r));
     else if (uMode == 2) base = toLinear(sunColor(f.b));
@@ -242,6 +258,22 @@ const fragmentShader = /* glsl */`
       c = mix(c, vec3(0.20, 0.45, 0.95), smoothstep(2.0, 6.0, ds.b));
       c = mix(c, vec3(0.95, 0.25, 0.30), smoothstep(0.3, 5.0, ds.r));
       c = mix(c, vec3(1.0, 0.55, 0.10), clamp(ds.a, 0.0, 1.0));
+      base = toLinear(c);
+    }
+    else if (uMode == 29) {
+      // Phase 2-8：プレートの境界・マントルへの還流・山脈の形成（地質エンジンの計算値）
+      vec3 c = uWater > 0.5 ? vec3(0.36, 0.42, 0.56) : vec3(0.70, 0.67, 0.62);
+      float k = floor(tc.r + 0.5);
+      // 地殻が厚くなっている所（山脈の形成）は茶色、薄くなっている所は水色がかる
+      c = mix(c, vec3(0.62, 0.38, 0.22), smoothstep(1e-6, 3e-4, tc.b) * 0.8);
+      c = mix(c, vec3(0.55, 0.75, 0.85), smoothstep(1e-6, 3e-4, -tc.b) * 0.5);
+      // マントルへ戻る地殻（紫、対数：1e-6 → 1e-2 m/年）
+      c = mix(c, vec3(0.62, 0.25, 0.85), clamp((log(max(tc.g, 1e-7)) / 2.302585 + 6.0) / 4.0, 0.0, 1.0) * 0.85);
+      if (k == 1.0) c = vec3(1.0, 0.45, 0.20);          // 海嶺・地溝（離れる境界）
+      else if (k == 2.0) c = vec3(0.45, 0.85, 0.45);     // トランスフォーム断層
+      else if (k == 3.0) c = vec3(0.20, 0.40, 0.95);     // 沈み込む側
+      else if (k == 4.0) c = vec3(1.0, 0.30, 0.55);      // 上にのる側（火山弧）
+      else if (k == 5.0) c = vec3(1.0, 0.90, 0.30);      // 大陸どうしの衝突
       base = toLinear(c);
     }
     else if (uMode >= 22 && uMode <= 28) {
@@ -360,6 +392,7 @@ export function makeSurfaceMaterial(field: FieldTexture | null, water: boolean) 
       uRes: { value: field?.resTexture ?? null },
       uDis: { value: field?.disTexture ?? null },
       uLife: { value: field?.lifeTexture ?? null },
+      uTect: { value: field?.tectTexture ?? null },
       uCloud: { value: 1 },
       uFieldSize: { value: new THREE.Vector2(FIELD_WIDTH, field?.height ?? 1) },
       uMode: { value: 0 },

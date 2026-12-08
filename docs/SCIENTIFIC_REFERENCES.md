@@ -292,6 +292,16 @@
 | 子午面の熱輸送の観測 | Trenberth & Caron (2001) J. Climate 14 |
 | 酸素の安定のしくみ（COPSE の考え方） | Bergman, Lenton & Watson (2004) Am. J. Sci. 304；Lenton & Watson (2000) GBC 14 |
 
+## 15i. Phase 2-8（地殻の還流・沈み込みの浮力）
+
+| 内容 | 文献 |
+| --- | --- |
+| 地殻の還流の量（堆積物の沈み込み 1.65・前弧の侵食 1.3・下部地殻の剥離 約1.1・衝突帯 0.4 km³/年）、必要な火山弧の生産 約3.8 km³/年 | Clift, Vannucchi & Phipps Morgan (2009) Earth-Sci. Rev. 97, 80–104 |
+| 火山弧の生産 約2.7 km³/年・沈み込み帯の還流 約2.5 km³/年 | Scholl & von Huene (2009) Geol. Soc. London Spec. Publ. 318 |
+| 浮力：大陸・島弧の地殻は約 15 km より厚いと沈み込み帯を詰まらせ、玄武岩の海洋台地（約 17 km）は沈み込む | Cloos (1993) GSA Bull. 105, 715–737 |
+| 下部地殻の剥離（エクロジャイト化） | Kay & Kay (1993) Tectonophysics 219 |
+| 海洋底の生成 約3 km²/年 | Parsons (1982) JGR 87；Rowley (2002) GSA Bull. 114 |
+
 ## 16. 今後参照する予定
 
 - 気候の比較：NOAA の全球気温、ERA5（ECMWF）。

@@ -444,6 +444,15 @@ export class Minerals {
     const w = this.w, pl = this.plates, pn = pl.n;
     let d = w.deposits;
     if (d.length === 0) return;
+    // プレートの再編（分裂・合体）で別のプレートへ移った格子（Phase 2-8：深さは変えない）
+    if (pl.moves.length > 0) {
+      const map = new Map<number, number>();
+      for (let i = 0; i < pl.moves.length; i += 2) map.set(pl.moves[i], pl.moves[i + 1]);
+      for (let i = 0; i < d.length; i += DEPOSIT_STRIDE) {
+        const to = map.get(d[i] * pn + d[i + 1]);
+        if (to !== undefined) { d[i] = Math.floor(to / pn); d[i + 1] = to - d[i] * pn; }
+      }
+    }
     // 大陸衝突で上のプレートに移った格子
     if (pl.merges.length > 0) {
       const map = new Map<number, number>();

@@ -73,6 +73,7 @@ const MODES: { id: MapMode; label: string; help: string; expertOnly?: boolean; l
   { id: 'disasters', label: '🚨 災害', help: 'disasters', legend: '赤＝津波が来た海岸　オレンジ＝噴火・衝突　茶＝干ばつ　青＝洪水', expertLegend: '直近の津波の高さ 0.3 → 5 m、干ばつの強さ、洪水（流量 ÷ 平年 2 → 6）、噴火・衝突の印（30日で薄れる）' },
   { id: 'pressure', label: '🌀 気圧', help: 'modePressure', expertOnly: true, legend: '', expertLegend: '海面更正気圧の偏差 −12（青・低気圧）→ +12 hPa（赤・高気圧）' },
   { id: 'plates', label: '🧩 プレート', help: 'modePlates', legend: '色ごとに別のプレート（大地のかたまり）。境目で山や火山ができます', expertLegend: 'プレート番号ごとの色（境界：海嶺・沈み込み帯・トランスフォーム断層）' },
+  { id: 'tectonics', label: '🔁 沈み込みと還流', help: 'modePlates', legend: '白い矢印＝プレートの動く向き　赤＝プレートが離れる（海嶺）　青＝沈み込む側　ピンク＝上にのる側（火山弧）　黄＝大陸どうしの衝突　緑＝すれちがう　紫＝地殻がマントルへ戻る所　茶＝山脈ができている所', expertLegend: '境界の種類（相対速度から）、近づく境界の役割（浮力を持つ地殻の厚さ：Cloos 1993）、マントルへ戻る地殻 10⁻⁶ → 10⁻² m/年（紫）、地殻の厚さの変化 ±3×10⁻⁴ m/年（茶・水色）。矢印はプレートの速度（Phase 2-8）' },
   { id: 'geology', label: '🌋 火山と地震', help: 'modeGeology', legend: '赤＝火山が活発な所　黄＝地震が多い所', expertLegend: '赤：火山の活動度　黄：地震モーメント率 10¹⁷〜10²⁰ N·m/年' },
   { id: 'insolation', label: '☀️ 日ざし', help: 'modeSun', legend: '明るいほど太陽の光が強い（暗い所は夜）', expertLegend: '大気上端の瞬間日射量 0 → 1200 W/m²' },
   { id: 'elevation', label: '⛰️ 高さ', help: 'modeElevation', legend: '青いほど深い海、白いほど高い山', expertLegend: '標高（海面基準）深海 → 浅海 → 低地 → 高地' },
@@ -118,7 +119,7 @@ export class Hud {
       </div>
       <div class="clock" id="clock"></div>
       <div class="topbar">
-        <div class="logo"><span class="logo-earth">EARTH</span><span class="logo-terr">TERRARIUM</span><small class="expert-only">Phase 2-7 ＋ Visual Phase 1 <i id="build"></i></small></div>
+        <div class="logo"><span class="logo-earth">EARTH</span><span class="logo-terr">TERRARIUM</span><small class="expert-only">Phase 2-8 · 地殻の還流・プレートの再編・沈み込みの浮力 <i id="build"></i></small></div>
       </div>
       <button class="save-chip muted" id="saveChip">☁️ 確認中…</button>
       <div class="pause-banner hidden" id="pauseBanner"></div>

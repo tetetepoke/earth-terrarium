@@ -15,7 +15,7 @@
 | 熱・エネルギー | 放射収支（太陽の高さによる反射率・場所ごとの水蒸気の温室効果：2-6）、温室効果（灰色大気）、熱容量、内部熱、潜熱（海氷・マグマ）、熱輸送（拡散）、エネルギー収支誤差 | 日射量, アルベド, 大気 | surfaceTemperature, seaIce, magmaLatent | sim/thermal.ts | ✅ 1-2 |
 | 時間進行 | 速さの段階・固定刻み・実速度、Worker での実行 | WorldState | simTime | sim/simulation.ts, workers/sim.worker.ts, sim-client.ts | ✅ 1-2 |
 | 地球内部 | 放射性発熱の減衰、長期冷却、内部熱流量、プレートの速さの係数 | params, 時刻 | 熱流量（熱収支へ）, 速さの係数 | sim/interior.ts | ✅ 1-3 |
-| 地殻・地質 | プレート、大陸移動、海嶺、沈み込み、火山弧、衝突と山脈、ホットスポット、隆起・沈降、岩石、地震、体積収支 | 地殻の状態, 内部熱 | plateId, crustThickness, continentality, crustAge, rockType, volcanism, seismicity, surfaceHeight（アイソスタシー経由）, イベント | sim/tectonics.ts, sim/world.ts（applyIsostasy, thermalSubsidence） | ✅ 1-3 |
+| 地殻・地質 | プレート、大陸移動、海嶺、沈み込み（浮力）、火山弧、衝突と山脈、ホットスポット、隆起・沈降、岩石、地震、体積収支、地殻の還流（前弧の侵食・剥離・衝突帯）、プレートの分裂と合体、堆積物（2-8） | 地殻の状態, 内部熱 | plateId, crustThickness, continentality, crustAge, rockType, volcanism, seismicity, surfaceHeight（アイソスタシー経由）, イベント | sim/tectonics.ts, sim/world.ts（applyIsostasy, thermalSubsidence） | ✅ 1-3 |
 | 大気・気象 | 気温・気圧・風・水蒸気・蒸発・降水・雲・雨陰・潜熱、土壌の水分（バケツ） | 地表温度, 地形, 海氷 | vapor, soilWater, precipMean, pressure, wind, cloud, precipitation, 潜熱（熱収支へ） | sim/atmosphere.ts | ✅ 1-4 |
 | 水循環 | 雪・氷河・土壌・地下水・川・湖・海面の変化・凝固熱、水の総量の保存 | 陸の降水・蒸発（大気）, 地上気温, 地形 | snow, glacier, groundwater, lake, discharge, waterOffset, 海面（fillOceans）, 潜熱（熱収支へ） | sim/hydrology.ts | ✅ 1-5 |
 | 海洋・海流 | 風応力、風成循環（Stommel）、西岸境界流、海面水温の移流、塩分（移流・混合・淡水フラックス）、密度 | 地上風, 蒸発・降水（大気）, 河口の川の水（水循環）, 海水温（熱収支） | streamfunction, current, salinity, 海面水温の移流（熱収支の状態を直接更新）, 熱の移流の加熱率（地質の速さ） | sim/ocean.ts | ✅ 1-6 |
@@ -25,6 +25,7 @@
 | 天体衝突の時代変化（2-2） | 月のクレーターの年代学による衝突の頻度の倍率 | params（恒星の明るさ → 年代）, 時刻 | 倍率（災害・大気化学・生命へ） | sim/bombardment.ts | ✅ 2-2 |
 | 自然災害 | 地震（G-R 則）・津波・噴火とエアロゾル・洪水・干ばつ・天体の衝突（台風・地すべりは未実装） | プレートの速度・境界, 火山の活動度, 水深, 川の流量・降水 | 出来事, disasterState・disasterField, エアロゾルの冷却（熱収支へ）, クレーター（プレートの地殻） | sim/disasters.ts | ✅ 1-9 |
 | **生命（Phase 2-1：化学進化、2-2：原始細胞・最初の自己複製系、2-3：個体群・代謝・遺伝・選択、2-4：5つの代謝・共生・埋没、2-5：8つの代謝・鉄・酸素、2-6：10の代謝・海の3層・窒素の循環）** | 環境とは独立したエンジン。環境へ書くのは共通API（Simulation.applyLifeExchange：CO₂・H₂・CH₄・N₂・O₂・リン酸・埋没した有機物と鉄・海洋地殻から溶けた鉄）だけ。地域ごとの条件、有機物の生成・分解・反応・運搬、起源の仮説のそろい具合と仮定 Λ のもとでの起こりやすさ、脂肪酸の小胞、乱数のしきい値による最初の自己複製系の誕生と途絶。**環境の配列は読むだけで書き換えない**。保存は別の領域 `domains.life` | lifeInputs（地表温度・水・降水・海氷・塩分・地殻の年齢・火山・堆積物・川の行き先・CO₂・組成・日射・海のリン・鉄・熱流量） | LifeEngine の amounts・ledger・history、表示の場 | src/life/（engine・environment・species・hypotheses・adapter）、docs/LIFE_ENGINE.md | ✅ 2-1 |
+| 地殻・プレートの窓口（2-8） | 描画・UI 用：プレートの速度・境界・沈み込む側・還流・火山弧・山脈の形成・全球の収支（docs/TECTONICS_DATA_FOR_RENDER.md） | WorldState・Plates | TectonicsFields・TectonicsGlobal | query/tectonics-query.ts | ✅ 2-8 |
 | 世界の情報の窓口（2-7） | 将来のゲーム用の読み取り（地質・鉱物・水・気候・生態系・エネルギー、版つき） | WorldState・生命エンジン | CellResources | query/world-query.ts | ✅ 2-7 |
 
 ## エンジン間の因果関係（Phase 1-10 で統合）

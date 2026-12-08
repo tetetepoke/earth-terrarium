@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { generateWorld, thermalSubsidence } from '../src/sim/world';
 import { presetById, PRESETS } from '../src/sim/planet';
 import { radiogenicFactor, interiorAt } from '../src/sim/interior';
-import { MAX_CRUST } from '../src/sim/tectonics';
+import { MAX_CRUST, DT_TECT } from '../src/sim/tectonics';
 import { encodeFields, physicsHash, restore, newRecord } from '../src/sim/history';
 import { Simulation, SPEEDS } from '../src/sim/simulation';
 import { YEAR } from '../src/sim/constants';
@@ -66,7 +66,7 @@ describe('プレートテクトニクス', () => {
   });
   it('現在の地球の設定：海洋底の年齢による深さが入り、海洋面積が観測（70.8%）に近づく', () => {
     const { w } = run(small, 200);
-    expect(w.stats.oceanFraction).toBeGreaterThan(0.62); expect(w.stats.oceanFraction).toBeLessThan(0.8);
+    expect(w.stats.oceanFraction).toBeGreaterThan(0.58); expect(w.stats.oceanFraction).toBeLessThan(0.8); // 初期 0.61（Phase 2-8：格子の離散化による余分な海嶺を除いたので、5000万年での増え方が小さい）
   });
   it('プレートの衝突で山ができ、地震はマグニチュード 7〜9.5 の範囲', () => {
     const { w, pl, max0 } = run(small, 200);
@@ -75,7 +75,7 @@ describe('プレートテクトニクス', () => {
   });
   it('海嶺の拡大面積は観測（約3 km²/年）の 0.3〜5 倍の範囲（ランダムなオイラー極のため速め）', () => {
     const { pl } = run(small, 80);
-    const rate = pl.last.ridgeArea / 250000 / 1e6;
+    const rate = pl.last.ridgeArea / DT_TECT / 1e6; // Phase 2-8：プレートは内部で 100万年ごとに動く（80回目の呼び出しでちょうど1刻み）
     expect(rate).toBeGreaterThan(1); expect(rate).toBeLessThan(15);
   });
   it('同じシードなら同じ結果、保存して復元しても続きが同じ（決定性）', () => {
