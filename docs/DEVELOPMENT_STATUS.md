@@ -182,7 +182,7 @@
 - 世界の情報の窓口 src/query/world-query.ts（将来のゲーム用、版1）、セルごとの埋没した有機炭素
 - 速さ：系統の記録の消し方・ガベージコレクションの削減。テスト 5 件（tests/phase27.test.ts）、切り分けのスクリプト scripts/dt-exp.mts・env-dt.mts・n-budget.mts
 
-## Visual Phase 1（ブランチ visual/phase-1、ユーザーの確認待ち・main へは未マージ）
+## Visual Phase 1（2026-12-08 main にマージ）
 
 - 描画・画面だけの変更（docs/VISUAL_PHASE1.md）。科学エンジンは変更なし。足りないデータは docs/VISUAL_DATA_REQUESTS.md
 - 既知の問題：V1 雲は1つの高さの低いポリゴンの殻で、地域より近いと隠す（地上では天井として見える）。V2 地表の風景の微生物・顕微鏡は注視点のセルの情報だけ（100万年/秒では返事が遅れる）。V3 段々の表示を斜面にしたので、地形の見た目が以前と少し違う。V4 確認はヘッドレスの Chrome（ソフトウェアの描画）で行い、実機の iPhone の速さは未確認。
