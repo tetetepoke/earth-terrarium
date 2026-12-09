@@ -83,7 +83,10 @@ export const BIO_PARAMS = {
   M0: 0.05,           // 1/年：維持のコスト（バイオマス換算）
   D0: 0.2,            // 1/年：基本の死亡（RNA のリン酸ジエステル結合の加水分解 25 ℃ で半減期 約4年：Li & Breaker 1999 → 0.17/年）
   KCAP: 1,            // mol C/m²：セルの収容力（密度効果）
-  Y_HET: 0.3,         // 従属栄養の収率（C-mol/C-mol、効率の形質で 0.5〜1.5 倍）
+  // 有機物を使う代謝の収率（C-mol/C-mol、効率の形質で 0.5〜1.5 倍）は、異化で得るエネルギー E（下の E_FERM など、kJ/mol C）と、
+  // 細胞 1 C-mol を作るのに散逸するギブズエネルギー 約 236 kJ（グルコースのような基質：Heijnen & van Dijken 1992 の相関）から Y = E/(E + 236)。
+  // Phase 2-10 で、発酵 0.3・好気呼吸 0.4・脱窒 0.35 としていたのを直した（発酵が好気呼吸とほぼ同じ効率で、酸素のある海でも有機物の大半が発酵されていた）
+  Y_HET: 0.129,       // 発酵：35/(35+236)
   Y_AUTO: 0.03,       // 独立栄養の収率（C-mol/mol H₂、同上）
   K_ORG: 1e-6,        // mol C/L：有機物の半飽和（取り込みの能力で下がる）
   K_H2: 1e-6,         // mol/L
@@ -102,14 +105,14 @@ export const BIO_PARAMS = {
   Y_METH: 0.02,       // メタン生成の収率（C-mol/mol H₂ 相当。酢酸 1 mol C = H₂ 0.5 mol 相当）
   Y_PHOTO: 0.35,      // 光合成の収率（C-mol/mol H₂ 相当の電子供与体。CO₂ → バイオマスに H₂ 約 2.4 mol 相当 → 上限約 0.4。エネルギーは光）
   ACE_EQ: 0.5,        // メタン生成で酢酸 1 mol C を H₂ 何 mol 分とみなすか（ΔG の比の目安：酢酸分解 −31 kJ/酢酸、水素資化 −34 kJ/CH₄ ÷ 4 H₂ を、低い H₂ の濃さで比べた値。仮定）
-  Y_SRB: 0.15,        // 硫酸還元の収率（C-mol/C-mol）
+  Y_SRB: 0.145,       // 硫酸還元：40/(40+236)
   PAR_K: 30,          // W/m²：光合成の光の半飽和（光合成に使える光 = 日射の 45%）
   BURY: 3e-5,         // 1/年：海底の死骸が埋没する速さ（生産の約 0.1% が埋没する現在の海の割合に合う桁：Berner 1982）
   SO4_HYD: 1e7,       // 年：硫酸が熱水の循環で取り除かれる時定数（硬石膏の沈殿）
   NFIX_COST: 0.4,     // 窒素固定の形質 1 のとき収率が 40% 下がる（ニトロゲナーゼ 16 ATP/N₂：Postgate 1982 の桁）
   // Phase 2-5
-  Y_FERED: 0.1,       // 鉄還元の収率（C-mol/C-mol）
-  Y_AER: 0.4,         // 好気呼吸の収率（C-mol/C-mol。Heijnen & van Dijken 1992 の酸素呼吸の桁）
+  Y_FERED: 0.113,     // 鉄還元：30/(30+236)
+  Y_AER: 0.629,       // 好気呼吸：400/(400+236)（グルコースの好気の実測 約0.6〜0.7 の桁）
   OX_COST: 0.25,      // 水を分解する形質 1 のとき光合成の収率が 25% 下がる（光化学系II・マンガンクラスターの維持と修復：仮定）
   OX_TOX: 3,          // 1/年：酸素への耐性が 0 の系統の、酸素が多いときの追加の死亡（活性酸素の害。嫌気性菌は数 µM の酸素で増えなくなる）
   K_OXTOX: 3e-6,      // mol/L：酸素の毒性が半分になる濃さ（約 3 µM：Brune et al. 2000 の嫌気性菌の耐性の桁。仮定）
@@ -137,7 +140,7 @@ export const BIO_PARAMS = {
   TAU_O2_SURF: 1,     // 年：表層の O₂ が大気と釣り合う時定数（ピストン速度 約 3 m/日 × 200 m）
   // Phase 2-6：窒素の循環
   Y_NIT: 0.1,         // 硝化の収率（C-mol/mol N。硝化菌の収率 約 0.1：Bock & Wagner 2006 の桁）
-  Y_DEN: 0.35,        // 脱窒の収率（C-mol/C-mol。好気呼吸よりやや小さい）
+  Y_DEN: 0.640,       // 脱窒：420/(420+236)
   K_DEN_O2: 5e-6      // mol/L：脱窒が O₂ で半分に抑えられる濃さ（数 µM で止まる：Seitzinger 1988 の桁）
 };
 const MUT_PER_SUB = 3;
@@ -595,6 +598,8 @@ export class Biosphere {
     this.co2Left = e.co2Mol !== undefined ? 0.5 * e.co2Mol : Infinity; this.co2Start = this.co2Left; this.co2Cred = 0; this.co2RetRate = 0; this.wAutoAcc = 0; this.wAutoPrev = 0; // 刻みの中だけで使う（保存しない）。 1刻みに正味で取れるのは大気＋海の炭素の半分まで（環境は刻みの境でしか更新されないため）
     const envs = this.layerEnvs(e);
     this.co2Diag.start = this.co2Left; this.co2Diag.starved = 0; this.co2Diag.nsub = nsub;
+    if (this.o2Prod.length !== this.n) { this.o2Prod = new Float32Array(this.n); this.o2Cons = new Float32Array(this.n); }
+    this.o2Prod.fill(0); this.o2Cons.fill(0);
     for (let s = 0; s < nsub; s++) {
       births.fill(0);
       if (this.co2Left <= 0) this.co2Diag.starved++;
@@ -640,6 +645,7 @@ export class Biosphere {
     }
     const t1 = performance.now();
     this.co2Diag.end = this.co2Left;
+    for (let c = 0; c < this.n; c++) { this.o2Prod[c] /= years; this.o2Cons[c] /= years; }
     live.length = 0; for (let j = 0; j < LMAX; j++) if (this.slot[j] >= 0) live.push(j);
     this.bookkeep(live);
     for (const k of Object.keys(this.rates) as (keyof Biosphere['rates'])[]) this.rates[k] /= years;
@@ -763,6 +769,7 @@ export class Biosphere {
   /** 酸化剤 k を x だけ使う（たまりから先に、残りは補給から） */
   private draw(k: number, c: number, x: number) {
     if (!(x > 0)) return;
+    if (k === 0) this.o2Cons[c] += x;
     const arr = k === 0 ? this.o2 : k === 1 ? this.no3 : this.so4;
     const fromPool = Math.min(arr[c], x); arr[c] -= fromPool;
     const rest = x - fromPool;
@@ -1048,7 +1055,7 @@ export class Biosphere {
         const dead = Math.max(0, B0 + Pg - B1);
         const necroPart = dead * undec, recycled = dead - necroPart;
         this.curJ = j; this.curH = h; this.curFix = 0;
-        if (recycled > 0) this.remineralize(c, recycled, e);
+        if (recycled > 0) this.exportDead(c, recycled, e);
         const before = this.bio[o + j];
         this.curFix = kx.nfix;
         let tot = 0; for (let p = 0; p < NP; p++) tot += sh[p];
@@ -1079,6 +1086,8 @@ export class Biosphere {
   private co2Start = Infinity;
   /** 診断（Phase 2-9）：この刻みの初めに使えた CO₂、刻みの終わりの残り、CO₂ を使い切った後の小刻みの数 */
   co2Diag = { start: 0, end: 0, starved: 0, nsub: 0 };
+  /** 診断・表示（Phase 2-10）：セルごとの O₂ の生成（光合成）と消費（呼吸・硝化・鉄と硫化物の酸化）[mol O₂/m²/年]（直前の刻み、全層の合計。保存しない） */
+  o2Prod = new Float32Array(0); o2Cons = new Float32Array(0);
   private sWX = new Float64Array(MODE_COUNT); private sWm = new Float64Array(MODE_COUNT); private sBm = new Float64Array(MODE_COUNT);
 
   /**
@@ -1158,7 +1167,7 @@ export class Biosphere {
     // 水を分解する形質の割合だけ水から電子（2 H₂O → O₂ + 2 H₂ 相当）、残りを H₂S・Fe²⁺・H₂ から（供給の割合で）
     const ox = this.curOx, hw = h2Ana * ox;
     if (hw > 0) {
-      this.env('H2O', -hw * a); this.o2[c] += hw / 2; this.h2loc[c] += hw;
+      this.env('H2O', -hw * a); this.o2[c] += hw / 2; this.h2loc[c] += hw; this.o2Prod[c] += hw / 2;
       this.rates.oxy += hw / 2 * a; this.ledger[LG.OXY] += hw / 2 * a;
     }
     const rest = h2Ana - hw, fd = fr[PS] + fr[PF] + fr[PH];
@@ -1411,6 +1420,46 @@ export class Biosphere {
     this.closeHO(r.dH, r.dO, c);
   }
 
+  /** 堆積物の死骸 mb（mol C/m²）を埋没させる（リンの選んだ再生を含む。Phase 2-10 で decompose から切り出した） */
+  private buryOrg(c: number, mb: number, anox: number, e: BioEnv) {
+    const P = BIO_PARAMS, a = e.area[c];
+    const B = this.pending.bury, x = mb * a;
+    // リン：酸素の無い堆積物では有機物のリンが選んで再生され、埋没する有機物の C/P が大きい（250 → 4000）。
+    // 再生したリンは海へ（Phase 2-7：酸素が減ると海のリンが増え、生産と O₂ の源が増える負のフィードバック）
+    const cpb = P.CP_OX + (P.CP_ANOX - P.CP_OX) * anox, keepP = Math.min(1, 1 / (BIO.P * cpb));
+    const pBack = mb * BIO.P * (1 - keepP);
+    B[0] += x; B[1] += x * BIO.H; B[2] += x * BIO.N; B[3] += x * BIO.O; B[4] += x * BIO.P * keepP; B[5] += x * BIO.S;
+    this.add(LG.ENV_GIVE, BIO, x);
+    if (pBack > 0) {
+      // 埋めたことにした P のうち再生した分を、リン酸として海へ（H・O は水と H₂ で合わせる）
+      this.add(LG.ENV_TAKE, A_P1, pBack * a);
+      this.env('P', pBack * a); this.closeHO(-3 * pBack, -4 * pBack, c);
+      this.ledger[LG.P_REGEN] += pBack * a;
+    }
+    this.rates.bury += x; this.ledger[LG.BURY_C] += x; this.pending.orgC += x; this.buriedC[c] += mb;
+  }
+
+  /**
+   * 死んだ生き物のうち、小刻みの中で分解される分（cellStep の recycled）も、分解と競って沈む・埋もれる（Phase 2-10）。
+   * 以前は小刻み（3.1万年）≫ 分解（30年）のため死骸の 99.9% をその場で分解したことにし、沈降・埋没は残りの 0.1% だけにかかっていた
+   * （輸出・埋没の割合が小刻みの長さに依存し、有機炭素の埋没＝O₂ の源が約千分の1になっていた）。割合は decompose と同じ速さの比
+   */
+  private exportDead(c: number, m: number, e: BioEnv) {
+    const P = BIO_PARAMS, ocean = isSea(e, c), L = this.layer;
+    let rest = m;
+    if (ocean && m > 0) {
+      const deepHere = this.envBuf ? this.envBuf.k1[c] !== WATER_DRY : false;
+      const ks = L === 0 ? 1 / P.TAU_SINK_S : L === 1 ? 1 / P.TAU_SINK_D : 0;
+      const o2pw = L === 2 ? this.o2[c] / (Math.max(1e-3, e.depth[c]) * 1000) : 0, anox = P.K_BURY_O2 / (P.K_BURY_O2 + o2pw);
+      const kb = L === 2 ? P.BURY_SED * anox : 0, kt = ks + kb + 1 / P.NECRO_TAU;
+      const ms = m * ks / kt, mb = m * kb / kt;
+      if (ms > 0) this.layers[L === 0 && deepHere ? 1 : 2].necro[c] += ms;
+      if (mb > 0) this.buryOrg(c, mb, anox, e);
+      rest = m - ms - mb;
+    }
+    if (rest > 0) this.remineralize(c, rest, e);
+  }
+
   /** 死骸 → DOC + NH₃ + リン酸 + H₂S（時定数 30 年）、DOC → 熱水の循環で CO₂ + H₂（10⁷ 年） */
   private decompose(h: number, e: BioEnv) {
     const P = BIO_PARAMS, fD = 1 - Math.exp(-h / P.DOC_TAU_HYD);
@@ -1429,22 +1478,7 @@ export class Biosphere {
         if (ms > 0) this.layers[L === 0 && deepHere ? 1 : 2].necro[c] += ms;
         this.remineralize(c, m - mb - ms, e);
         this.rates.amm += (m - mb - ms) * BIO.N * a; this.ledger[LG.AMM] += (m - mb - ms) * BIO.N * a;
-        if (mb > 0) {
-          const B = this.pending.bury, x = mb * a;
-          // リン：酸素の無い堆積物では有機物のリンが選んで再生され、埋没する有機物の C/P が大きい（250 → 4000）。
-          // 再生したリンは海へ（Phase 2-7：酸素が減ると海のリンが増え、生産と O₂ の源が増える負のフィードバック）
-          const cpb = P.CP_OX + (P.CP_ANOX - P.CP_OX) * anox, keepP = Math.min(1, 1 / (BIO.P * cpb));
-          const pBack = mb * BIO.P * (1 - keepP);
-          B[0] += x; B[1] += x * BIO.H; B[2] += x * BIO.N; B[3] += x * BIO.O; B[4] += x * BIO.P * keepP; B[5] += x * BIO.S;
-          this.add(LG.ENV_GIVE, BIO, x);
-          if (pBack > 0) {
-            // 埋めたことにした P のうち再生した分を、リン酸として海へ（H・O は水と H₂ で合わせる）
-            this.add(LG.ENV_TAKE, A_P1, pBack * a);
-            this.env('P', pBack * a); this.closeHO(-3 * pBack, -4 * pBack, c);
-            this.ledger[LG.P_REGEN] += pBack * a;
-          }
-          this.rates.bury += x; this.ledger[LG.BURY_C] += x; this.pending.orgC += x; this.buriedC[c] += mb;
-        }
+        if (mb > 0) this.buryOrg(c, mb, anox, e);
       }
       // 硫酸：火山の SO₂ からできる分（海）、熱水の循環で取り除かれる分
       if (isSea(e, c)) {
@@ -1479,12 +1513,12 @@ export class Biosphere {
     if (e.feProd && e.feProd[c] > 0) { const x = e.feProd[c] * h; this.fe2[c] += x; this.envFe('crust', x * a); }
     if (this.o2[c] > 0 && this.fe2[c] > 0) {
       const x = Math.min(this.fe2[c], 4 * this.o2[c]);
-      this.fe2[c] -= x; this.fe3[c] += x; this.o2[c] = Math.max(0, this.o2[c] - x / 4);
+      this.fe2[c] -= x; this.fe3[c] += x; this.o2Cons[c] += Math.min(this.o2[c], x / 4); this.o2[c] = Math.max(0, this.o2[c] - x / 4);
       this.rates.feox += x * a; this.ledger[LG.FEOX] += x * a;
     }
     if (this.o2[c] > 0 && A[ih] > 0) {
       const sx = Math.min(A[ih], this.o2[c] / 2);
-      A[ih] -= sx; this.fromChem(e, H2S, sx * a); this.so4[c] += sx; this.o2[c] = Math.max(0, this.o2[c] - 2 * sx);
+      A[ih] -= sx; this.fromChem(e, H2S, sx * a); this.so4[c] += sx; this.o2Cons[c] += Math.min(this.o2[c], 2 * sx); this.o2[c] = Math.max(0, this.o2[c] - 2 * sx);
       this.rates.sox += sx * a; this.ledger[LG.SOX] += sx * a;
     }
     if (this.fe2[c] > 0 && A[ih] > 0) {

@@ -4,7 +4,7 @@ import type { CellSample, Quantity } from '../sim/api';
 import type { HistoryEvent, WorldlineRecord } from '../sim/history';
 import type { WorldState } from '../sim/world';
 import { lifeCardEasy, lifeCardExpert, lifePointHtml, LIFE_SPECIES } from './life-ui';
-import { PROTOCELL_CHANNEL, BIOMASS_CHANNEL, O2_CHANNEL, IRON_CHANNEL, BIF_CHANNEL, UV_CHANNEL, AEROBE_CHANNEL, DEEP_O2_CHANNEL, NO3_CHANNEL, type PointChem } from '../life/engine';
+import { PROTOCELL_CHANNEL, BIOMASS_CHANNEL, O2_CHANNEL, IRON_CHANNEL, BIF_CHANNEL, UV_CHANNEL, AEROBE_CHANNEL, DEEP_O2_CHANNEL, NO3_CHANNEL, O2FLUX_CHANNEL, PHOTO_CHANNEL, type PointChem } from '../life/engine';
 import { openMicro, openTree } from './life-observe';
 import type { MapMode } from '../render/palette';
 import type { PerfStats } from '../render/planet-view';
@@ -63,6 +63,8 @@ const MODES: { id: MapMode; label: string; help: string; expertOnly?: boolean; l
   { id: 'molecules', label: '🔬 分子の分布', help: 'molecules', expertOnly: true, legend: '白いほど、選んだ分子が濃い', expertLegend: '選んだ分子の濃さ 10⁻¹⁴ → 10⁻² mol/L（対数）。分子は「分子の分布」の説明から選べます' },
   { id: 'biomass', label: '🦠 生命の分布', help: 'biosphere', legend: '緑が濃いほど、生命（自己複製系・原始細胞）が多い　地点をタップすると、そこにいる生命を観察できます', expertLegend: 'バイオマスの炭素 10⁻¹⁴ → 1 mol C/m²（対数）' },
   { id: 'aerobe', label: '🫁 酸素を使う生命', help: 'oxygen', legend: '水色＝酸素を使う・酸素に耐える生命が多い　紫＝酸素を嫌う（嫌気性の）生命が多い　灰色＝生命がいない', expertLegend: 'バイオマスのうち好気性（好気呼吸・酸素への耐性 0.5 以上）の割合 0 → 1' },
+  { id: 'o2flux', label: '⚖️ 酸素の生成と消費', help: 'oxygen', legend: '緑＝光合成で酸素が多くつくられている所　紫＝呼吸・鉄の酸化などで酸素が多く使われている所　灰色＝どちらも少ない', expertLegend: 'セルごとの（生成 − 消費）mol O₂/m²/年。色の濃さは |生成 − 消費| 10⁻⁶ → 1（対数）、白に近いほど釣り合っている' },
+  { id: 'photo', label: '🌿 光合成の生物', help: 'oxygen', legend: '緑が濃いほど光合成の生物が多い。黄緑＝酸素を出す光合成、深緑＝酸素を出さない光合成が多い', expertLegend: '表層の光合成の生物のバイオマス 10⁻⁶ → 1 mol C/m²（対数）、色は酸素発生型の割合' },
   { id: 'oxygen', label: '🫧 水の酸素', help: 'oxygen', legend: '青いほど、水に酸素が溶けている', expertLegend: '溶けた O₂ 10⁻⁹ → 10⁻³ mol/L（対数）。現在の海の表層 約 2×10⁻⁴' },
   { id: 'deepO2', label: '🌊 深い海の酸素', help: 'ocean3', legend: '青いほど、深い海（水深200 m より下）に酸素がある　黒っぽい＝酸素の無い深い海　色なし＝浅い海・陸', expertLegend: '深層の溶けた O₂ 10⁻⁹ → 10⁻³ mol/L（対数）。現在の深層 約 1.5×10⁻⁴' },
   { id: 'nitrate', label: '🧪 海の硝酸', help: 'nitrogen', legend: '黄緑が濃いほど、海に硝酸（窒素の栄養）がある。硝酸は酸素を使う微生物（硝化）がつくる', expertLegend: '表層＋深層の硝酸 10⁻¹⁰ → 10⁻⁴ mol/L（対数）。現在の深層 約 3×10⁻⁵' },
@@ -166,7 +168,7 @@ export class Hud {
       this.updateLegend();
       h.mode(this.mode);
       // 生命の表示の4番目の量：原始細胞のモードでは原始細胞、それ以外は選んだ分子
-      const ch: Partial<Record<MapMode, number>> = { normal: BIOMASS_CHANNEL, protocells: PROTOCELL_CHANNEL, biomass: BIOMASS_CHANNEL, oxygen: O2_CHANNEL, iron: IRON_CHANNEL, bif: BIF_CHANNEL, uv: UV_CHANNEL, aerobe: AEROBE_CHANNEL, deepO2: DEEP_O2_CHANNEL, nitrate: NO3_CHANNEL };
+      const ch: Partial<Record<MapMode, number>> = { normal: BIOMASS_CHANNEL, protocells: PROTOCELL_CHANNEL, biomass: BIOMASS_CHANNEL, oxygen: O2_CHANNEL, iron: IRON_CHANNEL, bif: BIF_CHANNEL, uv: UV_CHANNEL, aerobe: AEROBE_CHANNEL, deepO2: DEEP_O2_CHANNEL, nitrate: NO3_CHANNEL, o2flux: O2FLUX_CHANNEL, photo: PHOTO_CHANNEL };
       h.lifeSpecies(ch[this.mode] ?? this.lifeSel);
     });
     $('modeHelp').onclick = e => { e.stopPropagation(); import('./help').then(m => m.showHelp(MODES.find(x => x.id === this.mode)!.help, this.expert)); };
@@ -218,7 +220,7 @@ export class Hud {
 
   /** 時計（何年目・季節・何日目、実際の速さ） */
   updateTime(s: SimState, w: WorldState) {
-    this.lastState = s; if (s.lifeStats) this.lifeStats = s.lifeStats;
+    this.lastState = s; if (s.lifeStats) this.lifeStats = s.lifeStats; if (s.oxygen) this.oxygen = s.oxygen;
     const d = w.derived;
     const year = Math.floor(s.t / d.orbitalPeriod) + 1;
     const geoTier = SPEEDS.find(x => x.id === s.speed)?.geo;
@@ -289,7 +291,7 @@ export class Hud {
 
   updateGlobal(w: WorldState, record: WorldlineRecord, s?: SimState) {
     this.last = { w, r: record };
-    if (s) { this.lastState = s; if (s.lifeStats) this.lifeStats = s.lifeStats; }
+    if (s) { this.lastState = s; if (s.lifeStats) this.lifeStats = s.lifeStats; if (s.oxygen) this.oxygen = s.oxygen; }
     if (this.globalPanel.classList.contains('hidden') && s) return;
     if (this.expert) this.expertGlobal(w, record); else this.simpleGlobal(w);
   }
@@ -384,6 +386,14 @@ export class Hud {
       ${row('CO₂ の放射強制力 / 温室効果 τ', `${fixed(c.forcing, 2)} W/m² / ${fixed(c.tau, 3)}`, 'co2')}
       ${row('乾燥大気の組成', comp, 'co2')}
       ${row('地表気圧 / 大気にある炭素の割合', `${num(c.surfacePressure / 1e5, 4)} bar / ${pct(c.share)}`, 'co2')}`; })() : ''}
+      ${this.oxygen ? (() => { const o = this.oxygen!; const g = (v: number) => num(v, 3);
+        const wSum = o.water.respiration + o.water.nitrification + o.water.ironOxidation + o.water.sulfideOxidation;
+        const aSum = o.air.methane + o.air.hydrogen + o.air.organicWeathering + o.air.pyriteWeathering + o.air.ironWeathering;
+        return `${row('🫧 O₂ の生成（光合成）', `${g(o.production)} mol/年`, 'oxygen')}
+      ${row('🫧 O₂ の消費（水の中：呼吸 / 硝化 / 鉄 / 硫化物）', `${g(wSum)}（${g(o.water.respiration)} / ${g(o.water.nitrification)} / ${g(o.water.ironOxidation)} / ${g(o.water.sulfideOxidation)}） mol/年`, 'oxygen')}
+      ${row('🫧 O₂ の消費（大気：メタン / 水素 / 有機物・黄鉄鉱・鉄の風化）', `${g(aSum)}（${g(o.air.methane)} / ${g(o.air.hydrogen)} / ${g(o.air.organicWeathering)}・${g(o.air.pyriteWeathering)}・${g(o.air.ironWeathering)}） mol/年`, 'oxygen')}
+      ${row('🫧 酸化の源（有機炭素の埋没 / 水素の散逸）', `${g(o.sources.organicBurial)} / ${g(o.sources.hydrogenEscape)} mol O₂/年（還元的な火山ガス H₂ ${g(o.reductants.volcanicH2)} mol/年）`, 'oxygen')}
+      ${row('🫧 O₂ のたまり（大気 / 海）', `${g(o.reservoirs.atmosphere)} / ${g(o.reservoirs.ocean)} mol（大気の ${o.atmosphericFraction >= 1e-3 ? (o.atmosphericFraction * 100).toFixed(2) + '%' : num(o.atmosphericFraction, 2)}）`, 'oxygen')}`; })() : ''}
       ${this.lastState?.disasterStats ? (() => { const d = this.lastState!.disasterStats;
         return `${row('地震モーメント率 / M6.5 以上の頻度', `${num(d.momentRate, 3)} N·m/年 / ${fixed(d.rateM65, 1)} 回/年`, 'disasters')}
       ${row('起きた地震（M6.5 以上）/ 最大', `${d.quakes} 回 / M${fixed(d.maxMw, 1)}`, 'disasters')}
@@ -427,6 +437,7 @@ export class Hud {
   private lifeOpen = false;
   /** 生命エンジンの統計（4回に1回届くので最後の値を持っておく） */
   private lifeStats: SimState['lifeStats'];
+  private oxygen: SimState['oxygen'];
   private lifeSel = 4;
 
   /** 地点の化学（ワーカーから届いたら差し込む） */

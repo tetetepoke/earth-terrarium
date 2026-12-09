@@ -276,6 +276,14 @@ const fragmentShader = /* glsl */`
       else if (k == 5.0) c = vec3(1.0, 0.90, 0.30);      // 大陸どうしの衝突
       base = toLinear(c);
     }
+    else if (uMode == 30 || uMode == 31) {
+      // Phase 2-10：酸素の生成と消費（0 = 活動なし、0.5 = 釣り合い、> 0.5 = 生成が多い）・光合成の生物（量と酸素発生型の割合）
+      vec3 c = uWater > 0.5 ? vec3(0.40, 0.46, 0.58) : vec3(0.70, 0.68, 0.64);
+      float v = lf.a;
+      if (uMode == 30 && v > 0.005) { float s = (v - 0.5) * 2.0; c = s >= 0.0 ? mix(vec3(0.92, 0.94, 0.90), vec3(0.20, 0.80, 0.35), s) : mix(vec3(0.92, 0.94, 0.90), vec3(0.62, 0.30, 0.85), -s); }
+      if (uMode == 31 && v > 0.005) { float amt = floor(v * 16.0) / 15.0, ox = fract(v * 16.0); c = mix(c, mix(vec3(0.10, 0.42, 0.20), vec3(0.70, 0.95, 0.25), ox), 0.25 + 0.75 * amt); }
+      base = toLinear(c);
+    }
     else if (uMode >= 22 && uMode <= 28) {
       vec3 c = uWater > 0.5 ? vec3(0.40, 0.46, 0.58) : vec3(0.70, 0.68, 0.64);
       float v = lf.a;

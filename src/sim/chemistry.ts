@@ -1,5 +1,5 @@
 import { MOLAR_MASS, YEAR } from './constants';
-import { derive } from './planet';
+import { derive, OXIDES } from './planet';
 import { interiorAt } from './interior';
 import { LAPSE, moistCycleActive } from './atmosphere';
 import { elevationOf, type WorldState } from './world';
@@ -44,6 +44,10 @@ export const K_OX0 = 69;
 export const O_SHIELD = 1e-5;
 /** 酸化的風化の速さ（1/年）：現在の地球の有機炭素の風化 約10¹³ mol/年 ÷ 堆積岩の有機炭素 1.25×10²¹ mol（Berner 1999 の桁） */
 export const KW_OX = 8e-9;
+/** 岩石の二価鉄の酸化的風化（Phase 2-10）：削られた岩の FeO（全鉄）のうち二価鉄の割合（大陸地殻の Fe³⁺/ΣFe 約0.3 の桁。仮定）と、
+ *  酸化が半分になる O₂ のモル分率（古土壌の鉄が O₂ 約10⁻³ PAL 以上で残りはじめる：Rye & Holland 1998 の桁 → 2×10⁻⁴） */
+export const FE2_FRACTION = 0.7;
+export const K_FE_WEATHER = 2e-4;
 export const IMPACT_FE = 0.3;        // 衝突天体の質量に占める金属鉄の割合（仮定）
 export const F_VOLC0 = 5e11;      // kg CO₂ / 年
 export const W0 = 5e11;           // kg CO₂ / 年
@@ -189,7 +193,7 @@ export class Chemistry {
   set bioO2Source(v: number) { this.w.chemState[1] = v; }
   set bioCH4Source(v: number) { this.w.climateState[6] = v; }
   /** 直前の光化学の値（表示用） */
-  photo = { h2Source: 0, h2Escape: 0, ch4Source: 0, ch4Bio: 0, ch4Sink: 0, ch4Equilibrium: 0, ch4Lifetime: 0, impactFlux: 1, active: false, o2Sink: 0, weatherOx: 0, pyrWeather: 0, so4Weather: 0 };
+  photo = { h2Source: 0, h2Escape: 0, ch4Source: 0, ch4Bio: 0, ch4Sink: 0, ch4Equilibrium: 0, ch4Lifetime: 0, impactFlux: 1, active: false, o2Sink: 0, weatherOx: 0, pyrWeather: 0, so4Weather: 0, feWeather: 0, ch4Ox: 0, h2Ox: 0 };
 
   /** 酸素の無い大気の H₂・CH₄（モル分率を平衡値へ近づける。増減の分は N₂ で埋めて合計を保つ） */
   private photochemistry(years: number, tect: number) {
@@ -213,19 +217,22 @@ export class Chemistry {
     const kOx = (O: number) => K_OX0 / (1 + Math.sqrt(Math.max(0, O / n) / O_SHIELD));
     // 酸化的風化：堆積物の有機炭素（生命が埋めた分）が陸で O₂ と反応する（Berner 2006 の √(O₂) の依存。速さは陸の割合・地殻の動きやすさに比例）
     const kW = KW_OX * tect * landF;
+    // 削られた岩の二価鉄が酸化される（4 Fe²⁺ + O₂ → 2 Fe₂O₃）。O₂ の流れは侵食の速さから（Phase 2-10）
+    const feO2 = this.erodedFe2() / 4; // mol O₂/年（O₂ が十分あるとき）
+    const fFe = (o: number) => feO2 * o / (o + K_FE_WEATHER);
     const f = (H: number, M: number, O: number, C: number) => {
       const o = Math.max(0, O) / n, k = kOx(O);
       const rMO = k * o * Math.max(0, M), rHO = 5 * k * o * Math.max(0, H), wox = kW * Math.max(0, C) * Math.sqrt(o / 0.21);
       return [
         sH2 + 4 * M / CH4_LIFETIME - kEsc * H / n - 2 * rHO,
         sCH4 - M / CH4_LIFETIME - 2 * kEsc * M / n - rMO,
-        this.bioO2Source * (O > 0 || this.bioO2Source > 0 ? 1 : 0) - 2 * rMO - rHO - wox,
+        this.bioO2Source * (O > 0 || this.bioO2Source > 0 ? 1 : 0) - 2 * rMO - rHO - wox - fFe(o),
         -wox
       ];
     };
     // 陰的オイラー法（小刻み）＋ニュートン法：反応はとても速いので、長い刻みでも安定に釣り合いへ近づく
     const nsub = years > 1e3 ? 24 : years > 1 ? 4 : 1, tau = years / nsub;
-    let H = H0, M = M0, O = O0, C = cs[0], destroyed = 0, oxidizedC = 0, rmoSum = 0, rhoSum = 0;
+    let H = H0, M = M0, O = O0, C = cs[0], destroyed = 0, oxidizedC = 0, rmoSum = 0, rhoSum = 0, feSum = 0;
     for (let s = 0; s < nsub; s++) {
       const x0 = [H, M, O, C];
       let x = [...x0];
@@ -247,7 +254,7 @@ export class Chemistry {
       const o = x[2] / n, k = kOx(x[2]);
       const rMO = k * o * x[1], rHO = 5 * k * o * x[0], wox = kW * x[3] * Math.sqrt(o / 0.21);
       destroyed += tau * (x[1] / CH4_LIFETIME + 2 * kEsc * x[1] / n + rMO);
-      oxidizedC += tau * wox; rmoSum += tau * rMO; rhoSum += tau * rHO;
+      oxidizedC += tau * wox; rmoSum += tau * rMO; rhoSum += tau * rHO; feSum += tau * fFe(o);
       [H, M, O, C] = x;
     }
     // 炭素：分解・酸化した CH₄ と、風化で酸化した有機炭素は CO₂ へ
@@ -257,7 +264,8 @@ export class Chemistry {
     this.photo.ch4Sink = destroyed / years; this.photo.ch4Bio = this.bioCH4Source;
     const kCH4 = n / CH4_LIFETIME + 2 * kEsc + kOx(O) * (O / n) * n;
     this.photo.ch4Equilibrium = sCH4 / kCH4; this.photo.ch4Lifetime = n / kCH4;
-    this.photo.o2Sink = (2 * rmoSum + rhoSum + oxidizedC) / years; this.photo.weatherOx = oxidizedC / years;
+    this.photo.o2Sink = (2 * rmoSum + rhoSum + oxidizedC + feSum) / years; this.photo.weatherOx = oxidizedC / years;
+    this.photo.feWeather = feSum / years; this.photo.ch4Ox = 2 * rmoSum / years; this.photo.h2Ox = rhoSum / years;
     // 組成：H₂・CH₄・O₂ は mol をそのまま増減し、乾燥大気の質量も変える（Phase 2-7：以前は H₂・CH₄ の増減を N₂ で埋めており、
     // 窒素の量が H₂・CH₄ の変化の分だけ増減していた＝窒素の保存の誤り）
     const moles: Record<string, number> = {};
@@ -274,6 +282,18 @@ export class Chemistry {
     this.photo.h2Source = sH2; this.photo.h2Escape = kEsc * H / n; this.photo.ch4Source = sAbio;
   }
 
+  /** 削られた岩の二価鉄の量 [mol Fe/年]（侵食の速さ × 面積 × 密度 × FeO の割合 × 二価鉄の割合。Phase 2-10） */
+  private erodedFe2() {
+    const w = this.w, nOx = OXIDES.length, iFe = OXIDES.indexOf('FeO');
+    let s = 0;
+    for (let c = 0; c < w.grid.cellCount; c++) {
+      const r = w.erosionRate[c];
+      if (!(r > 0)) continue;
+      const rho = w.crustDensity[c] > 0 ? w.crustDensity[c] : 2800;
+      s += r * w.area[c] * rho * (w.rockOxides[c * nOx + iFe] / 100) / 0.071844 * FE2_FRACTION;
+    }
+    return s;
+  }
   /** 陸の割合（酸化的風化の面積） */
   private landFraction() {
     const w = this.w; let land = 0, all = 0;

@@ -49,7 +49,7 @@ export const BIOMASS_CHANNEL = 101;
 /** Phase 2-5 の表示：溶けた O₂・溶けた二価鉄・酸化鉄の堆積（累計）・地表の紫外線・好気性の生物の割合 */
 export const O2_CHANNEL = 102, IRON_CHANNEL = 103, BIF_CHANNEL = 104, UV_CHANNEL = 105, AEROBE_CHANNEL = 106;
 /** Phase 2-6：深層の O₂・海の硝酸 */
-export const DEEP_O2_CHANNEL = 107, NO3_CHANNEL = 108;
+export const DEEP_O2_CHANNEL = 107, NO3_CHANNEL = 108, O2FLUX_CHANNEL = 109, PHOTO_CHANNEL = 110;
 /** 熱水から出る二価鉄（mol/年、地殻の動きやすさ 1 のとき。現在の高温の熱水 約 10¹¹ mol/年の数倍：Elderfield & Schultz 1996・太古代の推定 Isley 1995 の桁。仮定） */
 export const FE_HYD0 = 3e11;
 /** 自己複製系が保てない温度（K）：知られている生物の上限 122 ℃（Takai et al. 2008）。原始の系の上限は分からない（仮定） */
@@ -406,12 +406,31 @@ export class LifeEngine {
         : selected === O2_CHANNEL ? map(this.bio.o2[c] / dL, -9, -3) : selected === IRON_CHANNEL ? map(this.bio.fe2[c] / dL, -9, -3) : selected === BIF_CHANNEL ? map(this.bio.layers[0].bif[c] + this.bio.layers[2].bif[c], -2, 5)
         : selected === DEEP_O2_CHANNEL ? (sea && dep > BIO_PARAMS.H_SURF ? 0.03 + 0.97 * map(this.bio.layers[1].o2[c] / dD, -9, -3) : 0)
         : selected === NO3_CHANNEL ? map((this.bio.layers[0].no3[c] + this.bio.layers[1].no3[c]) / (Math.max(1e-3, dep) * 1000), -10, -4)
+        : selected === O2FLUX_CHANNEL ? this.o2FluxValue(c) : selected === PHOTO_CHANNEL ? this.photoValue(c)
         : selected === UV_CHANNEL ? Math.min(1, (this.cond?.uv[c] ?? 0) / 15) : selected === AEROBE_CHANNEL ? this.aerobeShare(c)
         : map(this.conc(c, selected), -14, -2);
     }
     return f;
   }
 
+  /** 酸素の生成と消費の表示の値（Phase 2-10）：活動が無ければ 0、0.5 で釣り合い、生成が多いほど 1 へ（|生成 − 消費| の対数で） */
+  private o2FluxValue(c: number) {
+    const P = this.bio.o2Prod, C = this.bio.o2Cons;
+    if (P.length !== this.n) return 0;
+    const d = P[c] - C[c], m = Math.abs(d);
+    if (!(P[c] + C[c] > 1e-9)) return 0;
+    const k = m <= 1e-6 ? 0 : Math.min(1, (Math.log10(m) + 6) / 6);
+    return 0.5 + 0.495 * Math.sign(d) * k + (d === 0 ? 0.001 : 0);
+  }
+  /** 光合成の生物の表示の値（Phase 2-10）：量（16段）＋酸素発生型の割合（小数部） */
+  private photoValue(c: number) {
+    let an = 0, ox = 0;
+    for (let j = 0; j < this.bio.slot.length; j++) { if (this.bio.slot[j] < 0) continue; const md = this.bio.mode[j]; if (md !== 3 && md !== 5) continue; const b = this.bio.bioAt(0, c, j); if (md === 5) ox += b; else an += b; }
+    const t = an + ox;
+    if (!(t > 1e-6)) return 0;
+    const amt = Math.min(15, Math.max(0, Math.round((Math.log10(t) + 6) / 6 * 15)));
+    return (amt + Math.min(0.999, ox / t)) / 16;
+  }
   /** 好気性の生物の割合（生命がいなければ 0、いれば 0.05 + 0.95 × 割合） */
   private aerobeShare(c: number) {
     let tot = 0, aer = 0;
