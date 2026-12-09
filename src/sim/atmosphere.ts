@@ -227,6 +227,15 @@ export class Atmosphere {
     return this.kEdge = kd;
   }
   private kEdgeRate: Float64Array = new Float64Array(0);
+  private upBuf = new Float64Array(0);
+  /** 辺 c→j（c*4+q）の逆向きの辺の j の中での番号 */
+  private get back() {
+    if (this.backBuf) return this.backBuf;
+    const nb = this.w.grid.neighbors, b = new Uint8Array(this.n * 4);
+    for (let c = 0; c < this.n; c++) for (let q = 0; q < 4; q++) { const j = nb[c * 4 + q]; for (let r = 0; r < 4; r++) if (nb[j * 4 + r] === c) { b[c * 4 + q] = r; break; } }
+    return this.backBuf = b;
+  }
+  private backBuf: Uint8Array | null = null;
 
   step(dt: number, heatCapacity?: Float64Array, meanWeight?: number, moistWindow = ATM_DT_MAX) {
     this.diagnose();
@@ -274,6 +283,16 @@ export class Atmosphere {
       }
       beta[c] = w.waterDepth[c] > 0 ? (w.seaIce[c] > 0.05 ? 0.3 : 1) : -1; // −1 = 陸（湖・土壌から）
     }
+    // 水蒸気の鉛直の分布（Phase 2-9）：水蒸気の密度は高さとともに尺度高 H_v（= R_v·T²/(L·Γ) 約2 km、クラウジウス・クラペイロンと気温減率から）で減る。
+    // 高い地面のセルへ水平に入れるのは、その地面より上にある水蒸気だけ（低い所の空気は山にせき止められて回り込む：
+    // 156 km の格子の 1 km 以上の山ではフルード数 U/(N·h) ≪ 1、Smith 1979）。せき止められた水蒸気は風上に残り、風上の斜面で雨になる。
+    // 以前は柱の水蒸気がすべて山のセルに入り、そこで飽和の量まで一度に降って、亜熱帯の高い山に年数 m の雪が積もっていた
+    const back = this.back;
+    const up = this.upBuf.length === n * 4 ? this.upBuf : (this.upBuf = new Float64Array(n * 4));
+    {
+      const z = (c: number) => w.waterDepth[c] > 0 ? 0 : Math.max(0, elevationOf(w, c));
+      for (let c = 0; c < n; c++) { const zc = z(c); for (let q = 0; q < 4; q++) { const dz = z(nb[c * 4 + q]) - zc; up[c * 4 + q] = dz > 0 ? Math.exp(-dz / hv[c]) : 1; } }
+    }
     const Pacc = new Float64Array(n), Eacc = new Float64Array(n);
     this.landP.fill(0); this.landE.fill(0);
     const lake = w.lake;
@@ -284,7 +303,7 @@ export class Atmosphere {
         if (j < c) continue;
         const u = un[c * 4 + q];
         if (u === 0) continue;
-        const F = u * this.edgeLen[c * 4 + q] * h * (u > 0 ? W[c] : W[j]); // kg（c → j が正）
+        const F = u * this.edgeLen[c * 4 + q] * h * (u > 0 ? W[c] * up[c * 4 + q] : W[j] * up[j * 4 + back[c * 4 + q]]); // kg（c → j が正）
         W[c] -= F / area[c]; W[j] += F / area[j];
       }
       // 渦の拡散（流束形式で全球の水を保存）
@@ -293,7 +312,7 @@ export class Atmosphere {
         if (j < c) continue;
         const k = kd[c * 4 + q];
         if (k <= 0) continue;
-        const F = k * (W[c] - W[j]) * h; // kg
+        const F = k * (W[c] * up[c * 4 + q] - W[j] * up[j * 4 + back[c * 4 + q]]) * h; // kg（それぞれ相手の地面より上の水蒸気どうしで混ざる）
         W[c] -= F / area[c]; W[j] += F / area[j];
       }
       for (let c = 0; c < n; c++) {

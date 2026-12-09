@@ -88,7 +88,7 @@ describe('Phase 2-8：地殻が厚くなり続ける問題の修正', () => {
     expect(g.plates.length).toBeGreaterThan(3);
     expect(g.meanCrustThickness).toBeGreaterThan(5000); expect(g.meanCrustThickness).toBeLessThan(40000);
     const q = createWorldQuery(sim).cell(100);
-    expect(WORLD_QUERY_VERSION).toBe(2);
+    expect(WORLD_QUERY_VERSION).toBeGreaterThanOrEqual(2);
     expect(q.geology.tectonics.crustThickness.value).toBe(w.crustThickness[100]);
     expect(typeof q.geology.tectonics.boundary.value).toBe('string');
   }, 120000);

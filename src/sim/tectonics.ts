@@ -726,7 +726,14 @@ export class Plates {
       this.owned[i] = 0; this.sed[i] = 0;
       this.moves.push(i, ti);
     }
-    for (let c = 0; c < n; c++) if (this.claimP[c] === p) { this.claimP[c] = -1; this.claimL[c] = -1; }
+    // 持ち主を合体先に付け替える。次の刻みの持ち主の候補は前の持ち主（plateId）とその隣なので、plateId も付け替える
+    // （Phase 2-9 で修正：以前は -1 にしただけで、合体した所の候補が消えたプレートだけになり、そこに新しい海洋地殻ができて、
+    //  移した地殻が下に隠れて沈み込んだことになっていた）
+    for (let c = 0; c < n; c++) if (this.claimP[c] === p) {
+      const Lt = this.local(to, this.w.grid.center, c);
+      if (this.owned[to * n + Lt]) { this.claimP[c] = to; this.claimL[c] = Lt; } else { this.claimP[c] = -1; this.claimL[c] = -1; }
+      this.w.plateId[c] = to;
+    }
     this.events.push({ time: this.w.simTime, kind: 'plateMerge', cause: `小さくなったプレートが隣のプレートと合体（プレート ${p} → ${to}）` });
   }
 
@@ -764,7 +771,9 @@ export class Plates {
       this.moves.push(i, j);
       moved++;
     }
-    for (let c = 0; c < n; c++) if (this.claimP[c] === p && this.claimL[c] >= 0 && this.owned[q * n + this.claimL[c]]) this.claimP[c] = q;
+    // 持ち主を新しいプレートに付け替える（plateId も。Phase 2-9 で修正：以前は claimP だけを変え、次の刻みの持ち主の候補
+    //（前の持ち主 plateId とその隣）に新しいプレートが入らず、新しいプレートは地表に出ないまま、その地殻は隠れて沈み込んだことになっていた）
+    for (let c = 0; c < n; c++) if (this.claimP[c] === p && this.claimL[c] >= 0 && this.owned[q * n + this.claimL[c]]) { this.claimP[c] = q; w.plateId[c] = q; }
     // 離れる向きの回転：軸は割れ目の大円の上で G に垂直（A = N × G）。G の点で新しいプレートが +N の向きへ動く
     const A = [N[1] * G[2] - N[2] * G[1], N[2] * G[0] - N[0] * G[2], N[0] * G[1] - N[1] * G[0]];
     const k = V_RIFT / w.params.planetRadius * factor / 2;

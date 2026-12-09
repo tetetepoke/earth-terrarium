@@ -160,7 +160,7 @@ export interface BioEnv {
   feProd?: Float64Array; gas?: { o2: number; co2: number; ch4: number }; atmO2?: number;
   /** h2Supply のうち海底の熱水から出る分（mol/m²/年。Phase 2-6：海では堆積物の層へ） */
   h2Vent?: Float64Array;
-  /** 大気と海の CO₂ の量（mol）。生物圏が1刻みに正味で取れるのはこの半分まで */
+  /** 大気と海の CO₂ の量（交換できる炭素、mol）。生物圏が1刻みに正味で取れるのはこの半分まで（メタンとして出して大気で CO₂ に戻る分は戻す） */
   co2Mol?: number;
   seed: string;
   /** 化学の量から取った・返した元素（生命エンジンの台帳へ） */
@@ -327,10 +327,13 @@ export class Biosphere {
     const atoms = species === 'CO2' ? A_CO2 : species === 'H2' ? A_H2 : species === 'P' ? A_P : species === 'CH4' ? A_CH4 : species === 'N2' ? A_N2 : species === 'SO4' ? A_SO4 : species === 'O2' ? A_O2 : A_H2O;
     if (mol > 0) this.add(LG.ENV_GIVE, atoms, mol); else this.add(LG.ENV_TAKE, atoms, -mol);
     switch (species) {
-      case 'CO2': this.pending.co2 += mol; this.ledger[LG.CO2] += mol; this.co2Left += mol; break;
+      case 'CO2': this.pending.co2 += mol; this.ledger[LG.CO2] += mol; this.co2Left += mol; if (mol > 0) this.co2Cred += mol; break;
       case 'H2': this.pending.h2 += mol; this.ledger[LG.H2] += mol; break;
       case 'P': this.pending.p += mol; this.ledger[LG.P] += mol; break;
-      case 'CH4': this.pending.ch4 += mol; this.ledger[LG.CH4] += mol; break;
+      // メタンは大気で光分解され（寿命 1万年：環境の CH4_LIFETIME）、刻み（最大 100万年）の中で CO₂ に戻るので、この刻みに使える CO₂ に戻す
+      //（Phase 2-9 で修正：以前はメタン生成で CO₂ を使った分が戻らず、刻みの長さとともに独立栄養の生物が CO₂ を使い切ったことになり、
+      //  CO₂ の少ない時代（約27億年以降）に光合成の生物が刻みの後半に増えられず、絶滅していた）
+      case 'CH4': this.pending.ch4 += mol; this.ledger[LG.CH4] += mol; if (mol > 0) { this.co2Left += mol; this.co2Cred += mol; } break;
       case 'N2': this.pending.n2 += mol; this.ledger[LG.N2] += mol; break;
       case 'O2': this.pending.o2 += mol; this.ledger[LG.O2] += mol; break;
       case 'SO4': this.ledger[LG.SO4] += mol; if (mol < 0) this.ledger[LG.SO4_IN] -= mol; break; // 火山の硫黄・熱水（環境の硫黄の量へは反映しない）
@@ -589,10 +592,16 @@ export class Biosphere {
     let kin = live.map(j => this.kinetics(j));
     for (const k of Object.keys(this.rates) as (keyof Biosphere['rates'])[]) this.rates[k] = 0;
     const births = new Float64Array(LMAX);
-    this.co2Left = e.co2Mol !== undefined ? 0.5 * e.co2Mol : Infinity; // 1刻みに正味で取れるのは大気＋海の炭素の半分まで（環境は刻みの境でしか更新されないため）
+    this.co2Left = e.co2Mol !== undefined ? 0.5 * e.co2Mol : Infinity; this.co2Start = this.co2Left; this.co2Cred = 0; this.co2RetRate = 0; this.wAutoAcc = 0; this.wAutoPrev = 0; // 刻みの中だけで使う（保存しない）。 1刻みに正味で取れるのは大気＋海の炭素の半分まで（環境は刻みの境でしか更新されないため）
     const envs = this.layerEnvs(e);
+    this.co2Diag.start = this.co2Left; this.co2Diag.starved = 0; this.co2Diag.nsub = nsub;
     for (let s = 0; s < nsub; s++) {
       births.fill(0);
+      if (this.co2Left <= 0) this.co2Diag.starved++;
+      // 前の小刻みに呼吸・分解・メタンの光分解で戻った CO₂ の速さ（mol/年）と、独立栄養の生物の取り込みの重みの合計（Phase 2-9）
+      if (s > 0) this.co2RetRate = this.co2Cred / h;
+      this.co2Cred = 0;
+      this.wAutoPrev = this.wAutoAcc; this.wAutoAcc = 0;
       this.chemSupply(envs[0], h);
       let t0 = performance.now();
       // 層ごとの活動しているセル（生き物のいるセル）だけを計算する（疎な計算：Phase 2-6）
@@ -630,6 +639,7 @@ export class Biosphere {
       Biosphere.prof.rest += performance.now() - t0;
     }
     const t1 = performance.now();
+    this.co2Diag.end = this.co2Left;
     live.length = 0; for (let j = 0; j < LMAX; j++) if (this.slot[j] >= 0) live.push(j);
     this.bookkeep(live);
     for (const k of Object.keys(this.rates) as (keyof Biosphere['rates'])[]) this.rates[k] /= years;
@@ -930,7 +940,11 @@ export class Biosphere {
     // 熱力学の制限（Jin & Bethke 2003：F = 1 − exp((ΔG + ΔG_min)/(χRT))）。酢酸生成・メタン生成は、産物がたまり H₂ が薄いと進まない
     let needTh = false; for (const j of live) if ((this.mode[j] === 1 || this.mode[j] === 2) && this.bio[o + j] > 0) { needTh = true; break; }
     const th = needTh ? this.thermo(c, e, h2Conc, aceConc) : TH_ONE;
-    const pco2 = e.gas?.co2 ?? 0.1, fCO2 = pco2 / (pco2 + BIO_PARAMS.K_CO2);
+    // この刻みに CO₂ を使った分だけ、大気と海の CO₂ は減っている（環境は刻みの境でしか更新されないので、残りの割合で分圧を下げる。Phase 2-9：
+    // 以前は残りが 0 になるまで分圧はそのままで、0 になった小刻みで独立栄養の生物が一斉に増えられなくなり、光合成の生物が絶滅していた）
+    // 使い切っても、呼吸・分解で戻る CO₂（前の小刻みの速さ × 小刻み）の分の分圧は残る
+    const pco2 = (e.gas?.co2 ?? 0.1) * (this.co2Start > 0 && Number.isFinite(this.co2Start) ? Math.max(0, Math.min(1, Math.max(this.co2Left, this.co2RetRate * h) / this.co2Start)) : 1);
+    const fCO2 = pco2 / (pco2 + BIO_PARAMS.K_CO2);
     // 光：年平均の日射のうち光合成に使える分（光合成をする生物は水の表層の光の届く層に住むとする）。氷の下は 5%（仮定）
     const kd = e.kind[c];
     const light = (e.par[c] / (e.par[c] + P.PAR_K)) * (kd === WATER_ICE ? 0.05 : 1);
@@ -956,11 +970,12 @@ export class Biosphere {
         : Math.min(orgConc + aceConc, 1.25 * no3Eff) * P.K_DEN_O2 / (P.K_DEN_O2 + o2Conc); // 脱窒は O₂ があると抑えられる
       const fL = photo ? light : 1;
       // CO₂ を固定する代謝は、CO₂ が少ないと遅くなり、この刻みに使える CO₂ を使い切ると止まる（大気＋海の炭素を超えて取らない）
-      const fC = AUTO_CO2[md] ? (this.co2Left > 0 ? fCO2 : 0) : 1;
+      const fC = AUTO_CO2[md] ? fCO2 : 1;
       mu[i] = kx.rmax * f.fit * fL * fC * conc / (kx.K + conc);
       wt[i] = (mu[i] + kx.maint) * B / kx.Y * (1 + 3 * this.traits[j * NT + T.upt]);
       const eq = POOL_EQ[md], off = PHASE1[md] ? 0 : NP; for (let p = 0; p < NP; p++) if (eq[p] > 0) W[off + p] += wt[i];
       wAll += wt[i]; Wm[md] += wt[i]; if (md === 4 || md >= 6) WX[md] += wt[i];
+      if (AUTO_CO2[md]) this.wAutoAcc += wt[i] * a;
       fitv[i] = f.fit; dth[i] = kx.death + f.stress + f.uv + f.ox;
       cause[i] = f.dry ? 5 : photo && light < 0.05 ? 8 : f.ox > Math.max(kx.death, f.uv, f.stress) ? 9 : f.stress > Math.max(kx.death, f.uv) ? 1 : f.uv > kx.death ? 6 : 7;
     }
@@ -990,6 +1005,12 @@ export class Biosphere {
         else if (md === 9) sRate = Math.min(sRate, 1.25 * (this.avail(1, c) / h) * wt[i] / Math.max(1e-300, WX[9]));
         // 光合成：水から取れる分だけ電子供与体が少なくて済む（水を分解する形質 1 なら電子供与体は要らない）
         if (md === 3 || md === 5) sRate = kx.ox >= 0.999 ? 1e300 : sRate / (1 - kx.ox);
+        // CO₂ の供給で上限（Phase 2-9）：この刻みに残っている CO₂ と、呼吸・分解で戻る速さを、独立栄養の生物の取り込みの重みで分ける。
+        // CO₂ が足りないとき、生物は供給で支えられる量（B∞ = Y·s/(m+δ)）へ近づく（以前は使い切った小刻みに一斉に増えられなくなり、絶滅した）
+        if (AUTO_CO2[md] && Number.isFinite(this.co2Left) && this.wAutoPrev > 0) {
+          const sup = (Math.max(0, this.co2Left) / h + this.co2RetRate) * wt[i] * a / this.wAutoPrev / a; // mol C/m²/年
+          sRate = Math.min(sRate, sup / Math.max(1e-30, kx.Y));
+        }
         // 栄養（N・P・S）は死骸の分解（約30年）でくり返し使われるので、上限は「その場にいられる量」にかける
         const capShare = B0 + nutCap * (wt[i] / Math.max(1e-300, wAll));
         const Bmd = Bm[md], Kc = Math.min(P.KCAP * B0 / Math.max(1e-300, Bmd) + Math.max(0, P.KCAP - Bmd) * wt[i] / Math.max(1e-300, Wm[md]), capShare);
@@ -1054,6 +1075,10 @@ export class Biosphere {
   private curOx = 0;
   private sTh = { aceto: 1, methH: 1, methA: 1 };
   private co2Left = Infinity;
+  private co2Cred = 0; private co2RetRate = 0; private wAutoAcc = 0; private wAutoPrev = 0;
+  private co2Start = Infinity;
+  /** 診断（Phase 2-9）：この刻みの初めに使えた CO₂、刻みの終わりの残り、CO₂ を使い切った後の小刻みの数 */
+  co2Diag = { start: 0, end: 0, starved: 0, nsub: 0 };
   private sWX = new Float64Array(MODE_COUNT); private sWm = new Float64Array(MODE_COUNT); private sBm = new Float64Array(MODE_COUNT);
 
   /**
@@ -1472,8 +1497,9 @@ export class Biosphere {
     }
     const cap = P.FE_SAT * depthL;
     if (this.fe2[c] > cap) {
-      const x = this.fe2[c] - cap;
-      this.fe2[c] = cap; this.env('CO2', -x * a); this.envFe('siderite', x * a);
+      // 炭酸が無ければ菱鉄鉱はできない（この刻みに残っている CO₂ まで。Phase 2-9）
+      const x = Math.min(this.fe2[c] - cap, Number.isFinite(this.co2Left) ? Math.max(0, this.co2Left) / a : Infinity);
+      this.fe2[c] -= x; this.env('CO2', -x * a); this.envFe('siderite', x * a);
       this.rates.sid += x * a; this.ledger[LG.SID] += x * a;
     }
     if (sea && this.layer === 2 && this.fe3[c] > 0) {

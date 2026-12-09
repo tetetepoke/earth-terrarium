@@ -26,6 +26,7 @@ export function lifeInputs(sim: Simulation): LifeInputs {
     h2Outgas: sim.chemistry.photo.h2Source,
     surfacePressureAtm: w.derived.surfacePressure / 101325,
     atmMol: w.params.dryAtmosphereMass / Math.max(1e-6, w.derived.meanMolarMass),
+    co2Exchangeable: Math.max(0, w.carbon[0] / sim.chemistry.atmosphereShare() / 0.0440095),
     so4Weather: sim.chemistry.photo.so4Weather
   };
 }

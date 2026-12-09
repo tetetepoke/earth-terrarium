@@ -17,6 +17,7 @@ export interface LifeInputs {
   hydrothermalRate: number;             // 海嶺でできる地殻の面積の速さ（現在の地球 = 1 とした比）
   sulfurOutgas: number;                 // 火山の硫黄の放出 [mol/年]
   atmMol?: number;                      // 乾燥大気の mol
+  co2Exchangeable?: number;             // 交換できる炭素（大気＋海の CO₂・炭酸、mol）。Phase 2-9：以前は大気の分だけを使っていた
   so4Weather?: number;                  // 黄鉄鉱の酸化的風化で海へ戻る硫酸 [mol/年]（Phase 2-7）
   impactFlux: number;                   // 天体衝突の頻度の倍率（現在の地球 = 1。初期の重爆撃：sim/bombardment.ts）
   atmH2Mol: number;                     // 大気の H₂ の量 [mol]（Phase 2-3：生物圏が使える量の上限）

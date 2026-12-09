@@ -302,6 +302,17 @@
 | 下部地殻の剥離（エクロジャイト化） | Kay & Kay (1993) Tectonophysics 219 |
 | 海洋底の生成 約3 km²/年 | Parsons (1982) JGR 87；Rowley (2002) GSA Bull. 114 |
 
+## 15j. Phase 2-9（光合成の絶滅の原因・氷河の侵食・水蒸気の鉛直の分布）
+
+- Cook, S. J., Swift, D. A., Kirkbride, M. P., Knight, P. G. & Waller, R. I. (2020) The empirical basis for modelling glacial erosion rates. *Nature Communications* 11, 759. — 氷河の侵食 E = K_G·U^0.65（38 の氷河）。
+- Budd, W. F. & Warner, R. C. (1996) A computer scheme for rapid calculations of balance-flux distributions. *Annals of Glaciology* 23, 21–27. — 氷の釣り合いの流量・速さ。
+- Cuffey, K. M. & Paterson, W. S. B. (2010) *The Physics of Glaciers*, 4th ed. — 氷の熱伝導率・圧力融点・底の温度と滑り。
+- Hallet, B., Hunter, L. & Bogen, J. (1996) Rates of erosion and sediment evacuation by glaciers: a review of field data and their implications. *Global and Planetary Change* 12, 213–235. — 温暖氷河と凍りついた氷河の侵食の違い。
+- Humphrey, N. F. & Raymond, C. F. (1994) Hydrology, erosion and sediment production in a surging glacier. *Journal of Glaciology* 40, 539–552. — 以前の線形の侵食の式。
+- Smith, R. B. (1979) The influence of mountains on the atmosphere. *Advances in Geophysics* 21, 87–230. — 山による流れのせき止め（フルード数）。
+- Bird, P. (2003) An updated digital model of plate boundaries. *Geochemistry, Geophysics, Geosystems* 4, 1027. — プレートの数と面積の分布（確認のみ）。
+- Milliman, J. D. & Syvitski, J. P. M. (1992) — 世界の川が運ぶ土砂（確認のみ、既出）。
+
 ## 16. 今後参照する予定
 
 - 気候の比較：NOAA の全球気温、ERA5（ECMWF）。

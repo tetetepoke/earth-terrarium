@@ -119,7 +119,7 @@ export class Hud {
       </div>
       <div class="clock" id="clock"></div>
       <div class="topbar">
-        <div class="logo"><span class="logo-earth">EARTH</span><span class="logo-terr">TERRARIUM</span><small class="expert-only">Phase 2-8 · 地殻の還流・プレートの再編・沈み込みの浮力 <i id="build"></i></small></div>
+        <div class="logo"><span class="logo-earth">EARTH</span><span class="logo-terr">TERRARIUM</span><small class="expert-only">Phase 2-9 · 光合成の絶滅の原因・プレートの分裂・氷河の侵食・水蒸気の高さ <i id="build"></i></small></div>
       </div>
       <button class="save-chip muted" id="saveChip">☁️ 確認中…</button>
       <div class="pause-banner hidden" id="pauseBanner"></div>
@@ -400,6 +400,7 @@ export class Hud {
       ${Object.keys(JA).map(k => row(`${JA[k]}のある場所（マントル以外）`, where(k), 'minerals')).join('')}`; })() : ''}
       ${this.lastState?.erosionStats ? (() => { const e = this.lastState!.erosionStats;
         return `${row('侵食の速さ（陸の平均 / 最大）', `${fixed(e.meanLandRate * 1000, 4)} / ${fixed(e.maxRate * 1000, 3)} mm/年`, 'erosion')}
+      ${row('侵食の量（川 / 氷河）', `${fixed((e.riverVolumeRate ?? 0) / 1e9, 2)} / ${fixed((e.glacierVolumeRate ?? 0) / 1e9, 2)} km³/年（現在の地球：川が海へ運ぶ土砂 約7 km³/年）`, 'erosion')}
       ${row('削った岩 / たまった岩（湖へ）', `${num(e.budget.eroded, 3)} / ${num(e.budget.deposited, 3)}（${num(e.budget.lake, 3)}） m³`, 'erosion')}`; })() : ''}
       ${this.lastState?.oceanStats ? (() => { const o = this.lastState!.oceanStats;
         return o.active ? `${row('風成循環の流線関数（最大 / 最小）', `${fixed(o.gyreMax, 1)} / ${fixed(o.gyreMin, 1)} Sv`, 'modeCurrent')}
