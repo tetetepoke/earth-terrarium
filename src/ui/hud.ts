@@ -121,7 +121,7 @@ export class Hud {
       </div>
       <div class="clock" id="clock"></div>
       <div class="topbar">
-        <div class="logo"><span class="logo-earth">EARTH</span><span class="logo-terr">TERRARIUM</span><small class="expert-only">Phase 2-9 · 光合成の絶滅の原因・プレートの分裂・氷河の侵食・水蒸気の高さ <i id="build"></i></small></div>
+        <div class="logo"><span class="logo-earth">EARTH</span><span class="logo-terr">TERRARIUM</span><small class="expert-only">Phase 2-10 · 酸素の循環・リンの保存・雲と対流・堆積物と大陸 <i id="build"></i></small></div>
       </div>
       <button class="save-chip muted" id="saveChip">☁️ 確認中…</button>
       <div class="pause-banner hidden" id="pauseBanner"></div>

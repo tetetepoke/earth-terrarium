@@ -218,7 +218,8 @@ export class Chemistry {
     // 酸化的風化：堆積物の有機炭素（生命が埋めた分）が陸で O₂ と反応する（Berner 2006 の √(O₂) の依存。速さは陸の割合・地殻の動きやすさに比例）
     const kW = KW_OX * tect * landF;
     // 削られた岩の二価鉄が酸化される（4 Fe²⁺ + O₂ → 2 Fe₂O₃）。O₂ の流れは侵食の速さから（Phase 2-10）
-    const feO2 = this.erodedFe2() / 4; // mol O₂/年（O₂ が十分あるとき）
+    // 二価鉄の量は直前の侵食の刻みで決めて世界の状態（chemState[4]）に置く（保存→復元で同じ結果にするため。侵食の速さの配列は保存しない）
+    const feO2 = (w.chemState[4] ?? 0) / 4; // mol O₂/年（O₂ が十分あるとき）
     const fFe = (o: number) => feO2 * o / (o + K_FE_WEATHER);
     const f = (H: number, M: number, O: number, C: number) => {
       const o = Math.max(0, O) / n, k = kOx(O);
@@ -283,6 +284,8 @@ export class Chemistry {
   }
 
   /** 削られた岩の二価鉄の量 [mol Fe/年]（侵食の速さ × 面積 × 密度 × FeO の割合 × 二価鉄の割合。Phase 2-10） */
+  /** 侵食の刻みのあとに呼ぶ：削られた岩の二価鉄の量を世界の状態に置く（Phase 2-10） */
+  updateErodedFe2() { this.w.chemState[4] = this.erodedFe2(); }
   private erodedFe2() {
     const w = this.w, nOx = OXIDES.length, iFe = OXIDES.indexOf('FeO');
     let s = 0;

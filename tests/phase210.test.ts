@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { generateWorld } from '../src/sim/world';
 import { presetById } from '../src/sim/planet';
-import { Simulation } from '../src/sim/simulation';
+import { Simulation, SPEEDS } from '../src/sim/simulation';
 import { LifeEngine } from '../src/life/engine';
 import { lifeInputs } from '../src/life/adapter';
 import { HYPOTHESES } from '../src/life/hypotheses';
@@ -75,7 +75,8 @@ describe('Phase 2-10：雲と対流', () => {
   });
   it('現在の地球：全球の雲量 0.4〜0.75、熱帯の雨の多い所で対流の雲、冷たい亜熱帯の海で下層雲', () => {
     const w = generateWorld('cl210', params('modern')), sim = new Simulation(w);
-    for (let k = 0; k < 20; k++) sim.step(1 * YR);
+    const sp = SPEEDS.find(x => x.id === 'year')!;
+    while (w.simTime < 25) sim.step(sp.dt);
     const n = w.grid.cellCount, at = sim.atmosphere;
     let s = 0, A = 0, conv = 0, low = 0;
     for (let c = 0; c < n; c++) { s += w.cloud[c] * w.area[c]; A += w.area[c]; conv = Math.max(conv, at.cloudType[c * 3 + 1] * w.cloud[c]); low = Math.max(low, at.cloudType[c * 3 + 2] * w.cloud[c]); }

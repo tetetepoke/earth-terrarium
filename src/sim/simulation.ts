@@ -392,6 +392,7 @@ export class Simulation {
     // 侵食・堆積：地殻の厚さを変えて作り直す（地形が変わるので流れの向き・海のセル・熱容量も更新）
     const eroded = this.erosion.step(dt, this.hydrology, this.plates, this.thermal.geo);
     if (eroded > 0) { this.hydrology.rebuild(); this.thermal.refreshCaps(); }
+    this.chemistry.updateErodedFe2();
     // 元素・鉱物：プレート・侵食・炭素の出入りから元素を移し、鉱床をつくる・動かす
     const years = dt / YEAR, [exch, atm] = this.co2Pools();
     this.minerals.step(dt, {
