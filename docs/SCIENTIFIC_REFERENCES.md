@@ -319,6 +319,7 @@
 - Roden, E. E. & Jin, Q. (2011) Thermodynamics of microbial growth coupled to metabolism of glucose, ethanol, short-chain organic acids, and hydrogen. *Applied and Environmental Microbiology* 77, 1907–1909. — 収率と異化のエネルギー（確認）。
 - Bjerrum, C. J. & Canfield, D. E. (2002) Ocean productivity before about 1.9 Gyr ago limited by phosphorus adsorption onto iron oxides. *Nature* 417, 159–162. — リンの鉄酸化物への吸着。
 - Feely, R. A., Trefry, J. H., Lebon, G. T. & German, C. R. (1998) The relationship between P/Fe and V/Fe ratios in hydrothermal precipitates and dissolved phosphate in seawater. *Geophysical Research Letters* 25, 2253–2256. — 分配係数 K_D。
+- Roden, E. E. & Edmonds, J. W. (1997) Phosphate mobilization in iron-rich anaerobic sediments: microbial Fe(III) oxide reduction versus iron-sulfide formation. *Archiv für Hydrobiologie* 139, 347–378. — 鉄還元でリンが戻る。
 - Rye, R. & Holland, H. D. (1998) Paleosols and the evolution of atmospheric oxygen: a critical review. *American Journal of Science* 298, 621–672. — 古土壌の鉄と O₂。
 - Lécuyer, C. & Ricard, Y. (1999) Long-term fluxes and budget of ferric iron. *Earth and Planetary Science Letters* 165, 197–211. — 地殻・マントルの三価鉄（確認）。
 - Holland, H. D. (2002) Volcanic gases, black smokers, and the Great Oxidation Event. *Geochimica et Cosmochimica Acta* 66, 3811–3826. — 還元剤の流れと埋没の釣り合い。
