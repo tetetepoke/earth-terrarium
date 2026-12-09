@@ -17,14 +17,16 @@ import { boundaryType } from '../sim/tectonics';
 import { BOUNDARY_NAMES } from './tectonics-query';
 
 /** この形の版。項目の意味・単位を変えたら上げる */
-export const WORLD_QUERY_VERSION = 2; // 2：Phase 2-8 の geology.tectonics を追加
+export const WORLD_QUERY_VERSION = 3; // 2：Phase 2-8 の geology.tectonics を追加。3：Phase 2-9 の geology.erosion（侵食の速さ・氷河の滑りの速さ）
 
 export interface CellResources {
   version: number;
   cell: number; lat: number; lon: number; time: Quantity;
   geology: { elevation: Quantity; rockType: Quantity<string>; crustType: Quantity<string>; crustAge: Quantity; volcanism: Quantity; seismicity: Quantity; sediment: Quantity;
     /** Phase 2-8：プレートの動き・境界・地殻の生成と還流 */
-    tectonics: { plate: Quantity; velocity: Quantity<{ east: number; north: number }>; boundary: Quantity<string>; crustThickness: Quantity; recycleRate: Quantity; arcRate: Quantity; thickenRate: Quantity } };
+    tectonics: { plate: Quantity; velocity: Quantity<{ east: number; north: number }>; boundary: Quantity<string>; crustThickness: Quantity; recycleRate: Quantity; arcRate: Quantity; thickenRate: Quantity };
+    /** Phase 2-9：侵食の速さ（川＋氷河）と、氷河の底の滑りの速さ（釣り合いの流量から） */
+    erosion: { rate: Quantity; glacierSliding: Quantity } };
   minerals: {
     prospect: Quantity<Record<string, number>>;
     deposits: Quantity<{ type: string; masses: Record<string, number>; depth: number; formed: number }[]>;
@@ -81,7 +83,8 @@ export function createWorldQuery(sim: Simulation, life?: LifeEngine) {
     const hydro = land && (s.riverDischarge.value ?? 0) > 0 ? 1000 * w.derived.gravity * (s.riverDischarge.value ?? 0) * Math.max(0, elevationOf(w, c)) : 0;
     return {
       version: WORLD_QUERY_VERSION, cell: c, lat: s.lat, lon: s.lon, time: { value: w.simTime, unit: '年' },
-      geology: { elevation: s.elevation, rockType: s.rockType, crustType: s.crustType, crustAge: s.crustAge, volcanism: s.volcanism, seismicity: s.seismicity, sediment: s.sediment, tectonics: tect(c) },
+      geology: { elevation: s.elevation, rockType: s.rockType, crustType: s.crustType, crustAge: s.crustAge, volcanism: s.volcanism, seismicity: s.seismicity, sediment: s.sediment, tectonics: tect(c),
+        erosion: { rate: { value: w.erosionRate[c], unit: 'm/年（直前の地質の刻みの、川と氷河で削った岩の厚さの速さ）' }, glacierSliding: { value: sim.erosion.iceSpeed[c], unit: 'm/年（氷河の底の滑りの速さ。底が凍りついた氷河は 0）' } } },
       minerals: {
         prospect: s.minerals as unknown as Quantity<Record<string, number>>,
         deposits: deps ? { value: deps, unit: '金属の量 kg・深さ m・できた時刻 年' } : NOT('', 'Phase 1-8（元素・鉱物エンジンの初期化前）'),

@@ -41,6 +41,8 @@ export interface TectonicsGlobal {
   continentalVolume: number;     // m³
   continentalArea: number;       // 地表の割合（大陸らしさ 0.5 以上）
   meanCrustThickness: number;    // m（面積の重みつき）
+  /** Phase 2-10：陸の面積の割合・陸の平均の高さ（海面から m）・大陸性の地殻（基盤の大陸らしさ 0.5 以上、堆積物を除く）の平均の厚さ m */
+  landFraction: number; meanLandHeight: number; continentalThickness: number;
 }
 
 /** セルごとの量（約2回/秒〜地形が変わるたびに作る）。out を渡すと配列を使い回す */
@@ -81,11 +83,12 @@ export function tectonicsFields(w: WorldState, pl: Plates, out?: TectonicsFields
 export function tectonicsGlobal(w: WorldState, pl: Plates): TectonicsGlobal {
   const n = w.grid.cellCount, R = w.params.planetRadius;
   const area = new Float64Array(pl.count), cArea = new Float64Array(pl.count);
-  let A = 0, th = 0, ca = 0;
+  let A = 0, th = 0, ca = 0, la = 0, lh = 0, ct = 0; const sea = w.seaLevel ?? 0;
   for (let c = 0; c < n; c++) {
     const a = w.area[c], p = w.plateId[c];
     A += a; th += w.crustThickness[c] * a;
-    if (w.continentality[c] >= 0.5) ca += a;
+    if (w.continentality[c] >= 0.5) { ca += a; ct += w.crustThickness[c] * a; }
+    if (w.waterDepth[c] <= 0 && w.surfaceState[c] !== 1) { la += a; lh += (w.surfaceHeight[c] - sea) * a; }
     if (p >= 0 && p < pl.count) { area[p] += a; if (w.continentality[c] >= 0.5) cArea[p] += a; }
   }
   const b = pl.budget;
@@ -95,6 +98,7 @@ export function tectonicsGlobal(w: WorldState, pl: Plates): TectonicsGlobal {
   return {
     version: TECTONICS_QUERY_VERSION, time: w.simTime, plates, splits: pl.reorg.splits, merges: pl.reorg.merges,
     budget: { created: b.created, subducted: b.subducted, arc: b.arc, hotspot: b.hotspot, subductionErosion: b.eroded, delamination: b.delaminated, collisionLoss: b.collisionLoss, toMantle: b.subducted, unit: 'm³（計算の始めからの累計）' },
-    continentalVolume: pl.continentalVolume(), continentalArea: ca / A, meanCrustThickness: th / A
+    continentalVolume: pl.continentalVolume(), continentalArea: ca / A, meanCrustThickness: th / A,
+    landFraction: la / A, meanLandHeight: la > 0 ? lh / la : 0, continentalThickness: ca > 0 ? ct / ca : 0
   };
 }

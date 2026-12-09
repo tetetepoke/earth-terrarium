@@ -169,7 +169,7 @@
 `createEnvironmentAPI(world).sample(lat, lon)` → `CellSample`。各量は `{ value, unit, phase? }`。
 未計算の量は `value: null` と、それを計算するフェーズ名を返す（推測値は返さない）。
 
-## 9. 世界の情報の窓口（Phase 2-7、`src/query/world-query.ts`、WORLD_QUERY_VERSION = 2：Phase 2-8 で `geology.tectonics`（プレート・速度 m/年 東北・境界の種類・地殻の厚さ・マントルへ戻る地殻 m/年・火山弧の生産 m/年・地殻の厚さの変化 m/年）を追加）
+## 9. 世界の情報の窓口（Phase 2-7、`src/query/world-query.ts`、WORLD_QUERY_VERSION = 3：Phase 2-8 で `geology.tectonics`（プレート・速度 m/年 東北・境界の種類・地殻の厚さ・マントルへ戻る地殻 m/年・火山弧の生産 m/年・地殻の厚さの変化 m/年）、Phase 2-9 で `geology.erosion`（`rate` 川と氷河で削る速さ m/年・`glacierSliding` 氷河の底の滑りの速さ m/年、底が凍りついた氷河は 0）を追加）
 
 将来のゲームの仕組みが読む決まった形（読むだけ）。値はどれも `{ value, unit, phase? }`（未計算は value: null と段階）。
 
@@ -189,3 +189,11 @@
 
 説明は docs/TECTONICS_DATA_FOR_RENDER.md。セルごと（`TectonicsFields`）：velocity（Float32Array セル×3、m/年）・boundary（0 内部 / 1 離れる / 2 近づく / 3 すれちがう）・convergentRole（0 / 1 沈み込む側 / 2 上にのる側 / 3 大陸衝突）・recycleRate・arcRate・thickenRate（m/年）・buoyant（m）。全球（`TectonicsGlobal`）：プレートごとの面積・大陸の面積・速さ・極、分裂・合体の回数、地殻の体積の累計の収支（m³）、大陸地殻の体積・面積、平均の地殻の厚さ。ブラウザでは `TerrainUpdate.tectonics`・`TerrainUpdate.tectonicsGlobal`。保存しない（計算した状態から作る）。
 
+
+## 11. 酸素の収支の窓口（Phase 2-10、`src/query/oxygen-query.ts`、OXYGEN_QUERY_VERSION = 1）
+
+`oxygenBudget(sim, life)` → `OxygenBudget`（単位 mol O₂/年、たまりは mol O₂）：`production`（光合成）・`water`（呼吸・硝化・鉄の酸化・硫化物の酸化）・`toAir`（海から大気へ）・
+`air`（メタン・水素・有機物の風化・黄鉄鉱の風化・二価鉄の風化）・`sources`（有機炭素の埋没・水素の散逸 × 0.5）・`reductants`（H₂ の放出 mol H₂/年・生物のいないメタン）・
+`reservoirs`（大気・海）・`atmosphericFraction`。ワーカーは `SimState.oxygen` で送る。セルごとの生成・消費は `Biosphere.o2Prod`・`o2Cons`（mol O₂/m²/年、保存しない）、
+表示は生命のチャンネル `O2FLUX_CHANNEL`（109）・`PHOTO_CHANNEL`（110）。
+`TectonicsGlobal` に `landFraction`・`meanLandHeight`・`continentalThickness` を追加（Phase 2-10）。`chemState[4]` = 直前の侵食で削られた岩の二価鉄 [mol Fe/年]（保存される）。

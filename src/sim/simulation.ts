@@ -41,10 +41,14 @@ export function setGeoThermalIters(k: number) { GEO_THERMAL_ITERS = k; }
 /** 水蒸気・雲の放射の基準（説明は updateLocalRadiation） */
 export const W_REF = 20;
 export const K_MOC = 1.2e10;
-export const C_REF = 0.25;
+export const C_REF = 0.449;
+/** リンの鉄の酸化物への分配係数 K_D [1/(mol/L)]（約 0.1 µM⁻¹：現在の熱水の噴煙の値の桁 Feely et al. 1998、Bjerrum & Canfield 2002。Phase 2-10） */
+export const P_FE_KD = 1e5;
 /** 水蒸気（＋気温減率）のフィードバックの係数・雲の係数 */
 export const WV_MIN = 0.3; // kg/m²（場所ごとの水蒸気の温室効果の下限。とても乾いた所で対数が発散しないように）
-export const WV_K = 0.17, CL_K = 0; // 雲の放射のずれは、このモデルの雲量が観測と合わないため使わない（0）。仕組みは残す
+export const WV_K = 0.17, CL_K = 1; // Phase 2-10：雲量の式を見直し（atmosphere.ts の updateClouds）、雲の放射をセルごとに使う
+/** 雲 1 あたりの反射率と光学的厚さ（観測の全球の雲の放射 短波 −47 W/m²・長波 +26 W/m²：Loeb et al. 2009 を、このモデルの現在の地球の雲量 C_REF で割った値） */
+export const CLOUD_ALB = 0.138 / C_REF, CLOUD_TAU = 0.235 / C_REF;
 
 export class Simulation {
   readonly thermal: ThermalModel;
@@ -173,14 +177,15 @@ export class Simulation {
     }
     const wv = WV_K * Math.log(Math.max(0.05, Wm / A) / W_REF);
     Lm /= A;
-    // 雲も全球平均のずれだけを使う（このモデルの雲量の分布は観測より偏りが大きく、場所ごとに使うと熱帯が冷えすぎるため）
+    // 雲：全球平均の雲量の、現在の地球の値（C_REF）からのずれ（Phase 2-10：雲量の式を見直し、係数 0 で止めていた雲の放射のフィードバックを入れた）。
+    // セルごとに使うと、このモデルの極の雲が観測より少ない（約0.2、観測 約0.7）ため極が暖まり赤道が冷えるので（試した結果：赤道 −1.6 K）、全球平均で使う
     const dc = Cm / A - C_REF;
     for (let c = 0; c < n; c++) {
       // 場所ごとの水蒸気の温室効果（Phase 2-6）：湿った熱帯は τ が大きく、乾いた極は小さい。全球平均は 0（全球の量は wv が決める）。
       // 観測の k = 外向き放射/σT⁴ は熱帯 約0.55・北極 約0.73・南極 約0.85（CERES）で、同じ 0.17/ln W でおおよそ表せる
       const loc = WV_K * (Math.log(Math.max(WV_MIN, w.vapor[c])) - Lm);
-      this.dTau[c] = Math.max(-0.6, Math.min(3, wv + loc + CL_K * 0.35 * dc));
-      this.dAlb![c] = CL_K * 0.21 * dc;
+      this.dTau[c] = Math.max(-0.6, Math.min(3, wv + loc + CL_K * CLOUD_TAU * dc));
+      this.dAlb![c] = CL_K * CLOUD_ALB * dc;
     }
     this.thermal.setLocalRadiation(this.dTau, this.dAlb);
   }
@@ -270,7 +275,7 @@ export class Simulation {
    * - h2：H₂（使った分は大気化学の H₂ の放出の速さから引く。出した分も同じく速さとして足す）
    * - p：海の溶けたリン（元素・鉱物エンジンの海の貯蔵庫）
    */
-  applyLifeExchange(f: { co2: number; h2: number; p: number; ch4?: number; n2?: number; o2?: number; orgC?: number; pyr?: number; bury?: ArrayLike<number>; crust?: ArrayLike<number> }, dtYears = 1) {
+  applyLifeExchange(f: { co2: number; h2: number; p: number; feox?: number; ch4?: number; n2?: number; o2?: number; orgC?: number; pyr?: number; bury?: ArrayLike<number>; crust?: ArrayLike<number> }, dtYears = 1) {
     const w = this.world;
     const applied = { co2: 0, h2: 0, p: 0, ch4: 0, n2: 0, buryC: 0, o2: 0 };
     // CO₂ は交換できる炭素 R（大気＋海）との出入り。大気の量 carbon[0] は R × 大気の割合なので、割合をかけて足す（Phase 2-5 で修正：以前は 1/割合 倍に効いていた）
@@ -281,6 +286,15 @@ export class Simulation {
     this.chemistry.bioH2Sink = 0.5 * this.chemistry.bioH2Sink + 0.5 * sink;
     applied.h2 = f.h2;
     if (f.p && this.minerals.initialized) applied.p = this.minerals.addOcean(EL.P, f.p * 0.030974) / 0.030974;
+    // リンの鉄の酸化物への吸着・共沈（Phase 2-10）：埋没する Fe(III) の酸化水酸化物は、溶けたリン酸を
+    // P/Fe = K_D·[P] の割合で取り込んで沈む（鉄還元で溶ける酸化鉄のリンは海に戻るので、埋没する分だけ）（分配係数のモデル：現在の熱水の噴煙 Feely et al. 1998、太古代の縞状鉄鉱層 Bjerrum & Canfield 2002）。
+    // 鉄の多い海ではリンが減り、生産と有機炭素の埋没（O₂ の源）が抑えられる
+    if (f.feox && f.feox > 0 && this.minerals.initialized) {
+      const oceanKg = Math.max(1, (w.stats.oceanVolume ?? 0) * 1025);
+      const pKg = this.minerals.mass(EL.P, RES.OCEAN), pM = pKg / 0.030974 / oceanKg; // mol/L（海水 1 kg ≈ 1 L）
+      const take = Math.min(0.5 * pKg, f.feox * P_FE_KD * pM * 0.030974);
+      if (take > 0) { this.minerals.addOcean(EL.P, -take); this.minerals.addSediment(EL.P, take); this.pScavenged = take / 0.030974 / Math.max(1e-9, dtYears); }
+    } else this.pScavenged = 0;
     // CH₄：大気の量に直接足さず、放出の速さとして光化学に渡す（大気の CH₄ は放出と分解が釣り合う濃さへ近づく。H₂ と同じく半分ずつ混ぜる）
     const src = dtYears > 0 ? (f.ch4 ?? 0) / dtYears : 0;
     this.chemistry.bioCH4Source = 0.5 * this.chemistry.bioCH4Source + 0.5 * src;
@@ -307,6 +321,9 @@ export class Simulation {
     if (f.pyr) this.chemistry.addSedimentPyrite(f.pyr);
     return applied;
   }
+
+  /** 直前の刻みに鉄の酸化物とともに沈んだリン [mol P/年]（表示用） */
+  pScavenged = 0;
 
   annualInsolation() {
     const f = luminosityFactor(this.world.params, (this.t ?? this.world.simTime * YEAR) / YEAR);
@@ -373,8 +390,9 @@ export class Simulation {
     this.hydrology.advanceIce(dt - Math.min(dt, GEO_CLIMATE_DT));
     this.afterWater();
     // 侵食・堆積：地殻の厚さを変えて作り直す（地形が変わるので流れの向き・海のセル・熱容量も更新）
-    const eroded = this.erosion.step(dt, this.hydrology, this.plates);
+    const eroded = this.erosion.step(dt, this.hydrology, this.plates, this.thermal.geo);
     if (eroded > 0) { this.hydrology.rebuild(); this.thermal.refreshCaps(); }
+    this.chemistry.updateErodedFe2();
     // 元素・鉱物：プレート・侵食・炭素の出入りから元素を移し、鉱床をつくる・動かす
     const years = dt / YEAR, [exch, atm] = this.co2Pools();
     this.minerals.step(dt, {

@@ -1,6 +1,6 @@
 import { YEAR } from './constants';
-import { ICE_DIFFUSIVITY } from './hydrology';
 import type { Hydrology } from './hydrology';
+import { LAPSE } from './atmosphere';
 import type { Plates } from './tectonics';
 import { ROCK } from './tectonics';
 import type { WorldState } from './world';
@@ -22,17 +22,29 @@ import type { WorldState } from './world';
 export const K_STREAM = 3e-4;       // m/年 / (m³/s)^0.5（Phase 1-10：水の重さで海が深く大陸が高くなったため、世界の川が海へ運ぶ土砂 約19 Gt/年＝約7 km³/年（Milliman & Syvitski 1992）に合う値に 2e-3 から変更）
 export const KAPPA_HILL = 2000;     // m²/年
 export const FROZEN_FACTOR = 0.25;
+/** 氷の熱伝導率 [W/m/K]（Cuffey & Paterson 2010）と、圧力による融点の下がり方 [K/m]（クラウジウス・クラペイロン、7.4×10⁻⁸ K/Pa × ρg） */
+export const K_ICE = 2.1;
+export const PMP_GRADIENT = 8.7e-4;
+/**
+ * 氷河の底が融点に届くか（Phase 2-9）：底が凍りついた氷河は滑らず、ほとんど削らない（Hallet et al. 1996、Cuffey & Paterson 2010 §7）。
+ * 定常の熱伝導だけで見積もる：T_底 = T_表面 + G·H/k。融点は T_m = 273.15 − 8.7×10⁻⁴·H。氷の流れが運ぶ冷たさ（移流）は数えない（底を温かく見積もる側）。
+ * 返り値は 0〜1：底が融点より 1 K 以上低いと 0、融点で 1（その間は線形）。
+ */
+export function warmBedFraction(tSurf: number, H: number, geoFlux: number) {
+  const tBed = Math.min(tSurf, 273.15) + geoFlux * H / K_ICE, tm = 273.15 - PMP_GRADIENT * H;
+  return Math.max(0, Math.min(1, 1 + (tBed - tm)));
+}
 
 export class Erosion {
   readonly n: number;
   private dist: Float64Array; private edgeLen: Float64Array;
   /** 直前の刻みの侵食の速さ [m/年]（表示用） */
   readonly rate: Float32Array;
-  budget = { eroded: 0, deposited: 0, lake: 0 };
+  budget = { eroded: 0, deposited: 0, lake: 0, glacier: 0 };
   private cutBuf = new Float64Array(0);
   /** 直前のステップでセルにたまった厚さ [m]（鉱床が埋まる深さの計算に使う） */
   lastDeposit: Float32Array;
-  last = { maxRate: 0, meanLandRate: 0 };
+  last = { maxRate: 0, meanLandRate: 0, riverVolumeRate: 0, glacierVolumeRate: 0 };
 
   constructor(readonly w: WorldState) {
     const g = w.grid, n = g.cellCount, R = w.params.planetRadius;
@@ -46,13 +58,14 @@ export class Erosion {
     }
     this.rate = w.erosionRate;
     this.lastDeposit = new Float32Array(this.n);
+    this.iceSpeed = new Float32Array(this.n);
   }
 
   /**
    * dt 秒進める。hyd の流れの向きと流量（直前に計算したもの）を使い、plates の地殻の厚さを変えてから作り直す。
    * 返り値は動かした体積 [m³]。
    */
-  step(dt: number, hyd: Hydrology, plates: Plates) {
+  step(dt: number, hyd: Hydrology, plates: Plates, geoFlux = 0.087) {
     const w = this.w, n = this.n, area = w.area, nb = w.grid.neighbors, sea = w.seaLevel ?? 0;
     const years = dt / YEAR;
     this.lastDeposit.fill(0);
@@ -62,7 +75,7 @@ export class Erosion {
     const river = new Float64Array(n); // 川の侵食で削った厚さ [m]
     const hill = new Float64Array(n);  // 斜面の拡散による厚さの変化 [m]（全体の体積の和は 0）
     const dep = new Float64Array(n);   // 堆積した厚さ [m]
-    let eroded = 0, maxRate = 0, sumRate = 0, landA = 0;
+    let eroded = 0, maxRate = 0, sumRate = 0, landA = 0, glacierV = 0;
     this.rate.fill(0);
     // 1. 川の侵食
     for (let c = 0; c < n; c++) {
@@ -83,27 +96,26 @@ export class Erosion {
       this.rate[c] = dz / years;
       maxRate = Math.max(maxRate, this.rate[c]); sumRate += this.rate[c] * area[c]; landA += area[c];
     }
-    // 1b. 氷河の侵食（Phase 1-10）：E = K_G·u_b（Humphrey & Raymond 1994、K_G = 10⁻⁴）。底の滑り速さ u_b は氷の流れ
-    //     （水循環エンジンと同じ拡散係数 D）から u = D·|∇(地表 + 氷)|/H。最大 5 mm/年
+    // 1b. 氷河の侵食（Phase 1-10、Phase 2-9 で見直し）：E = K_G·u_b^0.65（Cook et al. 2020）。底の滑りの速さ u_b は、氷の釣り合いの流量から（下）
+    const qIce = this.balanceFlux(hyd, land, h);
     for (let c = 0; c < n; c++) {
       if (!land(c) || w.glacier[c] < 100) continue;
       const H = w.glacier[c] / 917;
-      const sc = h(c) + H;
-      let slope = 0;
-      for (let q = 0; q < 4; q++) {
-        const j = nb[c * 4 + q];
-        const sj = land(j) ? h(j) + w.glacier[j] / 917 : 0;
-        slope = Math.max(slope, (sc - sj) / this.dist[c * 4 + q]);
-      }
-      const u = ICE_DIFFUSIVITY * YEAR * slope / Math.max(10, H); // m/年
-      const E = Math.min(5e-3, 1e-4 * u);
+      // 氷の速さは釣り合いの速さ（Phase 2-9）：上流の涵養をすべて下流へ運ぶのに要る速さ u = q/(ρ·H·幅)（Budd & Warner 1996）。
+      // 以前は氷の流れの拡散係数（2.4×10⁷ m²/年）×勾配/厚さで、物理的な速さ（グレンの流動則 約1〜100 m/年）の数十倍になり、
+      // 氷河のあるセルのほとんどが上限 5 mm/年で削っていた。底が融点に届かない（凍りついた）氷河は滑らない
+      const u = qIce[c] / (917 * H * Math.sqrt(area[c])) * YEAR * warmBedFraction(w.surfaceTemperature[c] - LAPSE * Math.max(0, h(c) + H), H, geoFlux); // m/年（表面の温度は氷の表面の高さの気温）
+      this.iceSpeed[c] = u;
+      // 侵食の速さ E = K_G·u^0.65（m/年、u は m/年。世界の 38 の氷河の観測からの当てはめ：Cook et al. 2020、R² = 0.54）。
+      // Phase 2-9 で、以前の線形の E = 10⁻⁴·u（Humphrey & Raymond 1994、1つの氷河）から変えた。上限 5 mm/年はそのまま
+      const E = Math.min(5e-3, 1e-4 * Math.pow(u, 0.65));
       // 1刻みで周りより低い穴を掘らないよう、川と同じく地表の低下を「いちばん低い隣との岩の落差」の半分までに
       // （Phase 2-6 で修正：以前は地殻の厚さだけが上限で、氷河の多いセルを 1刻み（100万年）に 5 km 掘り、その穴に数十 km の堆積物がたまった）
       let low = h(c); for (let q = 0; q < 4; q++) { const j = nb[c * 4 + q]; low = Math.min(low, land(j) ? h(j) : 0); }
       const iso = 1 - w.crustDensity[c] / w.params.mantleDensity;
       const dz = Math.max(0, Math.min(E * years, 0.5 * Math.max(0, h(c) - low - river[c] * Math.max(0.05, iso)) / Math.max(0.05, iso), w.crustThickness[c] - river[c] - 1000));
       if (dz <= 0) continue;
-      river[c] += dz; eroded += dz * area[c];
+      river[c] += dz; eroded += dz * area[c]; glacierV += dz * area[c]; this.budget.glacier += dz * area[c];
       this.rate[c] += dz / years;
       maxRate = Math.max(maxRate, this.rate[c]);
     }
@@ -192,9 +204,34 @@ export class Erosion {
     for (let c = 0; c < n; c++) this.lastDeposit[c] = Math.max(0, dep[c] + hill[c]);
     plates.rebuild();
     this.budget.eroded += eroded; this.budget.deposited += deposited; this.budget.lake += toLake;
-    this.last = { maxRate, meanLandRate: landA > 0 ? sumRate / landA : 0 };
+    this.last = { maxRate, meanLandRate: landA > 0 ? sumRate / landA : 0, riverVolumeRate: (eroded - glacierV) / years, glacierVolumeRate: glacierV / years };
     return eroded;
   }
+
+  /**
+   * 氷の釣り合いの流量 [kg/s]（Phase 2-9）：正味の涵養（積雪から氷へ − 融解）を、氷の表面のいちばん低い隣へ上流から順に集める。
+   * 融解の多い所では流量が減り、0 未満にはならない。海へ出た分は氷山（ここでは数えない）
+   */
+  private balanceFlux(hyd: Hydrology, land: (c: number) => boolean, h: (c: number) => number) {
+    const w = this.w, n = this.n, nb = w.grid.neighbors;
+    const q = this.qBuf.length === n ? this.qBuf : (this.qBuf = new Float64Array(n));
+    q.fill(0); this.iceSpeed.fill(0);
+    const ids: number[] = [];
+    const sc = (c: number) => land(c) ? h(c) + w.glacier[c] / 917 : 0;
+    for (let c = 0; c < n; c++) if (land(c) && w.glacier[c] > 0) ids.push(c);
+    ids.sort((a, b) => sc(b) - sc(a) || a - b);
+    for (const c of ids) {
+      const b = (hyd.iceAccum[c] ?? 0) - (hyd.iceMelt[c] ?? 0);
+      q[c] = Math.max(0, q[c] + b * w.area[c]);
+      let lo = -1, sLo = sc(c);
+      for (let k = 0; k < 4; k++) { const j = nb[c * 4 + k], s2 = sc(j); if (s2 < sLo) { sLo = s2; lo = j; } }
+      if (lo >= 0 && land(lo) && w.glacier[lo] > 0) q[lo] += q[c];
+    }
+    return q;
+  }
+  private qBuf = new Float64Array(0);
+  /** 直前の刻みの氷の底の滑りの速さ [m/年]（診断・表示用。Phase 2-9） */
+  iceSpeed: Float32Array;
 
   private distTo(c: number, r: number) {
     const nb = this.w.grid.neighbors;

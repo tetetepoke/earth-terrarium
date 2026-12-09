@@ -17,6 +17,7 @@ export function lifeInputs(sim: Simulation): LifeInputs {
     composition: (ch.composition ?? {}) as Record<string, number>,
     insolation: sim.annualInsolation(),
     oceanP: m.initialized ? m.mass(EL.P, RES.OCEAN) / oceanMass / 0.030974 : 2e-6,
+    oceanPmol: m.initialized ? m.mass(EL.P, RES.OCEAN) / 0.030974 : undefined,
     oceanFe: m.initialized ? m.mass(EL.Fe, RES.OCEAN) / oceanMass / 0.055845 : 0,
     heatFlow: sim.thermal.geo,
     hydrothermalRate: tect,
@@ -26,6 +27,7 @@ export function lifeInputs(sim: Simulation): LifeInputs {
     h2Outgas: sim.chemistry.photo.h2Source,
     surfacePressureAtm: w.derived.surfacePressure / 101325,
     atmMol: w.params.dryAtmosphereMass / Math.max(1e-6, w.derived.meanMolarMass),
+    co2Exchangeable: Math.max(0, w.carbon[0] / sim.chemistry.atmosphereShare() / 0.0440095),
     so4Weather: sim.chemistry.photo.so4Weather
   };
 }

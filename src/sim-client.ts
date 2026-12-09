@@ -23,6 +23,8 @@ export interface SimState {
   /** 大気の量（約2回/秒だけ入る） */
   atm?: { precipMean: Float32Array; cloud: Float32Array; pressure: Float32Array; wind: Float32Array; vapor: Float32Array; soilWater: Float32Array; snow: Float32Array; glacier: Float32Array; lake: Float32Array; groundwater: Float32Array; discharge: Float32Array; current: Float32Array; salinity: Float32Array; sediment: Float32Array; erosion: Float32Array; disaster: Float32Array; deposits: Float32Array; life: Float32Array };
   lifeStats?: ReturnType<import('./life/engine').LifeEngine['stats']>;
+  /** Phase 2-10：酸素の収支（mol O₂/年） */
+  oxygen?: import('./query/oxygen-query').OxygenBudget;
   mineralStats: ReturnType<Minerals['stats']>;
   tlPoint?: import('./sim/timeline').TimelinePoint;
   mocPsi: [number, number];

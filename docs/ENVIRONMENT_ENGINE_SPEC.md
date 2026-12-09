@@ -16,11 +16,11 @@
 | 時間進行 | 速さの段階・固定刻み・実速度、Worker での実行 | WorldState | simTime | sim/simulation.ts, workers/sim.worker.ts, sim-client.ts | ✅ 1-2 |
 | 地球内部 | 放射性発熱の減衰、長期冷却、内部熱流量、プレートの速さの係数 | params, 時刻 | 熱流量（熱収支へ）, 速さの係数 | sim/interior.ts | ✅ 1-3 |
 | 地殻・地質 | プレート、大陸移動、海嶺、沈み込み（浮力）、火山弧、衝突と山脈、ホットスポット、隆起・沈降、岩石、地震、体積収支、地殻の還流（前弧の侵食・剥離・衝突帯）、プレートの分裂と合体、堆積物（2-8） | 地殻の状態, 内部熱 | plateId, crustThickness, continentality, crustAge, rockType, volcanism, seismicity, surfaceHeight（アイソスタシー経由）, イベント | sim/tectonics.ts, sim/world.ts（applyIsostasy, thermalSubsidence） | ✅ 1-3 |
-| 大気・気象 | 気温・気圧・風・水蒸気・蒸発・降水・雲・雨陰・潜熱、土壌の水分（バケツ） | 地表温度, 地形, 海氷 | vapor, soilWater, precipMean, pressure, wind, cloud, precipitation, 潜熱（熱収支へ） | sim/atmosphere.ts | ✅ 1-4 |
+| 大気・気象 | 気温・気圧・風・水蒸気・蒸発・降水・雲・雨陰・潜熱、土壌の水分（バケツ）、水蒸気の鉛直の分布（山のせき止め、2-9） | 地表温度, 地形, 海氷 | vapor, soilWater, precipMean, pressure, wind, cloud, precipitation, 潜熱（熱収支へ） | sim/atmosphere.ts | ✅ 1-4 |
 | 水循環 | 雪・氷河・土壌・地下水・川・湖・海面の変化・凝固熱、水の総量の保存 | 陸の降水・蒸発（大気）, 地上気温, 地形 | snow, glacier, groundwater, lake, discharge, waterOffset, 海面（fillOceans）, 潜熱（熱収支へ） | sim/hydrology.ts | ✅ 1-5 |
 | 海洋・海流 | 風応力、風成循環（Stommel）、西岸境界流、海面水温の移流、塩分（移流・混合・淡水フラックス）、密度 | 地上風, 蒸発・降水（大気）, 河口の川の水（水循環）, 海水温（熱収支） | streamfunction, current, salinity, 海面水温の移流（熱収支の状態を直接更新）, 熱の移流の加熱率（地質の速さ） | sim/ocean.ts | ✅ 1-6 |
 | 大気組成・物質循環 | 炭酸塩・ケイ酸塩サイクル（火山の放出・風化）、大気と海の炭素の分配、CO₂ の温室効果、大気の量と組成の変化、酸素の無い大気の H₂ の光化学（放出と散逸。2-2） | 内部の熱, 陸の気温・降水, 海の量 | carbon, params.atmosphereComposition・dryAtmosphereMass, derived（気圧など）, 温室効果 τ（熱収支へ） | sim/chemistry.ts | ✅ 1-7 |
-| 風化・侵食・堆積 | 河川の侵食則・斜面の拡散・運搬・湖と河口の海への堆積・堆積岩＋鉱物資源の有望度（sim/resources.ts） | 川の流量と流れの向き（水循環）, 地形, 地殻（プレート） | プレートの地殻の厚さ・大陸らしさ・岩石, sediment, 侵食の速さ | sim/erosion.ts | ✅ 1-8 |
+| 風化・侵食・堆積 | 河川の侵食則・氷河の侵食（釣り合いの速さ・底の温度・Cook 2020、2-9）・斜面の拡散・運搬・湖と河口の海への堆積・堆積岩＋鉱物資源の有望度（sim/resources.ts） | 川の流量と流れの向き（水循環）, 地形, 地殻（プレート） | プレートの地殻の厚さ・大陸らしさ・岩石, sediment, 侵食の速さ | sim/erosion.ts | ✅ 1-8 |
 | 鉱物・地下資源 | 生成条件と結びついた資源の分布 | 地質, 熱水, 堆積 | minerals | sim/resources.ts（予定） | 1-8 |
 | 天体衝突の時代変化（2-2） | 月のクレーターの年代学による衝突の頻度の倍率 | params（恒星の明るさ → 年代）, 時刻 | 倍率（災害・大気化学・生命へ） | sim/bombardment.ts | ✅ 2-2 |
 | 自然災害 | 地震（G-R 則）・津波・噴火とエアロゾル・洪水・干ばつ・天体の衝突（台風・地すべりは未実装） | プレートの速度・境界, 火山の活動度, 水深, 川の流量・降水 | 出来事, disasterState・disasterField, エアロゾルの冷却（熱収支へ）, クレーター（プレートの地殻） | sim/disasters.ts | ✅ 1-9 |
