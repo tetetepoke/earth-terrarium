@@ -32,6 +32,8 @@ export const V_OCEANIC = 0.06;     // m/年（海洋プレート：沈み込む�
 export const V_CONTINENTAL = 0.025; // m/年（大陸が大きいプレートは遅い）
 /** 沈み込む大陸性の成分のうち付加体として残る割合 */
 export const ACCRETION = 0.3;
+/** 沈み込み帯の通り道（subduction channel）の厚さ [m]：これより上の堆積物は付加される（Cloos & Shreve 1988、von Huene & Scholl 1991 の約 0.5〜1.5 km の中ほど。Phase 2-11） */
+export const H_CHANNEL = 1000;
 /** 堆積物の層の平均の密度 [kg/m³]（固まった堆積岩の柱の平均：2.3〜2.6 g/cm³、CRUST 5.1 の堆積層の値の範囲：Mooney et al. 1998。Phase 2-10） */
 export const RHO_SED = 2500;
 export const ARC_RATE = 0.4e-3;     // m/年（Phase 2-7 まで：火山弧で加わる地殻の厚さ。Phase 2-8 から K_ARC に置き換え、テストの比較用に残す）
@@ -387,7 +389,12 @@ export class Plates {
     if (buoyantThickness(this.thick[i], this.cont[i]) < H_BUOY) {
       // 沈み込み。沈み込む地殻にのった大陸性の成分（堆積物など）の 30% は削り取られて上のプレートに付く（付加体：
       // Scholl & von Huene 2007・Clift & Vannucchi 2004 の、海溝に入る堆積物のうち付加される割合の世界平均の概数：Phase 1-10）
-      const acc = ACCRETION * this.thick[i] * this.cont[i] * area[L];
+      // Phase 2-11：堆積物は、沈み込み帯の通り道（subduction channel）の厚さ H_CHANNEL までしか一緒に沈まず、それより上は削り取られて付加体になる
+      // （Cloos & Shreve 1988 の subduction channel、von Huene & Scholl 1991。海溝の堆積物が 1 km を超える沈み込み帯は付加型：Clift & Vannucchi 2004）。
+      // 堆積物以外の大陸性の成分と、通り道に入る分のうち付加される割合は以前と同じ ACCRETION
+      const sd0 = Math.min(this.sed[i], this.thick[i]), hcAll = this.thick[i] * this.cont[i];
+      const sedC = Math.min(hcAll, 0.9 * sd0), accH = ACCRETION * (hcAll - sedC) + Math.max(ACCRETION * sedC, 0.9 * Math.max(0, sd0 - H_CHANNEL));
+      const acc = Math.min(hcAll, accH) * area[L];
       { const hc0 = this.thick[i] * this.cont[i]; this.subHc[hc0 < 1000 ? 0 : hc0 < 3000 ? 1 : hc0 < 7000 ? 2 : 3] += hc0 * area[L] - acc; }
       subducted += this.thick[i] * area[L] - acc;
       this.budget.subductedContinental += this.thick[i] * this.cont[i] * area[L] - 0.9 * acc; // 付加した分は大陸らしさ 0.9 で上へ
@@ -395,7 +402,7 @@ export class Plates {
         const dha = acc / area[topL];
         this.cont[ti] = (this.cont[ti] * this.thick[ti] + 0.9 * dha) / (this.thick[ti] + dha);
         this.thick[ti] += dha;
-        this.sed[ti] += Math.min(dha, ACCRETION * this.sed[i] * area[L] / area[topL]); // 付加体は堆積物
+        this.sed[ti] += Math.min(dha, Math.max(ACCRETION * sd0, sd0 - H_CHANNEL) * area[L] / area[topL]); // 付加体は堆積物
       }
       this.owned[i] = 0; this.sed[i] = 0;
       this.last.subductedArea += area[c];
