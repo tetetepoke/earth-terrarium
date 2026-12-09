@@ -169,7 +169,7 @@
 `createEnvironmentAPI(world).sample(lat, lon)` → `CellSample`。各量は `{ value, unit, phase? }`。
 未計算の量は `value: null` と、それを計算するフェーズ名を返す（推測値は返さない）。
 
-## 9. 世界の情報の窓口（Phase 2-7、`src/query/world-query.ts`、WORLD_QUERY_VERSION = 2：Phase 2-8 で `geology.tectonics`（プレート・速度 m/年 東北・境界の種類・地殻の厚さ・マントルへ戻る地殻 m/年・火山弧の生産 m/年・地殻の厚さの変化 m/年）を追加）
+## 9. 世界の情報の窓口（Phase 2-7、`src/query/world-query.ts`、WORLD_QUERY_VERSION = 3：Phase 2-8 で `geology.tectonics`（プレート・速度 m/年 東北・境界の種類・地殻の厚さ・マントルへ戻る地殻 m/年・火山弧の生産 m/年・地殻の厚さの変化 m/年）、Phase 2-9 で `geology.erosion`（`rate` 川と氷河で削る速さ m/年・`glacierSliding` 氷河の底の滑りの速さ m/年、底が凍りついた氷河は 0）を追加）
 
 将来のゲームの仕組みが読む決まった形（読むだけ）。値はどれも `{ value, unit, phase? }`（未計算は value: null と段階）。
 

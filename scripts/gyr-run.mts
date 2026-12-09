@@ -43,10 +43,13 @@ if (process.env.RESUME) {
 const sim = new Simulation(w);
 for (let h = 0; h < HYPOTHESES.length; h++) life.setLambda(h, Number(process.env.LAM ?? 1e-14));
 const ckpts = (process.env.CKPT ?? '').split(',').filter(Boolean).map(Number).sort((x, y) => x - y);
-const saveCkpt = (t: number) => {
-  const f = `${out}.ckpt-${(t / 1e6).toFixed(0)}.json`;
+// 一定の間隔で途中の状態を保存する（CKPT_EVERY 年。保存先は <出力>.ckpt-last.json を上書き）
+const ckEvery = Number(process.env.CKPT_EVERY ?? 0);
+let nextCk = ckEvery > 0 ? Math.ceil((w.simTime + 1) / ckEvery) * ckEvery : Infinity;
+const saveCkpt = (t: number, name?: string) => {
+  const f = name ?? `${out}.ckpt-${(t / 1e6).toFixed(0)}.json`;
   const rec = newRecord(w); rec.simTime = w.simTime;
-  fs.writeFileSync(f, JSON.stringify({ record: rec, fields: enc(encodeFields(w)), life: enc(life.encode()), counters: { nFix, nDen, nBur } }));
+  fs.writeFileSync(f + '.tmp', JSON.stringify({ record: rec, fields: enc(encodeFields(w)), life: enc(life.encode()), counters: { nFix, nDen, nBur } })); fs.renameSync(f + '.tmp', f);
   console.log(`checkpoint ${f}`);
 };
 const n = w.grid.cellCount;
@@ -73,8 +76,11 @@ const zone = () => {
   return { mean: s / A, eq: eq / ea, pole: po / pa };
 };
 const rows: Record<string, unknown>[] = [];
+// 続きから計算するときは、前の出力の記録のうち、続きの時刻より前の行を引き継ぐ（Phase 2-9：環境の再起動に備える）
+if (resumed && fs.existsSync(out)) { try { const prev = JSON.parse(fs.readFileSync(out, 'utf8')); for (const r of prev.rows ?? []) if ((r as { t: number }).t < w.simTime - 1) rows.push(r); } catch { /* 読めなければ新しく */ } }
 const t0 = performance.now();
 let envMs = 0, lifeMs = 0, steps = 0, next = Math.ceil((resumed ? w.simTime : 0) / every) * every, worstLife = 0, worstChem = 0, nan = false, nFix = 0, nDen = 0, nBur = 0;
+if (resumed?.counters) { nFix = resumed.counters.nFix ?? 0; nDen = resumed.counters.nDen ?? 0; nBur = resumed.counters.nBur ?? 0; }
 const chemN = () => { let s = 0; for (let c = 0; c < life.n; c++) for (let k = 0; k < S_COUNT; k++) s += life.amounts[c * S_COUNT + k] * (SPECIES[k].atoms.N ?? 0) * life.area[c]; return s; };
 const record = () => {
   const b = life.bio.summary(), st = sim.chemistry.stats(), c = st.composition as Record<string, number>, z = zone(), th = sim.thermal.stats();
@@ -107,6 +113,7 @@ while (w.simTime < years) {
   if (!Number.isFinite(zone().mean)) { nan = true; console.log('NaN'); break; }
   if (w.simTime >= next) { record(); next += every; }
   while (ckpts.length && w.simTime >= ckpts[0]) saveCkpt(ckpts.shift()!);
+  if (w.simTime >= nextCk) { saveCkpt(w.simTime, `${out}.ckpt-last.json`); nextCk += ckEvery; }
 }
 record();
 console.log('prof', JSON.stringify(Biosphere.prof));
