@@ -50,12 +50,20 @@ export const FE2_FRACTION = 0.7;
 export const K_FE_WEATHER = 2e-4;
 export const IMPACT_FE = 0.3;        // 衝突天体の質量に占める金属鉄の割合（仮定）
 export const F_VOLC0 = 5e11;      // kg CO₂ / 年
-export const W0 = 5e11;           // kg CO₂ / 年
+export const W0 = 4.5e11;         // kg CO₂ / 年（Phase 2-10：海底の風化 W_SF0 = 0.5×10¹¹ と合わせて、現在の地球で放出 5×10¹¹ と釣り合う）
 export const LAND_AREA0 = 1.49e14; // m²
 export const PCO2_REF = 280e-6 * 101325 * 44.01 / 28.97; // 280 ppm の CO₂ の分圧（質量で数えた柱の重さ）[Pa]
 export const OCEAN_BUFFER = 50;
 export const T_WEATHER = 13.7;    // K
 export const BETA_CO2 = 0.3;
+/**
+ * 海底の風化（玄武岩の炭酸塩化、Phase 2-10）：W_sf = W_SF0·(地殻の動きやすさ)·(pCO₂/280 ppm)^0.23·exp(−E/R·(1/T_孔 − 1/T_孔0))
+ * （Brady & Gíslason 1997 の実験、Krissansen-Totton & Catling 2017 の形。E = 41 kJ/mol、孔の水の温度 = 深層の水温 + 9 K、深層の水温は緯度 50° より極の海の
+ * 表面の平均（深層の水ができる所）。W_SF0 は現在の放出の約1割（同論文の事前分布の中ほど。仮定）。陸の少ない惑星でも CO₂ を取り除く
+ */
+export const W_SF0 = 0.1 * 5e11;   // kg CO₂/年
+export const E_SF = 41000;         // J/mol
+export const T_PORE0 = 275 + 9;    // K
 export const OCEAN_MASS0 = 1.4e21; // kg（現在の地球の海）
 
 /** 4×4 の連立一次方程式（ガウスの消去法、部分ピボット） */
@@ -105,6 +113,22 @@ export class Chemistry {
     return 1 / (1 + OCEAN_BUFFER * Math.min(3, w.stats.oceanVolume * 1025 / OCEAN_MASS0));
   }
 
+  /** 直前の海底の風化の係数（CO₂ の項を除く）[kg CO₂/年] */
+  seafloorFactor = 0;
+  /** 海底の風化の CO₂ の項を除いた速さ [kg CO₂/年]（液体の海が無ければ 0） */
+  seafloorTerm(tect: number) {
+    const w = this.w;
+    if (w.stats.oceanVolume <= 0 || w.derived.molten) return 0;
+    let t = 0, a = 0;
+    for (let c = 0; c < w.grid.cellCount; c++) {
+      if (!(w.waterDepth[c] > 0)) continue;
+      if (Math.abs(w.grid.center[c * 3 + 1]) < 0.766) continue; // 緯度 50° より極
+      t += Math.max(271.2, w.surfaceTemperature[c]) * w.area[c]; a += w.area[c];
+    }
+    const tDeep = a > 0 ? t / a : 275;
+    const tp = tDeep + 9;
+    return W_SF0 * tect * Math.exp(-E_SF / 8.314 * (1 / tp - 1 / T_PORE0));
+  }
   /** いまの気候でのケイ酸塩の風化の速さ（CO₂ の項を除く）[kg/年] */
   weatheringClimateTerm() {
     const w = this.w;
@@ -135,10 +159,11 @@ export class Chemistry {
     const sub = Math.max(1, Math.ceil(years / 1e4));
     const h = years / sub;
     let wSum = 0;
+    const sfT = this.seafloorTerm(factor); this.seafloorFactor = sfT;
     for (let i = 0; i < sub; i++) {
       const p = R * share * w.derived.gravity / (4 * Math.PI * w.params.planetRadius ** 2);
-      // 風化は CO₂ の 0.3 乗に比例。小刻み（1万年以下）の陽解法で、負にならないようにする
-      const Wn = Wc * Math.pow(Math.max(0, p) / PCO2_REF, BETA_CO2);
+      // 風化は CO₂ の 0.3 乗に比例。小刻み（1万年以下）の陽解法で、負にならないようにする。海底の風化は 0.23 乗（Phase 2-10）
+      const Wn = Wc * Math.pow(Math.max(0, p) / PCO2_REF, BETA_CO2) + sfT * Math.pow(Math.max(0, p) / PCO2_REF, 0.23);
       const Rn = Math.max(0, R + (Fv - Wn) * h);
       wSum += (R - Rn + Fv * h);
       R = Rn;

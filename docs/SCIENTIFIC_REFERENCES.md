@@ -313,6 +313,25 @@
 - Bird, P. (2003) An updated digital model of plate boundaries. *Geochemistry, Geophysics, Geosystems* 4, 1027. — プレートの数と面積の分布（確認のみ）。
 - Milliman, J. D. & Syvitski, J. P. M. (1992) — 世界の川が運ぶ土砂（確認のみ、既出）。
 
+## 15k. Phase 2-10（酸素の循環・リン・雲）
+
+- Heijnen, J. J. & van Dijken, J. P. (1992) In search of a thermodynamic description of biomass yields for the chemotrophic growth of microorganisms. *Biotechnology and Bioengineering* 39, 833–858. — 収率とギブズエネルギーの散逸の相関。
+- Roden, E. E. & Jin, Q. (2011) Thermodynamics of microbial growth coupled to metabolism of glucose, ethanol, short-chain organic acids, and hydrogen. *Applied and Environmental Microbiology* 77, 1907–1909. — 収率と異化のエネルギー（確認）。
+- Bjerrum, C. J. & Canfield, D. E. (2002) Ocean productivity before about 1.9 Gyr ago limited by phosphorus adsorption onto iron oxides. *Nature* 417, 159–162. — リンの鉄酸化物への吸着。
+- Feely, R. A., Trefry, J. H., Lebon, G. T. & German, C. R. (1998) The relationship between P/Fe and V/Fe ratios in hydrothermal precipitates and dissolved phosphate in seawater. *Geophysical Research Letters* 25, 2253–2256. — 分配係数 K_D。
+- Rye, R. & Holland, H. D. (1998) Paleosols and the evolution of atmospheric oxygen: a critical review. *American Journal of Science* 298, 621–672. — 古土壌の鉄と O₂。
+- Lécuyer, C. & Ricard, Y. (1999) Long-term fluxes and budget of ferric iron. *Earth and Planetary Science Letters* 165, 197–211. — 地殻・マントルの三価鉄（確認）。
+- Holland, H. D. (2002) Volcanic gases, black smokers, and the Great Oxidation Event. *Geochimica et Cosmochimica Acta* 66, 3811–3826. — 還元剤の流れと埋没の釣り合い。
+- Catling, D. C., Zahnle, K. J. & McKay, C. P. (2001) Biogenic methane, hydrogen escape, and the irreversible oxidation of early Earth. *Science* 293, 839–843.
+- Johnson, J. E. et al. (2013) Manganese-oxidizing photosynthesis before the rise of cyanobacteria. *PNAS* 110, 11238–11243. ／ Fischer, W. W., Hemp, J. & Johnson, J. E. (2016) Evolution of oxygenic photosynthesis. *Annual Review of Earth and Planetary Sciences* 44, 647–683.
+- Slingo, J. M. (1987) The development and verification of a cloud prediction scheme for the ECMWF model. *QJRMS* 113, 899–927. — 対流の雲と降水。
+- Klein, S. A. & Hartmann, D. L. (1993) The seasonal cycle of low stratiform clouds. *Journal of Climate* 6, 1587–1606. — 下層雲と下層の安定度。
+- Sundqvist, H., Berge, E. & Kristjánsson, J. E. (1989) Condensation and cloud parameterization studies with a mesoscale numerical weather prediction model. *Monthly Weather Review* 117, 1641–1657.
+- Sobel, A. H., Nilsson, J. & Polvani, L. M. (2001) The weak temperature gradient approximation and balanced tropical moisture waves. *JAS* 58, 3650–3665. ／ Wood, R. & Bretherton, C. S. (2006) On the relationship between stratiform low cloud cover and lower-tropospheric stability. *Journal of Climate* 19, 6425–6432.
+- Loeb, N. G. et al. (2009) Toward optimal closure of the Earth's top-of-atmosphere radiation budget. *Journal of Climate* 22, 748–766. — 雲の放射。
+- Mooney, W. D., Laske, G. & Masters, T. G. (1998) CRUST 5.1: A global crustal model at 5°×5°. *JGR* 103, 727–747. — 堆積層の密度。
+- Clift, P. & Vannucchi, P. (2004) Controls on tectonic accretion versus erosion in subduction zones. *Reviews of Geophysics* 42, RG2001. — 沈み込む堆積物。
+
 ## 16. 今後参照する予定
 
 - 気候の比較：NOAA の全球気温、ERA5（ECMWF）。

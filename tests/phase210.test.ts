@@ -68,6 +68,17 @@ describe('Phase 2-10：酸素の循環', () => {
   }, 120000);
 });
 
+describe('Phase 2-10：海底の風化（高温の原因の1つ：陸が少ないと CO₂ を取り除く場所が無かった）', () => {
+  it('液体の海があれば海底の風化があり、深層が暖かいほど速い（E = 41 kJ/mol）', () => {
+    const w = generateWorld('sf210', params('prebiotic')), sim = new Simulation(w);
+    sim.stepGeo(1e6 * YR);
+    const a = sim.chemistry.seafloorTerm(1);
+    expect(a).toBeGreaterThan(0);
+    for (let c = 0; c < w.grid.cellCount; c++) w.surfaceTemperature[c] += 10;
+    expect(sim.chemistry.seafloorTerm(1)).toBeGreaterThan(a * 1.5);
+  }, 60000);
+});
+
 describe('Phase 2-10：雲と対流', () => {
   it('湿潤断熱減率は暖かいほど小さい（約 3.5 K/km @ 30 ℃、乾燥 9.8 に近づく @ −30 ℃）', () => {
     expect(moistLapse(303) * 1000).toBeGreaterThan(3); expect(moistLapse(303) * 1000).toBeLessThan(4.5);
