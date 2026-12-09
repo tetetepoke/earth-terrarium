@@ -12,6 +12,7 @@ export interface LifeInputs {
   composition: Record<string, number>;  // 乾燥大気のモル分率
   insolation: ArrayLike<number>;        // 年平均の日射 W/m²
   oceanP: number;                       // 海の溶けたリン [mol/kg]（元素エンジン）
+  oceanPmol?: number;                   // 海の溶けたリンの総量 [mol]（Phase 2-10：生物が1刻みに取れるリンの上限）
   oceanFe: number;                      // 海の溶けた鉄 [mol/kg]
   heatFlow: number;                     // 内部の熱流量の平均 W/m²
   hydrothermalRate: number;             // 海嶺でできる地殻の面積の速さ（現在の地球 = 1 とした比）

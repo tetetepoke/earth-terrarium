@@ -512,7 +512,7 @@ export class LifeEngine {
       n, area: this.area, neighbors: w.grid.neighbors, center: w.grid.center,
       T: k.T, pH: k.pH, salinity: k.salinity, kind: k.kind, depth: k.depth, soil: this.soil, uv: k.uv, mineral: k.mineral, phosphate: k.phosphate,
       current: w.current, riverEnd: end, amounts: this.amounts, prodOrgC, prodN, prodS, h2Supply: h2, h2Vent: h2v, h2Conc: h2c, h2Cap: cap, atmH2: inp.atmH2Mol, par, so4Prod: so4, globals: this.globals(inp), feProd: fe,
-      gas: { o2: (comp.O2 ?? 0) * ps, co2: (comp.CO2 ?? 0) * ps, ch4: (comp.CH4 ?? 0) * ps }, co2Mol: inp.co2Exchangeable ?? Math.max(0, (w.carbon[0] ?? 0) / 0.0440095), atmO2: inp.atmMol !== undefined ? inp.atmMol * (comp.O2 ?? 0) : (Number.isFinite(nAtm) ? nAtm * (comp.O2 ?? 0) : 0), seed: w.seed,
+      gas: { o2: (comp.O2 ?? 0) * ps, co2: (comp.CO2 ?? 0) * ps, ch4: (comp.CH4 ?? 0) * ps }, pMol: inp.oceanPmol, co2Mol: inp.co2Exchangeable ?? Math.max(0, (w.carbon[0] ?? 0) / 0.0440095), atmO2: inp.atmMol !== undefined ? inp.atmMol * (comp.O2 ?? 0) : (Number.isFinite(nAtm) ? nAtm * (comp.O2 ?? 0) : 0), seed: w.seed,
       chemTake: (a, m) => this.take(a, m), chemGive: (a, m) => this.give(a, m)
     };
   }

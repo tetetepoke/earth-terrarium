@@ -165,6 +165,8 @@ export interface BioEnv {
   h2Vent?: Float64Array;
   /** 大気と海の CO₂ の量（交換できる炭素、mol）。生物圏が1刻みに正味で取れるのはこの半分まで（メタンとして出して大気で CO₂ に戻る分は戻す） */
   co2Mol?: number;
+  /** 海の溶けたリンの総量（mol）。生物圏が1刻みに正味で取れるのはこれまで（Phase 2-10） */
+  pMol?: number;
   seed: string;
   /** 化学の量から取った・返した元素（生命エンジンの台帳へ） */
   chemTake(atoms: Partial<Record<Element, number>>, mol: number): void;
@@ -217,7 +219,7 @@ export class Biosphere {
   growth: Float32Array;    // セル × LMAX：正味の増える速さ 1/年
   fit: Float32Array;       // セル × LMAX：環境への適応 0〜1
   lastCause: Uint8Array;   // 系統ごとの直近のいちばん大きな死亡の原因
-  pending = { co2: 0, h2: 0, p: 0, ch4: 0, n2: 0, o2: 0, orgC: 0, pyr: 0, bury: new Float64Array(7), crust: new Float64Array(2) }; // 環境へ返す（+）・取る（−）mol（埋没は元素 C,H,N,O,P,S,Fe の mol、crust は海洋地殻から取った Fe・O）
+  pending = { co2: 0, h2: 0, p: 0, ch4: 0, n2: 0, o2: 0, orgC: 0, pyr: 0, feox: 0, bury: new Float64Array(7), crust: new Float64Array(2) }; // 環境へ返す（+）・取る（−）mol（埋没は元素 C,H,N,O,P,S,Fe の mol、crust は海洋地殻から取った Fe・O）
   rates = { growth: 0, death: 0, co2: 0, h2: 0, energy: 0, ch4: 0, nfix: 0, bury: 0, sox: 0, sred: 0, oxy: 0, feox: 0, bif: 0, pyr: 0, sid: 0, fered: 0, resp: 0, o2sea: 0, nitr: 0, denit: 0, amm: 0 }; // 全球の直近の速さ（/年）
   modeBio = new Float64Array(MODE_COUNT);
   private capDrop = false;
@@ -332,7 +334,7 @@ export class Biosphere {
     switch (species) {
       case 'CO2': this.pending.co2 += mol; this.ledger[LG.CO2] += mol; this.co2Left += mol; if (mol > 0) this.co2Cred += mol; break;
       case 'H2': this.pending.h2 += mol; this.ledger[LG.H2] += mol; break;
-      case 'P': this.pending.p += mol; this.ledger[LG.P] += mol; break;
+      case 'P': this.pending.p += mol; this.ledger[LG.P] += mol; this.pLeft += mol; break;
       // メタンは大気で光分解され（寿命 1万年：環境の CH4_LIFETIME）、刻み（最大 100万年）の中で CO₂ に戻るので、この刻みに使える CO₂ に戻す
       //（Phase 2-9 で修正：以前はメタン生成で CO₂ を使った分が戻らず、刻みの長さとともに独立栄養の生物が CO₂ を使い切ったことになり、
       //  CO₂ の少ない時代（約27億年以降）に光合成の生物が刻みの後半に増えられず、絶滅していた）
@@ -595,7 +597,7 @@ export class Biosphere {
     let kin = live.map(j => this.kinetics(j));
     for (const k of Object.keys(this.rates) as (keyof Biosphere['rates'])[]) this.rates[k] = 0;
     const births = new Float64Array(LMAX);
-    this.co2Left = e.co2Mol !== undefined ? 0.5 * e.co2Mol : Infinity; this.co2Start = this.co2Left; this.co2Cred = 0; this.co2RetRate = 0; this.wAutoAcc = 0; this.wAutoPrev = 0; // 刻みの中だけで使う（保存しない）。 1刻みに正味で取れるのは大気＋海の炭素の半分まで（環境は刻みの境でしか更新されないため）
+    this.co2Left = e.co2Mol !== undefined ? 0.5 * e.co2Mol : Infinity; this.co2Start = this.co2Left; this.pLeft = e.pMol !== undefined ? e.pMol : Infinity; this.pStart = this.pLeft; this.co2Cred = 0; this.co2RetRate = 0; this.wAutoAcc = 0; this.wAutoPrev = 0; // 刻みの中だけで使う（保存しない）。 1刻みに正味で取れるのは大気＋海の炭素の半分まで（環境は刻みの境でしか更新されないため）
     const envs = this.layerEnvs(e);
     this.co2Diag.start = this.co2Left; this.co2Diag.starved = 0; this.co2Diag.nsub = nsub;
     if (this.o2Prod.length !== this.n) { this.o2Prod = new Float32Array(this.n); this.o2Cons = new Float32Array(this.n); }
@@ -934,7 +936,7 @@ export class Biosphere {
     // その場でできる量のうち、この小刻みのあいだに分解されてしまう分だけを「先に取れる」とする（長く残る分は、すでにたまっている量に入っている）
     const orgRate = orgStock / h + e.prodOrgC[c] * decayShare(orgStock, e.prodOrgC[c], h);
     const h2Rate = this.h2Rate[c];
-    const nCap = (A[base + I_NH3] + this.no3[c]) / BIO.N, pCap = e.phosphate[c] * depthL / BIO.P, sCap = (A[base + I_H2S] + this.so4[c]) / BIO.S; // 栄養で作れるバイオマス（mol C/m²）
+    const nCap = (A[base + I_NH3] + this.no3[c]) / BIO.N, pCap = e.phosphate[c] * depthL / BIO.P * (Number.isFinite(this.pStart) && this.pStart > 0 ? Math.max(0, Math.min(1, this.pLeft / this.pStart)) : Number.isFinite(this.pStart) ? 0 : 1), sCap = (A[base + I_H2S] + this.so4[c]) / BIO.S; // 栄養で作れるバイオマス（mol C/m²）
     // 濃さ：たまっている量 ＋ この小刻みにできて分解される前の量（できる速さだけで、たまりが無い場所でも 0 にしない）
     const orgConc = orgRate * h / depthL, h2Conc = e.h2Conc[c] + this.h2loc[c] / depthL;
     const aceConc = this.ace[c] / depthL, h2sConc = A[base + I_H2S] / depthL, so4Conc = this.so4[c] / depthL;
@@ -1082,6 +1084,8 @@ export class Biosphere {
   private curOx = 0;
   private sTh = { aceto: 1, methH: 1, methA: 1 };
   private co2Left = Infinity;
+  /** この刻みに残っている海のリン（mol）と初めの量（Phase 2-10：以前は海に無いリンも取れて、元素エンジンが 0 で打ち切った分のリンが生まれていた） */
+  private pLeft = Infinity; private pStart = Infinity;
   private co2Cred = 0; private co2RetRate = 0; private wAutoAcc = 0; private wAutoPrev = 0;
   private co2Start = Infinity;
   /** 診断（Phase 2-9）：この刻みの初めに使えた CO₂、刻みの終わりの残り、CO₂ を使い切った後の小刻みの数 */
@@ -1181,7 +1185,7 @@ export class Biosphere {
     }
     const fe = Math.min(this.fe2[c], rest * fF / 0.5); // 酸化する Fe²⁺：2 FeO + H₂O → 2 FeO₁.₅ + H₂ 相当（鉄を酸化する光合成：Widdel et al. 1993）
     if (fe > 0) {
-      this.fe2[c] -= fe; this.fe3[c] += fe;
+      this.fe2[c] -= fe; this.fe3[c] += fe; if (this.layer === 0) this.pending.feox += fe * e.area[c];
       this.env('H2O', -fe / 2 * a); this.h2loc[c] += fe / 2;
       this.rates.feox += fe * a; this.ledger[LG.FEOX] += fe * a;
     }
@@ -1513,7 +1517,7 @@ export class Biosphere {
     if (e.feProd && e.feProd[c] > 0) { const x = e.feProd[c] * h; this.fe2[c] += x; this.envFe('crust', x * a); }
     if (this.o2[c] > 0 && this.fe2[c] > 0) {
       const x = Math.min(this.fe2[c], 4 * this.o2[c]);
-      this.fe2[c] -= x; this.fe3[c] += x; this.o2Cons[c] += Math.min(this.o2[c], x / 4); this.o2[c] = Math.max(0, this.o2[c] - x / 4);
+      this.fe2[c] -= x; this.fe3[c] += x; this.pending.feox += x * e.area[c]; this.o2Cons[c] += Math.min(this.o2[c], x / 4); this.o2[c] = Math.max(0, this.o2[c] - x / 4);
       this.rates.feox += x * a; this.ledger[LG.FEOX] += x * a;
     }
     if (this.o2[c] > 0 && A[ih] > 0) {
@@ -1773,7 +1777,7 @@ export class Biosphere {
   }
 
   /** 環境へ渡す物質（取ったら −、出したら +）を取り出す */
-  drainExchange() { const p = { ...this.pending }; this.pending = { co2: 0, h2: 0, p: 0, ch4: 0, n2: 0, o2: 0, orgC: 0, pyr: 0, bury: new Float64Array(7), crust: new Float64Array(2) }; return p; }
+  drainExchange() { const p = { ...this.pending }; this.pending = { co2: 0, h2: 0, p: 0, ch4: 0, n2: 0, o2: 0, orgC: 0, pyr: 0, feox: 0, bury: new Float64Array(7), crust: new Float64Array(2) }; return p; }
 
   // ───────── 表示・保存 ─────────
   /** セルの水の柱全体（表層＋深層＋堆積物）の生き物の量（mol C/m²） */

@@ -386,6 +386,7 @@ export class Hud {
       ${row('CO₂ の放射強制力 / 温室効果 τ', `${fixed(c.forcing, 2)} W/m² / ${fixed(c.tau, 3)}`, 'co2')}
       ${row('乾燥大気の組成', comp, 'co2')}
       ${row('地表気圧 / 大気にある炭素の割合', `${num(c.surfacePressure / 1e5, 4)} bar / ${pct(c.share)}`, 'co2')}`; })() : ''}
+      ${this.land ? row('🌍 陸の面積 / 大陸性の地殻の面積（堆積物を除く）', `${pct(this.land.landFraction)} / ${pct(this.land.continentalArea)}（陸の平均の高さ ${fixed(this.land.meanLandHeight, 0)} m・大陸の地殻の厚さ ${fixed(this.land.continentalThickness / 1000, 1)} km。現在の地球：陸 29%・840 m）`, 'crust') : ''}
       ${this.oxygen ? (() => { const o = this.oxygen!; const g = (v: number) => num(v, 3);
         const wSum = o.water.respiration + o.water.nitrification + o.water.ironOxidation + o.water.sulfideOxidation;
         const aSum = o.air.methane + o.air.hydrogen + o.air.organicWeathering + o.air.pyriteWeathering + o.air.ironWeathering;
@@ -438,6 +439,9 @@ export class Hud {
   /** 生命エンジンの統計（4回に1回届くので最後の値を持っておく） */
   private lifeStats: SimState['lifeStats'];
   private oxygen: SimState['oxygen'];
+  private land: import('../query/tectonics-query').TectonicsGlobal | null = null;
+  /** Phase 2-10：陸と大陸の指標（地形が変わったときに届く） */
+  setLand(g: import('../query/tectonics-query').TectonicsGlobal) { this.land = g; }
   private lifeSel = 4;
 
   /** 地点の化学（ワーカーから届いたら差し込む） */

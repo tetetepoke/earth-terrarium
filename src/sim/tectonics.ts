@@ -32,6 +32,8 @@ export const V_OCEANIC = 0.06;     // m/年（海洋プレート：沈み込む�
 export const V_CONTINENTAL = 0.025; // m/年（大陸が大きいプレートは遅い）
 /** 沈み込む大陸性の成分のうち付加体として残る割合 */
 export const ACCRETION = 0.3;
+/** 堆積物の層の平均の密度 [kg/m³]（固まった堆積岩の柱の平均：2.3〜2.6 g/cm³、CRUST 5.1 の堆積層の値の範囲：Mooney et al. 1998。Phase 2-10） */
+export const RHO_SED = 2500;
 export const ARC_RATE = 0.4e-3;     // m/年（Phase 2-7 まで：火山弧で加わる地殻の厚さ。Phase 2-8 から K_ARC に置き換え、テストの比較用に残す）
 /**
  * Phase 2-8：地殻の生成と還流を「沈み込んだ海洋底の面積あたり」の量にした（刻みの長さ・格子によらない）。
@@ -834,14 +836,19 @@ export class Plates {
         this.claimP[c] = p; this.claimL[c] = L;
       }
       if (w.surfaceState[c] === 1 || p < 0) { w.plateId[c] = p; continue; }
-      const i = p * n + L, k = this.cont[i];
+      const i = p * n + L, th = this.thick[i], sd = Math.min(this.sed[i], th);
+      // 堆積物と結晶質の地殻を分ける（Phase 2-10）：プレートの大陸らしさ cont は堆積物を 0.9 で混ぜた値なので、堆積物の分を除いた
+      // 結晶質の地殻（基盤）の大陸らしさを地表の continentality にし、密度は堆積物の層（ρ_sed）と基盤の厚さで重みをつける。
+      // 以前は数 km の堆積物ののった海洋地殻が「大陸」に数えられ、密度も大陸の値に近づいていた
+      const kc = th - sd > 1 ? Math.max(0, Math.min(1, (this.cont[i] * th - 0.9 * sd) / (th - sd))) : this.cont[i];
+      const k = kc;
       w.plateId[c] = p;
-      w.crustThickness[c] = this.thick[i];
-      w.continentality[c] = k;
+      w.crustThickness[c] = th;
+      w.continentality[c] = kc;
       w.crustAge[c] = this.age[i];
       w.rockType[c] = this.rock[i];
-      w.sediment[c] = Math.min(this.sed[i], this.thick[i]);
-      w.crustDensity[c] = ρo + (ρc - ρo) * k;
+      w.sediment[c] = sd;
+      w.crustDensity[c] = th > 0 ? ((ρo + (ρc - ρo) * kc) * (th - sd) + RHO_SED * sd) / th : ρo;
       OXIDES.forEach((ox, q) => { w.rockOxides[c * OXIDES.length + q] = OCEANIC_CRUST_OXIDES[ox] + (CONTINENTAL_CRUST_OXIDES[ox] - OCEANIC_CRUST_OXIDES[ox]) * k; });
     }
     applyIsostasy(w, ρm);

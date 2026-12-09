@@ -99,6 +99,7 @@ export class Atmosphere {
       }
     }
     this.airTemperature = new Float32Array(n); this.saturation = new Float32Array(n);
+    this.cloudType = new Float32Array(n * 3);
     this.evaporation = new Float32Array(n); this.latent = new Float64Array(n);
     this.landP = new Float64Array(n); this.landE = new Float64Array(n);
     const d = w.derived;
@@ -198,12 +199,42 @@ export class Atmosphere {
       if (s > WIND_MAX) { vx *= WIND_MAX / s; vy *= WIND_MAX / s; vz *= WIND_MAX / s; }
       w.wind[c * 3] = vx; w.wind[c * 3 + 1] = vy; w.wind[c * 3 + 2] = vz;
     }
-    // 雲量（Sundqvist）
+    this.updateClouds();
+  }
+
+  /**
+   * 雲量（Phase 2-10 で3種類に）。どれも観測から作られた、大きな格子の気候モデルの診断の式：
+   * - 層状の雲：柱の相対湿度から（Sundqvist 1989、しきい値 0.6）
+   * - 対流の雲（熱帯の積乱雲とかなとこ雲）：降水の強さ P（mm/日）から C = −0.006 + 0.125·ln P、最大 0.8（Slingo 1987）。緯度 30° まで
+   * - 海の下層雲（層積雲）：下層の安定度 LTS = θ₇₀₀ − θ_地表 から C = 0.057·LTS − 0.557（Klein & Hartmann 1993）。熱帯の上空の気温は
+   *   どこでも深い対流の所とほぼ同じ（弱い温度勾配：Sobel et al. 2001）なので、θ₇₀₀ は熱帯のいちばん暖かい海から湿潤断熱で上げた値
+   *   （Wood & Bretherton 2006 の考え方）。冷たい海流の上で下層雲が多くなる。緯度 45° まで
+   * 合計は重なりを乱数として 1 − Π(1 − C_i)。種類ごとの割合は cloudType に入れる（0 層状・1 対流・2 下層）
+   */
+  updateClouds() {
+    const w = this.w, n = this.n;
+    // 熱帯のいちばん暖かい海（±20° の海の上位 10%）の平均の気温 → 700 hPa の温位
+    const warm: number[] = [];
+    for (let c = 0; c < n; c++) if (w.waterDepth[c] > 0 && Math.abs(this.lat[c]) < 0.35) warm.push(w.surfaceTemperature[c]);
+    warm.sort((a, b) => b - a);
+    let tw = 0; const m = Math.max(1, Math.floor(warm.length * 0.1)); for (let i = 0; i < Math.min(m, warm.length); i++) tw += warm[i]; tw = warm.length ? tw / Math.min(m, warm.length) : 0;
+    const theta700 = tw > 0 ? (tw - moistLapse(tw - 10) * 3000) * Math.pow(1000 / 700, 0.2857) : 0;
     for (let c = 0; c < n; c++) {
       const rh = this.saturation[c] > 0 && isFinite(this.saturation[c]) ? w.vapor[c] / this.saturation[c] : 0;
-      w.cloud[c] = rh > RH_CLOUD ? 1 - Math.sqrt(Math.max(0, (1 - Math.min(1, rh)) / (1 - RH_CLOUD))) : 0;
+      const cs = rh > RH_CLOUD ? 1 - Math.sqrt(Math.max(0, (1 - Math.min(1, rh)) / (1 - RH_CLOUD))) : 0;
+      const al = Math.abs(this.lat[c]);
+      const pmm = Math.max(0, w.precipMean[c]) * 86400;
+      const cc = al < 0.524 && pmm > 0 ? Math.max(0, Math.min(0.8, -0.006 + 0.125 * Math.log(pmm))) : 0;
+      let cl = 0;
+      if (theta700 > 0 && al < 0.785 && w.waterDepth[c] > 0 && w.seaIce[c] < 0.5) cl = Math.max(0, Math.min(1, 0.057 * (theta700 - w.surfaceTemperature[c]) - 0.557));
+      const tot = 1 - (1 - cs) * (1 - cc) * (1 - cl);
+      w.cloud[c] = tot;
+      const sum = cs + cc + cl;
+      this.cloudType[c * 3] = sum > 0 ? cs / sum : 1; this.cloudType[c * 3 + 1] = sum > 0 ? cc / sum : 0; this.cloudType[c * 3 + 2] = sum > 0 ? cl / sum : 0;
     }
   }
+  /** 雲の種類の割合（セル × 3：層状・対流・下層。表示・診断用） */
+  cloudType = new Float32Array(0);
 
   /**
    * dt 秒進める。水蒸気・土壌の水分を更新し、潜熱の加熱率（this.latent）と降水率（w.precipitation）を決める。
@@ -387,11 +418,7 @@ export class Atmosphere {
     b.evaporation += ev; b.precipitation += pr; b.oceanChange += oceanIn; b.time += dtA;
     this.lastOceanExchange = oceanIn; this.lastDtA = dtA;
     // 雲・飽和量を新しい水蒸気で更新
-    for (let c = 0; c < n; c++) {
-      const ws = this.saturation[c];
-      const rh = ws > 0 && isFinite(ws) ? W[c] / ws : 0;
-      w.cloud[c] = rh > RH_CLOUD ? 1 - Math.sqrt(Math.max(0, (1 - Math.min(1, rh)) / (1 - RH_CLOUD))) : 0;
-    }
+    this.updateClouds();
     return dtA;
   }
 
@@ -423,6 +450,13 @@ export class Atmosphere {
     }
     return { moistActive: this.moistActive, precipitation: p / A * YEAR, cloud: cl / A, vapor: wv / A, wind: sp / A, circulation: this.circulation, substeps: this.lastSubsteps };
   }
+}
+
+/** 湿潤断熱減率 [K/m]（気温 T、1000 hPa の近く。Γ_m = g(1 + L·r/(R_d T)) / (c_p + L²·r·ε/(R_d T²))） */
+export function moistLapse(T: number) {
+  const g = 9.81, Rd = 287, cp = 1004, eps = 0.622;
+  const es = T >= T_CRIT_WATER ? 1e9 : saturationVaporPressure(T), r = eps * es / Math.max(1, 1e5 - es);
+  return g * (1 + L_V * r / (Rd * T)) / (cp + L_V * L_V * r * eps / (Rd * T * T));
 }
 
 /** 気温 T の空気の柱が持てる水蒸気の量 [kg/m²]（ρ_v,sat × H_v）。臨界温度以上は上限なし */

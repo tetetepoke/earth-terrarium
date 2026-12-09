@@ -8,6 +8,7 @@
  */
 import { tectonicsGlobal } from '../src/query/tectonics-query';
 import fs from 'node:fs';
+import { oxygenBudget } from '../src/query/oxygen-query';
 import { newRecord, encodeFields, restore } from '../src/sim/history';
 import { generateWorld } from '../src/sim/world';
 import { presetById } from '../src/sim/planet';
@@ -67,6 +68,13 @@ const watParts = () => {
   }
   r.hMean /= A; r.hLand /= Math.max(1, AL); r.sed /= A; r.crust /= A; return r;
 };
+// 陸と大陸の指標（Phase 2-10）：陸の面積・陸の平均の高さ（海面から）・大陸性の地殻（基盤の大陸らしさ 0.5 以上）の面積と厚さ・大陸の体積の収支（大陸性の成分）
+const landStats = () => {
+  const sea = w.seaLevel ?? 0; let A = 0, L = 0, hl = 0, cA = 0, cT = 0;
+  for (let c = 0; c < n; c++) { const a = w.area[c]; A += a; if (w.waterDepth[c] <= 0) { L += a; hl += (w.surfaceHeight[c] - sea) * a; } if (w.continentality[c] >= 0.5) { cA += a; cT += w.crustThickness[c] * a; } }
+  const b = (sim.plates as unknown as { budget: Record<string, number> }).budget;
+  return { land: L / A, landH: hl / Math.max(1, L), contA2: cA / A, contT: cT / Math.max(1, cA), subC: b.subductedContinental, eroC: b.erodedContinental, delamC: b.delaminatedContinental, collC: b.collisionLossContinental };
+};
 const zone = () => {
   let s = 0, A = 0, eq = 0, ea = 0, po = 0, pa = 0;
   for (let c = 0; c < n; c++) {
@@ -93,7 +101,7 @@ const record = () => {
     rates: { nfix: b.rates.nfix, nitr: b.rates.nitr, denit: b.rates.denit, amm: b.rates.amm, oxy: b.rates.oxy, resp: b.rates.resp, bury: b.rates.bury, ch4: b.rates.ch4 },
     lifeErr: b.error, chemErr: life.conservationError(), waterErr: (water() - water0) / water0, worstLife, worstChem,
     msPerStep: (envMs + lifeMs) / Math.max(1, steps), envMs: envMs / Math.max(1, steps), lifeMs: lifeMs / Math.max(1, steps), heapMB: mem.heapUsed / 2 ** 20, rssMB: mem.rss / 2 ** 20,
-    corg: w.chemState[0], freeH2: w.chemState[2], n2mol: (c.N2 ?? 0) * w.params.dryAtmosphereMass / w.derived.meanMolarMass, nBudget: { fixed: nFix, denit: nDen, buried: nBur, bio: life.bio.inventory()[2], chem: chemN() }, oceanP: lifeInputs(sim).oceanP, oceanFrac: w.stats.oceanFraction, wat: watParts(), tect: (() => { const g = tectonicsGlobal(w, sim.plates); return { crust: g.meanCrustThickness, contArea: g.continentalArea, contVol: g.continentalVolume, plates: g.plates.length, splits: g.splits, merges: g.merges, created: g.budget.created, arc: g.budget.arc, toMantle: g.budget.toMantle, ero: g.budget.subductionErosion, delam: g.budget.delamination, coll: g.budget.collisionLoss }; })(), o2mol: (c.O2 ?? 0) * w.params.dryAtmosphereMass / w.derived.meanMolarMass, totals: b.totals, cap: b.cap, co2Diag: { ...life.bio.co2Diag }
+    corg: w.chemState[0], freeH2: w.chemState[2], n2mol: (c.N2 ?? 0) * w.params.dryAtmosphereMass / w.derived.meanMolarMass, nBudget: { fixed: nFix, denit: nDen, buried: nBur, bio: life.bio.inventory()[2], chem: chemN() }, oceanP: lifeInputs(sim).oceanP, oceanFrac: w.stats.oceanFraction, wat: watParts(), tect: (() => { const g = tectonicsGlobal(w, sim.plates); return { crust: g.meanCrustThickness, contArea: g.continentalArea, contVol: g.continentalVolume, plates: g.plates.length, splits: g.splits, merges: g.merges, created: g.budget.created, arc: g.budget.arc, toMantle: g.budget.toMantle, ero: g.budget.subductionErosion, delam: g.budget.delamination, coll: g.budget.collisionLoss, ...landStats() }; })(), o2b: (() => { try { return oxygenBudget(sim, life); } catch { return null; } })(), ero: { river: sim.erosion.last.riverVolumeRate, glacier: sim.erosion.last.glacierVolumeRate }, cloud: (() => { let s = 0, A = 0; for (let c = 0; c < n; c++) { s += w.cloud[c] * w.area[c]; A += w.area[c]; } return s / A; })(), o2mol: (c.O2 ?? 0) * w.params.dryAtmosphereMass / w.derived.meanMolarMass, totals: b.totals, cap: b.cap, co2Diag: { ...life.bio.co2Diag }
   };
   rows.push(row);
   const mod = b.byMode.map((x, k) => x > 0 ? `${METABOLISMS[k].short}${x.toExponential(1)}` : '').filter(Boolean).join(' ');

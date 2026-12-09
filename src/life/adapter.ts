@@ -17,6 +17,7 @@ export function lifeInputs(sim: Simulation): LifeInputs {
     composition: (ch.composition ?? {}) as Record<string, number>,
     insolation: sim.annualInsolation(),
     oceanP: m.initialized ? m.mass(EL.P, RES.OCEAN) / oceanMass / 0.030974 : 2e-6,
+    oceanPmol: m.initialized ? m.mass(EL.P, RES.OCEAN) / 0.030974 : undefined,
     oceanFe: m.initialized ? m.mass(EL.Fe, RES.OCEAN) / oceanMass / 0.055845 : 0,
     heatFlow: sim.thermal.geo,
     hydrothermalRate: tect,
