@@ -219,7 +219,7 @@ export class Biosphere {
   growth: Float32Array;    // セル × LMAX：正味の増える速さ 1/年
   fit: Float32Array;       // セル × LMAX：環境への適応 0〜1
   lastCause: Uint8Array;   // 系統ごとの直近のいちばん大きな死亡の原因
-  pending = { co2: 0, h2: 0, p: 0, ch4: 0, n2: 0, o2: 0, orgC: 0, pyr: 0, feox: 0, bury: new Float64Array(7), crust: new Float64Array(2) }; // 環境へ返す（+）・取る（−）mol（埋没は元素 C,H,N,O,P,S,Fe の mol、crust は海洋地殻から取った Fe・O）
+  pending = { co2: 0, h2: 0, p: 0, ch4: 0, n2: 0, o2: 0, orgC: 0, pyr: 0, feox: 0, bury: new Float64Array(7), crust: new Float64Array(2) }; // 環境へ返す（feox：埋没した酸化鉄 mol Fe、リンの吸着に使う）（+）・取る（−）mol（埋没は元素 C,H,N,O,P,S,Fe の mol、crust は海洋地殻から取った Fe・O）
   rates = { growth: 0, death: 0, co2: 0, h2: 0, energy: 0, ch4: 0, nfix: 0, bury: 0, sox: 0, sred: 0, oxy: 0, feox: 0, bif: 0, pyr: 0, sid: 0, fered: 0, resp: 0, o2sea: 0, nitr: 0, denit: 0, amm: 0 }; // 全球の直近の速さ（/年）
   modeBio = new Float64Array(MODE_COUNT);
   private capDrop = false;
@@ -1185,7 +1185,7 @@ export class Biosphere {
     }
     const fe = Math.min(this.fe2[c], rest * fF / 0.5); // 酸化する Fe²⁺：2 FeO + H₂O → 2 FeO₁.₅ + H₂ 相当（鉄を酸化する光合成：Widdel et al. 1993）
     if (fe > 0) {
-      this.fe2[c] -= fe; this.fe3[c] += fe; if (this.layer === 0) this.pending.feox += fe * e.area[c];
+      this.fe2[c] -= fe; this.fe3[c] += fe;
       this.env('H2O', -fe / 2 * a); this.h2loc[c] += fe / 2;
       this.rates.feox += fe * a; this.ledger[LG.FEOX] += fe * a;
     }
@@ -1517,7 +1517,7 @@ export class Biosphere {
     if (e.feProd && e.feProd[c] > 0) { const x = e.feProd[c] * h; this.fe2[c] += x; this.envFe('crust', x * a); }
     if (this.o2[c] > 0 && this.fe2[c] > 0) {
       const x = Math.min(this.fe2[c], 4 * this.o2[c]);
-      this.fe2[c] -= x; this.fe3[c] += x; this.pending.feox += x * e.area[c]; this.o2Cons[c] += Math.min(this.o2[c], x / 4); this.o2[c] = Math.max(0, this.o2[c] - x / 4);
+      this.fe2[c] -= x; this.fe3[c] += x; this.o2Cons[c] += Math.min(this.o2[c], x / 4); this.o2[c] = Math.max(0, this.o2[c] - x / 4);
       this.rates.feox += x * a; this.ledger[LG.FEOX] += x * a;
     }
     if (this.o2[c] > 0 && A[ih] > 0) {
@@ -1543,6 +1543,8 @@ export class Biosphere {
     if (sea && this.layer === 2 && this.fe3[c] > 0) {
       const y = this.fe3[c] * (1 - Math.exp(-h * P.FE3_BURY));
       this.fe3[c] -= y; this.bif[c] += y; this.envFe('oxide', y * a);
+      // リンの吸着は埋没する酸化鉄の分だけ（堆積物で鉄還元されると吸着したリンは戻る：Roden & Edmonds 1997。Phase 2-10）
+      this.pending.feox += y * a;
       this.rates.bif += y * a; this.ledger[LG.BIF] += y * a;
     }
   }

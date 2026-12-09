@@ -41,14 +41,14 @@ export function setGeoThermalIters(k: number) { GEO_THERMAL_ITERS = k; }
 /** 水蒸気・雲の放射の基準（説明は updateLocalRadiation） */
 export const W_REF = 20;
 export const K_MOC = 1.2e10;
-export const C_REF = 0.554;
+export const C_REF = 0.449;
 /** リンの鉄の酸化物への分配係数 K_D [1/(mol/L)]（約 0.1 µM⁻¹：現在の熱水の噴煙の値の桁 Feely et al. 1998、Bjerrum & Canfield 2002。Phase 2-10） */
 export const P_FE_KD = 1e5;
 /** 水蒸気（＋気温減率）のフィードバックの係数・雲の係数 */
 export const WV_MIN = 0.3; // kg/m²（場所ごとの水蒸気の温室効果の下限。とても乾いた所で対数が発散しないように）
 export const WV_K = 0.17, CL_K = 1; // Phase 2-10：雲量の式を見直し（atmosphere.ts の updateClouds）、雲の放射をセルごとに使う
 /** 雲 1 あたりの反射率と光学的厚さ（観測の全球の雲の放射 短波 −47 W/m²・長波 +26 W/m²：Loeb et al. 2009 を、このモデルの現在の地球の雲量 C_REF で割った値） */
-export const CLOUD_ALB = 0.138 / 0.554, CLOUD_TAU = 0.235 / 0.554;
+export const CLOUD_ALB = 0.138 / C_REF, CLOUD_TAU = 0.235 / C_REF;
 
 export class Simulation {
   readonly thermal: ThermalModel;
@@ -286,8 +286,8 @@ export class Simulation {
     this.chemistry.bioH2Sink = 0.5 * this.chemistry.bioH2Sink + 0.5 * sink;
     applied.h2 = f.h2;
     if (f.p && this.minerals.initialized) applied.p = this.minerals.addOcean(EL.P, f.p * 0.030974) / 0.030974;
-    // リンの鉄の酸化物への吸着・共沈（Phase 2-10）：海で二価鉄が酸化されてできた Fe(III) の酸化水酸化物は、溶けたリン酸を
-    // P/Fe = K_D·[P] の割合で取り込んで沈む（分配係数のモデル：現在の熱水の噴煙 Feely et al. 1998、太古代の縞状鉄鉱層 Bjerrum & Canfield 2002）。
+    // リンの鉄の酸化物への吸着・共沈（Phase 2-10）：埋没する Fe(III) の酸化水酸化物は、溶けたリン酸を
+    // P/Fe = K_D·[P] の割合で取り込んで沈む（鉄還元で溶ける酸化鉄のリンは海に戻るので、埋没する分だけ）（分配係数のモデル：現在の熱水の噴煙 Feely et al. 1998、太古代の縞状鉄鉱層 Bjerrum & Canfield 2002）。
     // 鉄の多い海ではリンが減り、生産と有機炭素の埋没（O₂ の源）が抑えられる
     if (f.feox && f.feox > 0 && this.minerals.initialized) {
       const oceanKg = Math.max(1, (w.stats.oceanVolume ?? 0) * 1025);

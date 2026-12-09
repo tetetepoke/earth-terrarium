@@ -226,7 +226,8 @@ export class Atmosphere {
       const pmm = Math.max(0, w.precipMean[c]) * 86400;
       const cc = al < 0.524 && pmm > 0 ? Math.max(0, Math.min(0.8, -0.006 + 0.125 * Math.log(pmm))) : 0;
       let cl = 0;
-      if (theta700 > 0 && al < 0.785 && w.waterDepth[c] > 0 && w.seaIce[c] < 0.5) cl = Math.max(0, Math.min(1, 0.057 * (theta700 - w.surfaceTemperature[c]) - 0.557));
+      // 層積雲は下降気流の乾いた所の雲（雨の多い所には出ない：雨 3 mm/日 で 0）。観測の季節平均の最大 約0.8 で頭打ち（Klein & Hartmann 1993 の範囲）
+      if (theta700 > 0 && al < 0.785 && w.waterDepth[c] > 0 && w.seaIce[c] < 0.5) cl = Math.max(0, Math.min(0.8, 0.057 * (theta700 - w.surfaceTemperature[c]) - 0.557)) * Math.max(0, Math.min(1, 1 - pmm / 3));
       const tot = 1 - (1 - cs) * (1 - cc) * (1 - cl);
       w.cloud[c] = tot;
       const sum = cs + cc + cl;

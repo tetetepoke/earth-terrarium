@@ -330,6 +330,8 @@
 - Sobel, A. H., Nilsson, J. & Polvani, L. M. (2001) The weak temperature gradient approximation and balanced tropical moisture waves. *JAS* 58, 3650–3665. ／ Wood, R. & Bretherton, C. S. (2006) On the relationship between stratiform low cloud cover and lower-tropospheric stability. *Journal of Climate* 19, 6425–6432.
 - Loeb, N. G. et al. (2009) Toward optimal closure of the Earth's top-of-atmosphere radiation budget. *Journal of Climate* 22, 748–766. — 雲の放射。
 - Mooney, W. D., Laske, G. & Masters, T. G. (1998) CRUST 5.1: A global crustal model at 5°×5°. *JGR* 103, 727–747. — 堆積層の密度。
+- Brady, P. V. & Gíslason, S. R. (1997) Seafloor weathering controls on atmospheric CO₂ and global climate. *Geochimica et Cosmochimica Acta* 61, 965–973. — 海底の風化の CO₂・温度依存。
+- Krissansen-Totton, J. & Catling, D. C. (2017) Constraining climate sensitivity and continental versus seafloor weathering using an inverse geological carbon cycle model. *Nature Communications* 8, 15423.
 - Clift, P. & Vannucchi, P. (2004) Controls on tectonic accretion versus erosion in subduction zones. *Reviews of Geophysics* 42, RG2001. — 沈み込む堆積物。
 
 ## 16. 今後参照する予定
