@@ -37,6 +37,19 @@ export const SED_ACCRETION_TIME = 1e8; // 年
 export const LATERITE_RATE = 1e-5;    // m/年
 export const BAUXITE_MAX = 5 * 2000 * 0.25 * 0.02; // kg/m²（ボーキサイトの層の最大のアルミの量：厚さ 5 m・アルミ 25%・鉱石になる面積 2% の仮定）
 export const DEGAS = { N: 3.6e7, S: 1e10, Cl: 2e9 }; // kg/年（現在の地球の火山のガス：Fischer 2008、Halmer et al. 2002 の概数）
+/**
+ * 窒素・炭素の深い循環（Phase 2-11、docs/SIMULATION_MODELS.md §36.4）。
+ * - マントルから直接出る分：窒素は DEGAS.N のうち中央海嶺・ホットスポットの分（火山弧の窒素の大半は沈み込んだ堆積物から：Fischer 2008、
+ *   Halama & Bebout 2021）。炭素は大気化学エンジンの F_VOLC0 のうちマントル由来の分（F_VOLC_MANTLE_SHARE、chemistry.ts）
+ * - 沈み込んだ堆積物の窒素・炭素は、沈み込む板の温度で決まる割合 f が火山弧から大気へ戻り、残りはマントルへ。
+ *   f = 1 − (1 − f0)^tect（tect：地殻の動きやすさ＝マントルの熱さの目安。熱い板ほど脱ガス：NH₄⁺ 鉱物は冷たい板で保たれ暖かい板で分解：
+ *   Busigny et al. 2003・Halama & Bebout 2021。炭素は現在の沈み込み帯で大半が板から出る：Kelemen & Manning 2015）。f0 は現在の地球の概数（仮定）
+ * - 付加した・岩石になった堆積物は大陸地殻へ。衝突で積み重なって変成した大陸地殻からは、その窒素・炭素の F_META が大気へ
+ *   （変成で窒素の大半が抜ける：Bebout & Fogel 1992、炭酸塩の脱炭酸：Kerrick & Caldeira 1998。割合は仮定）
+ */
+export const NC_RELEASE0 = { N: 0.3, C: 0.5 };
+export const F_META = { N: 0.5, C: 0.3 };
+export const DEGAS_N_MANTLE_SHARE = 0.5;
 const LEACH: Record<string, number> = { Cu: 0.005, Zn: 0.005, Fe: 0.002, Mn: 0.01, Au: 0.005, Ag: 0.005, S: 0.02 }; // 高温の熱水の金属の流量（Elderfield & Schultz 1996 の概数）÷ 海嶺でできる地殻の量
 const EVAPORITE_SHARE: Record<string, number> = { Na: 1, Cl: 1, K: 1, Ca: 0.3, S: 0.3 };
 const CORE_DENSITY = 11000; // kg/m³（核の密度の仮定。地球なら核の質量 1.9×10²⁴ kg）
@@ -69,12 +82,17 @@ export interface MineralInputs {
   co2Atmosphere: number;   // kg（大気の CO₂）
   weatherFactor: number;   // 風化の強さ（現在の地球 = 1）
   deposit: Float32Array | null; // m（このステップでたまった厚さ）
+  /** Phase 2-11：堆積物の層の体積の動き [m³]（無ければ以前の扱い：沈み込んだ面積の割合・時間 SED_ACCRETION_TIME）と、衝突で積み重なった大陸性の成分・大陸性の成分の体積 */
+  sed?: { subducted: number; accreted: number; lithified: number; total: number; stacked: number; contVolume: number };
 }
 
 export class Minerals {
   readonly n: number;
   private scratch = new Float64Array(ELEMENT_COUNT);
   last = { ridge: 0, arc: 0, erosion: 0, porphyry: 0, sms: 0, evaporite: 0, placer: 0, bauxite: 0, subductedOre: 0 };
+  /** Phase 2-11：このステップで大気へ出た窒素 [mol N₂]・二酸化炭素 [kg]（大気化学エンジンへ渡す）と、原因別の窒素・炭素の流れ [kg/年] */
+  released = { n2Mol: 0, co2Kg: 0 };
+  ncFlux = { nMantle: 0, nArc: 0, nMeta: 0, nSubducted: 0, nToMantle: 0, nAccreted: 0, cArc: 0, cMeta: 0, cSubducted: 0, cToMantle: 0, cAccreted: 0 };
 
   constructor(readonly w: WorldState, readonly plates: Plates) { this.n = w.grid.cellCount; }
 
@@ -279,10 +297,46 @@ export class Minerals {
     const subCont = Math.max(0, inp.subductedCont), subOc = Math.max(0, inp.subducted - subCont);
     this.moveRock(RES.OCEANIC, RES.MANTLE, subOc * ρo, null);
     this.moveRock(RES.CONTINENTAL, RES.MANTLE, subCont * ρc, null);
-    const oceanArea = w.stats.oceanArea ?? 0;
-    if (oceanArea > 0 && inp.subductedArea > 0) {
-      const f = Math.min(1, inp.subductedArea / oceanArea);
-      for (let e = 0; e < ELEMENT_COUNT; e++) this.move(e, RES.SEDIMENT, RES.MANTLE, this.mass(e, RES.SEDIMENT) * f);
+    const tect = interiorAt(w.params, w.derived, w.simTime).tectonicSpeed;
+    this.released = { n2Mol: 0, co2Kg: 0 };
+    const F = this.ncFlux; for (const k of Object.keys(F) as (keyof typeof F)[]) F[k] = 0;
+    if (inp.sed && inp.sed.total + inp.sed.subducted + inp.sed.accreted > 0) {
+      // Phase 2-11：堆積物の層のうち、沈み込んだ・付加した・岩石になった体積の割合だけ、堆積物の元素を動かす
+      const all = inp.sed.total + inp.sed.subducted + inp.sed.accreted;
+      const fSub = Math.min(1, inp.sed.subducted / all), fAcc = Math.min(1 - fSub, inp.sed.accreted / all);
+      const fLith = Math.min(1 - fSub - fAcc, inp.sed.lithified / all);
+      const relN = 1 - Math.pow(1 - NC_RELEASE0.N, tect), relC = 1 - Math.pow(1 - NC_RELEASE0.C, tect);
+      const fc = Minerals.FC, fo = Minerals.FO;
+      for (let e = 0; e < ELEMENT_COUNT; e++) {
+        const m = this.mass(e, RES.SEDIMENT), sub = m * fSub;
+        if (e === EL.N) {
+          const up = this.move(e, RES.SEDIMENT, RES.ATMOSPHERE, sub * relN);
+          this.released.n2Mol += up / 0.0280134; F.nArc = up / years; F.nSubducted = sub / years;
+          F.nToMantle = this.move(e, RES.SEDIMENT, RES.MANTLE, sub - up) / years;
+        } else if (e === C) {
+          const up = this.move(e, RES.SEDIMENT, RES.ATMOSPHERE, sub * relC);
+          this.move(O, RES.SEDIMENT, RES.ATMOSPHERE, up / fc * fo); // CO₂ として（酸素は堆積物の炭酸塩・有機物の酸素から。足りなければ動く分だけ）
+          this.released.co2Kg += up / fc; F.cArc = up / years; F.cSubducted = sub / years;
+          F.cToMantle = this.move(e, RES.SEDIMENT, RES.MANTLE, sub - up) / years;
+        } else this.move(e, RES.SEDIMENT, RES.MANTLE, sub);
+        const acc = this.move(e, RES.SEDIMENT, RES.CONTINENTAL, m * (fAcc + fLith));
+        if (e === EL.N) F.nAccreted = acc / years; else if (e === C) F.cAccreted = acc / years;
+      }
+      // 変成：衝突で積み重なった大陸地殻の割合だけ、大陸地殻の窒素・炭素の F_META が大気へ
+      const fStack = inp.sed.contVolume > 0 ? Math.min(1, inp.sed.stacked / inp.sed.contVolume) : 0;
+      if (fStack > 0) {
+        const nm = this.move(EL.N, RES.CONTINENTAL, RES.ATMOSPHERE, this.mass(EL.N, RES.CONTINENTAL) * fStack * F_META.N);
+        this.released.n2Mol += nm / 0.0280134; F.nMeta = nm / years;
+        const cm = this.move(C, RES.CONTINENTAL, RES.ATMOSPHERE, this.mass(C, RES.CONTINENTAL) * fStack * F_META.C);
+        this.move(O, RES.CONTINENTAL, RES.ATMOSPHERE, cm / fc * fo);
+        this.released.co2Kg += cm / fc; F.cMeta = cm / years;
+      }
+    } else {
+      const oceanArea = w.stats.oceanArea ?? 0;
+      if (oceanArea > 0 && inp.subductedArea > 0) {
+        const f = Math.min(1, inp.subductedArea / oceanArea);
+        for (let e = 0; e < ELEMENT_COUNT; e++) this.move(e, RES.SEDIMENT, RES.MANTLE, this.mass(e, RES.SEDIMENT) * f);
+      }
     }
 
     // 3. 火山弧：マントル → 大陸地殻、その一部が斑岩銅鉱床
@@ -296,9 +350,9 @@ export class Minerals {
     L.porphyry = this.distribute(DEP.PORPHYRY, por, RES.CONTINENTAL, arcCells);
 
     // 4. 火山のガス（地殻の動きやすさに比例）：窒素は大気に、硫黄・塩素は雨で海へ
-    const tect = interiorAt(w.params, w.derived, w.simTime).tectonicSpeed;
     const hasOcean = (w.stats.oceanVolume ?? 0) > 0;
-    this.move(EL.N, RES.MANTLE, RES.ATMOSPHERE, DEGAS.N * tect * years);
+    // 窒素：マントルから直接出る分（Phase 2-11：以前は元素の貯蔵領域だけで動き、大気化学エンジンの N₂ には入っていなかった）
+    { const nm = this.move(EL.N, RES.MANTLE, RES.ATMOSPHERE, DEGAS.N * (inp.sed ? DEGAS_N_MANTLE_SHARE : 1) * tect * years); F.nMantle = nm / years; if (inp.sed) this.released.n2Mol += nm / 0.0280134; }
     this.move(EL.S, RES.MANTLE, hasOcean ? RES.OCEAN : RES.ATMOSPHERE, DEGAS.S * tect * years);
     this.move(EL.Cl, RES.MANTLE, hasOcean ? RES.OCEAN : RES.ATMOSPHERE, DEGAS.Cl * tect * years);
     this.stepCarbon(inp);
@@ -351,8 +405,10 @@ export class Minerals {
     }
 
     // 7. 堆積物が大陸地殻に加わる
-    const fAcc = 1 - Math.exp(-years / SED_ACCRETION_TIME);
-    for (let e = 0; e < ELEMENT_COUNT; e++) this.move(e, RES.SEDIMENT, RES.CONTINENTAL, this.mass(e, RES.SEDIMENT) * fAcc);
+    if (!inp.sed) {
+      const fAcc = 1 - Math.exp(-years / SED_ACCRETION_TIME);
+      for (let e = 0; e < ELEMENT_COUNT; e++) this.move(e, RES.SEDIMENT, RES.CONTINENTAL, this.mass(e, RES.SEDIMENT) * fAcc);
+    }
 
     // 8. ボーキサイト
     const bW = this.weights('bauxite');

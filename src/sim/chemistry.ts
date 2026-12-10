@@ -50,6 +50,14 @@ export const FE2_FRACTION = 0.7;
 export const K_FE_WEATHER = 2e-4;
 export const IMPACT_FE = 0.3;        // 衝突天体の質量に占める金属鉄の割合（仮定）
 export const F_VOLC0 = 5e11;      // kg CO₂ / 年
+/** Phase 2-11：F_VOLC0 のうちマントルから直接出る割合。残り（現在の地球で約 14%）は沈み込んだ堆積物の炭素が火山弧から戻る分で、
+ *  元素エンジン（minerals.ts）が堆積物の炭素から計算して足す（Burton et al. 2013 の全火山 約 540 Mt CO₂/年 のうち、
+ *  板から戻る火山弧の炭素 約 20 Mt C/年：Kelemen & Manning 2015 の火山弧の放出 18〜43 Mt C/年 の一部） */
+export const F_VOLC_MANTLE_SHARE = 0.86;
+/** CO の酸化の上限 [mol/年]（OH の供給：Kasting 2014、Batalha et al. 2015 の CO の暴走の境 3×10¹⁰ cm⁻²s⁻¹ × 地球の面積）と、
+ *  一次の分解に変わる量（大気の mol に対する割合、仮定：10 ppm） */
+export const CO_OH_MAX = 8e12;
+export const K_CO = 1e-5;
 export const W0 = 4.5e11;         // kg CO₂ / 年（Phase 2-10：海底の風化 W_SF0 = 0.5×10¹¹ と合わせて、現在の地球で放出 5×10¹¹ と釣り合う）
 export const LAND_AREA0 = 1.49e14; // m²
 export const PCO2_REF = 280e-6 * 101325 * 44.01 / 28.97; // 280 ppm の CO₂ の分圧（質量で数えた柱の重さ）[Pa]
@@ -107,6 +115,9 @@ export class Chemistry {
   get pCO2() { return this.w.carbon[0] * this.w.derived.gravity / (4 * Math.PI * this.w.params.planetRadius ** 2); }
 
   /** 大気にある割合（海との分配） */
+  /** Phase 2-11：沈み込んだ堆積物の炭素を元素エンジンが火山弧から戻すとき true（マントルから直接出る分だけを F_VOLC0 から） */
+  recycledCarbonFn: () => boolean = () => false;
+  get recycledCarbon() { return this.recycledCarbonFn(); }
   atmosphereShare() {
     const w = this.w;
     if (w.stats.oceanVolume <= 0 || w.derived.molten) return 1;
@@ -152,7 +163,7 @@ export class Chemistry {
     const w = this.w;
     const years = dt / YEAR;
     const factor = interiorAt(w.params, w.derived, w.simTime).tectonicSpeed;
-    const Fv = F_VOLC0 * factor;
+    const Fv = F_VOLC0 * factor * (this.recycledCarbon ? F_VOLC_MANTLE_SHARE : 1);
     const Wc = this.weatheringClimateTerm();
     const share = this.atmosphereShare();
     let R = w.carbon[0] / share;
@@ -218,7 +229,7 @@ export class Chemistry {
   set bioO2Source(v: number) { this.w.chemState[1] = v; }
   set bioCH4Source(v: number) { this.w.climateState[6] = v; }
   /** 直前の光化学の値（表示用） */
-  photo = { h2Source: 0, h2Escape: 0, ch4Source: 0, ch4Bio: 0, ch4Sink: 0, ch4Equilibrium: 0, ch4Lifetime: 0, impactFlux: 1, active: false, o2Sink: 0, weatherOx: 0, pyrWeather: 0, so4Weather: 0, feWeather: 0, ch4Ox: 0, h2Ox: 0 };
+  photo = { h2Source: 0, h2Escape: 0, ch4Source: 0, ch4Bio: 0, ch4Sink: 0, ch4Equilibrium: 0, ch4Lifetime: 0, impactFlux: 1, active: false, o2Sink: 0, weatherOx: 0, pyrWeather: 0, so4Weather: 0, feWeather: 0, ch4Ox: 0, h2Ox: 0, coOx: 0 };
 
   /** 酸素の無い大気の H₂・CH₄（モル分率を平衡値へ近づける。増減の分は N₂ で埋めて合計を保つ） */
   private photochemistry(years: number, tect: number) {
@@ -303,8 +314,21 @@ export class Chemistry {
     wpy = Math.min(wpy, 0.5 * Math.max(0, O) / 3.75);
     if (wpy > 0) { cs[3] = pyr - wpy; O -= 3.75 * wpy; }
     this.photo.pyrWeather = wpy / years; this.photo.so4Weather = 2 * wpy / years;
-    moles.H2 = H; moles.CH4 = M; moles.O2 = O;
-    this.setMoles(moles, (O - O0) * 0.031998 + (H - H0) * 0.0020159 + (M - M0) * 0.0160425);
+    // CO（Phase 2-11）：水蒸気の光分解でできる OH と反応して CO₂ になる（正味 CO + H₂O → CO₂ + H₂：Kasting 1990・2014）。
+    // OH の供給（≈ 水の光分解の速さ）が上限で、CO の放出がそれを超えると CO がたまる（CO の暴走：Kasting 2014、Batalha et al. 2015 の
+    // 約 3×10¹⁰ 分子/cm²/s ＝ 全球 約 8×10¹² mol/年）。少ないときは一次の分解（半飽和の量 K_CO は仮定）。陰的に解く
+    let coOx = 0;
+    const co0 = moles.CO ?? 0;
+    if (co0 > 0) {
+      const S = CO_OH_MAX * years, K = K_CO * n, bq = K - co0 + S;
+      const x = (-bq + Math.sqrt(bq * bq + 4 * co0 * K)) / 2;
+      coOx = Math.max(0, co0 - Math.max(0, x));
+      moles.CO = co0 - coOx;
+      w.carbon[0] += coOx * 0.0440095 * this.atmosphereShare();
+    }
+    this.photo.coOx = coOx / Math.max(1e-30, years);
+    moles.H2 = H + coOx; moles.CH4 = M; moles.O2 = O;
+    this.setMoles(moles, (O - O0) * 0.031998 + (H - H0) * 0.0020159 + (M - M0) * 0.0160425 + coOx * (0.0020159 - 0.0280101));
     this.photo.h2Source = sH2; this.photo.h2Escape = kEsc * H / n; this.photo.ch4Source = sAbio;
   }
 

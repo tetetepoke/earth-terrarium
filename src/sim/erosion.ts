@@ -170,7 +170,10 @@ export class Erosion {
     for (let c = 0; c < n; c++) if (plates.claimP[c] < 0 && w.surfaceState[c] !== 1) { plates.rebuild(); break; }
     // 体積を保存：削った量（実際に削れた分）と同じ体積だけをためる。セルの面積とプレートの格子の面積の違いも直す（Phase 1-10）
     const owner = (c: number) => { const p = plates.claimP[c], L = plates.claimL[c]; if (p < 0) return -1; const i = p * pn + L; return plates.owned[i] ? i : -1; };
-    let removed = 0, wanted = 0;
+    // Phase 2-11：質量を保存する。削った地殻の質量（堆積物は RHO_SED、結晶質の地殻はその密度）を、堆積物の密度 RHO_SED の体積としてためる
+    // （以前は体積を保存したため、密度 2800 の岩が 2500 の堆積物になるたびに質量が約 1 割減った）。大陸性の成分も、削った物質の平均の割合でためる
+    // （以前は大陸らしさ 0.9 で一律にためたため、大陸から削るたびに大陸性の成分が 1 割減り、海洋地殻から削ると増えた）
+    let removed = 0, wanted = 0, removedM = 0, removedK = 0;
     const cut = this.cutBuf.length === n ? this.cutBuf : (this.cutBuf = new Float64Array(n));
     cut.fill(0);
     for (let c = 0; c < n; c++) {
@@ -178,33 +181,45 @@ export class Erosion {
       if (d >= 0) { if (d > 0 && owner(c) >= 0) wanted += d * w.area[c]; continue; }
       const i = owner(c);
       if (i < 0) continue;
-      const L = plates.claimL[c];
-      const dl = Math.max(-plates.thick[i], d * w.area[c] / w.area[L]);
-      plates.thick[i] += dl; cut[c] = -dl;
-      removed += -dl * w.area[L];
-      plates.sed[i] = Math.max(0, plates.sed[i] + dl); // 削られた所は堆積物から先に減る（Phase 2-8：堆積物はプレートとともに動く）
+      cut[c] = Math.min(plates.thick[i], -d * w.area[c] / w.area[plates.claimL[c]]);
+      removed += cut[c] * w.area[plates.claimL[c]];
     }
-    // 削った量がためられる量（プレートに属するセルの堆積）より多いときは、多い分を削らなかったことにして戻す
-    // （Phase 2-6 で修正：以前は倍率 removed/wanted が大きくなり、少数のセルに数十 km の堆積物が積もった。体積は保存）
-    if (removed > wanted && removed > 0) {
-      const back = (removed - wanted) / removed;
-      for (let c = 0; c < n; c++) if (cut[c] > 0) { const i = owner(c); if (i >= 0) { plates.thick[i] += cut[c] * back; } }
-      removed = wanted;
+    // 削る量がためられる量（プレートに属するセルの堆積）より多いときは、その割合だけ削る（Phase 2-6 の考え方。Phase 2-11 で、削る前に割合を決めるように）
+    const keepF = removed > wanted && removed > 0 ? wanted / removed : 1;
+    removed = 0;
+    const ρo = w.params.oceanicCrustDensity, ρc = w.params.continentalCrustDensity;
+    for (let c = 0; c < n; c++) {
+      if (cut[c] <= 0) continue;
+      const i = owner(c), L = plates.claimL[c], A = w.area[L];
+      const dl = cut[c] * keepF;
+      const th = plates.thick[i], sd = Math.min(plates.sed[i], th), k = plates.cont[i];
+      const kc = th - sd > 1e-9 ? Math.min(1, Math.max(0, (k * th - 0.9 * sd) / (th - sd))) : 0.9;
+      const sPart = Math.min(sd, dl), xPart = dl - sPart; // 堆積物から先に削れる
+      removedM += (sPart * RHO_SED + xPart * (ρo + (ρc - ρo) * kc)) * A;
+      const dk = 0.9 * sPart + kc * xPart;
+      removedK += dk * A;
+      plates.cont[i] = th - dl > 1e-9 ? Math.min(1, Math.max(0, (k * th - dk) / (th - dl))) : 0;
+      plates.thick[i] = th - dl;
+      plates.sed[i] = Math.max(0, plates.sed[i] - sPart);
+      removed += dl * A;
     }
-    const scale = wanted > 0 ? removed / wanted : 0;
+    const depV = removedM / RHO_SED, depK = removed > 0 ? removedK / removed : 0.9;
+    const scale = wanted > 0 ? depV / wanted : 0;
+    let depositedV = 0;
     for (let c = 0; c < n; c++) {
       const d = (hill[c] + dep[c] - river[c]) * scale;
       if (d <= 0) continue;
       const i = owner(c);
       if (i < 0) continue;
       const dl = d * w.area[c] / w.area[plates.claimL[c]];
-      // 堆積：岩くずは陸（大陸）から来るので、大陸らしさを体積で混ぜ、岩石は堆積岩に
       const k0 = plates.cont[i], t0 = plates.thick[i];
-      plates.cont[i] = (k0 * t0 + 0.9 * dl) / (t0 + dl);
+      plates.cont[i] = (k0 * t0 + depK * dl) / (t0 + dl);
       plates.thick[i] = t0 + dl;
       if (d > 50) { plates.rock[i] = ROCK.SEDIMENT; w.rockType[c] = ROCK.SEDIMENT; }
       plates.sed[i] += dl;
+      depositedV += dl * w.area[plates.claimL[c]];
     }
+    { const L0 = plates.budget.crust; if (L0) { L0.erodedM += removedM; L0.depositedM += depositedV * RHO_SED; } }
     for (let c = 0; c < n; c++) this.lastDeposit[c] = Math.max(0, dep[c] + hill[c]);
     plates.rebuild();
     this.budget.eroded += eroded; this.budget.deposited += deposited; this.budget.lake += toLake;

@@ -81,6 +81,7 @@ export class Simulation {
     this.erosion = new Erosion(world);
     this.disasters = new Disasters(world, this.plates);
     this.minerals = new Minerals(world, this.plates);
+    this.chemistry.recycledCarbonFn = () => this.minerals.initialized;
     const [exch, atm] = this.co2Pools();
     if (!this.minerals.initialized) this.minerals.init(exch, atm); else this.minerals.syncCarbon(exch, atm);
     this.updateInteriorHeat();
@@ -300,11 +301,26 @@ export class Simulation {
     this.chemistry.bioCH4Source = 0.5 * this.chemistry.bioCH4Source + 0.5 * src;
     applied.ch4 = f.ch4 ?? 0;
     // N₂：窒素固定（−）は大気の N₂ から
-    if (f.n2) { this.chemistry.addN2(f.n2); applied.n2 = f.n2; }
+    // Phase 2-11：元素の貯蔵領域でも、固定した窒素は大気 → 海（生物と溶けた窒素）、脱窒は海 → 大気へ動かし、大気の N₂ と一致させる
+    if (f.n2) {
+      let mol = f.n2;
+      if (this.minerals.initialized) {
+        const kg = Math.abs(mol) * 0.0280134;
+        const moved = mol < 0 ? this.minerals.moveElement(EL.N, RES.ATMOSPHERE, RES.OCEAN, kg) : this.minerals.moveElement(EL.N, RES.OCEAN, RES.ATMOSPHERE, kg);
+        mol = Math.sign(mol) * moved / 0.0280134;
+      }
+      this.chemistry.addN2(mol); applied.n2 = mol;
+    }
     // 埋没した有機物（元素 C,H,N,O,P,S の mol）→ 堆積物
     if (f.bury && this.minerals.initialized) {
       const els = [EL.C, EL.H, EL.N, EL.O, EL.P, EL.S, EL.Fe], mm = [0.012011, 0.001008, 0.014007, 0.015999, 0.030974, 0.03206, 0.055845];
-      for (let k = 0; k < Math.min(7, f.bury.length); k++) if (f.bury[k] > 0) this.minerals.addSediment(els[k], f.bury[k] * mm[k]);
+      // Phase 2-11：埋没は海（炭素は大気＋海の CO₂）から堆積物への移動（以前は堆積物に足すだけで、元素がつくられていた）
+      for (let k = 0; k < Math.min(7, f.bury.length); k++) {
+        if (!(f.bury[k] > 0)) continue;
+        const kg = f.bury[k] * mm[k];
+        if (els[k] === EL.C) { const got = this.minerals.moveElement(EL.C, RES.OCEAN, RES.SEDIMENT, kg); if (got < kg) this.minerals.moveElement(EL.C, RES.ATMOSPHERE, RES.SEDIMENT, kg - got); }
+        else this.minerals.moveElement(els[k], RES.OCEAN, RES.SEDIMENT, kg);
+      }
       applied.buryC = f.bury[0];
     }
     // 熱水が海洋地殻から溶かし出した二価鉄（FeO として Fe・O）
@@ -354,6 +370,7 @@ export class Simulation {
     const w = this.world;
     const b = this.plates.budget;
     const b0 = { created: b.created, subducted: b.subducted, cont: b.subductedContinental, arc: b.arc, hot: b.hotspot };
+    const cl0 = { ...b.crust! };
     this.plates.step(dt / YEAR);
     const subductedArea = this.plates.last.subductedArea;
     const inner = interiorAt(w.params, w.derived, this.t / YEAR);
@@ -398,8 +415,13 @@ export class Simulation {
     this.minerals.step(dt, {
       created: b.created - b0.created, subducted: b.subducted - b0.subducted, subductedCont: b.subductedContinental - b0.cont, arc: b.arc - b0.arc, hotspot: b.hotspot - b0.hot,
       eroded, subductedArea, outgassedCO2: this.chemistry.outgassing * years, weatheredCO2: this.chemistry.weathering * years,
-      co2Exchangeable: exch, co2Atmosphere: atm, weatherFactor: this.chemistry.weathering / W0, deposit: this.erosion.lastDeposit
+      co2Exchangeable: exch, co2Atmosphere: atm, weatherFactor: this.chemistry.weathering / W0, deposit: this.erosion.lastDeposit,
+      sed: { subducted: b.crust!.sedSubductedV - cl0.sedSubductedV, accreted: b.crust!.sedAccretedV - cl0.sedAccretedV, lithified: b.crust!.sedLithifiedV - cl0.sedLithifiedV, total: this.plates.sedimentVolume(), stacked: b.crust!.collisionStackV - cl0.collisionStackV, contVolume: this.plates.continentalVolume() }
     });
+    // Phase 2-11：沈み込み・変成・マントルから大気へ出た窒素と炭素を大気化学エンジンへ（元素の貯蔵領域ではもう大気へ移してある）
+    // 宇宙への散逸（Phase 2-11：別に記録）：大気から逃げた水素を元素の貯蔵領域の「宇宙」へ（大気に水素が足りなければ、もとは水なので海から）
+    if (this.minerals.initialized) { const kg = this.chemistry.photo.h2Escape * years * 2 * 0.001008; const got = this.minerals.moveElement(EL.H, RES.ATMOSPHERE, RES.SPACE, kg); if (got < kg) this.minerals.moveElement(EL.H, RES.OCEAN, RES.SPACE, kg - got); }
+    { const r = this.minerals.released; if (r.n2Mol > 0) this.chemistry.addN2(r.n2Mol); if (r.co2Kg > 0) w.carbon[0] += r.co2Kg * this.chemistry.atmosphereShare(); }
     // 災害：プレートが動いたので境界の地震モーメント率を作り直し、天体の衝突だけを起こす
     this.disasters.refresh();
     this.stepDisasters(dt, true);

@@ -1,3 +1,4 @@
+import { parseEraArchive, type EraArchive } from './storage/era-archive';
 import { METABOLISMS } from './life/biosphere';
 import { resourceField } from './sim/resources';
 import { ENV_DOMAIN_VERSION, stampRecord } from './storage/world-payload';
@@ -74,6 +75,7 @@ const hud = new Hud(uiRoot, {
   cloud() { cloudPanel.toggle(); },
   exportFile() { void exportFile(); },
   importFile(f) { void importFile(f); },
+  importArchive(f) { void importArchive(f); },
   newPlanet() { void createPlanet(true); },
   display(d) { display = d; view.setDisplay(d); cloud.markDirty(); },
   descend() { if (selected) view.descendTo(selected); },
@@ -145,6 +147,7 @@ function selectLifeChannel(s: number) {
 
 function setSpeed(id: string | null) {
   if (observing && id !== null && recomputeTarget === null) { hud.toast('👀 観察モードでは計算しません（「この端末で計算する」で切り替え）', 3500); hud.setSpeed(null); return; }
+  if (archive && id !== null) { hud.toast('🗂️ 時代アーカイブは観察専用です（計算しません）', 3500); hud.setSpeed(null); return; }
   speed = id;
   sim.setSpeed(simulationPause ? null : id);  // メモリ不足で一時停止中は進めない
   if (world && record) record.events.push({ time: world.simTime, kind: 'speed', cause: 'ユーザーの操作', detail: { speed: id } });
@@ -345,6 +348,7 @@ async function snapshot(): Promise<SaveData> {
 async function persist(kind: 'manual' | 'snapshot' | 'backup', label?: string) {
   if (!world || !record) return;
   if (observing) { hud.toast('👀 観察中の地球は保存しません（「別の世界線」にすると保存できます）', 4000); return; }
+  if (archive) { hud.toast('🗂️ 時代アーカイブは観察専用のデータです。保存しません', 4000); return; }
   if (!cloud.status.connected) { cloudPanel.open(); hud.toast('Dropbox に接続すると保存できます（いまは未保存です）', 4000); return; }
   try {
     await cloud.save(kind, label);
@@ -412,6 +416,40 @@ async function exportFile() {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   hud.toast('保存ファイルを書き出しました');
+}
+
+/**
+ * 時代アーカイブ（観察専用、Phase 2-11）：保存済みの時代を切り替えて見るだけ。計算を進めず、Dropbox にも保存しない。
+ * ふつうのシミュレーションのデータとは別のファイル（kind = era-archive）で、ふつうの読み込みでは開けない
+ */
+let archive: { data: EraArchive; index: number } | null = null;
+async function importArchive(f: File) {
+  try {
+    const data = parseEraArchive(await f.text());
+    if (!confirmDiscard()) return;
+    await cloud.close();
+    leaveObserve();
+    cloud.setAutoSave(false);
+    archive = { data, index: data.eras.length - 1 };
+    await showArchiveEra();
+  } catch (e) { hud.toast('読み込めませんでした：' + (e as Error).message, 5000); }
+}
+async function showArchiveEra() {
+  if (!archive) return;
+  const a = archive, e = a.data.eras[a.index];
+  appMode = 'observe';
+  await load(e.data, `🗂️ 観察専用：${e.label}`);
+  setSpeed(null);
+  hud.setModeBanner(`🗂️ 観察専用（保存データ・計算しません・保存しません）：時代 ${a.index + 1}/${a.data.eras.length}「${escapeHtml(e.label)}」`, [
+    ['◀ 前の時代', () => { if (archive && archive.index > 0) { archive.index--; void showArchiveEra(); } }],
+    ['次の時代 ▶', () => { if (archive && archive.index < archive.data.eras.length - 1) { archive.index++; void showArchiveEra(); } }],
+    ['✖ 観察を終える', () => leaveArchive()]
+  ]);
+}
+function leaveArchive() {
+  if (!archive) return;
+  leaveObserve();
+  void createPlanet(true);
 }
 
 async function importFile(f: File) {
@@ -555,6 +593,7 @@ async function pollObserve(force = false) {
 /** 観察モード・過去の地球を見ている状態から、ふつうの地球へ（別の地球を開く・新しく作るとき）。自動保存を元に戻す */
 function leaveObserve() {
   if (observing) { clearInterval(observing.timer); observing = null; }
+  if (archive) { archive = null; hud.setModeBanner(null); appMode = 'normal'; }
   recomputeTarget = null;
   if (appMode === 'observe') { appMode = 'normal'; hud.setModeBanner(null); }
   cloud.setAutoSave(true);
@@ -590,6 +629,7 @@ async function branchFrom(id: string, seq: number) {
 /** 高速計算モード：3D の表示を止めて、この端末の性能で速く計算する */
 function setTurbo(on: boolean) {
   if (on && observing && recomputeTarget === null) { hud.toast('👀 観察モードでは計算しません', 3000); return; }
+  if (on && archive) { hud.toast('🗂️ 時代アーカイブは観察専用です', 3000); return; }
   if (!on && appMode !== 'turbo') { sim.setTurbo(false); view.setPaused(false); return; }
   appMode = on ? 'turbo' : observing ? 'observe' : 'normal';
   sim.setTurbo(on);
