@@ -190,6 +190,13 @@
 説明は docs/TECTONICS_DATA_FOR_RENDER.md。セルごと（`TectonicsFields`）：velocity（Float32Array セル×3、m/年）・boundary（0 内部 / 1 離れる / 2 近づく / 3 すれちがう）・convergentRole（0 / 1 沈み込む側 / 2 上にのる側 / 3 大陸衝突）・recycleRate・arcRate・thickenRate（m/年）・buoyant（m）。全球（`TectonicsGlobal`）：プレートごとの面積・大陸の面積・速さ・極、分裂・合体の回数、地殻の体積の累計の収支（m³）、大陸地殻の体積・面積、平均の地殻の厚さ。ブラウザでは `TerrainUpdate.tectonics`・`TerrainUpdate.tectonicsGlobal`。保存しない（計算した状態から作る）。
 
 
+## 10.1 Phase 2-11 の追加（TECTONICS_QUERY_VERSION = 2）
+- `TectonicsFields.landform`：Uint8Array（セル）、地形の分類の番号（`LANDFORM_NAMES`：0 —、1 深海平原、2 海溝、3 海嶺、4 大陸棚、5 大陸斜面・ライズ、6 三角州、7 平野、8 丘陵、9 高原、10 山脈、11 火山帯、12 地溝）。判定は SIMULATION_MODELS §36.6
+- `TectonicBudget.crust`（保存される。古い保存では無く、0 から数える）：CrustLedger。`arcV/M` `accretedV/M` `subductedV/M` `forearcV/M` `collisionV/M` `delamOrogenV/M` `delamOtherV/M`（大陸性の成分の体積 m³・質量 kg）、`lithifiedV`、`erodedM` `depositedM`、`transferredV`、`sedSubductedV` `sedAccretedV` `sedLithifiedV`（堆積物の層の体積 m³）、`collisionStackV`
+- `Minerals.ncFlux`（保存しない）：窒素・炭素の流れ kg/年（`nMantle` `nArc` `nMeta` `nSubducted` `nToMantle` `nAccreted` `cArc` `cMeta` `cSubducted` `cToMantle` `cAccreted`）。`Minerals.released`：そのステップで大気へ出た N₂ mol・CO₂ kg
+- `chemistry.photo.coOx`：CO の酸化 mol/年
+- 時代アーカイブ（ファイル、観察専用）：`{ app: 'EARTH TERRARIUM', kind: 'era-archive', observationOnly: true, version: 1, source: { preset, seed, dtYears, engineVersion, generatedAt, note }, eras: [{ time, label, file: { record, fields, life?, view } }] }`。`file` はふつうの保存ファイルと同じ形（app を除く）
+
 ## 11. 酸素の収支の窓口（Phase 2-10、`src/query/oxygen-query.ts`、OXYGEN_QUERY_VERSION = 1）
 
 `oxygenBudget(sim, life)` → `OxygenBudget`（単位 mol O₂/年、たまりは mol O₂）：`production`（光合成）・`water`（呼吸・硝化・鉄の酸化・硫化物の酸化）・`toAir`（海から大気へ）・
