@@ -40,3 +40,11 @@ npx vite-node scripts/long-run.mts -- early-ocean 4.6e9 32 out.json   # 長期�
 ## ライセンスと謝辞
 
 依存ライブラリは three.js（MIT）。開発用に esbuild（MIT、Vite に同梱）・@types/node（MIT）。設計の参考にした外部プロジェクトは [docs/THIRD_PARTY_LICENSES.md](docs/THIRD_PARTY_LICENSES.md)。
+
+## PC 計算エンジン（Windows・長期計算用）
+
+- ダウンロード（いつも最新）：https://github.com/tetetepoke/earth-terrarium/releases/latest/download/earth-terrarium-pc.zip
+- 版の一覧（エンジンの版・科学計算の版・コミット ID）：https://github.com/tetetepoke/earth-terrarium/releases
+- 起動：ZIP を「すべて展開」→ `start-earth-pc.bat` をダブルクリック → ブラウザの操作画面（http://127.0.0.1:8765/）
+- 更新：操作画面で「保存して終了」→ 新しい ZIP を別のフォルダに展開 → その `start-earth-pc.bat`。設定と途中保存は消えない。科学計算の版が同じなら続きから計算し、違えば理由を表示する
+- くわしくは ZIP の中の README.txt と docs/PC_COMPUTE_ENGINE.md
