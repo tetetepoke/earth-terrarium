@@ -1,13 +1,13 @@
 # DEVELOPMENT STATUS
 
-> **開発途中です。** 下の「既知の問題」は未解決のまま公開しています（Phase 2-9・2-10 を 2026-12-10 に main にマージ）。
+> **開発途中です。** 下の「既知の問題」は未解決のまま公開しています（Phase 2-9・2-10 を 2026-12-10 に main にマージ。Phase 2-11 は途中の状態で、iPhone の時代アーカイブを使うためにユーザーの承認を得て 2026-12-10 に main にマージ。雲・熱の輸送・高速化などの残りは開発中）。
 
 **作業を始めるときに最初に読む。** 短く保ち、詳しい履歴は CHANGELOG.md へ。
 
 ## 現在
 
 - 段階：**Phase 2-8（地殻が厚くなり続ける問題の根本の修正：地殻の還流・浮力による沈み込み・プレートの再編・格子の離散化の修正・地殻とプレートの窓口・46億年の再検証）完了・ユーザーの確認待ち。** 詳細は docs/SIMULATION_MODELS.md §33、docs/TECTONICS_DATA_FOR_RENDER.md、docs/LONG_TERM_SIMULATION_REPORT.md §9。将来構想は docs/FUTURE_WORLD_VISION.md（記録のみ・実装しない）。生命エンジン（src/life/）は環境を読み、変化は共通API（Simulation.applyLifeExchange）でだけ環境へ返す
-- 段階（2026-12-10〜）：**Phase 2-11（地質循環と惑星環境の完成度向上）開発中**（phase/2-11 ブランチ。§36、docs/OXYGENIC_PHOTOSYNTHESIS_DESIGN.md）。main は Phase 2-10 まで
+- 段階（2026-12-10〜）：**Phase 2-11（地質循環と惑星環境の完成度向上）開発中**（phase/2-11 ブランチ。§36、docs/OXYGENIC_PHOTOSYNTHESIS_DESIGN.md）。main は Phase 2-11 の途中まで（2026-12-10 にマージ）
 - エンジン：環境 1.24.0・科学計算 S11.1（phase/2-11）・main は 1.22.0・生命 Phase 2-10（アプリ 0.25.0）／保存形式：版1（1.1.0〜1.12.0 の保存も読める。足りない量は生成時の値で補う）
 - クラウド保存形式：environment 領域 版12（アプリ 0.22.0：プレートの格子の堆積物・プレートの再編の状態。版1〜11も読める。0.4.1 で自分自身との誤った競合を修正）＋ **life 領域 版7**（アプリ 0.21.0：セルごとの埋没した有機炭素。版1〜6も読める。無い保存データは化学進化を最初から）。**Dropbox 保存エンジン** を追加（`docs/CLOUD_STORAGE_SPEC.md`）。ブラウザ内への保存は廃止
 - 公開：https://tetetepoke.github.io/earth-terrarium/ （GitHub Pages、Source: GitHub Actions）
