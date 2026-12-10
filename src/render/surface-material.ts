@@ -62,11 +62,12 @@ export class FieldTexture {
     this.oceanTexture.needsUpdate = true;
   }
   /** 地殻・プレートの量（Phase 2-8） */
-  updateTectonics(boundary: ArrayLike<number>, role: ArrayLike<number>, recycle: ArrayLike<number>, thicken: ArrayLike<number>, arc: ArrayLike<number>) {
+  updateTectonics(boundary: ArrayLike<number>, role: ArrayLike<number>, recycle: ArrayLike<number>, thicken: ArrayLike<number>, arc: ArrayLike<number>, landform?: ArrayLike<number>) {
     const d = this.tectData;
     for (let c = 0; c < this.cells; c++) {
       const b = boundary[c], r = role[c];
-      d[c * 4] = b === 1 ? 1 : b === 3 ? 2 : r === 1 ? 3 : r === 2 ? 4 : r === 3 ? 5 : b === 2 ? 4 : 0;
+      // r = 境界の番号（0〜5）＋ 8 × 地形の分類（Phase 2-11）
+      d[c * 4] = (b === 1 ? 1 : b === 3 ? 2 : r === 1 ? 3 : r === 2 ? 4 : r === 3 ? 5 : b === 2 ? 4 : 0) + 8 * (landform ? landform[c] : 0);
       d[c * 4 + 1] = recycle[c]; d[c * 4 + 2] = thicken[c]; d[c * 4 + 3] = arc[c];
     }
     this.tectTexture.needsUpdate = true;
@@ -263,7 +264,7 @@ const fragmentShader = /* glsl */`
     else if (uMode == 29) {
       // Phase 2-8：プレートの境界・マントルへの還流・山脈の形成（地質エンジンの計算値）
       vec3 c = uWater > 0.5 ? vec3(0.36, 0.42, 0.56) : vec3(0.70, 0.67, 0.62);
-      float k = floor(tc.r + 0.5);
+      float k = mod(floor(tc.r + 0.5), 8.0);
       // 地殻が厚くなっている所（山脈の形成）は茶色、薄くなっている所は水色がかる
       c = mix(c, vec3(0.62, 0.38, 0.22), smoothstep(1e-6, 3e-4, tc.b) * 0.8);
       c = mix(c, vec3(0.55, 0.75, 0.85), smoothstep(1e-6, 3e-4, -tc.b) * 0.5);
@@ -274,6 +275,24 @@ const fragmentShader = /* glsl */`
       else if (k == 3.0) c = vec3(0.20, 0.40, 0.95);     // 沈み込む側
       else if (k == 4.0) c = vec3(1.0, 0.30, 0.55);      // 上にのる側（火山弧）
       else if (k == 5.0) c = vec3(1.0, 0.90, 0.30);      // 大陸どうしの衝突
+      base = toLinear(c);
+    }
+    else if (uMode == 32) {
+      // Phase 2-11：地形の分類（tectonics-query.ts の classifyLandform。地質・水の計算結果から）
+      float lf = floor((tc.r + 0.5) / 8.0);
+      vec3 c = vec3(0.6);
+      if (lf == 1.0) c = vec3(0.16, 0.24, 0.52);        // 深海平原
+      else if (lf == 2.0) c = vec3(0.06, 0.06, 0.25);   // 海溝
+      else if (lf == 3.0) c = vec3(0.95, 0.45, 0.30);   // 海嶺
+      else if (lf == 4.0) c = vec3(0.55, 0.88, 0.92);   // 大陸棚
+      else if (lf == 5.0) c = vec3(0.30, 0.55, 0.80);   // 大陸斜面・ライズ
+      else if (lf == 6.0) c = vec3(0.98, 0.82, 0.40);   // 三角州
+      else if (lf == 7.0) c = vec3(0.62, 0.86, 0.50);   // 平野
+      else if (lf == 8.0) c = vec3(0.84, 0.80, 0.52);   // 丘陵
+      else if (lf == 9.0) c = vec3(0.80, 0.62, 0.44);   // 高原
+      else if (lf == 10.0) c = vec3(0.55, 0.36, 0.30);  // 山脈
+      else if (lf == 11.0) c = vec3(0.95, 0.25, 0.25);  // 火山帯
+      else if (lf == 12.0) c = vec3(0.85, 0.55, 0.90);  // 地溝
       base = toLinear(c);
     }
     else if (uMode == 30 || uMode == 31) {

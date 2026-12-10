@@ -1,3 +1,4 @@
+import { parseEraArchive, mergeEraArchives, eraFromFileName, type EraArchive } from './storage/era-archive';
 import { METABOLISMS } from './life/biosphere';
 import { resourceField } from './sim/resources';
 import { ENV_DOMAIN_VERSION, stampRecord } from './storage/world-payload';
@@ -74,6 +75,8 @@ const hud = new Hud(uiRoot, {
   cloud() { cloudPanel.toggle(); },
   exportFile() { void exportFile(); },
   importFile(f) { void importFile(f); },
+  importArchive(f) { void importArchive(f); },
+  archiveDropbox() { void openDropboxArchive(); },
   newPlanet() { void createPlanet(true); },
   display(d) { display = d; view.setDisplay(d); cloud.markDirty(); },
   descend() { if (selected) view.descendTo(selected); },
@@ -145,6 +148,7 @@ function selectLifeChannel(s: number) {
 
 function setSpeed(id: string | null) {
   if (observing && id !== null && recomputeTarget === null) { hud.toast('👀 観察モードでは計算しません（「この端末で計算する」で切り替え）', 3500); hud.setSpeed(null); return; }
+  if (archive && id !== null) { hud.toast('🗂️ 時代アーカイブは観察専用です（計算しません）', 3500); hud.setSpeed(null); return; }
   speed = id;
   sim.setSpeed(simulationPause ? null : id);  // メモリ不足で一時停止中は進めない
   if (world && record) record.events.push({ time: world.simTime, kind: 'speed', cause: 'ユーザーの操作', detail: { speed: id } });
@@ -345,6 +349,7 @@ async function snapshot(): Promise<SaveData> {
 async function persist(kind: 'manual' | 'snapshot' | 'backup', label?: string) {
   if (!world || !record) return;
   if (observing) { hud.toast('👀 観察中の地球は保存しません（「別の世界線」にすると保存できます）', 4000); return; }
+  if (archive) { hud.toast('🗂️ 時代アーカイブは観察専用のデータです。保存しません', 4000); return; }
   if (!cloud.status.connected) { cloudPanel.open(); hud.toast('Dropbox に接続すると保存できます（いまは未保存です）', 4000); return; }
   try {
     await cloud.save(kind, label);
@@ -388,7 +393,7 @@ async function loadRaw(rec: WorldlineRecord, fields: Record<string, { type: stri
     await showWorld(w, rec, savedView, lifeFields);
     const ok = physicsHash(w) === rec.snapshots[rec.snapshots.length - 1]?.hash;
     const mismatch = !(regeneratedMatches && ok);
-    hud.toast(`${label}${mismatch && hud.expert ? '（注意：エンジンの版が異なるため初期状態が一致しません）' : ''}`, mismatch && hud.expert ? 6000 : 2200);
+    hud.toast(`${label}${mismatch && hud.expert && !archive ? '（注意：エンジンの版が異なるため初期状態が一致しません）' : ''}`, mismatch && hud.expert && !archive ? 6000 : 2200);
   } finally { hud.setLoading(null); }
 }
 
@@ -412,6 +417,128 @@ async function exportFile() {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   hud.toast('保存ファイルを書き出しました');
+}
+
+/**
+ * 時代アーカイブ（観察専用、Phase 2-11）：保存済みの時代を、年代のスライダーで切り替えて見るだけ。計算を進めず（速さを選べない）、保存もしない。
+ * ふつうのシミュレーションのデータとは別のファイル（kind = era-archive）で、ふつうの読み込みでは開けない。
+ * - ファイルから：複数の時代のファイルをまとめて選ぶ
+ * - Dropbox から：PC 計算エンジンの保存先（アプリのフォルダの中）を探し、選んだ時代だけを読み込む（iPhone で通信と記憶を節約）
+ */
+interface ArchiveEntry { time: number; label: string; data?: SaveData; path?: string }
+let archive: { title: string; entries: ArchiveEntry[]; index: number; loading: number } | null = null;
+let archivePanel: HTMLElement | null = null;
+async function enterArchive(title: string, entries: ArchiveEntry[]) {
+  if (!entries.length) { hud.toast('時代がありません', 3000); return; }
+  if (!confirmDiscard()) return;
+  await cloud.close().catch(() => {});
+  leaveObserve();
+  cloud.setAutoSave(false);
+  entries.sort((a, b) => a.time - b.time);
+  archive = { title, entries, index: entries.length - 1, loading: 0 };
+  setSpeed(null); // 観察専用：計算を止める
+  showArchivePanel();
+  await showArchiveEra();
+}
+async function importArchive(files: File[]) {
+  try {
+    hud.setLoading('時代アーカイブを読み込んでいます…');
+    const parts: EraArchive[] = [];
+    for (const f of files) parts.push(parseEraArchive(await f.text()));
+    hud.setLoading(null);
+    const data = mergeEraArchives(parts);
+    await enterArchive(files.length === 1 ? files[0].name : `${files.length} 個のファイル`, data.eras.map(e => ({ time: e.time, label: e.label.replace(/^[\d.]+億年：/, ''), data: e.data })));
+  } catch (e) { hud.setLoading(null); hud.toast('読み込めませんでした：' + (e as Error).message, 5000); }
+}
+/** Dropbox のアプリのフォルダの中から、PC 計算エンジンの時代のフォルダ（eras）を探す（深さ 4 まで） */
+async function findEraFolders(path = '', depth = 0): Promise<{ path: string; files: { name: string; path: string }[] }[]> {
+  const items = await cloud.listPath(path);
+  const out: { path: string; files: { name: string; path: string }[] }[] = [];
+  for (const it of items) {
+    if (!it.folder) continue;
+    if (it.name === 'eras') { const fs = (await cloud.listPath(it.path)).filter(f => !f.folder && eraFromFileName(f.name)); if (fs.length) out.push({ path: it.path, files: fs.map(f => ({ name: f.name, path: f.path })) }); }
+    else if (depth < 3 && it.name !== 'earths' && it.name !== 'backups') out.push(...await findEraFolders(it.path, depth + 1));
+  }
+  return out;
+}
+async function openDropboxArchive() {
+  if (!cloud.status.connected) { cloudPanel.open(); hud.toast('Dropbox に接続すると、PC 計算エンジンの時代アーカイブを見られます', 4000); return; }
+  hud.setLoading('Dropbox の時代アーカイブを探しています…');
+  let found: Awaited<ReturnType<typeof findEraFolders>> = [];
+  try { found = await findEraFolders(); } catch (e) { hud.toast('探せませんでした：' + (e as Error).message, 5000); }
+  finally { hud.setLoading(null); }
+  if (!found.length) { hud.toast('時代アーカイブが見つかりません。PC 計算エンジンの保存先を、Dropbox の「アプリ」の中のこのアプリのフォルダにしてください', 7000); return; }
+  const el = document.createElement('section');
+  el.className = 'panel pc-panel';
+  el.innerHTML = `<div class="tl-head"><h3>🗂️ Dropbox の時代アーカイブ（観察専用）</h3><button class="x" aria-label="閉じる">✕</button></div>
+    <p class="note">見たい地球を選んでください。選んだ時代だけを読み込みます（計算はしません）。</p>
+    ${found.map((f, i) => { const parts = f.path.split('/').filter(Boolean); return `<button class="wide" data-i="${i}">${escapeHtml(parts.slice(-3, -1).join(' ／ '))}（${f.files.length} 時代）</button>`; }).join('')}`;
+  uiRoot.appendChild(el);
+  (el.querySelector('.x') as HTMLElement).onclick = () => el.remove();
+  el.querySelectorAll<HTMLButtonElement>('button[data-i]').forEach(b => b.onclick = () => {
+    const f = found[Number(b.dataset.i)];
+    el.remove();
+    const entries = f.files.map(x => { const e = eraFromFileName(x.name)!; return { time: e.time, label: e.label, path: x.path }; });
+    void enterArchive(f.path.split('/').filter(Boolean).slice(-3, -1).join(' ／ '), entries);
+  });
+}
+const archiveCache = new Map<string, SaveData>();
+async function eraData(e: ArchiveEntry): Promise<SaveData> {
+  if (e.data) return e.data;
+  const hit = archiveCache.get(e.path!);
+  if (hit) return hit;
+  const text = new TextDecoder().decode(await cloud.readFile(e.path!));
+  const a = parseEraArchive(text);
+  const d = a.eras[0].data;
+  e.label = a.eras[0].label.replace(/^[\d.]+億年：/, '');
+  archiveCache.set(e.path!, d);
+  while (archiveCache.size > 3) archiveCache.delete(archiveCache.keys().next().value!); // iPhone の記憶を節約：直近の3時代だけ
+  return d;
+}
+async function showArchiveEra() {
+  if (!archive) return;
+  const a = archive, my = ++a.loading, e = a.entries[a.index];
+  updateArchivePanel();
+  appMode = 'observe';
+  try {
+    hud.setLoading(`時代を読み込んでいます：${fmtYears(e.time)}`);
+    const d = await eraData(e);
+    if (!archive || my !== archive.loading) return; // スライダーがほかの時代へ動いた
+    await load(d, `🗂️ ${fmtYears(e.time)}：${e.label}`);
+    setSpeed(null);
+    updateArchivePanel();
+  } catch (err) { hud.toast('読み込めませんでした：' + (err as Error).message, 5000); }
+  finally { hud.setLoading(null); }
+}
+function showArchivePanel() {
+  archivePanel?.remove();
+  const el = document.createElement('section');
+  el.className = 'era-slider';
+  el.innerHTML = `<div class="era-top"><b>🗂️ 観察専用</b><span class="era-title"></span><button class="x" aria-label="観察を終える">✕</button></div>
+    <div class="era-now"></div>
+    <div class="era-row"><button class="era-prev" aria-label="前の時代">◀</button><input type="range" min="0" step="1"><button class="era-next" aria-label="次の時代">▶</button></div>
+    <div class="era-note">保存された時代を見るだけです（計算しません・保存しません）</div>`;
+  uiRoot.appendChild(el);
+  archivePanel = el;
+  const r = el.querySelector('input') as HTMLInputElement;
+  let t = 0;
+  r.oninput = () => { if (!archive) return; archive.index = Number(r.value); updateArchivePanel(); clearTimeout(t); t = window.setTimeout(() => void showArchiveEra(), 450); };
+  (el.querySelector('.era-prev') as HTMLElement).onclick = () => { if (archive && archive.index > 0) { archive.index--; void showArchiveEra(); } };
+  (el.querySelector('.era-next') as HTMLElement).onclick = () => { if (archive && archive.index < archive.entries.length - 1) { archive.index++; void showArchiveEra(); } };
+  (el.querySelector('.x') as HTMLElement).onclick = () => leaveArchive();
+  hud.setModeBanner(null);
+}
+function updateArchivePanel() {
+  if (!archive || !archivePanel) return;
+  const a = archive, e = a.entries[a.index], r = archivePanel.querySelector('input') as HTMLInputElement;
+  r.max = String(a.entries.length - 1); r.value = String(a.index);
+  (archivePanel.querySelector('.era-title') as HTMLElement).textContent = `${a.title}（${a.index + 1}/${a.entries.length}）`;
+  (archivePanel.querySelector('.era-now') as HTMLElement).textContent = `${fmtYears(e.time)}　${e.label}`;
+}
+function leaveArchive() {
+  if (!archive) return;
+  leaveObserve();
+  void createPlanet(true);
 }
 
 async function importFile(f: File) {
@@ -555,6 +682,7 @@ async function pollObserve(force = false) {
 /** 観察モード・過去の地球を見ている状態から、ふつうの地球へ（別の地球を開く・新しく作るとき）。自動保存を元に戻す */
 function leaveObserve() {
   if (observing) { clearInterval(observing.timer); observing = null; }
+  if (archive) { archive = null; archivePanel?.remove(); archivePanel = null; archiveCache.clear(); hud.setModeBanner(null); appMode = 'normal'; }
   recomputeTarget = null;
   if (appMode === 'observe') { appMode = 'normal'; hud.setModeBanner(null); }
   cloud.setAutoSave(true);
@@ -590,6 +718,7 @@ async function branchFrom(id: string, seq: number) {
 /** 高速計算モード：3D の表示を止めて、この端末の性能で速く計算する */
 function setTurbo(on: boolean) {
   if (on && observing && recomputeTarget === null) { hud.toast('👀 観察モードでは計算しません', 3000); return; }
+  if (on && archive) { hud.toast('🗂️ 時代アーカイブは観察専用です', 3000); return; }
   if (!on && appMode !== 'turbo') { sim.setTurbo(false); view.setPaused(false); return; }
   appMode = on ? 'turbo' : observing ? 'observe' : 'normal';
   sim.setTurbo(on);
@@ -638,12 +767,12 @@ function showPcEngine() {
   const el = document.createElement('section');
   el.className = 'panel pc-panel';
   el.innerHTML = `<div class="tl-head"><h3>💻 パソコンで計算する</h3><button class="x" aria-label="閉じる">✕</button></div>
-    <p>パソコン（Windows）を地球の計算専用の機械にして、ブラウザを閉じても計算を続けます。結果は Dropbox に保存され、iPhone の「👀 観察モード」で見られます。</p>
+    <p>パソコン（Windows）で長期計算（例：46億年）を行います。科学計算は Web 版と同じです。ブラウザを閉じても計算は続き、保存は指定したフォルダ（Dropbox のフォルダも可）へ置きます。</p>
     <ol class="pc-steps"><li><a href="./earth-terrarium-pc.zip" download>📦 PC 計算エンジンをダウンロード</a>して「すべて展開」</li>
-    <li><b>start-earth-pc.bat</b> をダブルクリック（Node.js が無ければ自動で入れます）</li>
-    <li>CPU とメモリの上限を答え、Dropbox の「許可」を押して、表示されたコードを貼り付け</li>
-    <li>計算する地球と、何年まで計算するかを選ぶ（例：10億年 = 1e9）</li></ol>
-    <p class="note">CAD/CAM などを同時に使うなら CPU は 30〜50% がおすすめです。p で一時停止、q で保存して終了。くわしくは ZIP の中の README.txt を見てください。</p>`;
+    <li><b>start-earth-pc.bat</b> をダブルクリック（Node.js が無ければ自動で入れます）。ブラウザに操作画面が開きます</li>
+    <li>保存先のフォルダを選び、計算する地球（原始地球 Seed 1・Seed 2・初期の海）にチェックを入れて「始める」</li>
+    <li>計算の途中で、出来事（生命の誕生・光合成・全球凍結など）の時代が自動で保存されます。このアプリのメニュー「🗂️ 時代アーカイブを開く」で見られます</li></ol>
+    <p class="note">進み具合・残り時間・CPU とメモリの使用率は操作画面に出ます。パソコンを再起動しても、起動すれば続きから計算します。くわしくは ZIP の中の README.txt を見てください。</p>`;
   uiRoot.appendChild(el);
   (el.querySelector('.x') as HTMLElement).onclick = () => el.remove();
 }

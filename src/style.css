@@ -384,3 +384,14 @@ body.vis .point:not(.hidden) ~ .vis-layer .vis-section { bottom: auto; top: calc
   .vt-speed { max-width: 74px; }
   .vis-stage small { display: none; }
 }
+
+/* Phase 2-11：時代アーカイブ（観察専用）の年代のスライダー */
+.era-slider { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(150px + env(safe-area-inset-bottom)); width: min(560px, calc(100% - 24px)); z-index: 30;
+  background: rgba(16, 24, 64, 0.92); border: 2px solid #ffb347; border-radius: 18px; padding: 10px 14px; color: #fff; box-shadow: 0 6px 24px rgba(0,0,0,.35); }
+.era-slider .era-top { display: flex; gap: 8px; align-items: center; font-size: 13px; }
+.era-slider .era-title { flex: 1; opacity: .8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.era-slider .era-now { font-size: 17px; font-weight: 700; margin: 4px 0; }
+.era-slider .era-row { display: flex; gap: 8px; align-items: center; }
+.era-slider input[type=range] { flex: 1; accent-color: #ffb347; height: 32px; }
+.era-slider button { background: #2c3c86; color: #fff; border: 0; border-radius: 10px; min-width: 40px; min-height: 36px; font-size: 16px; }
+.era-slider .era-note { font-size: 11px; opacity: .7; margin-top: 2px; }

@@ -224,7 +224,7 @@ describe('Phase 2-4：惑星への反映', () => {
     expect(sim.chemistry.photo.ch4Sink).toBeGreaterThan(0);
   }, 120000);
 
-  it('窒素固定は大気の N₂ を減らし、埋没した有機物は堆積物の元素に入る（総量の基準も動く）', () => {
+  it('窒素固定は大気の N₂ を減らし、埋没した有機物は海から堆積物へ移る（Phase 2-11：元素はつくられず、総量は変わらない）', () => {
     const w = generateWorld('n2', { ...presetById('prebiotic')!.params, gridResolution: 8 });
     const sim = new Simulation(w);
     sim.step(g.dt);
@@ -233,10 +233,11 @@ describe('Phase 2-4：惑星への反映', () => {
     expect((mass0 - w.params.dryAtmosphereMass) / (1e15 * 0.0280134)).toBeCloseTo(1, 4);
     if (sim.minerals.initialized) {
       const COLS = RES_COUNT + 1;
-      const s0 = w.elements[EL.C * COLS + RES.SEDIMENT], t0 = w.elements[EL.C * COLS + RES_COUNT];
+      const s0 = w.elements[EL.C * COLS + RES.SEDIMENT], o0 = w.elements[EL.C * COLS + RES.OCEAN] + w.elements[EL.C * COLS + RES.ATMOSPHERE], t0 = w.elements[EL.C * COLS + RES_COUNT];
       sim.applyLifeExchange({ co2: 0, h2: 0, p: 0, bury: [1e12, 1.8e12, 2e11, 5e11, 1e10, 5e9] }, 1);
-      expect((w.elements[EL.C * COLS + RES.SEDIMENT] - s0) / (1e12 * 0.012011)).toBeCloseTo(1, 4); // 堆積物の量（約10¹⁹ kg）に足すので倍精度の丸め
-      expect((w.elements[EL.C * COLS + RES_COUNT] - t0) / (1e12 * 0.012011)).toBeCloseTo(1, 4); // 堆積物の量（約10¹⁹ kg）に足すので倍精度の丸め
+      expect((w.elements[EL.C * COLS + RES.SEDIMENT] - s0) / (1e12 * 0.012011)).toBeCloseTo(1, 3); // 堆積物の量（約10¹⁹ kg）に足すので倍精度の丸め
+      expect((o0 - w.elements[EL.C * COLS + RES.OCEAN] - w.elements[EL.C * COLS + RES.ATMOSPHERE]) / (1e12 * 0.012011)).toBeCloseTo(1, 3);
+      expect(w.elements[EL.C * COLS + RES_COUNT]).toBe(t0);
     }
   }, 120000);
 });

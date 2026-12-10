@@ -169,6 +169,11 @@ export class CloudSaveEngine {
 
   async spaceUsage() { return this.retry(() => this.need().spaceUsage()); }
 
+  /** 読むだけ（Phase 2-11：PC 計算エンジンの時代アーカイブを iPhone から開く）。フォルダの中身・ファイルの中身 */
+  async listPath(path: string) { return this.retry(() => this.need().list(path)); }
+  async readFile(path: string) { return (await this.retry(() => this.need().download(path))).data; }
+  get connectedBackend() { return !!this.backend; }
+
   /** この地球が Dropbox で使っている容量（チャンク・コミット・バックアップ） */
   async measure(worldId = this.cur?.worldId) {
     if (!worldId) return null;

@@ -17,16 +17,23 @@ function spunUp() {
 }
 
 describe('風化・侵食・堆積エンジン', () => {
-  it('削った体積とたまった体積が等しく、地殻の総体積が変わらない', () => {
+  it('削った質量とためた質量が等しい（Phase 2-11：体積ではなく質量を保存。堆積物は密度 RHO_SED なので体積は増える）', () => {
     const { w, sim } = spunUp();
     const pl = w.plates!;
     const v0 = pl.totalVolume();
+    const L0 = { ...pl.budget.crust! };
     let moved = 0;
     for (let i = 0; i < 5; i++) moved += sim.erosion.step(1e6 * YEAR, sim.hydrology, pl);
-    const b = sim.erosion.budget;
+    const b = sim.erosion.budget, L = pl.budget.crust!;
     expect(moved).toBeGreaterThan(0);
-    expect(Math.abs(b.eroded - b.deposited) / b.eroded).toBeLessThan(1e-9);
-    expect(Math.abs(pl.totalVolume() - v0) / v0).toBeLessThan(1e-6);
+    expect(Math.abs(b.eroded - b.deposited) / b.eroded).toBeLessThan(1e-9); // 流れの上で運んだ岩くずの体積
+    const em = L.erodedM - L0.erodedM, dm = L.depositedM - L0.depositedM;
+    expect(em).toBeGreaterThan(0);
+    expect(Math.abs(em - dm) / em).toBeLessThan(1e-9);
+    // 体積は、結晶質の岩（2700〜3000 kg/m³）が堆積物（2500）になる分だけ増える（減らない）
+    const dv = pl.totalVolume() - v0;
+    expect(dv).toBeGreaterThanOrEqual(0);
+    expect(dv).toBeLessThan(em / 2500 * 0.25);
   });
   it('山は削られて低くなり、海や湖に堆積物がたまる（プレートを止めた場合）', () => {
     const { w, sim } = spunUp();

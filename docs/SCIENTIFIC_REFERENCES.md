@@ -335,6 +335,19 @@
 - Krissansen-Totton, J. & Catling, D. C. (2017) Constraining climate sensitivity and continental versus seafloor weathering using an inverse geological carbon cycle model. *Nature Communications* 8, 15423.
 - Clift, P. & Vannucchi, P. (2004) Controls on tectonic accretion versus erosion in subduction zones. *Reviews of Geophysics* 42, RG2001. — 沈み込む堆積物。
 
+## 15l. Phase 2-11（地殻の収支・堆積物・窒素と炭素・CO・酸素発生型光合成の設計）
+- Rudnick, R. L. & Fountain, D. M. (1995) Rev. Geophys. 33, 267；Rudnick & Gao (2003) Treatise on Geochemistry 3：下部地殻は大陸地殻の約 1/3、苦鉄質
+- Kay, R. W. & Kay, S. M. (1993) Tectonophysics 219, 177；Krystopowicz, N. J. & Currie, C. A. (2013) EPSL 361, 195：エクロジャイト化した下部地殻の剥離
+- Clark, M. K. & Royden, L. H. (2000) Geology 28, 703：チベットの下部地殻の流動
+- Scholl, D. W. & von Huene, R. (2009) Geol. Soc. Spec. Publ. 318：大陸地殻の生成と還流の収支
+- Cloos, M. & Shreve, R. L. (1988) PAGEOPH 128；von Huene, R. & Scholl, D. W. (1991) Rev. Geophys. 29, 279；Clift, P. & Vannucchi, P. (2004) Rev. Geophys. 42, RG2001：沈み込み帯の通り道・付加
+- Allen, P. A. & Allen, J. R. (2013) Basin Analysis, 3rd ed.：堆積物の荷重による沈降・圧密；Kennett, J. (1982) Marine Geology：大陸棚・斜面の幅
+- Halama, R. & Bebout, G. E. (2021) Space Sci. Rev. 217, 45 (DOI 10.1007/s11214-021-00826-7)：窒素・炭素の沈み込みと深い循環；Busigny, V. et al. (2003) EPSL 215, 27；Bebout, G. E. & Fogel, M. L. (1992) GCA 56, 2839
+- Kelemen, P. B. & Manning, C. E. (2015) PNAS 112, E3997：沈み込み帯の炭素の出入り；Kerrick, D. M. & Caldeira, K. (1998) Chem. Geol. 145, 213：変成の CO₂；Burton, M. R. et al. (2013) Rev. Mineral. Geochem. 75, 323；Fischer, T. P. (2008) Geochem. J. 42, 21
+- Horne, J. & Goldblatt, C. (2024) EONS, Geochem. Geophys. Geosyst. (DOI 10.1029/2023GC011252)：大酸化イベントの遅れと陸の有機物・リン
+- Kasting, J. F. (1990) Orig. Life Evol. Biosph. 20, 199；Kasting (2014) GSA Spec. Pap. 504；Batalha, N. et al. (2015) Icarus 258, 337：CO の光化学と CO の暴走
+- Fischer, W. W., Hemp, J. & Johnson, J. E. (2016) Annu. Rev. Earth Planet. Sci. 44, 647；Fischer et al. (2015) Orig. Life Evol. Biosph. 45, 351；Cardona, T. (2016) Front. Plant Sci. 7, 257：酸素発生型光合成の進化（設計のみ）
+
 ## 16. 今後参照する予定
 
 - 気候の比較：NOAA の全球気温、ERA5（ECMWF）。

@@ -1,426 +1,457 @@
 /**
- * EARTH TERRARIUM ― PC 計算エンジン（Node.js。3D 描画をせず、地球環境の計算だけを行う）
+ * EARTH TERRARIUM ― PC 計算エンジン（Phase 2-11 で作り直し。Windows で長期計算を行う専用のプログラム）
  *
- * ブラウザ版と同じ環境エンジン（src/sim/）と Dropbox 保存エンジン（src/storage/cloud/）をそのまま使う。
- * - ブラウザを閉じても・モニターを消しても計算が続く（Windows では起動用ファイルがスリープを止める）
- * - CPU の使用率の上限（計算と休みの時間の割合）と、プロセスの優先度を下げて CAD/CAM などの作業を邪魔しない
- * - メモリの上限（超えそうなら保存して一時停止）
- * - 複数の地球を同時に計算するときは、地球ごとに別の CPU コア（スレッド）を使う
- * - 指定した年代まで自動で計算し、一定時間ごとに Dropbox に保存（差分のみ・定期的にスナップショット）
- * - 通信が切れたら再試行し、未保存の時間が長くなりすぎたら計算を一時停止
- * - 数値の異常（温度の NaN・極端な値、元素の総量のずれ）を見つけたら、最後に正常だった状態を保存して安全に止まる
- * - 再起動後は、設定ファイルの地球の ID から Dropbox の最新の保存を開いて続きを計算する
- *
- * 設定と Dropbox の接続情報は、このパソコンの中（Windows：%APPDATA%\EARTH TERRARIUM、他：~/.earth-terrarium）にだけ置く。GitHub には置かない。
+ * - 科学計算は Web 版と同じコード（src/runner/long-run.ts → src/sim/・src/life/）。このファイルは操作・保存・画面だけ
+ * - 計算は Node.js のプロセスで行い、操作はブラウザの画面（http://127.0.0.1:8765）。ブラウザを閉じても計算は続く
+ * - 計算中の途中保存はこのパソコンの中（%LOCALAPPDATA%\EARTH TERRARIUM\pc）。確定した保存・時代アーカイブ・記録は、
+ *   指定したフォルダ（Dropbox のフォルダも可）へ、書き終えてから名前を付け替えて置く（同期中の壊れたファイルを残さない）
+ * - 地球ごとに別のスレッド（並列）または1つずつ（順次）。パソコンを再起動しても、続きから計算を再開できる
+ * - 時代アーカイブ：計算結果から出来事（海・生命・光合成・大気の変化・大陸・全球凍結など）を見つけて、観察専用の時代データを作る
  */
 import os from 'node:os';
 import fs from 'node:fs';
 import path from 'node:path';
-import crypto from 'node:crypto';
-import readline from 'node:readline';
-import { spawn } from 'node:child_process';
+import http from 'node:http';
+import zlib from 'node:zlib';
+import { spawn, execFile } from 'node:child_process';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { fileURLToPath } from 'node:url';
-import { generateWorld, type WorldState } from '../src/sim/world';
-import { PRESETS, presetById } from '../src/sim/planet';
-import { Simulation, SPEEDS } from '../src/sim/simulation';
-import { newRecord, type HistoryEvent, type WorldlineRecord } from '../src/sim/history';
-import { YEAR } from '../src/sim/constants';
-import { CloudSaveEngine } from '../src/storage/cloud/save-engine';
-import type { CloudBackend } from '../src/storage/cloud/backend';
-import { DropboxBackend, type TokenSource } from '../src/storage/cloud/dropbox-client';
-import { SCOPES } from '../src/storage/cloud/dropbox-auth';
-import { payloadFromWorld, recordTimeline, worldFromPayload } from '../src/storage/world-payload';
-import { LifeEngine } from '../src/life/engine';
-import { lifeInputs } from '../src/life/adapter';
-import { ENGINE_VERSION } from '../src/sim/version';
+import { LongRun, compatible, detectEras, newEraState, CHECKPOINT_FORMAT, DEFAULT_RUN, type Checkpoint, type Fields, type RunConfig, type EraState, type Metrics, type EraEvent } from '../src/runner/long-run';
+import { ERA_ARCHIVE_KIND } from '../src/storage/era-archive';
+import { ENGINE_VERSION, SCIENCE_VERSION } from '../src/sim/version';
+import v8 from 'node:v8';
+import { DASHBOARD_HTML } from './dashboard';
 
-declare const __DROPBOX_APP_KEY__: string;
-const BUILT_APP_KEY = typeof __DROPBOX_APP_KEY__ === 'string' ? __DROPBOX_APP_KEY__ : '';
+declare const __COMMIT__: string;
+const COMMIT = typeof __COMMIT__ === 'string' ? __COMMIT__ : 'dev';
+export const PORT = Number(process.env.EARTH_PC_PORT ?? 8765);
 
-// ───────── 設定 ─────────
-export interface Job {
-  name: string;
-  worldId: string | null;   // Dropbox の地球（null = 新しく作る）
-  preset: string;           // 新しく作るときのプリセット
-  seed: string;
-  targetYears: number;      // ここまで計算したら止まる（地球の誕生からではなく、シミュレーションの時刻 年）
-  speed: string;            // 'kyr'（1万年/秒の刻み）・'myr'（25万年の刻み）・'year'（10日の刻み）
+// ───────── 場所 ─────────
+export function localDir() {
+  return process.env.EARTH_PC_HOME ?? (process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, 'EARTH TERRARIUM', 'pc') : path.join(os.homedir(), '.earth-terrarium', 'pc'));
 }
-export interface PcConfig {
-  appKey: string;
-  deviceId: string;
-  cpuPercent: number;       // 1〜100（このプログラムが使う CPU の割合。複数の地球ではそれぞれに）
-  memoryMB: number;         // メモリの上限
-  autosaveMinutes: number;
-  snapshotEvery: number;    // 何回の自動保存ごとにスナップショット（ピン留め）を作るか
-  maxUnsavedMinutes: number;// Dropbox に保存できないまま計算を続けてよい時間
-  jobs: Job[];
-}
-const DEFAULTS: Omit<PcConfig, 'appKey' | 'deviceId' | 'jobs'> = { cpuPercent: 50, memoryMB: 2048, autosaveMinutes: 10, snapshotEvery: 6, maxUnsavedMinutes: 60 };
-
-export function configDir() {
-  return process.env.EARTH_PC_HOME ?? (process.env.APPDATA ? path.join(process.env.APPDATA, 'EARTH TERRARIUM') : path.join(os.homedir(), '.earth-terrarium'));
-}
-const cfgPath = () => path.join(configDir(), 'pc-config.json');
-const tokenPath = () => path.join(configDir(), 'dropbox-token.json');
-const logPath = () => path.join(configDir(), 'pc-log.txt');
-
-export function loadConfig(): PcConfig | null {
-  try { return { ...DEFAULTS, ...JSON.parse(fs.readFileSync(cfgPath(), 'utf8')) } as PcConfig; } catch { return null; }
-}
-export function saveConfig(c: PcConfig) {
-  fs.mkdirSync(configDir(), { recursive: true });
-  fs.writeFileSync(cfgPath(), JSON.stringify(c, null, 2), 'utf8');
-}
-function log(line: string) {
-  try { fs.mkdirSync(configDir(), { recursive: true }); fs.appendFileSync(logPath(), `${new Date().toISOString()} ${line}\n`, 'utf8'); } catch { /* 記録できなくても計算は続ける */ }
-}
-
-// ───────── Dropbox の接続（PKCE・リダイレクトなし：表示されたコードを貼り付ける） ─────────
-interface StoredToken { appKey: string; refreshToken: string; accessToken?: string; expiresAt?: number }
-const b64url = (b: Buffer) => b.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-
-export class NodeDropboxAuth implements TokenSource {
-  private t: StoredToken;
-  constructor(t: StoredToken, private file = tokenPath()) { this.t = t; }
-  static load(file = tokenPath()): NodeDropboxAuth | null {
-    try { const t = JSON.parse(fs.readFileSync(file, 'utf8')) as StoredToken; return t.refreshToken ? new NodeDropboxAuth(t, file) : null; } catch { return null; }
+const statePath = () => path.join(localDir(), 'state.json');
+const workDir = (id: string) => path.join(localDir(), 'work', id);
+const logFile = () => path.join(localDir(), 'pc-log.txt');
+const errFile = () => path.join(localDir(), 'errors.log');
+/** 保存先の既定：Dropbox の「アプリ」の中のフォルダが1つだけなら、その中の pc-runs（iPhone の Web 版から Dropbox の接続で見られる場所） */
+export function defaultOutput() {
+  const home = os.homedir();
+  for (const d of [path.join(home, 'Dropbox'), path.join(home, 'Dropbox (個人)'), path.join(home, 'Dropbox (Personal)')]) {
+    if (!fs.existsSync(d)) continue;
+    for (const apps of ['アプリ', 'Apps']) {
+      const a = path.join(d, apps);
+      try { const subs = fs.readdirSync(a, { withFileTypes: true }).filter(e => e.isDirectory()); if (subs.length === 1) return path.join(a, subs[0].name, 'pc-runs'); } catch { /* 無い */ }
+    }
+    return path.join(d, 'EARTH TERRARIUM');
   }
-  async token(force = false) {
-    if (!force && this.t.accessToken && (this.t.expiresAt ?? 0) > Date.now() + 60_000) return this.t.accessToken;
-    const res = await fetch('https://api.dropboxapi.com/oauth2/token', {
-      method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: this.t.refreshToken, client_id: this.t.appKey })
+  return path.join(home, 'Documents', 'EARTH TERRARIUM');
+}
+export function log(line: string, error = false) {
+  try {
+    fs.mkdirSync(localDir(), { recursive: true });
+    const s = `${new Date().toISOString()} ${line}\n`;
+    fs.appendFileSync(logFile(), s, 'utf8');
+    if (error) fs.appendFileSync(errFile(), s, 'utf8');
+  } catch { /* 記録できなくても計算は続ける */ }
+}
+
+// ───────── 設定と状態 ─────────
+export type JobState = 'idle' | 'queued' | 'running' | 'paused' | 'done' | 'error';
+export interface JobDef { id: string; label: string; preset: string; seed: string; dtYears: number; N: number; lambda: number; targetYears: number; importPath?: string }
+export interface JobRec extends JobDef {
+  state: JobState; simTime: number; message: string; error: string | null; lastSavedAt: number | null; startedAt: number | null; computeSec: number;
+  rate: number; etaSec: number | null; heapMB: number; eras: { key: string; label: string; time: number; file: string }[]; metrics: Metrics | null;
+  /** 再計算が必要な理由（科学計算の版などが違って続きから計算できないとき） */
+  needsRestart?: string | null;
+}
+export type Priority = 'low' | 'belowNormal' | 'normal';
+export interface Settings {
+  outputDir: string; mode: 'parallel' | 'sequential'; concurrency: number; cpuPercent: number; saveMinutes: number; eraYears: number[]; resumeOnLaunch: boolean;
+  /** Phase 2-11：メモリの上限 [MB]（すべての地球の合計）・使う CPU のコアの数（0 = 制限しない）・計算の優先度・負荷の設定の名前 */
+  memoryMB: number; cores: number; priority: Priority; profile: 'low' | 'standard' | 'max' | 'custom';
+}
+export const PROFILES: Record<'low' | 'standard' | 'max', Pick<Settings, 'cpuPercent' | 'cores' | 'priority' | 'concurrency'>> = {
+  low: { cpuPercent: 30, cores: 1, priority: 'low', concurrency: 1 },
+  standard: { cpuPercent: 70, cores: Math.max(1, os.cpus().length - 2), priority: 'belowNormal', concurrency: Math.max(1, Math.min(3, os.cpus().length - 2)) },
+  max: { cpuPercent: 100, cores: 0, priority: 'normal', concurrency: Math.max(1, Math.min(3, os.cpus().length)) }
+};
+export const DEFAULT_SETTINGS = (): Settings => ({ outputDir: defaultOutput(), mode: 'parallel', saveMinutes: 10, eraYears: [], resumeOnLaunch: true, memoryMB: Math.min(8192, Math.max(1024, Math.round(os.totalmem() / 1048576 / 3))), profile: 'standard', ...PROFILES.standard });
+export interface PcState { version: 1; engine?: string; settings: Settings; jobs: JobRec[]; pendingUpdate?: { engine: string; commit: string; at: number } | null }
+
+export const STANDARD_JOBS: JobDef[] = [
+  { id: 'prebiotic-s1', label: '原始地球 Seed 1', preset: 'prebiotic', seed: 's1', ...DEFAULT_RUN, targetYears: 4.6e9 },
+  { id: 'prebiotic-s2', label: '原始地球 Seed 2', preset: 'prebiotic', seed: 's2', ...DEFAULT_RUN, targetYears: 4.6e9 },
+  { id: 'early-ocean-s1', label: '初期の海', preset: 'early-ocean', seed: 's1', ...DEFAULT_RUN, targetYears: 4.6e9 }
+];
+const newJob = (d: JobDef): JobRec => ({ ...d, state: 'idle', simTime: 0, message: '未開始', error: null, lastSavedAt: null, startedAt: null, computeSec: 0, rate: 0, etaSec: null, heapMB: 0, eras: [], metrics: null });
+
+export function loadState(): PcState {
+  try {
+    const s = JSON.parse(fs.readFileSync(statePath(), 'utf8')) as PcState;
+    // 古い版の設定ファイルの移行：足りない項目は既定の値で補い、利用者の設定は残す
+    s.settings = { ...DEFAULT_SETTINGS(), ...s.settings };
+    for (const d of STANDARD_JOBS) if (!s.jobs.some(j => j.id === d.id)) s.jobs.push(newJob(d));
+    for (const j of s.jobs) { j.eras ??= []; j.needsRestart ??= null; }
+    if (s.engine && s.engine !== ENGINE_VERSION) log(`設定ファイルをエンジン ${s.engine} から ${ENGINE_VERSION} へ引き継ぎました`);
+    s.engine = ENGINE_VERSION; s.pendingUpdate = null;
+    return s;
+  } catch {
+    return { version: 1, engine: ENGINE_VERSION, settings: DEFAULT_SETTINGS(), jobs: STANDARD_JOBS.map(newJob) };
+  }
+}
+export function saveState(s: PcState) {
+  fs.mkdirSync(localDir(), { recursive: true });
+  const tmp = statePath() + '.tmp';
+  fs.writeFileSync(tmp, JSON.stringify(s, null, 1), 'utf8');
+  fs.renameSync(tmp, statePath());
+}
+
+// ───────── 保存データ（JSON。物理量のバイト列は gzip＋base64：Web 版の保存ファイルと同じ形） ─────────
+type Packed = Record<string, { type: string; encoding: 'gzip'; base64: string }>;
+const pack = (f: Fields): Packed => Object.fromEntries(Object.entries(f).map(([k, v]) => [k, { type: v.type, encoding: 'gzip', base64: zlib.gzipSync(v.data, { level: 6 }).toString('base64') }]));
+const unpack = (f: Record<string, { type: string; encoding?: string; base64?: string; data?: string }>): Fields => Object.fromEntries(Object.entries(f).map(([k, v]) => {
+  const raw = Buffer.from(v.base64 ?? v.data ?? '', 'base64');
+  return [k, { type: v.type, data: new Uint8Array(v.encoding === 'gzip' ? zlib.gunzipSync(raw) : raw) }];
+}));
+export function checkpointToJSON(ck: Checkpoint) { return JSON.stringify({ format: ck.format, version: ck.version, meta: ck.meta, record: ck.record, fields: pack(ck.fields), life: pack(ck.life) }); }
+export function checkpointFromJSON(text: string): Checkpoint {
+  const j = JSON.parse(text);
+  if (j.format !== CHECKPOINT_FORMAT) throw new Error('PC 計算エンジンの保存データではありません');
+  return { ...j, fields: unpack(j.fields), life: unpack(j.life) } as Checkpoint;
+}
+/** 書いてから名前を付け替える（途中で止まっても壊れたファイルを残さない。Dropbox が書きかけを同期しない） */
+export function writeAtomic(file: string, data: string | Buffer) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const tmp = `${file}.part`;
+  fs.writeFileSync(tmp, data);
+  fs.renameSync(tmp, file);
+}
+const safeName = (s: string) => s.replace(/[\\/:*?"<>|]/g, '_').trim();
+/** 保存先：<保存先>\<地球>\<科学計算の版>（版の違う計算の結果を同じフォルダに混ぜない） */
+export const jobOutDir = (st: Settings, j: JobDef) => path.join(st.outputDir, safeName(j.label), SCIENCE_VERSION);
+
+/** 時代アーカイブ（1つの時代）のファイル：Web 版の「🗂️ 時代アーカイブを開く」で読める */
+export function eraFileJSON(ck: Checkpoint, ev: EraEvent, j: JobDef) {
+  const label = `${(ev.time / 1e8).toFixed(2)}億年：${ev.label}（${j.label}）`;
+  return JSON.stringify({
+    app: 'EARTH TERRARIUM', kind: ERA_ARCHIVE_KIND, observationOnly: true, version: 1,
+    source: { preset: j.preset, seed: j.seed, dtYears: j.dtYears, engineVersion: ck.meta.engineVersion, commit: ck.meta.commit, generatedAt: new Date().toISOString(), note: `PC 計算エンジンが計算結果から見つけた出来事：${ev.detail}` },
+    eras: [{ time: ev.time, label, event: ev, file: { record: ck.record, fields: pack(ck.fields), life: pack(ck.life), view: { speed: null } } }]
+  });
+}
+// ───────── 計算（スレッドごとに1つの地球） ─────────
+type ToWorker = { type: 'pause' } | { type: 'resume' } | { type: 'save' } | { type: 'era' } | { type: 'stop' } | { type: 'settings'; cpuPercent: number; saveMinutes: number; outputDir: string };
+type FromWorker = { type: 'status'; p: Partial<JobRec> } | { type: 'era'; era: JobRec['eras'][number] } | { type: 'log'; line: string; error?: boolean } | { type: 'exit'; state: JobState; message: string; error?: string; restart?: string };
+
+const sleep = (ms: number) => new Promise<void>(r => setTimeout(r, ms));
+
+/** 地球を作るか、途中保存から続ける。互換性が無い保存は使わず、理由を返す */
+/** 続きから計算できない（再計算が必要）。理由を利用者に見せ、勝手に最初からは始めない */
+export class NeedsRestart extends Error {}
+export function openRun(j: JobDef, eraYears: number[]): { run: LongRun; eras: EraState; note: string } {
+  const cfg: RunConfig = { preset: j.preset, seed: j.seed, dtYears: j.dtYears, N: j.N, lambda: j.lambda };
+  const local = path.join(workDir(j.id), 'checkpoint.json');
+  for (const f of [local, local + '.prev']) {
+    if (!fs.existsSync(f)) continue;
+    try {
+      const ck = checkpointFromJSON(fs.readFileSync(f, 'utf8'));
+      const bad = compatible(ck.meta, cfg);
+      if (bad) throw new NeedsRestart(bad);
+      return { run: LongRun.restore(ck, COMMIT), eras: ck.meta.eras ?? newEraState(eraYears), note: `途中保存（${(ck.meta.simTime / 1e8).toFixed(2)}億年）から続けます` };
+    } catch (e) { if (e instanceof NeedsRestart) throw e; log(`途中保存を読めません：${f} ${(e as Error).message}`, true); }
+  }
+  if (j.importPath) {
+    const text = fs.readFileSync(j.importPath, 'utf8'), k = JSON.parse(text);
+    if (k.format === CHECKPOINT_FORMAT) {
+      const ck = checkpointFromJSON(text), bad = compatible(ck.meta, cfg);
+      if (bad) throw new Error(`引き継ぐファイルは使えません：${bad}`);
+      return { run: LongRun.restore(ck, COMMIT), eras: ck.meta.eras ?? newEraState(eraYears), note: `引き継いだ保存（${(ck.meta.simTime / 1e8).toFixed(2)}億年）から続けます` };
+    }
+    if (k.record && k.fields && k.life) { // scripts/gyr-run.mts の途中保存
+      if (k.record.engineVersion !== ENGINE_VERSION) throw new Error(`引き継ぐファイルのエンジンの版が違います（${k.record.engineVersion}、いま ${ENGINE_VERSION}）`);
+      const run = LongRun.fromGyrCheckpoint({ record: k.record, fields: unpack(k.fields), life: unpack(k.life) }, cfg, COMMIT);
+      return { run, eras: newEraState(eraYears.filter(y => y > run.world.simTime)), note: `長期計算スクリプトの途中保存（${(run.world.simTime / 1e8).toFixed(2)}億年）から続けます。初期条件は、ファイルの記録と設定が同じものとして扱います` };
+    }
+    throw new Error('引き継ぐファイルの形式が分かりません');
+  }
+  return { ...fresh(cfg, eraYears), note: '最初から計算します' };
+}
+const fresh = (cfg: RunConfig, eraYears: number[]) => ({ run: LongRun.create(cfg, COMMIT), eras: newEraState(eraYears) });
+
+async function workerMain() {
+  const { job, settings } = workerData as { job: JobRec; settings: Settings };
+  const post = (m: FromWorker) => parentPort!.postMessage(m);
+  const queue: ToWorker[] = [];
+  parentPort!.on('message', (m: ToWorker) => queue.push(m));
+  let cpu = settings.cpuPercent, saveMin = settings.saveMinutes, outDir = settings.outputDir;
+  try {
+    post({ type: 'status', p: { state: 'running', message: '準備しています' } });
+    const { run, eras, note } = openRun(job, settings.eraYears);
+    post({ type: 'log', line: `${job.label}：${note}` });
+    post({ type: 'status', p: { message: note, simTime: run.world.simTime } });
+    const dir = () => jobOutDir({ ...settings, outputDir: outDir }, job);
+    const csv = () => path.join(dir(), '経過の記録.csv');
+    let lastSave = Date.now(), paused = false, computeSec = job.computeSec ?? 0;
+    let win = { t: Date.now(), y: run.world.simTime };
+    const saveNow = (reason: string) => {
+      const bad = run.health();
+      if (bad) throw new Error(`異常な状態なので保存しません：${bad}`);
+      const ck = run.checkpoint(eras);
+      const text = checkpointToJSON(ck);
+      const local = path.join(workDir(job.id), 'checkpoint.json');
+      fs.mkdirSync(path.dirname(local), { recursive: true });
+      if (fs.existsSync(local)) fs.copyFileSync(local, local + '.prev'); // ひとつ前だけ残す（重複を増やさない）
+      writeAtomic(local, text);
+      try { writeAtomic(path.join(dir(), '最新の保存.json'), text); }
+      catch (e) { post({ type: 'log', line: `${job.label}：保存先に書けませんでした（パソコンの中には保存済み）：${(e as Error).message}`, error: true }); }
+      lastSave = Date.now();
+      post({ type: 'status', p: { lastSavedAt: lastSave, computeSec, message: `保存しました（${reason}）` } });
+      return ck;
+    };
+    const saveEra = (ev: EraEvent, ck?: Checkpoint) => {
+      const c = ck ?? run.checkpoint(eras);
+      const name = `${String(Math.round(ev.time / 1e6)).padStart(5, '0')}Myr-${ev.key}.json`;
+      try {
+        writeAtomic(path.join(dir(), 'eras', name), eraFileJSON(c, ev, job));
+        post({ type: 'era', era: { key: ev.key, label: ev.label, time: ev.time, file: name } });
+        post({ type: 'log', line: `${job.label}：時代を保存 ${name}（${ev.detail}）` });
+      } catch (e) { post({ type: 'log', line: `${job.label}：時代を保存できませんでした ${name}：${(e as Error).message}`, error: true }); }
+    };
+    if (!fs.existsSync(csv())) { try { writeAtomic(csv(), '﻿年,気温℃,氷の割合,CO2,O2,CH4,N2,気圧Pa,海の割合,陸の割合,大陸性の地殻の割合,生物量molC,系統,酸素発生型の生物量\n'); } catch { /* 保存先が無くても計算は続ける */ } }
+    let nextCsv = Math.ceil(run.world.simTime / 1e7) * 1e7;
+    // 最初の状態の出来事（地球形成期など）
+    { const m = run.metrics(); for (const ev of detectEras(m, eras)) saveEra(ev); }
+    while (run.world.simTime < job.targetYears - 1) {
+      for (let c = queue.shift(); c; c = queue.shift()) {
+        if (c.type === 'pause') { paused = true; post({ type: 'status', p: { state: 'paused', message: '一時停止中' } }); try { saveNow('一時停止'); } catch (e) { post({ type: 'log', line: (e as Error).message, error: true }); } }
+        else if (c.type === 'resume') { paused = false; post({ type: 'status', p: { state: 'running', message: '計算しています' } }); }
+        else if (c.type === 'save') saveNow('手動');
+        else if (c.type === 'era') saveEra({ key: `manual-${Math.round(run.world.simTime / 1e6)}`, label: '手動で保存した時代', time: run.world.simTime, detail: '利用者の操作' });
+        else if (c.type === 'settings') { cpu = c.cpuPercent; saveMin = c.saveMinutes; outDir = c.outputDir; }
+        else if (c.type === 'stop') { saveNow('終了'); post({ type: 'exit', state: 'paused', message: '保存して止めました（続きから再開できます）' }); return; }
+      }
+      if (paused) { await sleep(300); continue; }
+      const t0 = performance.now();
+      run.step();
+      const sec = (performance.now() - t0) / 1000;
+      computeSec += sec;
+      if (cpu < 100) await sleep(sec * 1000 * (100 / Math.max(5, cpu) - 1)); else await sleep(0);
+      // 出来事の検出（5刻みごと。読むだけなので結果は変わらない）と記録
+      if (run.steps % 5 === 0 || run.world.simTime >= job.targetYears - 1) {
+        const m = run.metrics();
+        const evs = detectEras(m, eras);
+        if (evs.length) { const ck = run.checkpoint(eras); for (const ev of evs) saveEra(ev, ck); }
+        if (run.world.simTime >= nextCsv) {
+          nextCsv += 1e7;
+          try { fs.appendFileSync(csv(), [m.t, m.T, m.ice, m.co2, m.o2, m.ch4, m.n2, m.pressure, m.oceanFraction, m.landFraction, m.continentalArea, m.biomass, m.lineages, m.oxyphoto].map(v => +Number(v).toPrecision(6)).join(',') + '\n'); } catch { /* 次の記録で */ }
+        }
+        const now = Date.now();
+        if (now - win.t > 20000) {
+          const rate = (run.world.simTime - win.y) / ((now - win.t) / 1000);
+          win = { t: now, y: run.world.simTime };
+          post({ type: 'status', p: { rate, etaSec: rate > 0 ? (job.targetYears - run.world.simTime) / rate : null } });
+        }
+        post({ type: 'status', p: { simTime: run.world.simTime, metrics: m, computeSec, heapMB: Math.round(process.memoryUsage().heapUsed / 1048576) } });
+      }
+      if (run.steps % 20 === 0) { const bad = run.health(); if (bad) throw new Error(`計算の異常のため止めました（最後の保存は正常な状態です）：${bad}`); }
+      // メモリの上限：スレッドのヒープが上限の 85% を超えたら、保存して一時停止（業務のパソコンのメモリを使い切らない）
+      if (run.steps % 5 === 0) {
+        const h = v8.getHeapStatistics();
+        if (h.used_heap_size > 0.85 * h.heap_size_limit) { saveNow('メモリの上限'); post({ type: 'exit', state: 'paused', message: `メモリの上限に近づいたため、保存して一時停止しました（${Math.round(h.used_heap_size / 1048576)} / ${Math.round(h.heap_size_limit / 1048576)} MB）。設定のメモリの上限を上げるか、同時に計算する数を減らしてください` }); return; }
+      }
+      if (Date.now() - lastSave > saveMin * 60000) saveNow('自動');
+    }
+    saveNow('目標の年代まで計算しました');
+    saveEra({ key: 'final', label: '計算の終わり', time: run.world.simTime, detail: '目標の年代' });
+    post({ type: 'exit', state: 'done', message: '目標の年代まで計算しました' });
+  } catch (e) {
+    post({ type: 'log', line: `${job.label}：${(e as Error).stack ?? e}`, error: true });
+    if (e instanceof NeedsRestart) post({ type: 'exit', state: 'paused', message: '続きから計算できません（再計算が必要です）', restart: e.message });
+    else post({ type: 'exit', state: 'error', message: 'エラーで止まりました', error: (e as Error).message });
+  }
+}
+
+// ───────── 管理（メインのスレッド） ─────────
+export class Manager {
+  state: PcState;
+  private workers = new Map<string, Worker>();
+  private cpuPrev = os.cpus().map(c => c.times);
+  private procPrev = { u: process.cpuUsage(), t: Date.now() };
+  sys = { cpuTotal: 0, cpuThis: 0, memUsedMB: 0, memTotalMB: Math.round(os.totalmem() / 1048576), rssMB: 0, cores: os.cpus().length };
+  logs: string[] = [];
+  constructor(readonly entry: string) {
+    this.state = loadState();
+    this.applyLoad();
+    for (const j of this.state.jobs) if (j.state === 'running' || j.state === 'queued') j.state = this.state.settings.resumeOnLaunch ? 'queued' : 'paused';
+    setInterval(() => this.sample(), 2000);
+    setInterval(() => saveState(this.state), 10000);
+    this.schedule();
+  }
+  note(line: string, error = false) { log(line, error); this.logs.push(`${new Date().toLocaleString()} ${line}`); if (this.logs.length > 200) this.logs.shift(); }
+  private sample() {
+    const now = os.cpus().map(c => c.times);
+    let idle = 0, total = 0;
+    now.forEach((t, i) => { const p = this.cpuPrev[i] ?? t; const d = (k: keyof typeof t) => t[k] - p[k]; const tot = d('user') + d('nice') + d('sys') + d('idle') + d('irq'); total += tot; idle += d('idle'); });
+    this.cpuPrev = now;
+    const u = process.cpuUsage(), t = Date.now(), dt = (t - this.procPrev.t) * 1000 * os.cpus().length;
+    this.sys.cpuTotal = total > 0 ? 100 * (1 - idle / total) : 0;
+    this.sys.cpuThis = dt > 0 ? 100 * ((u.user - this.procPrev.u.user) + (u.system - this.procPrev.u.system)) / dt : 0;
+    this.procPrev = { u, t };
+    this.sys.memUsedMB = Math.round((os.totalmem() - os.freemem()) / 1048576);
+    this.sys.rssMB = Math.round(process.memoryUsage().rss / 1048576);
+  }
+  job(id: string) { return this.state.jobs.find(j => j.id === id); }
+  private limit() { const st = this.state.settings; return st.mode === 'sequential' ? 1 : Math.max(1, Math.min(st.concurrency, st.cores > 0 ? st.cores : Infinity)); }
+  /** 計算の優先度と、使う CPU のコア（Windows：プロセスのアフィニティ） */
+  applyLoad() {
+    const st = this.state.settings, P = os.constants.priority;
+    try { os.setPriority(process.pid, st.priority === 'low' ? P.PRIORITY_LOW : st.priority === 'normal' ? P.PRIORITY_NORMAL : P.PRIORITY_BELOW_NORMAL); } catch (e) { this.note(`優先度を変えられません：${(e as Error).message}`); }
+    if (process.platform === 'win32') {
+      const n = os.cpus().length, k = st.cores > 0 ? Math.min(st.cores, n) : n;
+      const mask = k >= 63 ? -1 : (2 ** k - 1);
+      execFile('powershell', ['-NoProfile', '-Command', `(Get-Process -Id ${process.pid}).ProcessorAffinity = [IntPtr]${mask}`], e => { if (e) this.note(`使うコアを設定できません：${e.message}`); });
+    }
+  }
+  schedule() {
+    for (const j of this.state.jobs) {
+      if (this.workers.size >= this.limit()) break;
+      if (j.state === 'queued' && !this.workers.has(j.id)) this.launch(j);
+    }
+    saveState(this.state);
+  }
+  private launch(j: JobRec) {
+    j.state = 'running'; j.startedAt ??= Date.now(); j.error = null;
+    const heapMB = Math.max(512, Math.floor(this.state.settings.memoryMB / this.limit()));
+    const w = new Worker(this.entry, { workerData: { job: j, settings: this.state.settings }, resourceLimits: { maxOldGenerationSizeMb: heapMB } });
+    this.workers.set(j.id, w);
+    this.note(`開始：${j.label}`);
+    w.on('message', (m: FromWorker) => {
+      if (m.type === 'status') Object.assign(j, m.p);
+      else if (m.type === 'era') j.eras.push(m.era); // 時代のファイルは1つずつ（まとめたファイルは作らない：同じデータを二重に置かない）
+      else if (m.type === 'log') this.note(m.line, m.error);
+      else if (m.type === 'exit') { j.state = m.state; j.message = m.message; j.error = m.error ?? null; j.needsRestart = m.restart ?? null; if (m.error) this.note(`${j.label}：${m.error}`, true); if (m.restart) this.note(`${j.label}：再計算が必要です：${m.restart}`); }
     });
-    if (!res.ok) { const e = new Error(`Dropbox の接続が切れました（${res.status}）。もう一度「接続し直す」を行ってください`) as Error & { auth: boolean }; e.auth = true; throw e; }
-    const j = await res.json() as { access_token: string; expires_in: number };
-    this.t.accessToken = j.access_token; this.t.expiresAt = Date.now() + j.expires_in * 1000;
-    this.persist();
-    return j.access_token;
+    w.on('error', e => { j.state = 'error'; j.error = e.message; this.note(`${j.label}：スレッドのエラー ${e.stack ?? e}`, true); });
+    w.on('exit', () => { this.workers.delete(j.id); if (j.state === 'running') j.state = 'error'; saveState(this.state); this.schedule(); });
   }
-  private persist() {
-    fs.mkdirSync(path.dirname(this.file), { recursive: true });
-    fs.writeFileSync(this.file, JSON.stringify(this.t), { encoding: 'utf8', mode: 0o600 });
+  start(ids: string[]) {
+    for (const id of ids) {
+      const j = this.job(id);
+      if (!j) continue;
+      if (j.needsRestart) { j.message = '再計算が必要です。理由を確かめて「新しい版で最初から」を押してください'; continue; }
+      if (j.state === 'idle' || j.state === 'paused' || j.state === 'error') { j.state = 'queued'; j.message = '順番を待っています'; }
+    }
+    this.schedule();
   }
-  static async connect(appKey: string, ask: (q: string) => Promise<string>, file = tokenPath()) {
-    const verifier = b64url(crypto.randomBytes(48));
-    const challenge = b64url(crypto.createHash('sha256').update(verifier).digest());
-    const q = new URLSearchParams({ client_id: appKey, response_type: 'code', code_challenge: challenge, code_challenge_method: 'S256', token_access_type: 'offline', scope: SCOPES.join(' ') });
-    const url = `https://www.dropbox.com/oauth2/authorize?${q}`;
-    console.log('\n🔑 Dropbox に接続します。');
-    console.log('  1. 次のアドレスをブラウザで開いてください（自動で開かない場合はコピーして貼り付け）：\n');
-    console.log('     ' + url + '\n');
-    console.log('  2. Dropbox の画面で「許可」を押すと、英数字のコードが表示されます。');
-    openBrowser(url);
-    const code = (await ask('  3. そのコードをここに貼り付けて Enter：')).trim();
-    const res = await fetch('https://api.dropboxapi.com/oauth2/token', {
-      method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({ code, grant_type: 'authorization_code', code_verifier: verifier, client_id: appKey })
-    });
-    if (!res.ok) throw new Error(`接続できませんでした（${res.status}）：${await res.text()}`);
-    const j = await res.json() as { access_token: string; refresh_token: string; expires_in: number };
-    const a = new NodeDropboxAuth({ appKey, refreshToken: j.refresh_token, accessToken: j.access_token, expiresAt: Date.now() + j.expires_in * 1000 }, file);
-    a.persist();
-    console.log('  ✅ 接続しました（この情報はこのパソコンの中にだけ保存されます）\n');
-    return a;
+  send(id: string, m: ToWorker) { this.workers.get(id)?.postMessage(m); }
+  pause(id: string) { const j = this.job(id); if (!j) return; if (this.workers.has(id)) this.send(id, { type: 'pause' }); else if (j.state === 'queued') j.state = 'paused'; }
+  resume(id: string) { const j = this.job(id); if (!j) return; if (this.workers.has(id)) this.send(id, { type: 'resume' }); else this.start([id]); }
+  stop(id: string) { if (this.workers.has(id)) this.send(id, { type: 'stop' }); else { const j = this.job(id); if (j && j.state === 'queued') j.state = 'paused'; } }
+  /** 最初から計算し直す（パソコンの中の途中保存を消す。保存先のファイルは残す） */
+  reset(id: string) {
+    const j = this.job(id); if (!j || this.workers.has(id)) return false;
+    // 前の途中保存は1つだけ残す（checkpoint-old.json。版の違う計算と混ぜないため、続きには使わない）
+    const d = workDir(id), ck = path.join(d, 'checkpoint.json');
+    try { if (fs.existsSync(ck)) fs.renameSync(ck, path.join(d, 'checkpoint-old.json')); fs.rmSync(ck + '.prev', { force: true }); } catch (e) { this.note(`前の途中保存を片付けられません：${(e as Error).message}`, true); }
+    Object.assign(j, newJob(j), { label: j.label, importPath: undefined, needsRestart: null });
+    return true;
+  }
+  updateSettings(s: Partial<Settings>) {
+    if (s.profile && s.profile !== 'custom') Object.assign(s, PROFILES[s.profile]);
+    Object.assign(this.state.settings, s);
+    this.applyLoad();
+    for (const id of this.workers.keys()) this.send(id, { type: 'settings', cpuPercent: this.state.settings.cpuPercent, saveMinutes: this.state.settings.saveMinutes, outputDir: this.state.settings.outputDir });
+    this.schedule();
+  }
+  updateJob(id: string, p: Partial<JobDef>) {
+    const j = this.job(id); if (!j || this.workers.has(id)) return false;
+    for (const k of ['label', 'seed', 'targetYears', 'dtYears', 'importPath'] as const) if (p[k] !== undefined) (j as unknown as Record<string, unknown>)[k] = p[k];
+    return true;
+  }
+  async stopAll() { for (const id of [...this.workers.keys()]) this.send(id, { type: 'stop' }); const t = Date.now(); while (this.workers.size && Date.now() - t < 120000) await sleep(300); saveState(this.state); }
+  snapshot() {
+    return { engine: ENGINE_VERSION, science: SCIENCE_VERSION, commit: COMMIT, local: localDir(), sys: this.sys, settings: this.state.settings, profiles: PROFILES, pendingUpdate: this.state.pendingUpdate ?? null, jobs: this.state.jobs.map(j => ({ ...j, elapsedSec: j.computeSec, outDir: jobOutDir(this.state.settings, j) })), logs: this.logs.slice(-40) };
   }
 }
 
+function pickFolder(): Promise<string | null> {
+  if (process.platform !== 'win32') return Promise.resolve(null);
+  const ps = 'Add-Type -AssemblyName System.Windows.Forms; $d = New-Object System.Windows.Forms.FolderBrowserDialog; $d.Description = "保存先のフォルダを選んでください（Dropbox のフォルダも選べます）"; $d.ShowNewFolderButton = $true; if ($d.ShowDialog() -eq "OK") { [Console]::OutputEncoding = [Text.Encoding]::UTF8; Write-Output $d.SelectedPath }';
+  return new Promise(r => execFile('powershell', ['-NoProfile', '-STA', '-Command', ps], { encoding: 'utf8' }, (e, out) => r(e ? null : (out.trim() || null))));
+}
 function openBrowser(url: string) {
   try {
-    if (process.platform === 'win32') spawn('cmd', ['/c', 'start', '', url.replace(/&/g, '^&')], { detached: true, stdio: 'ignore' }).unref();
+    if (process.platform === 'win32') spawn('cmd', ['/c', 'start', '', url], { detached: true, stdio: 'ignore' }).unref();
     else if (process.platform === 'darwin') spawn('open', [url], { detached: true, stdio: 'ignore' }).unref();
   } catch { /* 開けなくても、表示したアドレスを使える */ }
 }
 
-// ───────── 計算（1つの地球） ─────────
-export interface JobStatus {
-  name: string; worldId: string | null; simTime: number; target: number; rate: number; etaSec: number | null;
-  state: 'starting' | 'running' | 'paused' | 'saving' | 'done' | 'error' | 'waiting-save';
-  message: string; lastSavedAt: number | null; rssMB: number; checks: string;
-}
-type Control = { type: 'pause' } | { type: 'resume' } | { type: 'save' } | { type: 'quit' };
-
-const sleep = (ms: number) => new Promise<void>(r => setTimeout(r, ms));
-
-/** 数値の健康診断：温度・水・元素・エネルギー。問題があれば説明を返す */
-export function healthCheck(sim: Simulation): string | null {
-  const w = sim.world;
-  for (let c = 0; c < w.grid.cellCount; c++) {
-    const t = w.surfaceTemperature[c];
-    if (!Number.isFinite(t)) return `温度が数値でなくなりました（セル ${c}）`;
-    if (t < 20 || t > 5000) return `温度が極端な値になりました（${Math.round(t)} K、セル ${c}）`;
-  }
-  const el = sim.minerals.initialized ? sim.minerals.conservationError() : 0;
-  if (!(el < 1e-6)) return `元素の総量がずれました（相対誤差 ${el.toExponential(2)}）`;
-  const audit = sim.thermal.audit;
-  if (audit && Number.isFinite(audit.relativeError) && audit.relativeError > 1e-2) return `エネルギー収支がずれました（${audit.relativeError.toExponential(2)}）`;
-  return null;
-}
-
-export async function runJob(job: Job, cfg: PcConfig, auth: TokenSource | CloudBackend, onStatus: (s: JobStatus) => void, control: { next: () => Control | null }, onWorldId: (id: string) => void) {
-  const tier = SPEEDS.find(s => s.id === job.speed) ?? SPEEDS.find(s => s.id === 'myr')!;
-  const engine = new CloudSaveEngine({ deviceId: cfg.deviceId, deviceLabel: `PC計算（${os.hostname()}）`, isOnline: () => true });
-  engine.setBackend('upload' in auth ? auth : new DropboxBackend(auth));
-  engine.setAutoSave(false);
-  const st: JobStatus = { name: job.name, worldId: job.worldId, simTime: 0, target: job.targetYears, rate: 0, etaSec: null, state: 'starting', message: '準備しています', lastSavedAt: null, rssMB: 0, checks: '' };
-  const emit = (p: Partial<JobStatus>) => { Object.assign(st, p); st.rssMB = Math.round(process.memoryUsage().rss / 1048576); onStatus({ ...st }); };
-
-  let world: WorldState, record: WorldlineRecord, lifeFields: Record<string, { type: string; data: Uint8Array }> | undefined;
-  if (job.worldId) {
-    emit({ message: 'Dropbox から地球を読み込んでいます' });
-    const r = await engine.open(job.worldId, { takeOver: true });
-    ({ world, record, lifeFields } = worldFromPayload(r.payload));
-    log(`開いた：${job.name} ${job.worldId} #${r.seq} ${world.simTime} 年`);
-  } else {
-    const preset = presetById(job.preset) ?? PRESETS[0];
-    world = generateWorld(job.seed, preset.params);
-    record = newRecord(world);
-  }
-  const sim = new Simulation(world);
-  // 生命エンジン（Phase 2-1）：環境を読むだけの独立した計算。保存も別の領域（domains.life）
-  const life = new LifeEngine(world.grid.cellCount, world.area, lifeFields);
-  let lifeAcc = 0, lifeCost = 0, envSince = 0;
-  const events: HistoryEvent[] = [];
-  engine.setProvider(async () => {
-    recordTimeline(record, sim, events.splice(0));
-    return payloadFromWorld(job.name, record, world, { presetId: job.preset, speed: null, pc: { engine: ENGINE_VERSION, host: os.hostname() } }, life.encode());
+export function startServer(mgr: Manager, port = PORT): Promise<http.Server> {
+  const body = (req: http.IncomingMessage) => new Promise<Record<string, unknown>>(r => { let s = ''; req.on('data', d => s += d); req.on('end', () => { try { r(s ? JSON.parse(s) : {}); } catch { r({}); } }); });
+  const srv = http.createServer(async (req, res) => {
+    const json = (o: unknown, code = 200) => { res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(o)); };
+    try {
+      // このパソコンからだけ操作できる（127.0.0.1 で待ち受け。別のサイトからの操作を防ぐため Origin も確かめる）
+      const origin = req.headers.origin;
+      if (req.method === 'POST' && origin && !/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(origin)) return json({ error: 'forbidden' }, 403);
+      const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+      if (req.method === 'GET' && url.pathname === '/') { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); return res.end(DASHBOARD_HTML); }
+      if (req.method === 'GET' && url.pathname === '/api/state') return json(mgr.snapshot());
+      if (req.method !== 'POST') return json({ error: 'not found' }, 404);
+      const b = await body(req), id = String(b.id ?? '');
+      switch (url.pathname) {
+        case '/api/start': mgr.start((b.ids as string[]) ?? []); break;
+        case '/api/pause': mgr.pause(id); break;
+        case '/api/resume': mgr.resume(id); break;
+        case '/api/stop': mgr.stop(id); break;
+        case '/api/save': mgr.send(id, { type: 'save' }); break;
+        case '/api/era': mgr.send(id, { type: 'era' }); break;
+        case '/api/reset': if (!mgr.reset(id)) return json({ error: '計算中は最初からにできません' }, 400); break;
+        case '/api/job': if (!mgr.updateJob(id, b as Partial<JobDef>)) return json({ error: '計算中は変えられません' }, 400); break;
+        case '/api/settings': mgr.updateSettings(b as Partial<Settings>); break;
+        case '/api/pick-folder': return json({ path: await pickFolder() });
+        case '/api/notify-update': mgr.state.pendingUpdate = { engine: String(b.engine ?? ''), commit: String(b.commit ?? ''), at: Date.now() }; mgr.note(`新しい版（${b.engine}・${b.commit}）が起動を待っています。計算中の地球を「保存して終了」してから、新しい版を起動してください`); break;
+        case '/api/open-folder': { const d = String(b.path ?? mgr.state.settings.outputDir); fs.mkdirSync(d, { recursive: true }); if (process.platform === 'win32') spawn('explorer', [d], { detached: true, stdio: 'ignore' }).unref(); break; }
+        case '/api/exit': json({ ok: true }); await mgr.stopAll(); mgr.note('終了しました'); process.exit(0);
+        default: return json({ error: 'not found' }, 404);
+      }
+      saveState(mgr.state);
+      return json({ ok: true });
+    } catch (e) { mgr.note(`操作のエラー：${(e as Error).message}`, true); return json({ error: (e as Error).message }, 500); }
   });
-  let saves = 0;
-  const save = async (kind: 'auto' | 'manual' | 'snapshot', label?: string) => {
-    if (lifeAcc > 0) { life.step(lifeAcc, lifeInputs(sim)); sim.applyLifeExchange(life.drainExchange(), lifeAcc / 31557600); lifeAcc = 0; envSince = 0; }
-    const lifeErr = Math.max(life.conservationError(), life.bio.conservationError());
-    const bad = healthCheck(sim) ?? (lifeErr > 1e-6 ? `生命エンジンの元素の保存の誤差 ${lifeErr.toExponential(1)}` : null);
-    if (bad) throw new Error(`異常な状態なので保存しません：${bad}`);
-    emit({ state: 'saving', message: 'Dropbox に保存しています' });
-    engine.markDirty();
-    await engine.save(kind, label);
-    saves++;
-    if (!job.worldId && engine.currentWorldId) { job.worldId = engine.currentWorldId; onWorldId(job.worldId); emit({ worldId: job.worldId }); }
-    emit({ lastSavedAt: Date.now(), message: `保存しました（${kind === 'snapshot' ? 'スナップショット' : kind === 'manual' ? '手動' : '自動'}）` });
-    log(`保存：${job.name} ${world.simTime} 年 ${kind}`);
-  };
-  if (!job.worldId) await save('manual', 'PC 計算の開始');
-
-  const stepYears = tier.dt / YEAR;
-  let paused = false, quit = false, lastSave = Date.now(), unsavedSince: number | null = null;
-  let window0 = { t: Date.now(), sim: world.simTime };
-  const memLimit = cfg.memoryMB * 1048576;
-  const duty = Math.min(1, Math.max(0.01, cfg.cpuPercent / 100));
-  emit({ state: 'running', message: '計算しています', simTime: world.simTime });
-  while (!quit && world.simTime < job.targetYears) {
-    for (let c = control.next(); c; c = control.next()) {
-      if (c.type === 'pause') { paused = true; emit({ state: 'paused', message: '一時停止中（p で再開）' }); }
-      else if (c.type === 'resume') { paused = false; emit({ state: 'running', message: '計算しています' }); }
-      else if (c.type === 'save') { try { await save('manual', 'PC から手動で保存'); lastSave = Date.now(); } catch (e) { emit({ message: '保存できませんでした：' + (e as Error).message }); } }
-      else if (c.type === 'quit') quit = true;
-    }
-    if (quit) break;
-    if (paused) { await sleep(400); continue; }
-    // 計算（1刻み）と休み（CPU の上限）
-    const t0 = performance.now();
-    if (tier.geo) sim.stepGeo(tier.dt); else sim.step(tier.dt);
-    // 生命エンジン：環境の刻みをためて、生命の計算が全体の約2割になる間隔で進める（式は刻みの長さによらない）
-    lifeAcc += tier.dt; envSince += performance.now() - t0;
-    if (envSince >= 4 * lifeCost || world.simTime >= job.targetYears) {
-      const tl = performance.now();
-      life.step(lifeAcc, lifeInputs(sim));
-      sim.applyLifeExchange(life.drainExchange(), lifeAcc / 31557600);
-      lifeCost = performance.now() - tl; lifeAcc = 0; envSince = 0;
-    }
-    if (tier.geo) events.push(...sim.plates.events);
-    events.push(...sim.disasters.drainEvents());
-    if (events.length > 20000) events.splice(0, events.length - 20000);
-    const work = performance.now() - t0;
-    if (duty < 1) await sleep(work * (1 / duty - 1));
-    else if (Math.random() < 0.05) await sleep(0); // 操作のキーを受け付ける隙間
-    // 速さ・残り時間（直近の1分ほどで計る）
-    const now = Date.now();
-    if (now - window0.t > 5000) {
-      const rate = (world.simTime - window0.sim) / ((now - window0.t) / 1000);
-      st.rate = rate; st.etaSec = rate > 0 ? (job.targetYears - world.simTime) / rate : null;
-      if (now - window0.t > 60000) window0 = { t: now, sim: world.simTime };
-    }
-    // 健康診断（約20刻みごと）
-    if (Math.round(world.simTime / stepYears) % 20 === 0) {
-      const bad = healthCheck(sim);
-      if (bad) {
-        log(`異常：${job.name} ${world.simTime} 年 ${bad}`);
-        // 異常な状態は保存しない（Dropbox には最後に正常だった保存が残る）
-        emit({ state: 'error', message: `計算の異常のため安全に停止しました（Dropbox の最後の保存は正常な状態です）：${bad}` });
-        await engine.close().catch(() => {});
-        return st;
-      }
-      st.checks = `正常（${new Date().toLocaleTimeString()}）`;
-    }
-    // メモリ
-    const rss = process.memoryUsage().rss;
-    if (rss > memLimit) {
-      emit({ state: 'paused', message: `メモリが上限（${cfg.memoryMB} MB）を超えたため、保存して一時停止しました` });
-      log(`メモリ：${Math.round(rss / 1048576)} MB`);
-      try { await save('manual', 'メモリの上限による一時停止'); lastSave = Date.now(); } catch { /* 次の保存で */ }
-      paused = true;
-      continue;
-    }
-    // 自動保存
-    if (now - lastSave > cfg.autosaveMinutes * 60000) {
-      try {
-        await save(saves % Math.max(1, cfg.snapshotEvery) === 0 ? 'snapshot' : 'auto');
-        lastSave = Date.now(); unsavedSince = null;
-        emit({ state: 'running' });
-      } catch (e) {
-        unsavedSince ??= lastSave;
-        lastSave = Date.now() - cfg.autosaveMinutes * 60000 + 60000; // 1分後にもう一度
-        const unsavedMin = (Date.now() - unsavedSince) / 60000;
-        log(`保存の失敗：${(e as Error).message}`);
-        if (unsavedMin > cfg.maxUnsavedMinutes) {
-          emit({ state: 'waiting-save', message: `Dropbox に ${Math.round(unsavedMin)} 分保存できていないため、計算を止めて保存を待っています：${(e as Error).message}` });
-          // 保存できるまで計算しない（未保存の計算が増えすぎないように）
-          while (!quit) {
-            await sleep(60000);
-            try { await save('auto'); unsavedSince = null; lastSave = Date.now(); break; } catch { /* 次の1分 */ }
-            const c = control.next(); if (c?.type === 'quit') quit = true;
-          }
-          emit({ state: 'running', message: '保存できたので計算を再開しました' });
-        } else emit({ state: 'running', message: `保存できませんでした（1分後に再試行）：${(e as Error).message}` });
-      }
-    }
-    emit({ simTime: world.simTime });
-  }
-  try { await save('manual', world.simTime >= job.targetYears ? '目標の年代まで計算しました' : 'PC 計算を終了'); } catch (e) { emit({ message: '最後の保存に失敗しました：' + (e as Error).message }); }
-  await engine.close().catch(() => {});
-  emit({ state: 'done', message: world.simTime >= job.targetYears ? '目標の年代まで計算しました' : '終了しました' });
-  return st;
-}
-
-// ───────── 画面（コンソール） ─────────
-export function yearsWords(y: number) {
-  const a = Math.abs(y);
-  if (a >= 1e8) return `${(y / 1e8).toFixed(2)}億年`;
-  if (a >= 1e4) return `${(y / 1e4).toFixed(1)}万年`;
-  return `${y.toFixed(1)}年`;
-}
-function etaWords(s: number | null) {
-  if (s === null || !Number.isFinite(s)) return '計測中';
-  if (s > 86400 * 2) return `約${(s / 86400).toFixed(1)}日`;
-  if (s > 3600) return `約${Math.floor(s / 3600)}時間${Math.round((s % 3600) / 60)}分`;
-  return `約${Math.max(1, Math.round(s / 60))}分`;
-}
-function statusLine(s: JobStatus) {
-  const icon = { starting: '⏳', running: '▶️', paused: '⏸', saving: '💾', done: '✅', error: '⛔', 'waiting-save': '📡' }[s.state];
-  const saved = s.lastSavedAt ? `${Math.round((Date.now() - s.lastSavedAt) / 60000)}分前` : 'まだ';
-  return `${icon} ${s.name}：${yearsWords(s.simTime)} / 目標 ${yearsWords(s.target)}　速さ ${yearsWords(s.rate)}/秒　残り ${etaWords(s.etaSec)}　メモリ ${s.rssMB} MB　保存 ${saved}\n    ${s.message}`;
-}
-
-// ───────── 起動 ─────────
-async function interactiveSetup(rl: readline.Interface): Promise<PcConfig> {
-  const ask = (q: string) => new Promise<string>(r => rl.question(q, a => r(a)));
-  console.log('\n🌍 EARTH TERRARIUM PC 計算エンジン ― はじめての設定\n');
-  let appKey = BUILT_APP_KEY;
-  if (!appKey) appKey = (await ask('Dropbox の App key（ブラウザ版の ☁️ 画面で使っているもの）を貼り付けて Enter：')).trim();
-  const cpu = Number((await ask('CPU を何％まで使いますか？（CAD/CAM と同時に使うなら 30〜50 がおすすめ）[50]：')).trim() || 50);
-  const mem = Number((await ask('メモリを何 MB まで使いますか？ [2048]：')).trim() || 2048);
-  const cfg: PcConfig = { ...DEFAULTS, appKey, deviceId: crypto.randomUUID(), cpuPercent: Math.min(100, Math.max(5, cpu)), memoryMB: Math.max(512, mem), jobs: [] };
-  saveConfig(cfg);
-  return cfg;
-}
-
-async function chooseJob(rl: readline.Interface, cfg: PcConfig, auth: TokenSource): Promise<Job> {
-  const ask = (q: string) => new Promise<string>(r => rl.question(q, a => r(a)));
-  const engine = new CloudSaveEngine({ deviceId: cfg.deviceId, deviceLabel: `PC計算（${os.hostname()}）` });
-  engine.setBackend(new DropboxBackend(auth)); engine.setAutoSave(false);
-  const worlds = await engine.listWorlds().catch(() => []);
-  console.log('\n計算する地球を選んでください：');
-  worlds.forEach((w, i) => console.log(`  ${i + 1}. ${w.name}（${yearsWords(w.simTime ?? 0)}）`));
-  console.log(`  N. 新しい地球を作る`);
-  const a = (await ask('番号（または N）：')).trim().toUpperCase();
-  let job: Job;
-  if (a !== 'N' && worlds[Number(a) - 1]) {
-    const w = worlds[Number(a) - 1];
-    job = { name: w.name, worldId: w.worldId, preset: 'modern', seed: '', targetYears: 0, speed: 'myr' };
-  } else {
-    PRESETS.forEach((p, i) => console.log(`  ${i + 1}. ${p.name}`));
-    const k = Number((await ask('どの惑星から始めますか？（番号）[1]：')).trim() || 1);
-    const preset = PRESETS[Math.max(0, Math.min(PRESETS.length - 1, k - 1))];
-    const seed = `pc-${Date.now().toString(36)}`;
-    job = { name: `${preset.name}・${seed}`, worldId: null, preset: preset.id, seed, targetYears: 0, speed: 'myr' };
-  }
-  const target = Number((await ask('何年まで計算しますか？（例：100万年 = 1e6、10億年 = 1e9、46億年 = 4.6e9）[1e8]：')).trim() || 1e8);
-  job.targetYears = target;
-  job.speed = target <= 1e3 ? 'year' : target <= 1e6 ? 'kyr' : 'myr';
-  cfg.jobs = [job];
-  saveConfig(cfg);
-  return job;
+  return new Promise((resolve, reject) => { srv.once('error', reject); srv.listen(port, '127.0.0.1', () => resolve(srv)); });
 }
 
 async function main() {
-  const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
-  const ask = (q: string) => new Promise<string>(r => rl.question(q, a => r(a)));
   const args = new Set(process.argv.slice(2));
-  let cfg = loadConfig();
-  if (!cfg || args.has('--setup')) cfg = await interactiveSetup(rl);
-  try { os.setPriority(os.constants.priority.PRIORITY_BELOW_NORMAL); } catch { /* 優先度を変えられない環境でも続ける */ }
-  let auth = args.has('--reconnect') ? null : NodeDropboxAuth.load();
-  if (!auth) auth = await NodeDropboxAuth.connect(cfg.appKey, ask);
-  if (!cfg.jobs.length || args.has('--new')) await chooseJob(rl, cfg, auth);
-  else {
-    const j = cfg.jobs[0];
-    console.log(`\n前回の続きを計算します：${j.name}（目標 ${yearsWords(j.targetYears)}）。別の地球にするには「--new」を付けて起動してください。`);
+  const url = `http://127.0.0.1:${PORT}/`;
+  const mgr = new Manager(fileURLToPath(import.meta.url));
+  try { await startServer(mgr); }
+  catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'EADDRINUSE') {
+      // すでに起動している。版が違えば、計算中の古い版に「新しい版が待っている」と知らせる（勝手に止めたり入れ替えたりしない）
+      try {
+        const st = await (await fetch(url + 'api/state')).json() as { engine: string; commit: string };
+        if (st.engine !== ENGINE_VERSION || st.commit !== COMMIT) {
+          await fetch(url + 'api/notify-update', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ engine: ENGINE_VERSION, commit: COMMIT }) });
+          console.log(`別の版（${st.engine}・${st.commit}）が計算中です。操作画面で「保存して終了」を押してから、もう一度このファイルで起動してください。`);
+        } else console.log('すでに起動しています。操作画面を開きます：' + url);
+      } catch { console.log('すでに起動しています。操作画面を開きます：' + url); }
+      if (!args.has('--background')) openBrowser(url);
+      process.exit(0);
+    }
+    throw e;
   }
-  rl.close();
-  console.log('\n操作：[p] 一時停止／再開　[s] いま保存　[q] 保存して終了\n');
-  log(`起動：エンジン ${ENGINE_VERSION}、CPU ${cfg.cpuPercent}%、メモリ ${cfg.memoryMB} MB、地球 ${cfg.jobs.length}`);
-
-  // 地球ごとに1つのスレッド（CPU のコア）で計算する
-  const statuses = new Map<number, JobStatus>();
-  const workers = cfg.jobs.map((job, i) => {
-    const wk = new Worker(fileURLToPath(import.meta.url), { workerData: { job, cfg, token: JSON.parse(fs.readFileSync(tokenPath(), 'utf8')) }, resourceLimits: { maxOldGenerationSizeMb: Math.max(256, Math.floor(cfg!.memoryMB / cfg!.jobs.length)) } });
-    wk.on('message', (m: { type: string; status?: JobStatus; worldId?: string }) => {
-      if (m.type === 'status' && m.status) statuses.set(i, m.status);
-      if (m.type === 'worldId' && m.worldId) { cfg!.jobs[i].worldId = m.worldId; saveConfig(cfg!); }
-    });
-    wk.on('error', e => { log(`スレッドのエラー：${e.stack ?? e}`); statuses.set(i, { ...(statuses.get(i) as JobStatus), state: 'error', message: `エラーで停止しました：${e.message}` }); });
-    return wk;
-  });
-  const send = (m: Control) => workers.forEach(w => w.postMessage(m));
-  if (process.stdin.isTTY) { process.stdin.setRawMode(true); }
-  process.stdin.resume();
-  let paused = false;
-  process.stdin.on('data', (d: Buffer) => {
-    const k = d.toString().toLowerCase();
-    if (k === 'p') { paused = !paused; send({ type: paused ? 'pause' : 'resume' }); }
-    else if (k === 's') send({ type: 'save' });
-    else if (k === 'q' || k === '\u0003') { console.log('\n保存して終了します…'); send({ type: 'quit' }); }
-  });
-  const timer = setInterval(() => {
-    const lines = [...statuses.values()].map(statusLine);
-    const load = os.loadavg()[0], cores = os.cpus().length;
-    process.stdout.write('\x1b[2J\x1b[H🌍 EARTH TERRARIUM PC 計算エンジン（' + ENGINE_VERSION + '）\n' +
-      `CPU の上限 ${cfg!.cpuPercent}%（コア ${cores}${process.platform !== 'win32' ? `・負荷 ${load.toFixed(1)}` : ''}）　メモリの上限 ${cfg!.memoryMB} MB　自動保存 ${cfg!.autosaveMinutes} 分ごと\n\n` +
-      lines.join('\n\n') + '\n\n[p] 一時停止／再開　[s] いま保存　[q] 保存して終了\n');
-  }, 2000);
-  await Promise.all(workers.map(w => new Promise<void>(r => w.on('exit', () => r()))));
-  clearInterval(timer);
-  console.log('\n' + [...statuses.values()].map(statusLine).join('\n\n'));
-  console.log('\nおわりました。このウィンドウは閉じてかまいません。');
-  process.exit(0);
+  mgr.note(`起動：エンジン ${ENGINE_VERSION}（${COMMIT}）、コア ${os.cpus().length}、保存先 ${mgr.state.settings.outputDir}`);
+  console.log(`\n🌍 EARTH TERRARIUM PC 計算エンジン（${ENGINE_VERSION}）\n\n  操作画面：${url}\n  （ブラウザを閉じても計算は続きます。このウィンドウを閉じると計算が止まります。止めるときは操作画面の「保存して終了」）\n`);
+  if (!args.has('--background')) openBrowser(url);
+  let byeing = false;
+  const bye = async () => { if (byeing) return; byeing = true; console.log('\n保存して終了します…'); await mgr.stopAll(); process.exit(0); };
+  // Windows：ウィンドウを閉じた（SIGHUP）・Ctrl+Break（SIGBREAK）・シャットダウンでも、できるだけ保存してから終わる（間に合わなければ、自動保存の最後の状態から続ける）
+  for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGBREAK'] as const) { try { process.on(sig, bye); } catch { /* その環境に無い合図 */ } }
 }
 
-async function workerMain() {
-  const { job, cfg, token } = workerData as { job: Job; cfg: PcConfig; token: StoredToken };
-  const auth = new NodeDropboxAuth(token);
-  const queue: Control[] = [];
-  parentPort!.on('message', (m: Control) => queue.push(m));
-  try {
-    await runJob(job, cfg, auth, s => parentPort!.postMessage({ type: 'status', status: s }), { next: () => queue.shift() ?? null }, id => parentPort!.postMessage({ type: 'worldId', worldId: id }));
-  } catch (e) {
-    log(`停止：${(e as Error).stack ?? e}`);
-    parentPort!.postMessage({ type: 'status', status: { name: job.name, worldId: job.worldId, simTime: 0, target: job.targetYears, rate: 0, etaSec: null, state: 'error', message: `エラーで停止しました：${(e as Error).message}`, lastSavedAt: null, rssMB: 0, checks: '' } });
-  }
-  process.exit(0);
-}
-
-const isEntry = typeof process !== 'undefined' && process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1]);
-if (!isMainThread) void workerMain();
-else if (isEntry) main().catch(e => { log(`起動エラー：${(e as Error).stack ?? e}`); console.error('\n⛔ ' + (e as Error).message); process.exit(1); });
+const isEntry = typeof process !== 'undefined' && !!process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1]);
+if (!isMainThread && (workerData as { job?: unknown })?.job) void workerMain().finally(() => parentPort!.close());
+else if (isMainThread && isEntry) main().catch(e => { log(`起動エラー：${(e as Error).stack ?? e}`, true); console.error('\n⛔ ' + (e as Error).message); process.exit(1); });

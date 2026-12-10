@@ -12,7 +12,7 @@ import { presetById } from '../src/sim/planet';
 import { Simulation, SPEEDS } from '../src/sim/simulation';
 import { encodeFields, newRecord, physicsHash, restore } from '../src/sim/history';
 import { luminosityFactor } from '../src/sim/celestial';
-import { healthCheck } from '../pc/earth-pc';
+import { healthCheck } from '../pc/earth-pc-dropbox';
 
 const [presetId = 'early-ocean', targetArg = '1e8', nArg = '32', out = '/tmp/long-run.json'] = process.argv.slice(2).filter(a => a !== '--');
 const target = Number(targetArg), N = Number(nArg);

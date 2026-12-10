@@ -3,18 +3,23 @@ import { build } from 'esbuild';
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
+import { execSync } from 'node:child_process';
+let commit = 'unknown';
+try { commit = execSync('git rev-parse --short HEAD').toString().trim(); } catch { /* git が無い環境 */ }
 
 const out = 'dist/pc';
 fs.mkdirSync(out, { recursive: true });
 await build({
   entryPoints: ['pc/earth-pc.ts'], bundle: true, platform: 'node', format: 'esm', target: 'node20', outfile: `${out}/earth-pc.mjs`,
-  define: { __DROPBOX_APP_KEY__: JSON.stringify(process.env.VITE_DROPBOX_APP_KEY ?? ''), 'import.meta.env': '{}' },
+  define: { __DROPBOX_APP_KEY__: JSON.stringify(process.env.VITE_DROPBOX_APP_KEY ?? ''), __COMMIT__: JSON.stringify(commit), 'import.meta.env': '{}' },
   logLevel: 'warning', legalComments: 'none'
 });
 const files = [['earth-pc.mjs', fs.readFileSync(`${out}/earth-pc.mjs`)]];
 for (const f of fs.readdirSync('pc/windows')) {
   let data = fs.readFileSync(path.join('pc/windows', f));
-  if (f.endsWith('.txt')) data = Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), data]); // メモ帳で文字化けしないよう BOM を付ける
+  // Windows の改行（CRLF）に。.bat は cmd が CRLF を前提に読み、.ps1 は Windows PowerShell 5 が BOM の無い UTF-8 を ANSI として読むため BOM を付ける
+  if (/\.(bat|ps1|txt)$/.test(f)) data = Buffer.from(data.toString('utf8').replace(/\r?\n/g, '\r\n'), 'utf8');
+  if (f.endsWith('.txt') || f.endsWith('.ps1')) data = Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), data]); // メモ帳・PowerShell で文字化けしないよう BOM を付ける
   files.push([f, data]);
 }
 

@@ -32,6 +32,8 @@ export const V_OCEANIC = 0.06;     // m/年（海洋プレート：沈み込む�
 export const V_CONTINENTAL = 0.025; // m/年（大陸が大きいプレートは遅い）
 /** 沈み込む大陸性の成分のうち付加体として残る割合 */
 export const ACCRETION = 0.3;
+/** 沈み込み帯の通り道（subduction channel）の厚さ [m]：これより上の堆積物は付加される（Cloos & Shreve 1988、von Huene & Scholl 1991 の約 0.5〜1.5 km の中ほど。Phase 2-11） */
+export const H_CHANNEL = 1000;
 /** 堆積物の層の平均の密度 [kg/m³]（固まった堆積岩の柱の平均：2.3〜2.6 g/cm³、CRUST 5.1 の堆積層の値の範囲：Mooney et al. 1998。Phase 2-10） */
 export const RHO_SED = 2500;
 export const ARC_RATE = 0.4e-3;     // m/年（Phase 2-7 まで：火山弧で加わる地殻の厚さ。Phase 2-8 から K_ARC に置き換え、テストの比較用に残す）
@@ -53,8 +55,15 @@ export function buoyantThickness(thick: number, cont: number) { return cont >= 0
 /** 下部地殻の剥離：この厚さを超えた分が時間 TAU_DELAM でマントルへ沈む（深い下部地殻はエクロジャイトになり重くなる：Kay & Kay 1993） */
 export const H_DELAM = 45000;       // m
 export const TAU_DELAM = 50e6;      // 年（全球の剥離 約1.1 km³/年 の桁になる仮定）
-/** 大陸衝突で下のプレートの地殻のうちマントルへ沈む割合（衝突帯での大陸縁の沈み込み、仮定） */
-export const COLLISION_LOSS = 0.2;
+/** 大陸衝突で下のプレートの地殻のうちその場でマントルへ沈む割合（Phase 2-8〜2-10 は 0.2 の仮定。Phase 2-11 で廃止：沈むのはエクロジャイト化した下部地殻の剥離として数える） */
+export const COLLISION_LOSS = 0;
+/** 大陸地殻のうち苦鉄質の下部地殻の厚さの割合（Rudnick & Fountain 1995・Rudnick & Gao 2003：下部地殻は全体の約 1/3） */
+export const F_LOWER = 1 / 3;
+/** 厚すぎる地殻を同じプレートの中で広げる範囲（格子の周の数。16 分割で 1 周 約 600 km。チベット高原の広がり 1000〜2000 km の桁） */
+export const RELAX_RINGS = 6;
+/** 続成作用：深さ H_LITH より下の堆積物は時間 TAU_LITH で岩石（大陸性の結晶質の地殻の密度）になる（圧密・セメント化：Allen & Allen 2013 §9、仮定の時間） */
+export const H_LITH = 2000;
+export const TAU_LITH = 20e6;
 /**
  * プレートの再編（Phase 2-8）：大陸の分裂と、小さなプレートの合体。
  * 面積が地表の SPLIT_AREA を超えたプレートは、時間 TAU_SPLIT（内部熱が多いほど短い）で2つに割れる。割れ目は、プレートに大陸があれば
@@ -95,9 +104,30 @@ export interface TectonicBudget {
   eroded: number; erodedContinental: number;
   delaminated: number; delaminatedContinental: number;
   collisionLoss: number; collisionLossContinental: number;
+  /** Phase 2-11：原因別の大陸性の成分の記録 [m³] と質量 [kg]（docs/SIMULATION_MODELS.md §36.3）。古い保存では無い */
+  crust?: CrustLedger;
   continental0: number; // m³（開始時の大陸地殻の体積：厚さ×大陸らしさ×面積）
   steps: number;
   time: number;         // 年
+}
+
+/** Phase 2-11：大陸地殻（大陸性の成分）の原因別の収支。v は体積 [m³]、m は質量 [kg]（その時の物質の密度で：結晶質 ρc、堆積物 RHO_SED） */
+export interface CrustLedger {
+  arcV: number; arcM: number;                 // 火山弧（生成）
+  accretedV: number; accretedM: number;       // 付加（沈み込む板の上の大陸性の成分が上のプレートへ）
+  subductedV: number; subductedM: number;     // 沈み込み（沈み込む板にのったまま沈んだ大陸性の成分：堆積物と薄い大陸地殻）
+  forearcV: number; forearcM: number;         // 前弧の沈み込み侵食
+  collisionV: number; collisionM: number;     // 衝突で下へ潜りマントルへ沈んだ（Phase 2-11 からは 0：潜った地殻は積み重なり、沈むのは剥離で数える）
+  delamOrogenV: number; delamOrogenM: number; // 剥離のうち衝突でできた変成岩の地殻の下（造山帯の根）
+  delamOtherV: number; delamOtherM: number;   // 剥離のうちそれ以外（火山弧の根など）
+  lithifiedV: number;                          // 続成作用で堆積物が岩石になって減った体積（質量は変わらない）
+  erodedM: number; depositedM: number;         // 侵食で削った質量・ためた質量（大陸性の成分：等しいはず）
+  transferredV: number;                        // 近づく境界でない所の重なりで、上のプレートへ移した浮く地殻（失わない）
+  /** 堆積物の層の体積の動き [m³]（元素の貯蔵領域の動きに使う）：沈み込んだ・付加した・岩石になった、と衝突で積み重なった大陸性の成分 */
+  sedSubductedV: number; sedAccretedV: number; sedLithifiedV: number; collisionStackV: number;
+}
+export function emptyCrustLedger(): CrustLedger {
+  return { arcV: 0, arcM: 0, accretedV: 0, accretedM: 0, subductedV: 0, subductedM: 0, forearcV: 0, forearcM: 0, collisionV: 0, collisionM: 0, delamOrogenV: 0, delamOrogenM: 0, delamOtherV: 0, delamOtherM: 0, lithifiedV: 0, erodedM: 0, depositedM: 0, transferredV: 0, sedSubductedV: 0, sedAccretedV: 0, sedLithifiedV: 0, collisionStackV: 0 };
 }
 
 export interface PlateMeta {
@@ -125,6 +155,8 @@ export class Plates {
   budget: TectonicBudget;
   /** 直近ステップの統計 */
   last = { ridgeArea: 0, subductedArea: 0, collisions: 0, quakes: 0, maxMw: 0, magma: 0 };
+  /** 地殻の格子にのった堆積物の層の体積の合計 [m³] */
+  sedimentVolume() { let v = 0; for (let i = 0; i < this.count * this.n; i++) if (this.owned[i]) v += this.sed[i] * this.w.area[i % this.n]; return v; }
   /** 診断：沈み込んだ大陸性の成分の体積を、沈み込んだ地殻の大陸性の厚さ（0〜1・1〜3・3〜7・7〜15 km）で分けた累計 [m³] */
   readonly subHc = new Float64Array(4);
   /** このステップで大陸衝突により上のプレートへ移った格子の組 [i, ti, …]（鉱床を一緒に動かすため） */
@@ -156,7 +188,8 @@ export class Plates {
     if (meta && arrays) {
       this.count = meta.count;
       this.quat = Float64Array.from(meta.quat); this.axis = Float64Array.from(meta.axis); this.speed = Float64Array.from(meta.speed);
-      this.hotspots = Float64Array.from(meta.hotspots); this.rng = new Rng(meta.rng); this.budget = Object.assign({ subductedContinental: 0, eroded: 0, erodedContinental: 0, delaminated: 0, delaminatedContinental: 0, collisionLoss: 0, collisionLossContinental: 0 }, meta.budget);
+      this.hotspots = Float64Array.from(meta.hotspots); this.rng = new Rng(meta.rng); this.budget = { ...meta.budget }; for (const [k, v] of Object.entries({ subductedContinental: 0, eroded: 0, erodedContinental: 0, delaminated: 0, delaminatedContinental: 0, collisionLoss: 0, collisionLossContinental: 0 })) if (!(k in this.budget)) (this.budget as unknown as Record<string, number>)[k] = v; // 保存の順のまま（Phase 2-11：保存→復元で同じバイト列に）
+      this.budget.crust = { ...emptyCrustLedger(), ...(meta.budget.crust ?? {}) };
       this.owned = arrays.owned; this.thick = arrays.thick; this.cont = arrays.cont; this.age = arrays.age; this.rock = arrays.rock;
       this.pending = meta.pending ?? 0;
       this.untilRegrid = meta.untilRegrid ?? REGRID;
@@ -165,7 +198,7 @@ export class Plates {
       const init = initialPlates(w);
       this.count = init.count; this.quat = init.quat; this.axis = init.axis; this.speed = init.speed;
       this.owned = init.owned; this.thick = init.thick; this.cont = init.cont; this.age = init.age; this.rock = init.rock;
-      this.hotspots = init.hotspots; this.rng = init.rng; this.budget = init.budget;
+      this.hotspots = init.hotspots; this.rng = init.rng; this.budget = init.budget; this.budget.crust ??= emptyCrustLedger();
     }
     this.recycle = new Float32Array(this.n); this.arcAdd = new Float32Array(this.n);
     this.recycleRate = new Float32Array(this.n); this.arcRate = new Float32Array(this.n); this.thickenRate = new Float32Array(this.n);
@@ -180,7 +213,7 @@ export class Plates {
   }
 
   meta(): PlateMeta {
-    return { count: this.count, quat: [...this.quat], axis: [...this.axis], speed: [...this.speed], hotspots: [...this.hotspots], rng: this.rng.state(), budget: { ...this.budget }, solidifiedCells: 0, pending: this.pending, reorg: { ...this.reorg }, untilRegrid: this.untilRegrid };
+    return { count: this.count, quat: [...this.quat], axis: [...this.axis], speed: [...this.speed], hotspots: [...this.hotspots], rng: this.rng.state(), budget: { ...this.budget, crust: { ...this.budget.crust! } }, solidifiedCells: 0, pending: this.pending, reorg: { ...this.reorg }, untilRegrid: this.untilRegrid };
   }
 
   /** プレート p の、地表の方向 d での速度ベクトル [m/年] */
@@ -349,6 +382,7 @@ export class Plates {
     // 4. 年齢、下部地殻の剥離（Phase 2-8）、厚すぎる地殻の広がり
     for (let i = 0; i < P * n; i++) if (this.owned[i]) this.age[i] += dt;
     subducted += this.delaminate(dt);
+    this.lithify(dt);
     this.relaxThickness();
 
     const b = this.budget;
@@ -374,7 +408,11 @@ export class Plates {
   private conflict(i: number, L: number, ti: number, topL: number, c: number, subductCells: number[]): [number, number] {
     const w = this.w, area = w.area;
     let subducted = 0, arc = 0;
-    if (TRANSFER_NONCONVERGENT && !this.converging(c)) {
+    // Phase 2-11：浮く地殻（大陸・島弧）どうしの重なりは、近づく境界でない所（離れる・横ずれ）では格子の離散化によるものなので、
+    // 衝突として扱わず上のプレートへ移す（以前は衝突の約 4 割がこれで、そのたびに地殻の 20% を失っていた：scripts/collision-diag.mts）
+    const buoyant = buoyantThickness(this.thick[i], this.cont[i]) >= H_BUOY;
+    if ((TRANSFER_NONCONVERGENT || buoyant) && !this.converging(c)) {
+      if (buoyant) this.budget.crust!.transferredV += this.thick[i] * this.cont[i] * area[L];
       // 近づく境界でない所の重なりは格子の離散化によるもの：沈み込ませず、上のプレートの格子へ移す（体積を保つ。Phase 2-8）
       const add = this.thick[i] * area[L] / area[topL];
       this.cont[ti] = (this.cont[ti] * this.thick[ti] + this.cont[i] * add) / (this.thick[ti] + add);
@@ -387,15 +425,28 @@ export class Plates {
     if (buoyantThickness(this.thick[i], this.cont[i]) < H_BUOY) {
       // 沈み込み。沈み込む地殻にのった大陸性の成分（堆積物など）の 30% は削り取られて上のプレートに付く（付加体：
       // Scholl & von Huene 2007・Clift & Vannucchi 2004 の、海溝に入る堆積物のうち付加される割合の世界平均の概数：Phase 1-10）
-      const acc = ACCRETION * this.thick[i] * this.cont[i] * area[L];
+      // Phase 2-11：堆積物は、沈み込み帯の通り道（subduction channel）の厚さ H_CHANNEL までしか一緒に沈まず、それより上は削り取られて付加体になる
+      // （Cloos & Shreve 1988 の subduction channel、von Huene & Scholl 1991。海溝の堆積物が 1 km を超える沈み込み帯は付加型：Clift & Vannucchi 2004）。
+      // 堆積物以外の大陸性の成分と、通り道に入る分のうち付加される割合は以前と同じ ACCRETION
+      const sd0 = Math.min(this.sed[i], this.thick[i]), hcAll = this.thick[i] * this.cont[i];
+      const sedC = Math.min(hcAll, 0.9 * sd0), accH = ACCRETION * (hcAll - sedC) + Math.max(ACCRETION * sedC, 0.9 * Math.max(0, sd0 - H_CHANNEL));
+      const acc = Math.min(hcAll, accH) * area[L];
       { const hc0 = this.thick[i] * this.cont[i]; this.subHc[hc0 < 1000 ? 0 : hc0 < 3000 ? 1 : hc0 < 7000 ? 2 : 3] += hc0 * area[L] - acc; }
       subducted += this.thick[i] * area[L] - acc;
       this.budget.subductedContinental += this.thick[i] * this.cont[i] * area[L] - 0.9 * acc; // 付加した分は大陸らしさ 0.9 で上へ
+      {
+        const L0 = this.budget.crust!, sedV = Math.min(0.9 * sd0 * area[L], this.thick[i] * this.cont[i] * area[L]), allV = this.thick[i] * this.cont[i] * area[L];
+        const ρc = this.w.params.continentalCrustDensity, sedAcc = Math.min(0.9 * acc, sedV), xAcc = 0.9 * acc - sedAcc;
+        L0.accretedV += 0.9 * acc; L0.accretedM += sedAcc * RHO_SED + xAcc * ρc;
+        const sAcc = Math.min(acc, Math.max(ACCRETION * sd0, sd0 - H_CHANNEL) * area[L]);
+        L0.sedAccretedV += sAcc; L0.sedSubductedV += Math.max(0, sd0 * area[L] - sAcc);
+        L0.subductedV += allV - 0.9 * acc; L0.subductedM += (sedV - sedAcc) * RHO_SED + Math.max(0, allV - sedV - xAcc) * ρc;
+      }
       if (acc > 0) {
         const dha = acc / area[topL];
         this.cont[ti] = (this.cont[ti] * this.thick[ti] + 0.9 * dha) / (this.thick[ti] + dha);
         this.thick[ti] += dha;
-        this.sed[ti] += Math.min(dha, ACCRETION * this.sed[i] * area[L] / area[topL]); // 付加体は堆積物
+        this.sed[ti] += Math.min(dha, Math.max(ACCRETION * sd0, sd0 - H_CHANNEL) * area[L] / area[topL]); // 付加体は堆積物
       }
       this.owned[i] = 0; this.sed[i] = 0;
       this.last.subductedArea += area[c];
@@ -407,6 +458,7 @@ export class Plates {
         this.thick[ti] -= eroV / area[topL];
         this.sed[ti] = Math.min(this.sed[ti], this.thick[ti]);
         this.budget.eroded += eroV; this.budget.erodedContinental += eroV * this.cont[ti];
+        this.budget.crust!.forearcV += eroV * this.cont[ti]; this.budget.crust!.forearcM += eroV * this.cont[ti] * this.w.params.continentalCrustDensity;
         subducted += eroV; this.budget.subductedContinental += eroV * this.cont[ti];
         this.recycle[c] += eroV / area[c];
       }
@@ -416,22 +468,22 @@ export class Plates {
       this.thick[ti] += dh;
       if (this.rock[ti] === ROCK.BASALT) this.rock[ti] = ROCK.ARC;
       arc += dh * area[topL];
+      this.budget.crust!.arcV += dh * area[topL]; this.budget.crust!.arcM += dh * area[topL] * this.w.params.continentalCrustDensity;
       this.arcAdd[c] += dh;
       w.volcanism[c] = 1;
       this.arcCells.push(c);
     } else {
-      // 大陸衝突：厚さを上へ移す。下のプレートの地殻の COLLISION_LOSS はマントルへ沈む（Phase 2-8）
-      const lost = COLLISION_LOSS * this.thick[i] * area[L];
-      this.budget.collisionLoss += lost; this.budget.collisionLossContinental += lost * this.cont[i];
-      subducted += lost; this.budget.subductedContinental += lost * this.cont[i];
-      this.recycle[c] += lost / area[c];
-      const vol = this.thick[i] * area[L] - lost;
+      // 大陸衝突：下のプレートの地殻は上のプレートの下に潜り込み、積み重なって厚くなる（Phase 2-11：その場では失わない）。
+      // 潜った地殻のうち苦鉄質の下部は、深さ H_DELAM を超えるとエクロジャイトになって重くなり、剥離（delaminate）でマントルへ沈む。
+      // 以前（Phase 2-8〜2-10）は衝突のたびに地殻全体の COLLISION_LOSS(20%) を失い、さらに積み重なった厚さの剥離でも失って二重に数えていた
+      const vol = this.thick[i] * area[L];
+      this.budget.crust!.collisionStackV += vol * this.cont[i];
       const hTop = this.thick[ti];
       const addH = vol / area[topL];
       this.cont[ti] = (this.cont[ti] * hTop + this.cont[i] * addH) / (hTop + addH);
       this.thick[ti] = hTop + addH;
       this.rock[ti] = ROCK.METAMORPHIC;
-      this.sed[ti] += this.sed[i] * area[L] / area[topL] * (1 - COLLISION_LOSS);
+      this.sed[ti] += this.sed[i] * area[L] / area[topL];
       this.owned[i] = 0; this.sed[i] = 0;
       this.merges.push(i, ti);
       this.last.collisions++;
@@ -513,31 +565,47 @@ export class Plates {
    * 75 km を超えた地殻を、同じプレートの 75 km 未満の隣へ入るだけ広げ、入りきらない分はマントルへ（Phase 2-8）。
    */
   private relaxThickness() {
-    // Phase 2-8：75 km を超えた分は、同じプレートの 75 km 未満の隣へ、入るだけ広げる（重力による広がり＝高原の拡大の近似）。
-    // 入りきらない分は、重さで不安定になった根がマントルへ沈む（体積は剥離として収支に記録）。どのセルも 75 km を超えない
-    const n = this.n, g = this.w.grid, a = this.w.area;
+    // Phase 2-8：75 km を超えた分は、同じプレートの 75 km 未満の所へ広げる（重力による広がり＝高原の拡大の近似）。
+    // Phase 2-11：隣だけでなく同じプレートの中を RELAX_RINGS 周まで広げる（チベットの下部地殻の流動は数百〜千 km：Clark & Royden 2000）。
+    // それでも入りきらない分のうち、苦鉄質の部分（大陸性の成分の 1/3 と海洋性の成分）だけがエクロジャイトとしてマントルへ沈み、
+    // 珪長質の部分は浮くので残る（75 km を超えたままになる）。以前は入りきらない分が珪長質の上部地殻ごと沈んでいた
+    const n = this.n, g = this.w.grid, a = this.w.area, ρc = this.w.params.continentalCrustDensity;
     for (let i = 0; i < this.count * n; i++) {
       if (!this.owned[i] || this.thick[i] <= MAX_CRUST) continue;
       const p = Math.floor(i / n), L = i - p * n;
       let excess = (this.thick[i] - MAX_CRUST) * a[L];
+      const k0 = this.cont[i];
       this.thick[i] = MAX_CRUST;
-      for (let q = 0; q < 4 && excess > 0; q++) {
-        const j = g.neighbors[L * 4 + q], k = p * n + j;
-        if (!this.owned[k] || this.thick[k] >= MAX_CRUST) continue;
-        const room = (MAX_CRUST - this.thick[k]) * a[j], v = Math.min(room, excess / (4 - q)), addH = v / a[j];
-        this.cont[k] = (this.cont[k] * this.thick[k] + this.cont[i] * addH) / (this.thick[k] + addH);
-        this.thick[k] += addH;
-        if (addH > 100) this.rock[k] = ROCK.METAMORPHIC;
-        excess -= v;
+      const seen = new Set<number>([L]); let ring = [L];
+      for (let r = 0; r < RELAX_RINGS && excess > 0 && ring.length; r++) {
+        const nxt: number[] = [];
+        for (const m of ring) for (let q = 0; q < 4; q++) { const j = g.neighbors[m * 4 + q]; if (!seen.has(j) && this.owned[p * n + j]) { seen.add(j); nxt.push(j); } }
+        let room = 0; for (const j of nxt) room += Math.max(0, MAX_CRUST - this.thick[p * n + j]) * a[j];
+        if (room <= 0) { ring = nxt; continue; }
+        const fr = Math.min(1, excess / room);
+        for (const j of nxt) {
+          const k = p * n + j, v = Math.max(0, MAX_CRUST - this.thick[k]) * a[j] * fr, addH = v / a[j];
+          if (addH <= 0) continue;
+          this.cont[k] = (this.cont[k] * this.thick[k] + k0 * addH) / (this.thick[k] + addH);
+          this.thick[k] += addH;
+          if (addH > 100) this.rock[k] = ROCK.METAMORPHIC;
+        }
+        excess -= room * fr;
+        ring = nxt;
       }
       if (excess > 0) {
-        this.budget.delaminated += excess; this.budget.delaminatedContinental += excess * this.cont[i];
-        this.budget.subducted += excess; this.budget.subductedContinental += excess * this.cont[i];
-        this.recycle[this.cellOf(p, L)] += excess / a[L];
+        // 苦鉄質の部分だけ沈む
+        const mf = 1 - k0 * (1 - F_LOWER), sink = excess * mf, keep = excess - sink;
+        const kSink = mf > 0 ? k0 * F_LOWER / mf : 0;
+        this.thick[i] += keep / a[L];
+        this.cont[i] = Math.min(1, (k0 * (MAX_CRUST * a[L] + excess) - kSink * sink) / (this.thick[i] * a[L]));
+        this.budget.delaminated += sink; this.budget.delaminatedContinental += sink * kSink;
+        this.budget.subducted += sink; this.budget.subductedContinental += sink * kSink;
+        this.budget.crust!.delamOrogenV += sink * kSink; this.budget.crust!.delamOrogenM += sink * kSink * ρc;
+        this.recycle[this.cellOf(p, L)] += sink / a[L];
       }
     }
   }
-
 
   /**
    * プレート p の地殻を、いまの位置の地表の格子に描き直す（回転を単位にする）。体積・大陸性の成分・堆積物を保つ。
@@ -790,20 +858,49 @@ export class Plates {
   /**
    * 下部地殻の剥離（Phase 2-8）：H_DELAM を超えた分が時間 TAU_DELAM でマントルへ沈む（体積は収支に記録）。返り値はマントルへ戻った体積 [m³]
    */
+  /**
+   * 下部地殻の剥離（Phase 2-11 で作り直し）：深さ H_DELAM より下にある苦鉄質の地殻だけが、エクロジャイトになってマントルより重くなり、
+   * 時間 TAU_DELAM で沈む（Kay & Kay 1993・Krystopowicz & Currie 2013）。地殻は上から、珪長質（大陸性の成分の 2/3）、苦鉄質（大陸性の成分の 1/3
+   * ＋海洋性の成分）の順に重なるとみなす。珪長質の地殻はエクロジャイトにならず、深くても浮くので沈まない。
+   * 以前は H_DELAM を超えた厚さ全体が沈んだ（珪長質の上部地殻まで）。
+   */
   private delaminate(dt: number) {
-    const n = this.n, a = this.w.area, f = 1 - Math.exp(-dt / TAU_DELAM);
+    const n = this.n, a = this.w.area, f = 1 - Math.exp(-dt / TAU_DELAM), ρc = this.w.params.continentalCrustDensity, L0 = this.budget.crust!;
     let tot = 0;
     for (let i = 0; i < this.count * n; i++) {
       if (!this.owned[i] || this.thick[i] <= H_DELAM) continue;
-      const L = i % n, dh = (this.thick[i] - H_DELAM) * f, v = dh * a[L];
-      this.thick[i] -= dh;
+      const th = this.thick[i], k = this.cont[i];
+      const mafic = th * (1 - k * (1 - F_LOWER));
+      const deep = Math.min(mafic, th - H_DELAM);
+      if (deep <= 0) continue;
+      const L = i % n, dh = deep * f, v = dh * a[L];
+      const kc = mafic > 0 ? k * F_LOWER * th / mafic : 0; // 苦鉄質の層のうち大陸性の成分の割合
+      this.cont[i] = th - dh > 0 ? Math.min(1, Math.max(0, (k * th - kc * dh) / (th - dh))) : 0;
+      this.thick[i] = th - dh;
+      this.sed[i] = Math.min(this.sed[i], this.thick[i]);
       tot += v;
-      this.budget.delaminated += v; this.budget.delaminatedContinental += v * this.cont[i];
-      this.budget.subductedContinental += v * this.cont[i];
+      this.budget.delaminated += v; this.budget.delaminatedContinental += v * kc;
+      this.budget.subductedContinental += v * kc;
+      if (this.rock[i] === ROCK.METAMORPHIC) { L0.delamOrogenV += v * kc; L0.delamOrogenM += v * kc * ρc; } else { L0.delamOtherV += v * kc; L0.delamOtherM += v * kc * ρc; }
       const c = this.cellOf(Math.floor(i / n), L);
       this.recycle[c] += dh;
     }
     return tot;
+  }
+
+  /** 続成作用（Phase 2-11）：深さ H_LITH より下の堆積物を、質量を保って岩石に（体積は RHO_SED/ρc に縮む） */
+  private lithify(dt: number) {
+    const n = this.n, a = this.w.area, f = 1 - Math.exp(-dt / TAU_LITH), shrink = 1 - RHO_SED / this.w.params.continentalCrustDensity;
+    for (let i = 0; i < this.count * n; i++) {
+      if (!this.owned[i] || this.sed[i] <= H_LITH) continue;
+      const ds = (this.sed[i] - H_LITH) * f, dv = ds * shrink;
+      this.sed[i] -= ds;
+      const th = this.thick[i];
+      // 縮む体積は大陸性の成分（堆積物は大陸性の成分 0.9 として数える）から
+      this.cont[i] = th - dv > 0 ? Math.min(1, Math.max(0, (this.cont[i] * th - 0.9 * dv) / (th - dv))) : 0;
+      this.thick[i] = th - dv;
+      this.budget.crust!.lithifiedV += 0.9 * dv * a[i % n]; this.budget.crust!.sedLithifiedV += ds * a[i % n];
+    }
   }
 
   /** マグマオーシャンの固化：放出した熱が固化潜熱（10 km ぶん）に達したセルに、最初の玄武岩地殻をつくる */

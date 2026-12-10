@@ -26,6 +26,10 @@ export interface HudHandlers {
   cloud(): void;
   exportFile(): void;
   importFile(file: File): void;
+  /** Phase 2-11：時代アーカイブ（観察専用）を開く */
+  importArchive(files: File[]): void;
+  /** Phase 2-11：Dropbox の時代アーカイブ（PC 計算エンジンの保存先）を開く */
+  archiveDropbox(): void;
   newPlanet(): void;
   display(d: DisplaySettings): void;
   descend(): void;
@@ -75,6 +79,7 @@ const MODES: { id: MapMode; label: string; help: string; expertOnly?: boolean; l
   { id: 'disasters', label: '🚨 災害', help: 'disasters', legend: '赤＝津波が来た海岸　オレンジ＝噴火・衝突　茶＝干ばつ　青＝洪水', expertLegend: '直近の津波の高さ 0.3 → 5 m、干ばつの強さ、洪水（流量 ÷ 平年 2 → 6）、噴火・衝突の印（30日で薄れる）' },
   { id: 'pressure', label: '🌀 気圧', help: 'modePressure', expertOnly: true, legend: '', expertLegend: '海面更正気圧の偏差 −12（青・低気圧）→ +12 hPa（赤・高気圧）' },
   { id: 'plates', label: '🧩 プレート', help: 'modePlates', legend: '色ごとに別のプレート（大地のかたまり）。境目で山や火山ができます', expertLegend: 'プレート番号ごとの色（境界：海嶺・沈み込み帯・トランスフォーム断層）' },
+  { id: 'landform', label: '🏔️ 地形の分類', help: 'modePlates', legend: '茶＝山脈　薄茶＝高原　黄土＝丘陵　黄緑＝平野　赤＝火山帯　薄紫＝地溝　黄＝三角州　水色＝大陸棚　青＝大陸斜面　紺＝深海平原　黒紺＝海溝　朱＝海嶺', expertLegend: '地質・水の計算結果から分類（標高・水深・傾斜・境界の種類と役割・火山弧の生産・地殻の厚さの変化・堆積物の厚さ・川の流量の上位10%）。境目は表示の目安（Phase 2-11、SIMULATION_MODELS §36.6）' },
   { id: 'tectonics', label: '🔁 沈み込みと還流', help: 'modePlates', legend: '白い矢印＝プレートの動く向き　赤＝プレートが離れる（海嶺）　青＝沈み込む側　ピンク＝上にのる側（火山弧）　黄＝大陸どうしの衝突　緑＝すれちがう　紫＝地殻がマントルへ戻る所　茶＝山脈ができている所', expertLegend: '境界の種類（相対速度から）、近づく境界の役割（浮力を持つ地殻の厚さ：Cloos 1993）、マントルへ戻る地殻 10⁻⁶ → 10⁻² m/年（紫）、地殻の厚さの変化 ±3×10⁻⁴ m/年（茶・水色）。矢印はプレートの速度（Phase 2-8）' },
   { id: 'geology', label: '🌋 火山と地震', help: 'modeGeology', legend: '赤＝火山が活発な所　黄＝地震が多い所', expertLegend: '赤：火山の活動度　黄：地震モーメント率 10¹⁷〜10²⁰ N·m/年' },
   { id: 'insolation', label: '☀️ 日ざし', help: 'modeSun', legend: '明るいほど太陽の光が強い（暗い所は夜）', expertLegend: '大気上端の瞬間日射量 0 → 1200 W/m²' },
@@ -121,7 +126,7 @@ export class Hud {
       </div>
       <div class="clock" id="clock"></div>
       <div class="topbar">
-        <div class="logo"><span class="logo-earth">EARTH</span><span class="logo-terr">TERRARIUM</span><small class="expert-only">Phase 2-10 · 酸素の循環・リンの保存・雲と対流・堆積物と大陸 <i id="build"></i></small></div>
+        <div class="logo"><span class="logo-earth">EARTH</span><span class="logo-terr">TERRARIUM</span><small class="expert-only">Phase 2-11（開発中）· 地殻の収支・窒素と炭素 <i id="build"></i></small></div>
       </div>
       <button class="save-chip muted" id="saveChip">☁️ 確認中…</button>
       <div class="pause-banner hidden" id="pauseBanner"></div>
@@ -152,6 +157,8 @@ export class Hud {
         <button id="mSun"></button>
         <button id="mExport">📤 惑星をファイルに保存</button>
         <label class="as-btn">📥 ファイルから惑星を読み込む<input type="file" id="mImport" accept=".json,application/json" hidden></label>
+        <button id="mArchiveDbx">🗂️ Dropbox の時代アーカイブを見る（観察専用）</button>
+        <label class="as-btn">🗂️ 時代アーカイブのファイルを開く（観察専用）<input type="file" id="mArchive" accept=".json,application/json" multiple hidden></label>
         <button id="mPerf" class="expert-only">📈 処理速度を表示</button>
       </div>
       <div class="toast hidden" id="toast"></div>
@@ -191,6 +198,8 @@ export class Hud {
     this.modeBanner = $('modeBanner');
     $('mExport').onclick = () => { menu.classList.add('hidden'); h.exportFile(); };
     ($('mImport') as HTMLInputElement).onchange = e => { const f = (e.target as HTMLInputElement).files?.[0]; menu.classList.add('hidden'); if (f) h.importFile(f); };
+    $('mArchiveDbx').onclick = () => { menu.classList.add('hidden'); h.archiveDropbox(); };
+    ($('mArchive') as HTMLInputElement).onchange = e => { const fs = [...((e.target as HTMLInputElement).files ?? [])]; menu.classList.add('hidden'); if (fs.length) h.importArchive(fs); };
     $('mPerf').onclick = () => { menu.classList.add('hidden'); this.perf.classList.toggle('hidden'); };
     $('mSun').onclick = () => { menu.classList.add('hidden'); this.sunlightWanted = !this.sunlightWanted; this.updateSunLabel(); h.sunlight(this.sunlightWanted && (this.speed === null || this.speed.startsWith('x'))); };
     $('tPlay').onclick = () => h.speed(this.speed ? null : this.lastSpeed);

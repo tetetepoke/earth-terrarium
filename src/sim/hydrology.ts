@@ -143,7 +143,7 @@ export class Hydrology {
       // 長い刻み：残りの時間の蒸発（湖・土壌から、あるだけ）
       if (k > 1 && atm.landE[c] > 0) {
         const eX = Math.min((k - 1) * atm.landE[c], w.lake[c] + w.soilWater[c]);
-        const fromLake = Math.min(eX, w.lake[c]); w.lake[c] -= fromLake; w.soilWater[c] -= eX - fromLake;
+        const fromLake = Math.min(eX, w.lake[c]); w.lake[c] -= fromLake; w.soilWater[c] = Math.max(0, w.soilWater[c] - (eX - fromLake)); // 丸めで負にしない（Phase 2-11）
         extra += eX * area[c];
       }
       extra -= (k - 1) * atm.landP[c] * area[c];

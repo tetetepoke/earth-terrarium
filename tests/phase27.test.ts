@@ -36,8 +36,10 @@ describe('Phase 2-7：大気の窒素の保存', () => {
     const n2 = () => ((w.params.atmosphereComposition as Record<string, number>).N2 ?? 0) * w.params.dryAtmosphereMass / w.derived.meanMolarMass;
     const before = n2();
     sim.chemistry.bioCH4Source = 1e13; // 生物のメタンを大量に出す
-    for (let i = 0; i < 3; i++) sim.stepGeo(250000 * 31557600);
-    expect(Math.abs(n2() - before) / before).toBeLessThan(1e-8); // 丸めの誤差だけ（以前は CH₄ の増えた分だけ減った）
+    let released = 0;
+    for (let i = 0; i < 3; i++) { sim.stepGeo(250000 * 31557600); released += sim.minerals.released.n2Mol; }
+    // Phase 2-11：N₂ が変わるのは、火山・沈み込み・変成で地球の内部から出た窒素の分だけ（元素の貯蔵領域から移した量）
+    expect(Math.abs(n2() - before - released) / before).toBeLessThan(1e-8); // 丸めの誤差だけ（以前は CH₄ の増えた分だけ減った）
   }, 60000);
 });
 

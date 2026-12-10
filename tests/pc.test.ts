@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MemoryBackend } from './memory-backend';
-import { healthCheck, runJob, type Job, type PcConfig, type JobStatus } from '../pc/earth-pc';
+import { healthCheck, runJob, type Job, type PcConfig, type JobStatus } from '../pc/earth-pc-dropbox';
 import { CloudSaveEngine } from '../src/storage/cloud/save-engine';
 import { worldFromPayload } from '../src/storage/world-payload';
 import { generateWorld } from '../src/sim/world';

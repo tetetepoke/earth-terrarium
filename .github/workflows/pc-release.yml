@@ -1,0 +1,46 @@
+name: PC compute engine release
+# PC 計算エンジンの ZIP を GitHub Releases に置く。コミットのメッセージに [pc-release] があるとき（または手動）だけ動く
+on:
+  push:
+    branches: ['**']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  release:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[pc-release]')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx tsc --noEmit -p pc/tsconfig.json
+      - run: npm run build:pc
+        env:
+          VITE_DROPBOX_APP_KEY: ${{ vars.DROPBOX_APP_KEY }}
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V=$(sed -n "s/^export const ENGINE_VERSION = '\(.*\)';/\1/p" src/sim/version.ts)
+          S=$(sed -n "s/^export const SCIENCE_VERSION = '\(.*\)';/\1/p" src/sim/version.ts)
+          SHA=$(git rev-parse --short HEAD)
+          TAG="pc-$V-$SHA"
+          {
+            echo "EARTH TERRARIUM PC 計算エンジン（Windows）"
+            echo
+            echo "- エンジンの版：$V"
+            echo "- 科学計算の版：$S"
+            echo "- コミット ID：$SHA（$GITHUB_SHA、ブランチ ${GITHUB_REF_NAME}）"
+            echo
+            echo "いつも最新の版：https://github.com/$GITHUB_REPOSITORY/releases/latest/download/earth-terrarium-pc.zip"
+            echo
+            echo "起動：ZIP を「すべて展開」→ start-earth-pc.bat をダブルクリック → ブラウザの操作画面（http://127.0.0.1:8765/）"
+            echo "更新：操作画面で「保存して終了」→ 新しい ZIP を別のフォルダに展開 → その start-earth-pc.bat。設定と途中保存は消えません。科学計算の版が同じなら続きから計算し、違えば理由を表示します。"
+            echo
+            echo "変更点：CHANGELOG.md と docs/PC_COMPUTE_ENGINE.md"
+          } > notes.md
+          gh release create "$TAG" dist/earth-terrarium-pc.zip --target "$GITHUB_SHA" --title "PC 計算エンジン $V（$SHA・科学計算 $S）" --notes-file notes.md --latest

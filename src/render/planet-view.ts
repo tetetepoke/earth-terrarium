@@ -10,7 +10,7 @@ import { stageOfDistance, ZOOM_STAGES } from './zoom-stages';
 import { Scenery, type SceneryLife } from './scenery';
 
 /** 動く量で色をつける表示モード（メッシュを作り直さずシェーダーで塗る） */
-export const FIELD_MODES: Partial<Record<MapMode, number>> = { temperature: 1, insolation: 2, plates: 3, geology: 4, crustAge: 5, rock: 6, rain: 7, pressure: 8, wind: 9, water: 10, current: 11, salinity: 12, erosion: 13, resources: 14, disasters: 15, organics: 16, reactions: 17, origin: 18, molecules: 19, protocells: 20, biomass: 21, oxygen: 22, iron: 23, bif: 24, uv: 25, aerobe: 26, deepO2: 27, nitrate: 28, tectonics: 29, o2flux: 30, photo: 31 };
+export const FIELD_MODES: Partial<Record<MapMode, number>> = { temperature: 1, insolation: 2, plates: 3, geology: 4, crustAge: 5, rock: 6, rain: 7, pressure: 8, wind: 9, water: 10, current: 11, salinity: 12, erosion: 13, resources: 14, disasters: 15, organics: 16, reactions: 17, origin: 18, molecules: 19, protocells: 20, biomass: 21, oxygen: 22, iron: 23, bif: 24, uv: 25, aerobe: 26, deepO2: 27, nitrate: 28, tectonics: 29, o2flux: 30, photo: 31, landform: 32 };
 
 export interface SkyState { sunDir: [number, number, number]; moonDir: [number, number, number]; moonPhase: number; hasMoon: boolean }
 
@@ -194,8 +194,8 @@ export class PlanetView {
   /** Phase 2-8：地殻・プレートの量（プレートの動きの矢印・境界・還流・山脈の形成） */
   private plateVel: Float32Array | null = null;
   private lastCenters: Float64Array | null = null;
-  updateTectonics(t: { velocity: Float32Array; boundary: Uint8Array; convergentRole: Uint8Array; recycleRate: Float32Array; thickenRate: Float32Array; arcRate: Float32Array }, centers: Float64Array) {
-    this.field?.updateTectonics(t.boundary, t.convergentRole, t.recycleRate, t.thickenRate, t.arcRate);
+  updateTectonics(t: { velocity: Float32Array; boundary: Uint8Array; convergentRole: Uint8Array; recycleRate: Float32Array; thickenRate: Float32Array; arcRate: Float32Array; landform?: Uint8Array }, centers: Float64Array) {
+    this.field?.updateTectonics(t.boundary, t.convergentRole, t.recycleRate, t.thickenRate, t.arcRate, t.landform);
     this.plateVel = t.velocity; this.lastCenters = centers;
     if (this.mode === 'plates' || this.mode === 'tectonics') this.placeArrows(t.velocity, centers, null, 0.08);
     this.dirty = true;

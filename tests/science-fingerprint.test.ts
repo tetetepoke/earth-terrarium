@@ -1,0 +1,24 @@
+import { describe, expect, it } from 'vitest';
+import { LongRun } from '../src/runner/long-run';
+import { physicsHash } from '../src/sim/history';
+import { SCIENCE_VERSION, SCIENCE_HISTORY } from '../src/sim/version';
+
+/**
+ * 科学計算の指紋（Phase 2-11）：決まった短い計算（環境＋生命）の結果のハッシュを、科学計算の版ごとに記録する。
+ * 科学計算の結果が変わる変更をしたのに SCIENCE_VERSION を上げないと、このテストが失敗する。
+ * 結果が変わる変更をしたら：SCIENCE_VERSION を上げ、SCIENCE_HISTORY に理由を書き、下の表に新しい版のハッシュを足す
+ * （PC 計算エンジンの長期計算は、版が変わると引き継げなくなる。利用者に理由が表示される）
+ */
+const FINGERPRINTS: Record<string, { prebiotic: string; earlyOcean: string }> = {
+  'S11.1': { prebiotic: '4f66e32f:171625080101.60754', earlyOcean: '949cc583:511424773685.61444' }
+};
+
+describe('科学計算の指紋', () => {
+  it(`科学計算の版 ${SCIENCE_VERSION} の決まった計算の結果が記録と同じ（変えたら SCIENCE_VERSION を上げる）`, () => {
+    const h = (preset: string) => { const r = LongRun.create({ preset, seed: 'fingerprint', dtYears: 1e6, N: 8, lambda: 1e-14 }); for (let k = 0; k < 4; k++) r.step(); return physicsHash(r.world) + ':' + JSON.stringify(r.metrics().biomass); };
+    const got = { prebiotic: h('prebiotic'), earlyOcean: h('early-ocean') };
+    console.log('fingerprint', SCIENCE_VERSION, JSON.stringify(got));
+    expect(SCIENCE_HISTORY[0].version).toBe(SCIENCE_VERSION);
+    expect(got).toEqual(FINGERPRINTS[SCIENCE_VERSION]);
+  }, 120000);
+});

@@ -13,5 +13,5 @@ if errorlevel 1 (
   )
   set "PATH=%PATH%;%ProgramFiles%\nodejs"
 )
-powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0run-earth-pc.ps1" %*
-pause
+rem 計算エンジンを小さくしたウィンドウで動かし、操作画面（ブラウザ）を開く。すでに動いていれば操作画面だけを開く
+start "EARTH TERRARIUM PC 計算エンジン（閉じると計算が止まります）" /min powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0run-earth-pc.ps1" %*

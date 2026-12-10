@@ -2,7 +2,7 @@ import { YEAR } from './constants';
 import type { Hydrology } from './hydrology';
 import { LAPSE } from './atmosphere';
 import type { Plates } from './tectonics';
-import { ROCK } from './tectonics';
+import { ROCK, RHO_SED } from './tectonics';
 import type { WorldState } from './world';
 
 /**
@@ -21,6 +21,10 @@ import type { WorldState } from './world';
  */
 export const K_STREAM = 3e-4;       // m/年 / (m³/s)^0.5（Phase 1-10：水の重さで海が深く大陸が高くなったため、世界の川が海へ運ぶ土砂 約19 Gt/年＝約7 km³/年（Milliman & Syvitski 1992）に合う値に 2e-3 から変更）
 export const KAPPA_HILL = 2000;     // m²/年
+/** 大陸縁の堆積（Phase 2-11）：埋める深さの上限（暴風時の波の届く深さの概数 約50 m：Allen & Allen 2013、仮定）と、
+ *  海岸の格子のうち大陸縁（大陸棚＋斜面＋ライズの上部）として受ける帯の幅（大陸棚の平均幅 約80 km と斜面 数十 km の和の概数：Kennett 1982、仮定） */
+export const D_FILL = 50;
+export const W_MARGIN = 150e3;
 export const FROZEN_FACTOR = 0.25;
 /** 氷の熱伝導率 [W/m/K]（Cuffey & Paterson 2010）と、圧力による融点の下がり方 [K/m]（クラウジウス・クラペイロン、7.4×10⁻⁸ K/Pa × ρg） */
 export const K_ICE = 2.1;
@@ -166,7 +170,10 @@ export class Erosion {
     for (let c = 0; c < n; c++) if (plates.claimP[c] < 0 && w.surfaceState[c] !== 1) { plates.rebuild(); break; }
     // 体積を保存：削った量（実際に削れた分）と同じ体積だけをためる。セルの面積とプレートの格子の面積の違いも直す（Phase 1-10）
     const owner = (c: number) => { const p = plates.claimP[c], L = plates.claimL[c]; if (p < 0) return -1; const i = p * pn + L; return plates.owned[i] ? i : -1; };
-    let removed = 0, wanted = 0;
+    // Phase 2-11：質量を保存する。削った地殻の質量（堆積物は RHO_SED、結晶質の地殻はその密度）を、堆積物の密度 RHO_SED の体積としてためる
+    // （以前は体積を保存したため、密度 2800 の岩が 2500 の堆積物になるたびに質量が約 1 割減った）。大陸性の成分も、削った物質の平均の割合でためる
+    // （以前は大陸らしさ 0.9 で一律にためたため、大陸から削るたびに大陸性の成分が 1 割減り、海洋地殻から削ると増えた）
+    let removed = 0, wanted = 0, removedM = 0, removedK = 0;
     const cut = this.cutBuf.length === n ? this.cutBuf : (this.cutBuf = new Float64Array(n));
     cut.fill(0);
     for (let c = 0; c < n; c++) {
@@ -174,33 +181,45 @@ export class Erosion {
       if (d >= 0) { if (d > 0 && owner(c) >= 0) wanted += d * w.area[c]; continue; }
       const i = owner(c);
       if (i < 0) continue;
-      const L = plates.claimL[c];
-      const dl = Math.max(-plates.thick[i], d * w.area[c] / w.area[L]);
-      plates.thick[i] += dl; cut[c] = -dl;
-      removed += -dl * w.area[L];
-      plates.sed[i] = Math.max(0, plates.sed[i] + dl); // 削られた所は堆積物から先に減る（Phase 2-8：堆積物はプレートとともに動く）
+      cut[c] = Math.min(plates.thick[i], -d * w.area[c] / w.area[plates.claimL[c]]);
+      removed += cut[c] * w.area[plates.claimL[c]];
     }
-    // 削った量がためられる量（プレートに属するセルの堆積）より多いときは、多い分を削らなかったことにして戻す
-    // （Phase 2-6 で修正：以前は倍率 removed/wanted が大きくなり、少数のセルに数十 km の堆積物が積もった。体積は保存）
-    if (removed > wanted && removed > 0) {
-      const back = (removed - wanted) / removed;
-      for (let c = 0; c < n; c++) if (cut[c] > 0) { const i = owner(c); if (i >= 0) { plates.thick[i] += cut[c] * back; } }
-      removed = wanted;
+    // 削る量がためられる量（プレートに属するセルの堆積）より多いときは、その割合だけ削る（Phase 2-6 の考え方。Phase 2-11 で、削る前に割合を決めるように）
+    const keepF = removed > wanted && removed > 0 ? wanted / removed : 1;
+    removed = 0;
+    const ρo = w.params.oceanicCrustDensity, ρc = w.params.continentalCrustDensity;
+    for (let c = 0; c < n; c++) {
+      if (cut[c] <= 0) continue;
+      const i = owner(c), L = plates.claimL[c], A = w.area[L];
+      const dl = cut[c] * keepF;
+      const th = plates.thick[i], sd = Math.min(plates.sed[i], th), k = plates.cont[i];
+      const kc = th - sd > 1e-9 ? Math.min(1, Math.max(0, (k * th - 0.9 * sd) / (th - sd))) : 0.9;
+      const sPart = Math.min(sd, dl), xPart = dl - sPart; // 堆積物から先に削れる
+      removedM += (sPart * RHO_SED + xPart * (ρo + (ρc - ρo) * kc)) * A;
+      const dk = 0.9 * sPart + kc * xPart;
+      removedK += dk * A;
+      plates.cont[i] = th - dl > 1e-9 ? Math.min(1, Math.max(0, (k * th - dk) / (th - dl))) : 0;
+      plates.thick[i] = th - dl;
+      plates.sed[i] = Math.max(0, plates.sed[i] - sPart);
+      removed += dl * A;
     }
-    const scale = wanted > 0 ? removed / wanted : 0;
+    const depV = removedM / RHO_SED, depK = removed > 0 ? removedK / removed : 0.9;
+    const scale = wanted > 0 ? depV / wanted : 0;
+    let depositedV = 0;
     for (let c = 0; c < n; c++) {
       const d = (hill[c] + dep[c] - river[c]) * scale;
       if (d <= 0) continue;
       const i = owner(c);
       if (i < 0) continue;
       const dl = d * w.area[c] / w.area[plates.claimL[c]];
-      // 堆積：岩くずは陸（大陸）から来るので、大陸らしさを体積で混ぜ、岩石は堆積岩に
       const k0 = plates.cont[i], t0 = plates.thick[i];
-      plates.cont[i] = (k0 * t0 + 0.9 * dl) / (t0 + dl);
+      plates.cont[i] = (k0 * t0 + depK * dl) / (t0 + dl);
       plates.thick[i] = t0 + dl;
       if (d > 50) { plates.rock[i] = ROCK.SEDIMENT; w.rockType[c] = ROCK.SEDIMENT; }
       plates.sed[i] += dl;
+      depositedV += dl * w.area[plates.claimL[c]];
     }
+    { const L0 = plates.budget.crust; if (L0) { L0.erodedM += removedM; L0.depositedM += depositedV * RHO_SED; } }
     for (let c = 0; c < n; c++) this.lastDeposit[c] = Math.max(0, dep[c] + hill[c]);
     plates.rebuild();
     this.budget.eroded += eroded; this.budget.deposited += deposited; this.budget.lake += toLake;
@@ -239,33 +258,62 @@ export class Erosion {
     return 0;
   }
 
-  /** 河口の海のセルと、その隣の海のセルに岩くずを配る（半分を河口、残りを隣に等分） */
   /**
-   * 河口の海に岩くずをためる。1つのセルにためられるのは、そのセルの水深（の 0.8 倍）までで（堆積する空間：Phase 1-10）、
-   * あふれた分は沖の海のセルへ順に広げる（大陸棚・三角州が沖へ育つ）。それでも余れば河口のセルにためる（体積は失わない）
+   * 河口から海へ出た岩くずをためる（Phase 2-11 で作り直し）。
+   *
+   * 1. 大陸縁（三角州・大陸棚・大陸斜面・コンチネンタルライズ）：河口から、海岸のセル（陸と接する海）と大陸地殻の上の海（大陸らしさ 0.5 以上）を
+   *    たどる（沿岸流で海岸に沿って広がる）。ためられる量は、波の届く深さ D_FILL まで埋めるのに要る体積に、堆積物の重さでの沈降を加えたもの
+   *    （エアリーのアイソスタシー：水を堆積物に置き換えると (ρm − ρw)/(ρm − ρs) ≈ 2.8 倍の厚さが入る。Allen & Allen 2013 §9）。
+   *    海岸のセルは格子（数百 km）より狭い大陸縁だけが受けるので、陸と接する辺ごとに幅 W_MARGIN の帯の面積の割合だけを使う（大陸地殻の上の海は全体）。
+   * 2. 深海：入りきらない分は、たどった大陸縁から沖の海のセルへ広げ、水深の 0.8 倍まで（海底扇状地・遠洋の堆積物。以前の扱い）。
+   * 3. それでも余れば、たどったセルとその周りに同じ厚さで広げる（体積は失わない）。
+   * 以前（Phase 1-10〜2-10）は水深の 0.8 倍までを河口から順に埋めるだけで、沈降を数えず、浅い大陸棚はすぐ満ちて、岩くずの 98〜99% が海洋地殻の上
+   * （＝いずれ沈み込む場所）にたまり、大陸の物質が深海へ流れ続けていた（docs/DEVELOPMENT_STATUS.md の既知の問題）。
    */
   private depositOcean(c: number, vol: number, dep: Float64Array) {
     const w = this.w, nb = w.grid.neighbors, area = w.area;
+    const airy = (w.params.mantleDensity - 1025) / (w.params.mantleDensity - RHO_SED);
     let left = vol;
+    const margin = (k: number) => {
+      if (w.continentality[k] >= 0.5) return 1;
+      let nl = 0; for (let q = 0; q < 4; q++) if (w.waterDepth[nb[k * 4 + q]] <= 0) nl++;
+      return Math.min(1, nl * W_MARGIN / Math.sqrt(area[k]));
+    };
+    // 1. 大陸縁
     const seen = new Set<number>([c]);
     const queue = [c];
     for (let qi = 0; qi < queue.length && left > 0 && qi < 400; qi++) {
       const k = queue[qi];
-      const room = Math.max(0, 0.8 * w.waterDepth[k] - dep[k]) * area[k];
+      const room = Math.max(0, (w.waterDepth[k] - D_FILL) * airy * margin(k) - dep[k]) * area[k];
       const put = Math.min(left, room);
       if (put > 0) { dep[k] += put / area[k]; left -= put; }
-      for (let q = 0; q < 4; q++) { const j = nb[k * 4 + q]; if (!seen.has(j) && w.waterDepth[j] > 0) { seen.add(j); queue.push(j); } }
+      for (let q = 0; q < 4; q++) { const j = nb[k * 4 + q]; if (!seen.has(j) && w.waterDepth[j] > 0 && margin(j) > 0) { seen.add(j); queue.push(j); } }
     }
-    // 入りきらない分は、たどった海のセルとその周りの陸に同じ厚さで広げる（三角州・平野）。Phase 2-6 で修正：以前は河口の1セルに全部積み、
-    // 閉じた小さな海で数十 km の堆積物の山ができた
+    this.toMargin += vol - left;
+    if (left <= 0) return vol;
+    // 2. 深海（大陸縁の沖）
+    const deep: number[] = [];
+    const seenD = new Set<number>(seen);
+    for (const k of queue) for (let q = 0; q < 4; q++) { const j = nb[k * 4 + q]; if (!seenD.has(j) && w.waterDepth[j] > 0) { seenD.add(j); deep.push(j); } }
+    for (let qi = 0; qi < deep.length && left > 0 && qi < 400; qi++) {
+      const k = deep[qi];
+      const room = Math.max(0, 0.8 * w.waterDepth[k] - dep[k]) * area[k];
+      const put = Math.min(left, room);
+      if (put > 0) { dep[k] += put / area[k]; left -= put; this.toDeep += put; }
+      for (let q = 0; q < 4; q++) { const j = nb[k * 4 + q]; if (!seenD.has(j) && w.waterDepth[j] > 0) { seenD.add(j); deep.push(j); } }
+    }
+    // 3. 余り
     if (left > 0) {
-      const spread = new Set<number>(seen);
-      for (const k of seen) for (let q = 0; q < 4; q++) spread.add(nb[k * 4 + q]);
+      const spread = new Set<number>([...queue, ...deep]);
+      for (const k of [...spread]) for (let q = 0; q < 4; q++) spread.add(nb[k * 4 + q]);
       let A = 0; for (const k of spread) A += area[k];
       for (const k of spread) dep[k] += left / A;
+      this.toDeep += left;
     }
     return vol;
   }
+  /** 累計：大陸縁にたまった体積・深海にたまった体積 [m³]（診断用。保存しない） */
+  toMargin = 0; toDeep = 0;
 
   stats() {
     let sed = 0;
