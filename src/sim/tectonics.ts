@@ -188,7 +188,7 @@ export class Plates {
     if (meta && arrays) {
       this.count = meta.count;
       this.quat = Float64Array.from(meta.quat); this.axis = Float64Array.from(meta.axis); this.speed = Float64Array.from(meta.speed);
-      this.hotspots = Float64Array.from(meta.hotspots); this.rng = new Rng(meta.rng); this.budget = Object.assign({ subductedContinental: 0, eroded: 0, erodedContinental: 0, delaminated: 0, delaminatedContinental: 0, collisionLoss: 0, collisionLossContinental: 0 }, meta.budget);
+      this.hotspots = Float64Array.from(meta.hotspots); this.rng = new Rng(meta.rng); this.budget = { ...meta.budget }; for (const [k, v] of Object.entries({ subductedContinental: 0, eroded: 0, erodedContinental: 0, delaminated: 0, delaminatedContinental: 0, collisionLoss: 0, collisionLossContinental: 0 })) if (!(k in this.budget)) (this.budget as unknown as Record<string, number>)[k] = v; // 保存の順のまま（Phase 2-11：保存→復元で同じバイト列に）
       this.budget.crust = { ...emptyCrustLedger(), ...(meta.budget.crust ?? {}) };
       this.owned = arrays.owned; this.thick = arrays.thick; this.cont = arrays.cont; this.age = arrays.age; this.rock = arrays.rock;
       this.pending = meta.pending ?? 0;

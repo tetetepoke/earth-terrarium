@@ -1,4 +1,4 @@
-import { parseEraArchive, type EraArchive } from './storage/era-archive';
+import { parseEraArchive, mergeEraArchives, type EraArchive } from './storage/era-archive';
 import { METABOLISMS } from './life/biosphere';
 import { resourceField } from './sim/resources';
 import { ENV_DOMAIN_VERSION, stampRecord } from './storage/world-payload';
@@ -423,16 +423,20 @@ async function exportFile() {
  * ふつうのシミュレーションのデータとは別のファイル（kind = era-archive）で、ふつうの読み込みでは開けない
  */
 let archive: { data: EraArchive; index: number } | null = null;
-async function importArchive(f: File) {
+async function importArchive(files: File[]) {
   try {
-    const data = parseEraArchive(await f.text());
+    hud.setLoading('時代アーカイブを読み込んでいます…');
+    const parts: EraArchive[] = [];
+    for (const f of files) parts.push(parseEraArchive(await f.text()));
+    hud.setLoading(null);
+    const data = mergeEraArchives(parts);
     if (!confirmDiscard()) return;
     await cloud.close();
     leaveObserve();
     cloud.setAutoSave(false);
     archive = { data, index: data.eras.length - 1 };
     await showArchiveEra();
-  } catch (e) { hud.toast('読み込めませんでした：' + (e as Error).message, 5000); }
+  } catch (e) { hud.setLoading(null); hud.toast('読み込めませんでした：' + (e as Error).message, 5000); }
 }
 async function showArchiveEra() {
   if (!archive) return;
@@ -678,12 +682,12 @@ function showPcEngine() {
   const el = document.createElement('section');
   el.className = 'panel pc-panel';
   el.innerHTML = `<div class="tl-head"><h3>💻 パソコンで計算する</h3><button class="x" aria-label="閉じる">✕</button></div>
-    <p>パソコン（Windows）を地球の計算専用の機械にして、ブラウザを閉じても計算を続けます。結果は Dropbox に保存され、iPhone の「👀 観察モード」で見られます。</p>
+    <p>パソコン（Windows）で長期計算（例：46億年）を行います。科学計算は Web 版と同じです。ブラウザを閉じても計算は続き、保存は指定したフォルダ（Dropbox のフォルダも可）へ置きます。</p>
     <ol class="pc-steps"><li><a href="./earth-terrarium-pc.zip" download>📦 PC 計算エンジンをダウンロード</a>して「すべて展開」</li>
-    <li><b>start-earth-pc.bat</b> をダブルクリック（Node.js が無ければ自動で入れます）</li>
-    <li>CPU とメモリの上限を答え、Dropbox の「許可」を押して、表示されたコードを貼り付け</li>
-    <li>計算する地球と、何年まで計算するかを選ぶ（例：10億年 = 1e9）</li></ol>
-    <p class="note">CAD/CAM などを同時に使うなら CPU は 30〜50% がおすすめです。p で一時停止、q で保存して終了。くわしくは ZIP の中の README.txt を見てください。</p>`;
+    <li><b>start-earth-pc.bat</b> をダブルクリック（Node.js が無ければ自動で入れます）。ブラウザに操作画面が開きます</li>
+    <li>保存先のフォルダを選び、計算する地球（原始地球 Seed 1・Seed 2・初期の海）にチェックを入れて「始める」</li>
+    <li>計算の途中で、出来事（生命の誕生・光合成・全球凍結など）の時代が自動で保存されます。このアプリのメニュー「🗂️ 時代アーカイブを開く」で見られます</li></ol>
+    <p class="note">進み具合・残り時間・CPU とメモリの使用率は操作画面に出ます。パソコンを再起動しても、起動すれば続きから計算します。くわしくは ZIP の中の README.txt を見てください。</p>`;
   uiRoot.appendChild(el);
   (el.querySelector('.x') as HTMLElement).onclick = () => el.remove();
 }

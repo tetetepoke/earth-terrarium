@@ -26,3 +26,12 @@ export function parseEraArchive(text: string): EraArchive {
   eras.sort((a, b) => a.time - b.time);
   return { source: j.source as EraArchiveSource, eras };
 }
+
+/** 複数の時代アーカイブ（PC 計算エンジンの時代ごとのファイルなど）を1つにまとめる。同じ時刻・同じラベルは1つにし、時刻の順に並べる */
+export function mergeEraArchives(parts: EraArchive[]): EraArchive {
+  if (!parts.length) throw new Error('時代アーカイブがありません');
+  const seen = new Set<string>(), eras: EraEntry[] = [];
+  for (const p of parts) for (const e of p.eras) { const k = `${e.time}|${e.label}`; if (!seen.has(k)) { seen.add(k); eras.push(e); } }
+  eras.sort((a, b) => a.time - b.time);
+  return { source: parts[0].source, eras };
+}

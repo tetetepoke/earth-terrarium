@@ -175,7 +175,7 @@ export interface BioEnv {
 
 const LG = { ENV_TAKE: 0, ENV_GIVE: 6, CHEM_TAKE: 12, CHEM_GIVE: 18, E_IN: 24, RNG: 25, RNG_INIT: 29, REG_COUNT: 30, NEXT_ID: 31, CO2: 32, H2: 33, P: 34, H2O: 35, HCOUNT: 36,
   MERGES: 40, CAPDROPS: 41, CAPFULL: 50, SO4_IN: 51, DROP_AGE: 52, DROP_PEAK: 53, MERGE_PEAK: 54, CH4: 42, N2: 43, BURY_C: 44, SO4: 45, NFIX: 46, SOX: 47, SRED: 48, METH: 49,
-  FE_TAKE: 55, FE_GIVE: 56, O2: 57, FEOX: 58, OXY: 59, PYR: 60, BIF: 61, EVN: 62, SID: 63, FERED: 64, RESP: 65, PRESENT: 66, LAST_OX: 67, LAST_COLD: 68, LAST_ALIVE: 69, NITR: 70, DENIT: 71, AMM: 72, NO3_ASSIM: 73, EXT_TOTAL: 74, P_REGEN: 75, PYR_BURY: 76, LEN: 80 } as const;
+  FE_TAKE: 55, FE_GIVE: 56, O2: 57, FEOX: 58, OXY: 59, PYR: 60, BIF: 61, EVN: 62, SID: 63, FERED: 64, RESP: 65, PRESENT: 66, LAST_OX: 67, LAST_COLD: 68, LAST_ALIVE: 69, NITR: 70, DENIT: 71, AMM: 72, NO3_ASSIM: 73, EXT_TOTAL: 74, P_REGEN: 75, PYR_BURY: 76, LAST_T: 77, LEN: 80 } as const;
 /** 生物圏の歴史の列：時刻・バイオマス・生きている系統・絶滅した系統・独立栄養の割合・代謝ごとのバイオマス（5）・CH₄・CO₂・窒素固定・埋没・硫黄の酸化・硫酸還元（mol/年） */
 const BH_MAX = 400, BH_K = 48;
 /** 出来事の記録（時刻・種類・値）：1 新しい代謝が広がった（値 = 型）、2 大量絶滅（値 = 失われた系統の割合）、3 酸素の急増、4 酸素の減少、5 全球凍結、6 全球凍結の終わり */
@@ -359,6 +359,8 @@ export class Biosphere {
   }
 
   // ───────── 乱数 ─────────
+  /** 乱数の状態（保存データの記録用。読むだけ。まだ使っていなければ null） */
+  rngState(): number[] | null { const L = this.ledger; return L[LG.RNG_INIT] === 1 ? [L[LG.RNG], L[LG.RNG + 1], L[LG.RNG + 2], L[LG.RNG + 3]] : null; }
   private r(seed: string) {
     if (this.rng) return this.rng;
     const L = this.ledger;
@@ -515,7 +517,9 @@ export class Biosphere {
     else if (cause === 3 && mergedInto === -1 && this.capDrop) { this.ledger[LG.CAPDROPS]++; this.ledger[LG.DROP_AGE] += this.lastT - this.reg[o + RC.BORN]; this.ledger[LG.DROP_PEAK] = Math.max(this.ledger[LG.DROP_PEAK], this.reg[o + RC.PEAK]); }
     this.slot[j] = -1;
   }
-  private lastT = 0;
+  /** 直前の刻みの時刻（Phase 2-11：保存→復元で同じ記録になるよう台帳に置く。刻みの外で絶滅を記録するときに使う） */
+  private get lastT() { return this.ledger[LG.LAST_T]; }
+  private set lastT(v: number) { this.ledger[LG.LAST_T] = v; }
   private curJ = 0;
   private curH = 0;
   private h2Rate: Float64Array = new Float64Array(0);

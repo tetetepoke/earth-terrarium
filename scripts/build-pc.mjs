@@ -3,12 +3,15 @@ import { build } from 'esbuild';
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
+import { execSync } from 'node:child_process';
+let commit = 'unknown';
+try { commit = execSync('git rev-parse --short HEAD').toString().trim(); } catch { /* git が無い環境 */ }
 
 const out = 'dist/pc';
 fs.mkdirSync(out, { recursive: true });
 await build({
   entryPoints: ['pc/earth-pc.ts'], bundle: true, platform: 'node', format: 'esm', target: 'node20', outfile: `${out}/earth-pc.mjs`,
-  define: { __DROPBOX_APP_KEY__: JSON.stringify(process.env.VITE_DROPBOX_APP_KEY ?? ''), 'import.meta.env': '{}' },
+  define: { __DROPBOX_APP_KEY__: JSON.stringify(process.env.VITE_DROPBOX_APP_KEY ?? ''), __COMMIT__: JSON.stringify(commit), 'import.meta.env': '{}' },
   logLevel: 'warning', legalComments: 'none'
 });
 const files = [['earth-pc.mjs', fs.readFileSync(`${out}/earth-pc.mjs`)]];

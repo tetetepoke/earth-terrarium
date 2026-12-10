@@ -335,6 +335,8 @@ export class Simulation {
     if (f.orgC) this.chemistry.addSedimentOrganic(f.orgC);
     // 埋没した黄鉄鉱は、酸化的風化で O₂ を使う元として大気化学が数える（Phase 2-7）
     if (f.pyr) this.chemistry.addSedimentPyrite(f.pyr);
+    // Phase 2-11：変わった CO₂・CH₄ で温室効果の光学的厚さを決め直す（以前は次の刻みまで古い値のままで、保存→復元すると値が変わり、続きが同じにならなかった）
+    this.chemistry.updateTau(); this.thermal.setOpticalDepth(this.chemistry.tau);
     return applied;
   }
 

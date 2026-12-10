@@ -27,7 +27,7 @@ export interface HudHandlers {
   exportFile(): void;
   importFile(file: File): void;
   /** Phase 2-11：時代アーカイブ（観察専用）を開く */
-  importArchive(file: File): void;
+  importArchive(files: File[]): void;
   newPlanet(): void;
   display(d: DisplaySettings): void;
   descend(): void;
@@ -155,7 +155,7 @@ export class Hud {
         <button id="mSun"></button>
         <button id="mExport">📤 惑星をファイルに保存</button>
         <label class="as-btn">📥 ファイルから惑星を読み込む<input type="file" id="mImport" accept=".json,application/json" hidden></label>
-        <label class="as-btn">🗂️ 時代アーカイブを開く（観察専用）<input type="file" id="mArchive" accept=".json,application/json" hidden></label>
+        <label class="as-btn">🗂️ 時代アーカイブを開く（観察専用）<input type="file" id="mArchive" accept=".json,application/json" multiple hidden></label>
         <button id="mPerf" class="expert-only">📈 処理速度を表示</button>
       </div>
       <div class="toast hidden" id="toast"></div>
@@ -195,7 +195,7 @@ export class Hud {
     this.modeBanner = $('modeBanner');
     $('mExport').onclick = () => { menu.classList.add('hidden'); h.exportFile(); };
     ($('mImport') as HTMLInputElement).onchange = e => { const f = (e.target as HTMLInputElement).files?.[0]; menu.classList.add('hidden'); if (f) h.importFile(f); };
-    ($('mArchive') as HTMLInputElement).onchange = e => { const f = (e.target as HTMLInputElement).files?.[0]; menu.classList.add('hidden'); if (f) h.importArchive(f); };
+    ($('mArchive') as HTMLInputElement).onchange = e => { const fs = [...((e.target as HTMLInputElement).files ?? [])]; menu.classList.add('hidden'); if (fs.length) h.importArchive(fs); };
     $('mPerf').onclick = () => { menu.classList.add('hidden'); this.perf.classList.toggle('hidden'); };
     $('mSun').onclick = () => { menu.classList.add('hidden'); this.sunlightWanted = !this.sunlightWanted; this.updateSunLabel(); h.sunlight(this.sunlightWanted && (this.speed === null || this.speed.startsWith('x'))); };
     $('tPlay').onclick = () => h.speed(this.speed ? null : this.lastSpeed);

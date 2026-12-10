@@ -174,7 +174,9 @@ export class Minerals {
   }
 
   /** CO₂ の炭素と酸素のうち、大気と海にある量（大気化学エンジンの値） */
-  private carbonCO2 = { atm: 0, ocean: 0 };
+  /** 大気化学エンジンの CO₂ の大気・海の量の基準（Phase 2-11：保存→復元で同じ結果になるよう世界の状態 chemState[5]・[6] に置く） */
+  private get carbonCO2() { return { atm: this.w.chemState[5] ?? 0, ocean: this.w.chemState[6] ?? 0 }; }
+  private set carbonCO2(v: { atm: number; ocean: number }) { this.w.chemState[5] = v.atm; this.w.chemState[6] = v.ocean; }
   private static readonly FC = ELEMENTS[C].mass / 44.009;
   private static readonly FO = 2 * ELEMENTS[O].mass / 44.009;
   setCarbon(exchangeable: number, atmosphere: number, initial = false) {
@@ -188,7 +190,7 @@ export class Minerals {
   }
 
   /** 復元後：CO₂ の量の基準を合わせる（量そのものは保存されている） */
-  syncCarbon(exchangeable: number, atmosphere: number) { this.setCarbon(exchangeable, atmosphere, false); }
+  syncCarbon(exchangeable: number, atmosphere: number) { if (!(this.w.chemState[5] > 0) && !(this.w.chemState[6] > 0)) this.setCarbon(exchangeable, atmosphere, false); } // 古い保存だけ（基準が保存されていない）
 
   /**
    * 炭素：放出（マントル → 大気）、風化（大気＋海 → 炭酸塩の堆積物）。そのあと大気と海の分け方を大気化学エンジンの値に合わせる。
