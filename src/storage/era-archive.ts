@@ -35,3 +35,17 @@ export function mergeEraArchives(parts: EraArchive[]): EraArchive {
   eras.sort((a, b) => a.time - b.time);
   return { source: parts[0].source, eras };
 }
+
+/** PC 計算エンジンの時代のファイル名（00500Myr-life.json）から、時刻と出来事の名前を読む（中身を読む前の一覧用） */
+export const ERA_KEY_LABELS: Record<string, string> = {
+  formation: '地球形成期', ocean: '海洋', life: '生命の誕生', photosynthesis: '酸素を出す光合成', 'o2-1e-5': 'O₂ が 10⁻⁵ を超えた', 'o2-1e-3': 'O₂ が 10⁻³ を超えた',
+  'o2-1e-2': 'O₂ が 1% を超えた', 'o2-1e-1': 'O₂ が 10% を超えた', 'co2-half': 'CO₂ が半分に', 'co2-tenth': 'CO₂ が 1/10 に', 'ch4-1e-4': 'CH₄ が 100 ppm を超えた',
+  'land-15': '陸が 15% を超えた', 'land-25': '陸が 25% を超えた', final: '計算の終わり'
+};
+export function eraFromFileName(name: string): { time: number; key: string; label: string } | null {
+  const m = /^(\d+)Myr-(.+)\.json$/.exec(name);
+  if (!m) return null;
+  const key = m[2], snow = /^snowball-(\d+)$/.exec(key);
+  const label = ERA_KEY_LABELS[key] ?? (snow ? `全球凍結（${snow[1]} 回目）` : key.startsWith('user-') ? '指定した年代' : key.startsWith('manual-') ? '手動で保存' : key);
+  return { time: Number(m[1]) * 1e6, key, label };
+}

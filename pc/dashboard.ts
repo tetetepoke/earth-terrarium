@@ -29,7 +29,18 @@ label.chk{display:flex;gap:6px;align-items:center}
 <header><h1><b>EARTH</b> <i>TERRARIUM</i>　PC 計算エンジン</h1><div class="small" id="ver"></div>
 <div class="row"><button onclick="openFolder()">📂 保存先を開く</button><button class="warn" onclick="exitApp()">⏹ 保存して終了</button></div></header>
 <main>
+<div class="card" id="update" style="display:none;border-color:var(--acc)"></div>
 <div class="card"><h2>このパソコン</h2><div class="sys" id="sys"></div>
+<div class="row small" style="margin-top:10px"><b>負荷：</b>
+<label class="chk"><input type="radio" name="prof" value="low"> 低負荷（仕事をしながら）</label>
+<label class="chk"><input type="radio" name="prof" value="standard"> 標準</label>
+<label class="chk"><input type="radio" name="prof" value="max"> 最大性能（使っていない時間）</label>
+<label class="chk"><input type="radio" name="prof" value="custom"> 自分で決める</label></div>
+<div class="row small"><span>CPU の使用（%／地球ごと）</span><input type="number" id="cpu" min="5" max="100" style="width:70px">
+<span>使うコアの数（0＝制限なし）</span><input type="number" id="cores" min="0" max="256" style="width:70px">
+<span>メモリの上限（MB・合計）</span><input type="number" id="mem" min="512" max="262144" style="width:90px">
+<span>優先度</span><select id="prio"><option value="low">低い</option><option value="belowNormal">通常以下</option><option value="normal">通常</option></select>
+<button onclick="saveSettings()">負荷の設定を保存</button></div>
 <p class="small">ブラウザ（この画面）を閉じても計算は続きます。黒いウィンドウを閉じると計算が止まります（次に起動したとき、最後の保存から続けます）。</p></div>
 
 <div class="card"><h2>計算する地球</h2>
@@ -39,11 +50,11 @@ label.chk{display:flex;gap:6px;align-items:center}
 <div class="row" style="margin-top:12px"><button class="main" onclick="startSel()">▶ 選んだ地球の計算を始める・続ける</button></div></div>
 
 <div class="card"><h2>保存先と設定</h2>
-<div class="small">保存先のフォルダ（Dropbox のフォルダも指定できます。計算中の途中保存はこのパソコンの中に置き、確定した保存・時代アーカイブ・記録だけをここへ書きます）</div>
+<div class="small">保存先のフォルダ（Dropbox のフォルダも指定できます。計算中の途中保存はこのパソコンの中に置き、確定した保存・時代アーカイブ・記録だけをここへ書きます）。
+<b>iPhone の Web 版から見るには</b>、Dropbox の「アプリ」（Apps）の中の、EARTH TERRARIUM の Dropbox 接続のアプリのフォルダの中を選んでください（例：Dropbox\アプリ\EARTH TERRARIUM ○○\pc-runs）。</div>
 <div class="row"><input type="text" class="path grow" id="out"><button onclick="pick()">フォルダを選ぶ…</button></div>
 <div class="row small" style="margin-top:8px">
 <span>自動保存の間隔（分）</span><input type="number" id="saveMin" min="2" max="240" style="width:80px">
-<span>CPU の使用（%／地球ごと）</span><input type="number" id="cpu" min="5" max="100" style="width:80px">
 <label class="chk"><input type="checkbox" id="resume"> 起動したら続きを自動で始める（再起動後の再開）</label></div>
 <div class="small" style="margin-top:8px">時代を保存する年代（計算結果から見つける出来事に加えて。例：5e8, 1e9, 2.5e9。空でもよい）</div>
 <div class="row"><input type="text" class="path grow" id="eraYears"></div>
@@ -60,15 +71,21 @@ const ST={idle:'未開始',queued:'順番待ち',running:'計算中',paused:'一
 let S=null,sel=new Set(),edited=false;
 function render(){
   if(!S)return; const s=S.sys;
-  $('ver').textContent='エンジン '+S.engine+'（'+S.commit+'）';
+  $('ver').textContent='エンジン '+S.engine+'・科学計算 '+S.science+'（'+S.commit+'）';
+  const up=$('update');let uh='';
+  if(S.pendingUpdate)uh+='<h2>新しい版が起動を待っています</h2><p>新しい版（'+S.pendingUpdate.engine+'・'+S.pendingUpdate.commit+'）が起動されました。計算中のエンジンは勝手に入れ替えません。「⏹ 保存して終了」を押してから、新しい版の start-earth-pc.bat をダブルクリックしてください。</p>';
+  if(LATEST&&LATEST.tag&&LATEST.tag.indexOf(S.commit)<0)uh+='<h2>新しい PC 計算エンジンがあります</h2><p>'+LATEST.name+'　<a style="color:#ffb347" href="'+LATEST.url+'" target="_blank">ダウンロードのページ</a>。更新のしかた：「⏹ 保存して終了」→ 新しい ZIP を別のフォルダに展開 → その start-earth-pc.bat を起動（設定と途中保存は引き継がれます。科学計算の版が変わったときは、理由が表示され、続きからは計算しません）</p>';
+  up.style.display=uh?'block':'none';up.innerHTML=uh;
   $('sys').innerHTML=[['CPU（全体）',s.cpuTotal.toFixed(0)+'%',s.cpuTotal],['CPU（この計算）',s.cpuThis.toFixed(0)+'%',s.cpuThis],['メモリ（全体）',(s.memUsedMB/1024).toFixed(1)+' / '+(s.memTotalMB/1024).toFixed(1)+' GB',100*s.memUsedMB/s.memTotalMB],['メモリ（この計算）',s.rssMB+' MB',100*s.rssMB/s.memTotalMB],['コア数',s.cores+'',0]].map(([k,v,p])=>'<div class="meter"><div class="small">'+k+'</div><b>'+v+'</b>'+(p?'<div class="bar"><i style="width:'+Math.min(100,p)+'%"></i></div>':'')+'</div>').join('');
-  if(!edited){$('out').value=S.settings.outputDir;$('saveMin').value=S.settings.saveMinutes;$('cpu').value=S.settings.cpuPercent;$('resume').checked=S.settings.resumeOnLaunch;$('eraYears').value=S.settings.eraYears.join(', ');$('conc').value=S.settings.concurrency;document.querySelectorAll('input[name=mode]').forEach(r=>r.checked=r.value===S.settings.mode)}
+  if(!edited){$('out').value=S.settings.outputDir;$('saveMin').value=S.settings.saveMinutes;$('cpu').value=S.settings.cpuPercent;$('cores').value=S.settings.cores;$('mem').value=S.settings.memoryMB;$('prio').value=S.settings.priority;document.querySelectorAll('input[name=prof]').forEach(r=>r.checked=r.value===S.settings.profile);$('resume').checked=S.settings.resumeOnLaunch;$('eraYears').value=S.settings.eraYears.join(', ');$('conc').value=S.settings.concurrency;document.querySelectorAll('input[name=mode]').forEach(r=>r.checked=r.value===S.settings.mode)}
   $('jobs').innerHTML=S.jobs.map(j=>{const p=Math.min(100,100*j.simTime/j.targetYears),m=j.metrics,busy=j.state==='running'||j.state==='queued';
     return '<div class="job"><div class="row"><label class="chk"><input type="checkbox" '+(sel.has(j.id)?'checked':'')+' onchange="tog(\''+j.id+'\',this.checked)"><b>'+j.label+'</b></label><span class="small">'+j.preset+'・種 '+j.seed+'・刻み '+yrs(j.dtYears)+'・目標 '+yrs(j.targetYears)+'</span><span class="grow"></span><span class="state '+j.state+'">'+ST[j.state]+'</span></div>'+
     '<div class="bar"><i style="width:'+p+'%"></i></div>'+
     '<div class="row small"><span>'+yrs(j.simTime)+'（'+p.toFixed(1)+'%）</span><span>計算した時間 '+dur(j.elapsedSec)+'</span><span>残り '+(j.state==='running'?dur(j.etaSec):'—')+'</span><span>速さ '+(j.rate?yrs(j.rate)+'/秒':'—')+'</span><span>最後の保存 '+(j.lastSavedAt?new Date(j.lastSavedAt).toLocaleTimeString():'まだ')+'</span></div>'+
     (m?'<div class="small">気温 '+m.T.toFixed(1)+' ℃　氷 '+(m.ice*100).toFixed(0)+'%　CO₂ '+m.co2.toExponential(2)+'　O₂ '+m.o2.toExponential(2)+'　CH₄ '+(m.ch4*1e6).toFixed(1)+' ppm　N₂ '+m.n2.toFixed(3)+'　陸 '+(m.landFraction*100).toFixed(1)+'%　生物量 '+m.biomass.toExponential(2)+' mol C</div>':'')+
     '<div class="small">'+(j.message||'')+(j.error?'　<span class="error">'+j.error+'</span>':'')+'</div>'+
+    (j.needsRestart?'<div class="small error">再計算が必要：'+j.needsRestart+'</div><div class="row"><button class="main" onclick="reset(\''+j.id+'\',true)">新しい版で最初から計算する</button></div>':'')+
+    '<div class="small mono">保存先：'+j.outDir+'</div>'+
     (j.eras.length?'<div class="eras">'+j.eras.map(e=>'<span title="'+e.file+'">'+yrs(e.time)+' '+e.label+'</span>').join('')+'</div>':'')+
     '<div class="row">'+(j.state==='running'?'<button onclick="act(\'pause\',\''+j.id+'\')">⏸ 一時停止</button>':j.state==='paused'?'<button onclick="act(\'resume\',\''+j.id+'\')">▶ 再開</button>':'')+
     '<button '+(j.state==='running'?'':'disabled')+' onclick="act(\'save\',\''+j.id+'\')">💾 いま保存</button><button '+(j.state==='running'?'':'disabled')+' onclick="act(\'era\',\''+j.id+'\')">🗂 いまの時代を保存</button>'+
@@ -81,14 +98,17 @@ function tog(id,v){v?sel.add(id):sel.delete(id)}
 async function refresh(){try{S=await api('/api/state');render()}catch(e){$('ver').textContent='計算エンジンに接続できません（黒いウィンドウが閉じられた可能性があります）'}}
 async function act(a,id){const r=await api('/api/'+a,{id});if(r.error)alert(r.error);refresh()}
 async function startSel(){if(!sel.size){alert('計算する地球にチェックを入れてください');return}await saveSettings(true);await api('/api/start',{ids:[...sel]});refresh()}
-async function reset(id){if(confirm('この地球を最初から計算し直しますか？（このパソコンの中の途中保存を消します。保存先のファイルは残ります）')){const r=await api('/api/reset',{id});if(r.error)alert(r.error);refresh()}}
+async function reset(id,ver){if(confirm(ver?'新しい版で最初から計算しますか？（前の版の結果は保存先の前の版のフォルダに残ります。前の版の途中保存は続きには使いません）':'この地球を最初から計算し直しますか？（このパソコンの中の途中保存は1つだけ残して使わなくなります。保存先のファイルは残ります）')){const r=await api('/api/reset',{id});if(r.error)alert(r.error);refresh()}}
 async function editJob(id){const j=S.jobs.find(x=>x.id===id);const seed=prompt('乱数の種',j.seed);if(seed===null)return;const t=prompt('目標の年（例：4.6e9）',j.targetYears);if(t===null)return;const dt=prompt('時間刻みの年（例：1e6。変えると前の途中保存は使えません）',j.dtYears);if(dt===null)return;const imp=prompt('引き継ぐ途中保存のファイル（無ければ空のまま）',j.importPath||'');const r=await api('/api/job',{id,seed,targetYears:Number(t),dtYears:Number(dt),importPath:imp||undefined});if(r.error)alert(r.error);refresh()}
 async function pick(){const r=await api('/api/pick-folder',{});if(r.path){$('out').value=r.path;edited=true}}
 async function saveSettings(quiet){const ey=$('eraYears').value.split(/[,、\s]+/).map(Number).filter(x=>x>0);const mode=document.querySelector('input[name=mode]:checked')?.value||'parallel';
-  await api('/api/settings',{outputDir:$('out').value.trim(),saveMinutes:Number($('saveMin').value)||20,cpuPercent:Math.min(100,Math.max(5,Number($('cpu').value)||100)),resumeOnLaunch:$('resume').checked,eraYears:ey,mode,concurrency:Math.max(1,Number($('conc').value)||1)});
+  const prof=document.querySelector('input[name=prof]:checked')?.value||'custom';
+  await api('/api/settings',{outputDir:$('out').value.trim(),saveMinutes:Number($('saveMin').value)||10,cpuPercent:Math.min(100,Math.max(5,Number($('cpu').value)||100)),cores:Math.max(0,Number($('cores').value)||0),memoryMB:Math.max(512,Number($('mem').value)||2048),priority:$('prio').value,profile:prof,resumeOnLaunch:$('resume').checked,eraYears:ey,mode,concurrency:Math.max(1,Number($('conc').value)||1)});
   edited=false;if(!quiet){$('saved').textContent='保存しました';setTimeout(()=>$('saved').textContent='',2000)}refresh()}
 async function openFolder(){await api('/api/open-folder',{})}
 async function exitApp(){if(confirm('計算中の地球を保存して、計算エンジンを終了しますか？')){await api('/api/exit',{});document.body.innerHTML='<main><div class="card"><h2>終了しました</h2><p>もう一度始めるときは start-earth-pc.bat をダブルクリックしてください。</p></div></main>'}}
-document.addEventListener('input',e=>{if(e.target.closest('.card')&&!e.target.closest('#jobs'))edited=true});
+document.addEventListener('input',e=>{if(e.target.closest('.card')&&!e.target.closest('#jobs'))edited=true;if(e.target.name==='prof'&&e.target.value!=='custom'&&S){const p=S.profiles[e.target.value];$('cpu').value=p.cpuPercent;$('cores').value=p.cores;$('prio').value=p.priority;$('conc').value=p.concurrency}else if(['cpu','cores','prio'].includes(e.target.id)){document.querySelector('input[name=prof][value=custom]').checked=true}});
+// 新しい版の確認（GitHub Releases。このパソコンからは読むだけ）
+let LATEST=null;fetch('https://api.github.com/repos/tetetepoke/earth-terrarium/releases/latest').then(r=>r.ok?r.json():null).then(j=>{if(j)LATEST={tag:j.tag_name,name:j.name,url:j.html_url};render()}).catch(()=>{});
 refresh();setInterval(refresh,2000);
 </script></body></html>`;

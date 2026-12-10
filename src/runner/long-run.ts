@@ -12,7 +12,7 @@ import { LifeEngine } from '../life/engine';
 import { lifeInputs } from '../life/adapter';
 import { HYPOTHESES } from '../life/hypotheses';
 import { METABOLISMS } from '../life/biosphere';
-import { ENGINE_VERSION } from '../sim/version';
+import { ENGINE_VERSION, SCIENCE_VERSION, scienceChanges } from '../sim/version';
 
 export type Fields = Record<string, { type: string; data: Uint8Array }>;
 export const YEAR_S = 31557600;
@@ -30,6 +30,8 @@ export const DEFAULT_RUN: Omit<RunConfig, 'preset' | 'seed'> = { dtYears: 1e6, N
 /** 保存データに書く情報：エンジンの版・コミット・初期条件・時間刻み・乱数の状態 */
 export interface RunMeta {
   engineVersion: string;
+  /** 科学計算の版（無い保存は 1.23.0 の途中の版：科学計算の版が分からないので引き継がない） */
+  scienceVersion?: string;
   commit: string;
   config: RunConfig;
   simTime: number;
@@ -65,6 +67,7 @@ export class LongRun {
   }
   static restore(ck: Checkpoint, commit = 'unknown') {
     if (ck.format !== CHECKPOINT_FORMAT) throw new Error('長期計算の保存データではありません');
+    ck = migrateCheckpoint(ck);
     const w = restore(ck.record, ck.fields).world;
     const life = new LifeEngine(w.grid.cellCount, w.area, ck.life);
     const r = new LongRun(ck.meta.config, w, new Simulation(w), life, commit);
@@ -74,7 +77,7 @@ export class LongRun {
   }
   /** scripts/gyr-run.mts の途中保存（{ record, fields, life }）から続ける */
   static fromGyrCheckpoint(ck: { record: WorldlineRecord; fields: Fields; life: Fields }, config: RunConfig, commit = 'unknown') {
-    return LongRun.restore({ format: CHECKPOINT_FORMAT, version: 1, meta: { engineVersion: ck.record.engineVersion, commit: 'gyr-run', config, simTime: ck.record.simTime, steps: Math.round(ck.record.simTime / config.dtYears), rng: { world: null, plates: null, life: null }, hash: '', savedAt: '' }, record: ck.record, fields: ck.fields, life: ck.life }, commit);
+    return LongRun.restore({ format: CHECKPOINT_FORMAT, version: 1, meta: { engineVersion: ck.record.engineVersion, scienceVersion: SCIENCE_VERSION, commit: 'gyr-run', config, simTime: ck.record.simTime, steps: Math.round(ck.record.simTime / config.dtYears), rng: { world: null, plates: null, life: null }, hash: '', savedAt: '' }, record: ck.record, fields: ck.fields, life: ck.life }, commit);
   }
   private setLambda() { for (let h = 0; h < HYPOTHESES.length; h++) this.life.setLambda(h, this.config.lambda); }
 
@@ -115,7 +118,7 @@ export class LongRun {
     const w = this.world;
     const record = newRecord(w); record.simTime = w.simTime;
     const meta: RunMeta = {
-      engineVersion: ENGINE_VERSION, commit: this.commit, config: { ...this.config }, simTime: w.simTime, steps: this.steps,
+      engineVersion: ENGINE_VERSION, scienceVersion: SCIENCE_VERSION, commit: this.commit, config: { ...this.config }, simTime: w.simTime, steps: this.steps,
       rng: { world: record.rng, plates: (this.sim.plates as unknown as { rng: { state(): number[] } }).rng?.state?.() ?? null, life: this.life.bio.rngState() },
       hash: physicsHash(w), savedAt: new Date().toISOString(), eras
     };
@@ -123,11 +126,31 @@ export class LongRun {
   }
 }
 
-/** 続きから計算してよいか（エンジンの版・初期条件・刻みが同じ） */
+/**
+ * 科学計算の版を記録する前の PC 計算エンジン（1.23.0）のうち、科学計算が S11.1 と同じだと確かめたビルド（エンジンの版@コミット）。
+ * dd6fd79・f1d87d2 は保存→復元の再現性の修正を含み、それ以降 src/sim・src/life・src/runner の科学計算を変えていない（tests/science-fingerprint.test.ts）
+ */
+const KNOWN_SCIENCE: Record<string, string> = { '1.23.0@dd6fd79': 'S11.1', '1.23.0@f1d87d2': 'S11.1' };
+
+/** 保存ファイルの形の移行（形だけの変更。科学計算の値は変えない）。いまは版1だけ */
+export function migrateCheckpoint(ck: Checkpoint): Checkpoint {
+  if ((ck.version as number) > 1) throw new Error(`新しい版の PC 計算エンジンで保存されたデータです（形式 ${ck.version}）。PC 計算エンジンを更新してください`);
+  return ck;
+}
+
+/**
+ * 続きから計算してよいか。科学計算の版・初期条件・刻みが同じときだけ（エンジンの版が違っても、科学計算に関係しない更新なら続けてよい）。
+ * 引き継げないときは理由（再計算が必要な変更の一覧を含む）を返す。科学的な再現性を守るため、版の違う計算を混ぜない
+ */
 export function compatible(meta: RunMeta, config: RunConfig): string | null {
-  if (meta.engineVersion !== ENGINE_VERSION) return `エンジンの版が違います（保存 ${meta.engineVersion}、いま ${ENGINE_VERSION}）`;
   const c = meta.config;
   if (c.preset !== config.preset || c.seed !== config.seed || c.dtYears !== config.dtYears || c.N !== config.N || c.lambda !== config.lambda) return '初期条件・時間刻みが違います';
+  const sv = meta.scienceVersion ?? KNOWN_SCIENCE[`${meta.engineVersion}@${meta.commit}`];
+  if (!sv) return `科学計算の版の記録が無い保存です（エンジン ${meta.engineVersion}）。科学計算が同じか確かめられないので引き継ぎません`;
+  if (sv !== SCIENCE_VERSION) {
+    const ch = scienceChanges(sv);
+    return `科学計算の版が違います（保存 ${sv}、いま ${SCIENCE_VERSION}）。再計算が必要な変更：${ch.length ? ch.join(' ／ ') : '（記録なし）'}`;
+  }
   return null;
 }
 
