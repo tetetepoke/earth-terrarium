@@ -20,9 +20,14 @@ import { LongRun, compatible, detectEras, newEraState, CHECKPOINT_FORMAT, DEFAUL
 import { ERA_ARCHIVE_KIND } from '../src/storage/era-archive';
 import { ENGINE_VERSION, SCIENCE_VERSION } from '../src/sim/version';
 import v8 from 'node:v8';
+import crypto from 'node:crypto';
 import { DASHBOARD_HTML } from './dashboard';
+import { NodeDropboxAuth } from './dropbox-node';
+import { DropboxBackend } from '../src/storage/cloud/dropbox-client';
 
 declare const __COMMIT__: string;
+declare const __DROPBOX_APP_KEY__: string;
+const BUILT_APP_KEY = typeof __DROPBOX_APP_KEY__ === 'string' ? __DROPBOX_APP_KEY__ : '';
 const COMMIT = typeof __COMMIT__ === 'string' ? __COMMIT__ : 'dev';
 export const PORT = Number(process.env.EARTH_PC_PORT ?? 8765);
 
@@ -34,6 +39,7 @@ const statePath = () => path.join(localDir(), 'state.json');
 const workDir = (id: string) => path.join(localDir(), 'work', id);
 const logFile = () => path.join(localDir(), 'pc-log.txt');
 const errFile = () => path.join(localDir(), 'errors.log');
+const dbxTokenFile = () => path.join(localDir(), 'dropbox-token.json');
 /** 保存先の既定：Dropbox の「アプリ」の中のフォルダが1つだけなら、その中の pc-runs（iPhone の Web 版から Dropbox の接続で見られる場所） */
 export function defaultOutput() {
   const home = os.homedir();
@@ -70,14 +76,18 @@ export interface Settings {
   outputDir: string; mode: 'parallel' | 'sequential'; concurrency: number; cpuPercent: number; saveMinutes: number; eraYears: number[]; resumeOnLaunch: boolean;
   /** Phase 2-11：メモリの上限 [MB]（すべての地球の合計）・使う CPU のコアの数（0 = 制限しない）・計算の優先度・負荷の設定の名前 */
   memoryMB: number; cores: number; priority: Priority; profile: 'low' | 'standard' | 'max' | 'custom';
+  /** Phase 2-11：Dropbox のデスクトップアプリを使わず、確定したファイルを Dropbox の API で直接アップロードする（アプリのフォルダの中の dropboxFolder へ） */
+  dropboxUpload: boolean; dropboxAppKey: string; dropboxFolder: string;
 }
 export const PROFILES: Record<'low' | 'standard' | 'max', Pick<Settings, 'cpuPercent' | 'cores' | 'priority' | 'concurrency'>> = {
   low: { cpuPercent: 30, cores: 1, priority: 'low', concurrency: 1 },
   standard: { cpuPercent: 70, cores: Math.max(1, os.cpus().length - 2), priority: 'belowNormal', concurrency: Math.max(1, Math.min(3, os.cpus().length - 2)) },
   max: { cpuPercent: 100, cores: 0, priority: 'normal', concurrency: Math.max(1, Math.min(3, os.cpus().length)) }
 };
-export const DEFAULT_SETTINGS = (): Settings => ({ outputDir: defaultOutput(), mode: 'parallel', saveMinutes: 10, eraYears: [], resumeOnLaunch: true, memoryMB: Math.min(8192, Math.max(1024, Math.round(os.totalmem() / 1048576 / 3))), profile: 'standard', ...PROFILES.standard });
-export interface PcState { version: 1; engine?: string; settings: Settings; jobs: JobRec[]; pendingUpdate?: { engine: string; commit: string; at: number } | null }
+export const DEFAULT_SETTINGS = (): Settings => ({ outputDir: defaultOutput(), mode: 'parallel', saveMinutes: 10, eraYears: [], resumeOnLaunch: true, memoryMB: Math.min(8192, Math.max(1024, Math.round(os.totalmem() / 1048576 / 3))), profile: 'standard', ...PROFILES.standard, dropboxUpload: false, dropboxAppKey: BUILT_APP_KEY, dropboxFolder: '/pc-runs' });
+export interface PcState { version: 1; engine?: string; settings: Settings; jobs: JobRec[]; pendingUpdate?: { engine: string; commit: string; at: number } | null; uploads?: string[];
+  /** 送ったファイルの中身のハッシュ（同じ中身は二度送らない）と、送った数・最後に送った時刻 */
+  uploaded?: Record<string, { hash: string; size: number; at: number }>; uploadStats?: { done: number; skipped: number; lastAt: number | null } }
 
 export const STANDARD_JOBS: JobDef[] = [
   { id: 'prebiotic-s1', label: '原始地球 Seed 1', preset: 'prebiotic', seed: 's1', ...DEFAULT_RUN, targetYears: 4.6e9 },
@@ -131,18 +141,21 @@ const safeName = (s: string) => s.replace(/[\\/:*?"<>|]/g, '_').trim();
 /** 保存先：<保存先>\<地球>\<科学計算の版>（版の違う計算の結果を同じフォルダに混ぜない） */
 export const jobOutDir = (st: Settings, j: JobDef) => path.join(st.outputDir, safeName(j.label), SCIENCE_VERSION);
 
+export interface EraIndexEntry { file: string; time: number; key: string; label: string; detail: string; metrics: { T: number; o2: number; co2: number; ch4: number; ice: number; land: number; biomass: number; lineages: number; oxyphoto: number } }
+export interface EraIndex { format: 'earth-terrarium/era-index'; version: 1; earth: string; preset: string; seed: string; science: string; engine: string; eras: EraIndexEntry[] }
+
 /** 時代アーカイブ（1つの時代）のファイル：Web 版の「🗂️ 時代アーカイブを開く」で読める */
-export function eraFileJSON(ck: Checkpoint, ev: EraEvent, j: JobDef) {
+export function eraFileJSON(ck: Checkpoint, ev: EraEvent, j: JobDef, m?: Metrics) {
   const label = `${(ev.time / 1e8).toFixed(2)}億年：${ev.label}（${j.label}）`;
   return JSON.stringify({
     app: 'EARTH TERRARIUM', kind: ERA_ARCHIVE_KIND, observationOnly: true, version: 1,
     source: { preset: j.preset, seed: j.seed, dtYears: j.dtYears, engineVersion: ck.meta.engineVersion, commit: ck.meta.commit, generatedAt: new Date().toISOString(), note: `PC 計算エンジンが計算結果から見つけた出来事：${ev.detail}` },
-    eras: [{ time: ev.time, label, event: ev, file: { record: ck.record, fields: pack(ck.fields), life: pack(ck.life), view: { speed: null } } }]
+    eras: [{ time: ev.time, label, event: ev, earth: j.label, metrics: m ? { T: m.T, o2: m.o2, co2: m.co2, ch4: m.ch4, ice: m.ice, land: m.landFraction, biomass: m.biomass, lineages: m.lineages, oxyphoto: m.oxyphoto } : undefined, file: { record: ck.record, fields: pack(ck.fields), life: pack(ck.life), view: { speed: null } } }]
   });
 }
 // ───────── 計算（スレッドごとに1つの地球） ─────────
 type ToWorker = { type: 'pause' } | { type: 'resume' } | { type: 'save' } | { type: 'era' } | { type: 'stop' } | { type: 'settings'; cpuPercent: number; saveMinutes: number; outputDir: string };
-type FromWorker = { type: 'status'; p: Partial<JobRec> } | { type: 'era'; era: JobRec['eras'][number] } | { type: 'log'; line: string; error?: boolean } | { type: 'exit'; state: JobState; message: string; error?: string; restart?: string };
+type FromWorker = { type: 'file'; local: string } | { type: 'status'; p: Partial<JobRec> } | { type: 'era'; era: JobRec['eras'][number] } | { type: 'log'; line: string; error?: boolean } | { type: 'exit'; state: JobState; message: string; error?: string; restart?: string };
 
 const sleep = (ms: number) => new Promise<void>(r => setTimeout(r, ms));
 
@@ -203,17 +216,27 @@ async function workerMain() {
       fs.mkdirSync(path.dirname(local), { recursive: true });
       if (fs.existsSync(local)) fs.copyFileSync(local, local + '.prev'); // ひとつ前だけ残す（重複を増やさない）
       writeAtomic(local, text);
-      try { writeAtomic(path.join(dir(), '最新の保存.json'), text); }
+      try { const f = path.join(dir(), '最新の保存.json'); writeAtomic(f, text); post({ type: 'file', local: f }); post({ type: 'file', local: csv() }); }
       catch (e) { post({ type: 'log', line: `${job.label}：保存先に書けませんでした（パソコンの中には保存済み）：${(e as Error).message}`, error: true }); }
       lastSave = Date.now();
       post({ type: 'status', p: { lastSavedAt: lastSave, computeSec, message: `保存しました（${reason}）` } });
       return ck;
     };
-    const saveEra = (ev: EraEvent, ck?: Checkpoint) => {
+    // 時代の一覧（eras/index.json）：iPhone が時代のファイルを読む前に、年代・地球の名前・生命・気温・酸素などを見られるように
+    const indexFile = () => path.join(dir(), 'eras', 'index.json');
+    const loadIndex = (): EraIndexEntry[] => { try { return (JSON.parse(fs.readFileSync(indexFile(), 'utf8')) as EraIndex).eras ?? []; } catch { return []; } };
+    const saveEra = (ev: EraEvent, ck?: Checkpoint, m: Metrics = run.metrics()) => {
       const c = ck ?? run.checkpoint(eras);
       const name = `${String(Math.round(ev.time / 1e6)).padStart(5, '0')}Myr-${ev.key}.json`;
       try {
-        writeAtomic(path.join(dir(), 'eras', name), eraFileJSON(c, ev, job));
+        const f = path.join(dir(), 'eras', name);
+        if (!fs.existsSync(f)) writeAtomic(f, eraFileJSON(c, ev, job, m)); // 同じ出来事のファイルは作り直さない（時代の重複を作らない）
+        post({ type: 'file', local: f });
+        const idx = loadIndex().filter(e => e.file !== name);
+        idx.push({ file: name, time: ev.time, key: ev.key, label: ev.label, detail: ev.detail, metrics: { T: m.T, o2: m.o2, co2: m.co2, ch4: m.ch4, ice: m.ice, land: m.landFraction, biomass: m.biomass, lineages: m.lineages, oxyphoto: m.oxyphoto } });
+        idx.sort((a, b) => a.time - b.time);
+        writeAtomic(indexFile(), JSON.stringify({ format: 'earth-terrarium/era-index', version: 1, earth: job.label, preset: job.preset, seed: job.seed, science: SCIENCE_VERSION, engine: ENGINE_VERSION, eras: idx } satisfies EraIndex));
+        post({ type: 'file', local: indexFile() });
         post({ type: 'era', era: { key: ev.key, label: ev.label, time: ev.time, file: name } });
         post({ type: 'log', line: `${job.label}：時代を保存 ${name}（${ev.detail}）` });
       } catch (e) { post({ type: 'log', line: `${job.label}：時代を保存できませんでした ${name}：${(e as Error).message}`, error: true }); }
@@ -221,7 +244,7 @@ async function workerMain() {
     if (!fs.existsSync(csv())) { try { writeAtomic(csv(), '﻿年,気温℃,氷の割合,CO2,O2,CH4,N2,気圧Pa,海の割合,陸の割合,大陸性の地殻の割合,生物量molC,系統,酸素発生型の生物量\n'); } catch { /* 保存先が無くても計算は続ける */ } }
     let nextCsv = Math.ceil(run.world.simTime / 1e7) * 1e7;
     // 最初の状態の出来事（地球形成期など）
-    { const m = run.metrics(); for (const ev of detectEras(m, eras)) saveEra(ev); }
+    { const m = run.metrics(); for (const ev of detectEras(m, eras)) saveEra(ev, undefined, m); }
     while (run.world.simTime < job.targetYears - 1) {
       for (let c = queue.shift(); c; c = queue.shift()) {
         if (c.type === 'pause') { paused = true; post({ type: 'status', p: { state: 'paused', message: '一時停止中' } }); try { saveNow('一時停止'); } catch (e) { post({ type: 'log', line: (e as Error).message, error: true }); } }
@@ -241,7 +264,7 @@ async function workerMain() {
       if (run.steps % 5 === 0 || run.world.simTime >= job.targetYears - 1) {
         const m = run.metrics();
         const evs = detectEras(m, eras);
-        if (evs.length) { const ck = run.checkpoint(eras); for (const ev of evs) saveEra(ev, ck); }
+        if (evs.length) { const ck = run.checkpoint(eras); for (const ev of evs) saveEra(ev, ck, m); }
         if (run.world.simTime >= nextCsv) {
           nextCsv += 1e7;
           try { fs.appendFileSync(csv(), [m.t, m.T, m.ice, m.co2, m.o2, m.ch4, m.n2, m.pressure, m.oceanFraction, m.landFraction, m.continentalArea, m.biomass, m.lineages, m.oxyphoto].map(v => +Number(v).toPrecision(6)).join(',') + '\n'); } catch { /* 次の記録で */ }
@@ -280,8 +303,16 @@ export class Manager {
   private procPrev = { u: process.cpuUsage(), t: Date.now() };
   sys = { cpuTotal: 0, cpuThis: 0, memUsedMB: 0, memTotalMB: Math.round(os.totalmem() / 1048576), rssMB: 0, cores: os.cpus().length };
   logs: string[] = [];
+  /** Dropbox への直接のアップロード（デスクトップアプリを使わない） */
+  dbx = { auth: null as NodeDropboxAuth | null, begin: null as { verifier: string; appKey: string } | null, busy: false, lastError: null as string | null, lastErrorAt: null as number | null, authError: false, retryAt: 0, space: null as { used: number; allocated: number | null; at: number } | null };
+  /** Dropbox の送り先（テストではメモリの送り先に差し替える） */
+  makeBackend: (auth: NodeDropboxAuth) => Pick<DropboxBackend, 'upload' | 'spaceUsage'> = auth => new DropboxBackend(auth);
   constructor(readonly entry: string) {
     this.state = loadState();
+    this.state.uploads ??= []; this.state.uploaded ??= {}; this.state.uploadStats ??= { done: 0, skipped: 0, lastAt: null };
+    setInterval(() => void this.refreshSpace(), 10 * 60000);
+    this.dbx.auth = NodeDropboxAuth.load(dbxTokenFile());
+    setInterval(() => void this.upload(), 5000);
     this.applyLoad();
     for (const j of this.state.jobs) if (j.state === 'running' || j.state === 'queued') j.state = this.state.settings.resumeOnLaunch ? 'queued' : 'paused';
     setInterval(() => this.sample(), 2000);
@@ -302,6 +333,65 @@ export class Manager {
     this.sys.rssMB = Math.round(process.memoryUsage().rss / 1048576);
   }
   job(id: string) { return this.state.jobs.find(j => j.id === id); }
+  // ───────── Dropbox への直接のアップロード ─────────
+  queueUpload(local: string) {
+    if (!this.state.settings.dropboxUpload) return;
+    const q = this.state.uploads!;
+    if (!q.includes(local)) q.push(local);
+  }
+  /** 保存先のフォルダの中の、確定したファイル（最新の保存・時代・経過の記録）を全部アップロードの順番に入れる */
+  queueAll() {
+    const root = this.state.settings.outputDir;
+    const walk = (d: string, depth: number) => { let es: fs.Dirent[] = []; try { es = fs.readdirSync(d, { withFileTypes: true }); } catch { return; } for (const e of es) { const p = path.join(d, e.name); if (e.isDirectory() && depth < 4) walk(p, depth + 1); else if (e.isFile() && /\.(json|csv)$/.test(e.name) && !e.name.endsWith('.part')) this.queueUpload(p); } };
+    walk(root, 0);
+  }
+  private remotePath(local: string) {
+    const rel = path.relative(this.state.settings.outputDir, local).split(path.sep).join('/');
+    if (rel.startsWith('..')) return null;
+    return `${this.state.settings.dropboxFolder.replace(/\/+$/, '') || ''}/${rel}`.replace(/^([^/])/, '/$1');
+  }
+  /**
+   * 送る順番のファイルを Dropbox へ。中身のハッシュが前に送ったものと同じなら送らない（同じファイルを何度も送らない・変わったものだけ）。
+   * 最新の保存・経過の記録・時代の一覧は同じ名前で上書き、時代のファイルは名前が出来事ごとに決まっているので重ならない。
+   * 通信が切れたら1分ごとに送り直す（順番は state.json に残るので、再起動しても続きから）。認証が切れたら再接続を求める（更新トークンでの取り直しは自動）
+   */
+  private async upload() {
+    const q = this.state.uploads!, up = this.state.uploaded!, stats = this.state.uploadStats!;
+    if (this.dbx.busy || !q.length || !this.state.settings.dropboxUpload || !this.dbx.auth || this.dbx.authError || Date.now() < this.dbx.retryAt) return;
+    this.dbx.busy = true;
+    try {
+      const b = this.makeBackend(this.dbx.auth);
+      while (q.length) {
+        const local = q[0], remote = this.remotePath(local);
+        if (remote && fs.existsSync(local)) {
+          const data = fs.readFileSync(local);
+          const hash = crypto.createHash('sha256').update(data).digest('hex');
+          if (up[local]?.hash === hash) stats.skipped++;
+          else {
+            await b.upload(remote, new Uint8Array(data), { kind: 'overwrite' });
+            up[local] = { hash, size: data.length, at: Date.now() };
+            stats.done++; stats.lastAt = Date.now();
+          }
+        }
+        q.shift();
+      }
+      this.dbx.lastError = null;
+      if (!this.dbx.space || Date.now() - this.dbx.space.at > 10 * 60000) void this.refreshSpace();
+    } catch (e) {
+      const code = (e as { code?: string }).code;
+      this.dbx.lastError = (e as Error).message; this.dbx.lastErrorAt = Date.now();
+      if (code === 'auth') { this.dbx.authError = true; this.note('Dropbox の認証が切れました。操作画面で「Dropbox に接続」をもう一度行ってください（送る順番は残っています）', true); }
+      else {
+        const wait = code === 'rate_limit' ? Math.max(60000, (e as { retryAfterMs?: number }).retryAfterMs ?? 60000) : 60000;
+        this.dbx.retryAt = Date.now() + wait;
+        this.note(`Dropbox に送れませんでした（${Math.round(wait / 60000)}分後にもう一度。パソコンの中には保存済み）：${(e as Error).message}`, true);
+      }
+    } finally { this.dbx.busy = false; saveState(this.state); }
+  }
+  private async refreshSpace() {
+    if (!this.dbx.auth || this.dbx.authError) return;
+    try { const u = await this.makeBackend(this.dbx.auth).spaceUsage(); this.dbx.space = { ...u, at: Date.now() }; } catch { /* 容量の表示だけなので、次の機会に */ }
+  }
   private limit() { const st = this.state.settings; return st.mode === 'sequential' ? 1 : Math.max(1, Math.min(st.concurrency, st.cores > 0 ? st.cores : Infinity)); }
   /** 計算の優先度と、使う CPU のコア（Windows：プロセスのアフィニティ） */
   applyLoad() {
@@ -327,7 +417,8 @@ export class Manager {
     this.workers.set(j.id, w);
     this.note(`開始：${j.label}`);
     w.on('message', (m: FromWorker) => {
-      if (m.type === 'status') Object.assign(j, m.p);
+      if (m.type === 'file') this.queueUpload(m.local);
+      else if (m.type === 'status') Object.assign(j, m.p);
       else if (m.type === 'era') j.eras.push(m.era); // 時代のファイルは1つずつ（まとめたファイルは作らない：同じデータを二重に置かない）
       else if (m.type === 'log') this.note(m.line, m.error);
       else if (m.type === 'exit') { j.state = m.state; j.message = m.message; j.error = m.error ?? null; j.needsRestart = m.restart ?? null; if (m.error) this.note(`${j.label}：${m.error}`, true); if (m.restart) this.note(`${j.label}：再計算が必要です：${m.restart}`); }
@@ -359,7 +450,9 @@ export class Manager {
   }
   updateSettings(s: Partial<Settings>) {
     if (s.profile && s.profile !== 'custom') Object.assign(s, PROFILES[s.profile]);
+    const wasUp = this.state.settings.dropboxUpload;
     Object.assign(this.state.settings, s);
+    if (!wasUp && this.state.settings.dropboxUpload) this.queueAll();
     this.applyLoad();
     for (const id of this.workers.keys()) this.send(id, { type: 'settings', cpuPercent: this.state.settings.cpuPercent, saveMinutes: this.state.settings.saveMinutes, outputDir: this.state.settings.outputDir });
     this.schedule();
@@ -371,7 +464,10 @@ export class Manager {
   }
   async stopAll() { for (const id of [...this.workers.keys()]) this.send(id, { type: 'stop' }); const t = Date.now(); while (this.workers.size && Date.now() - t < 120000) await sleep(300); saveState(this.state); }
   snapshot() {
-    return { engine: ENGINE_VERSION, science: SCIENCE_VERSION, commit: COMMIT, local: localDir(), sys: this.sys, settings: this.state.settings, profiles: PROFILES, pendingUpdate: this.state.pendingUpdate ?? null, jobs: this.state.jobs.map(j => ({ ...j, elapsedSec: j.computeSec, outDir: jobOutDir(this.state.settings, j) })), logs: this.logs.slice(-40) };
+    const d = this.dbx;
+    const st = this.state.uploadStats!;
+    const dropbox = { connected: !!d.auth, authError: d.authError, appKey: d.auth?.appKey ?? this.state.settings.dropboxAppKey, builtKey: !!BUILT_APP_KEY, waiting: !!d.begin, queue: this.state.uploads?.length ?? 0, done: st.done, skipped: st.skipped, lastAt: st.lastAt, lastError: d.lastError, lastErrorAt: d.lastErrorAt, retryAt: d.retryAt > Date.now() ? d.retryAt : null, busy: d.busy, space: d.space };
+    return { dropbox, engine: ENGINE_VERSION, science: SCIENCE_VERSION, commit: COMMIT, local: localDir(), sys: this.sys, settings: this.state.settings, profiles: PROFILES, pendingUpdate: this.state.pendingUpdate ?? null, jobs: this.state.jobs.map(j => ({ ...j, elapsedSec: j.computeSec, outDir: jobOutDir(this.state.settings, j) })), logs: this.logs.slice(-40) };
   }
 }
 
@@ -411,6 +507,25 @@ export function startServer(mgr: Manager, port = PORT): Promise<http.Server> {
         case '/api/job': if (!mgr.updateJob(id, b as Partial<JobDef>)) return json({ error: '計算中は変えられません' }, 400); break;
         case '/api/settings': mgr.updateSettings(b as Partial<Settings>); break;
         case '/api/pick-folder': return json({ path: await pickFolder() });
+        case '/api/dropbox/begin': {
+          const appKey = String(b.appKey ?? mgr.state.settings.dropboxAppKey ?? '').trim();
+          if (!appKey) return json({ error: 'App key を入れてください（Web 版の ☁️ の画面で使っているもの）' }, 400);
+          const r = NodeDropboxAuth.begin(appKey);
+          mgr.dbx.begin = { verifier: r.verifier, appKey };
+          mgr.state.settings.dropboxAppKey = appKey;
+          return json({ url: r.url });
+        }
+        case '/api/dropbox/finish': {
+          if (!mgr.dbx.begin) return json({ error: '先に「Dropbox に接続」を押してください' }, 400);
+          mgr.dbx.auth = await NodeDropboxAuth.finish(mgr.dbx.begin.appKey, String(b.code ?? ''), mgr.dbx.begin.verifier, dbxTokenFile());
+          mgr.dbx.begin = null; mgr.state.settings.dropboxUpload = true; mgr.dbx.lastError = null; mgr.dbx.authError = false; mgr.dbx.retryAt = 0;
+          void mgr['refreshSpace']();
+          mgr.note('Dropbox に接続しました（接続の情報はこのパソコンの中にだけ保存）');
+          mgr.queueAll();
+          break;
+        }
+        case '/api/dropbox/disconnect': mgr.dbx.auth = null; mgr.dbx.authError = false; mgr.dbx.space = null; fs.rmSync(dbxTokenFile(), { force: true }); mgr.state.settings.dropboxUpload = false; mgr.note('Dropbox との接続を解除しました'); break;
+        case '/api/dropbox/upload-all': mgr.queueAll(); mgr.dbx.retryAt = 0; break;
         case '/api/notify-update': mgr.state.pendingUpdate = { engine: String(b.engine ?? ''), commit: String(b.commit ?? ''), at: Date.now() }; mgr.note(`新しい版（${b.engine}・${b.commit}）が起動を待っています。計算中の地球を「保存して終了」してから、新しい版を起動してください`); break;
         case '/api/open-folder': { const d = String(b.path ?? mgr.state.settings.outputDir); fs.mkdirSync(d, { recursive: true }); if (process.platform === 'win32') spawn('explorer', [d], { detached: true, stdio: 'ignore' }).unref(); break; }
         case '/api/exit': json({ ok: true }); await mgr.stopAll(); mgr.note('終了しました'); process.exit(0);

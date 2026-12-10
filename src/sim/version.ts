@@ -7,7 +7,7 @@
  *   tests/science-fingerprint.test.ts が、決まった短い計算のハッシュを SCIENCE_VERSION ごとに記録して確かめる（版を上げずに結果を変えると失敗する）
  * - SAVE_FORMAT_VERSION：保存ファイルの形の版（形の変更は、科学計算が同じなら移行して読める）
  */
-export const ENGINE_VERSION = '1.24.0';
+export const ENGINE_VERSION = '1.24.2';
 export const SCIENCE_VERSION = 'S11.1';
 export const SAVE_FORMAT_VERSION = 1;
 

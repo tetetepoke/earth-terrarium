@@ -60,6 +60,11 @@ label.chk{display:flex;gap:6px;align-items:center}
 <div class="row"><input type="text" class="path grow" id="eraYears"></div>
 <div class="row" style="margin-top:8px"><button onclick="saveSettings()">設定を保存</button><span class="small" id="saved"></span></div></div>
 
+<div class="card"><h2>Dropbox に直接保存（デスクトップアプリは不要）</h2>
+<div class="small">確定した保存・時代アーカイブ・経過の記録を、インターネットで Dropbox に直接送ります（Dropbox のデスクトップアプリを入れなくてよい）。
+送り先は、EARTH TERRARIUM の Dropbox 接続のアプリのフォルダの中の <span class="mono" id="dbxFolder"></span>（iPhone の Web 版の「🗂️ Dropbox の時代アーカイブを見る」で見られる場所）。手元の保存先にも同じファイルを残します。</div>
+<div id="dbx" style="margin-top:8px"></div></div>
+
 <div class="card"><h2>記録</h2><div class="log mono" id="log"></div><div class="small" id="local"></div></div>
 </main>
 <script>
@@ -91,6 +96,22 @@ function render(){
     '<button '+(j.state==='running'?'':'disabled')+' onclick="act(\'save\',\''+j.id+'\')">💾 いま保存</button><button '+(j.state==='running'?'':'disabled')+' onclick="act(\'era\',\''+j.id+'\')">🗂 いまの時代を保存</button>'+
     '<button '+(busy?'':'disabled')+' onclick="act(\'stop\',\''+j.id+'\')">⏹ 保存して止める</button>'+
     '<button '+(busy?'disabled':'')+' onclick="editJob(\''+j.id+'\')">✏ 条件</button><button class="warn" '+(busy?'disabled':'')+' onclick="reset(\''+j.id+'\')">↺ 最初から</button></div></div>'}).join('');
+  const d=S.dropbox;$('dbxFolder').textContent=S.settings.dropboxFolder;
+  if(!dbxEditing){let h='';
+  const gb=x=>(x/1073741824).toFixed(2)+' GB';
+  if(d.connected&&!d.authError){h='<div class="sys">'+[
+    ['Dropbox','<span class="state running">接続しています</span>'],
+    ['最後に送った日時',d.lastAt?new Date(d.lastAt).toLocaleString():'まだ'],
+    ['送ったファイル',d.done+' 個（同じ中身で送らなかった '+d.skipped+'）'],
+    ['送る順番待ち',d.queue+' 個'+(d.busy?'（送っています）':'')],
+    ['Dropbox の使用容量',d.space?gb(d.space.used)+(d.space.allocated?' / '+gb(d.space.allocated):''):'確認中']
+  ].map(([k,v])=>'<div class="meter"><div class="small">'+k+'</div><b style="font-size:15px">'+v+'</b></div>').join('')+'</div>'+
+  (d.lastError?'<div class="small error" style="margin-top:6px">通信のエラー（'+(d.lastErrorAt?new Date(d.lastErrorAt).toLocaleString():'')+'）：'+d.lastError+(d.retryAt?'　→ '+new Date(d.retryAt).toLocaleTimeString()+' にもう一度送ります':'')+'</div>':'')+
+  '<div class="row" style="margin-top:6px"><label class="chk"><input type="checkbox" '+(S.settings.dropboxUpload?'checked':'')+' onchange="dbxToggle(this.checked)"> 直接保存する</label><button onclick="dbxAll()">今までのファイルもまとめて送る（変わったものだけ）</button><button class="warn" onclick="dbxOff()">接続を解除</button></div>';}
+  else if(d.connected&&d.authError){h='<div class="small error">Dropbox の認証が切れました（送る順番は残っています）。もう一度接続してください。</div><div class="row"><button class="main" onclick="dbxBegin()">Dropbox に接続し直す</button></div>';}
+  else if(d.waiting){h='<div class="small">開いた Dropbox の画面で「許可」を押し、表示されたコードを貼り付けてください。</div><div class="row"><input type="text" id="dbxCode" class="grow" placeholder="Dropbox に表示されたコード" onfocus="dbxEditing=true"><button class="main" onclick="dbxFinish()">接続する</button></div>';}
+  else{h='<div class="row">'+(d.builtKey?'':'<input type="text" id="dbxKey" class="grow" placeholder="Dropbox の App key（Web 版の ☁️ の画面で使っているもの）" value="'+(d.appKey||'')+'" onfocus="dbxEditing=true">')+'<button class="main" onclick="dbxBegin()">Dropbox に接続</button></div>';}
+  $('dbx').innerHTML=h;}
   $('log').innerHTML=S.logs.map(l=>'<div>'+l.replace(/</g,'&lt;')+'</div>').join('');$('log').scrollTop=1e9;
   $('local').textContent='途中保存（このパソコンの中）：'+S.local;
 }
@@ -107,6 +128,12 @@ async function saveSettings(quiet){const ey=$('eraYears').value.split(/[,、\s]+
   edited=false;if(!quiet){$('saved').textContent='保存しました';setTimeout(()=>$('saved').textContent='',2000)}refresh()}
 async function openFolder(){await api('/api/open-folder',{})}
 async function exitApp(){if(confirm('計算中の地球を保存して、計算エンジンを終了しますか？')){await api('/api/exit',{});document.body.innerHTML='<main><div class="card"><h2>終了しました</h2><p>もう一度始めるときは start-earth-pc.bat をダブルクリックしてください。</p></div></main>'}}
+let dbxEditing=false;
+async function dbxBegin(){const k=$('dbxKey')?$('dbxKey').value.trim():undefined;const r=await api('/api/dropbox/begin',{appKey:k});dbxEditing=false;if(r.error){alert(r.error);return}window.open(r.url,'_blank');refresh()}
+async function dbxFinish(){const c=$('dbxCode').value.trim();if(!c)return;const r=await api('/api/dropbox/finish',{code:c});dbxEditing=false;if(r.error)alert(r.error);refresh()}
+async function dbxToggle(v){await api('/api/settings',{dropboxUpload:v});refresh()}
+async function dbxAll(){await api('/api/dropbox/upload-all',{});refresh()}
+async function dbxOff(){if(confirm('Dropbox との接続を解除しますか？（Dropbox に送ったファイルは残ります）')){await api('/api/dropbox/disconnect',{});refresh()}}
 document.addEventListener('input',e=>{if(e.target.closest('.card')&&!e.target.closest('#jobs'))edited=true;if(e.target.name==='prof'&&e.target.value!=='custom'&&S){const p=S.profiles[e.target.value];$('cpu').value=p.cpuPercent;$('cores').value=p.cores;$('prio').value=p.priority;$('conc').value=p.concurrency}else if(['cpu','cores','prio'].includes(e.target.id)){document.querySelector('input[name=prof][value=custom]').checked=true}});
 // 新しい版の確認（GitHub Releases。このパソコンからは読むだけ）
 let LATEST=null;fetch('https://api.github.com/repos/tetetepoke/earth-terrarium/releases/latest').then(r=>r.ok?r.json():null).then(j=>{if(j)LATEST={tag:j.tag_name,name:j.name,url:j.html_url};render()}).catch(()=>{});

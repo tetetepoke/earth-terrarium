@@ -8,7 +8,7 @@ import { fromFileJSON, type SaveData } from './save-store';
  */
 export const ERA_ARCHIVE_KIND = 'era-archive';
 export interface EraArchiveSource { preset: string; seed: string; dtYears: number; engineVersion: string; generatedAt: string; note?: string }
-export interface EraEntry { time: number; label: string; data: SaveData }
+export interface EraEntry { time: number; label: string; data: SaveData; earth?: string; info?: Record<string, number> }
 export interface EraArchive { source: EraArchiveSource; eras: EraEntry[] }
 
 export function isEraArchiveJSON(j: unknown): boolean {
@@ -20,8 +20,8 @@ export function parseEraArchive(text: string): EraArchive {
   const j = JSON.parse(text);
   if (!isEraArchiveJSON(j)) throw new Error('時代アーカイブ（観察専用）のファイルではありません');
   if (!Array.isArray(j.eras) || j.eras.length === 0) throw new Error('時代アーカイブに時代がありません');
-  const eras: EraEntry[] = (j.eras as { time: number; label: string; file: Record<string, unknown> }[]).map(e => ({
-    time: Number(e.time), label: String(e.label ?? ''), data: fromFileJSON(JSON.stringify({ app: 'EARTH TERRARIUM', ...e.file }))
+  const eras: EraEntry[] = (j.eras as { time: number; label: string; earth?: string; metrics?: Record<string, number>; file: Record<string, unknown> }[]).map(e => ({
+    time: Number(e.time), label: String(e.label ?? ''), earth: e.earth, info: e.metrics, data: fromFileJSON(JSON.stringify({ app: 'EARTH TERRARIUM', ...e.file }))
   }));
   eras.sort((a, b) => a.time - b.time);
   return { source: j.source as EraArchiveSource, eras };
