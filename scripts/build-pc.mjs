@@ -17,7 +17,9 @@ await build({
 const files = [['earth-pc.mjs', fs.readFileSync(`${out}/earth-pc.mjs`)]];
 for (const f of fs.readdirSync('pc/windows')) {
   let data = fs.readFileSync(path.join('pc/windows', f));
-  if (f.endsWith('.txt')) data = Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), data]); // メモ帳で文字化けしないよう BOM を付ける
+  // Windows の改行（CRLF）に。.bat は cmd が CRLF を前提に読み、.ps1 は Windows PowerShell 5 が BOM の無い UTF-8 を ANSI として読むため BOM を付ける
+  if (/\.(bat|ps1|txt)$/.test(f)) data = Buffer.from(data.toString('utf8').replace(/\r?\n/g, '\r\n'), 'utf8');
+  if (f.endsWith('.txt') || f.endsWith('.ps1')) data = Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), data]); // メモ帳・PowerShell で文字化けしないよう BOM を付ける
   files.push([f, data]);
 }
 
