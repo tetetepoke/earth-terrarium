@@ -18,7 +18,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import readline from 'node:readline';
-import { spawn } from 'node:child_process';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { fileURLToPath } from 'node:url';
 import { generateWorld, type WorldState } from '../src/sim/world';
@@ -29,7 +28,6 @@ import { YEAR } from '../src/sim/constants';
 import { CloudSaveEngine } from '../src/storage/cloud/save-engine';
 import type { CloudBackend } from '../src/storage/cloud/backend';
 import { DropboxBackend, type TokenSource } from '../src/storage/cloud/dropbox-client';
-import { SCOPES } from '../src/storage/cloud/dropbox-auth';
 import { payloadFromWorld, recordTimeline, worldFromPayload } from '../src/storage/world-payload';
 import { LifeEngine } from '../src/life/engine';
 import { lifeInputs } from '../src/life/adapter';
@@ -77,62 +75,8 @@ function log(line: string) {
   try { fs.mkdirSync(configDir(), { recursive: true }); fs.appendFileSync(logPath(), `${new Date().toISOString()} ${line}\n`, 'utf8'); } catch { /* 記録できなくても計算は続ける */ }
 }
 
-// ───────── Dropbox の接続（PKCE・リダイレクトなし：表示されたコードを貼り付ける） ─────────
-interface StoredToken { appKey: string; refreshToken: string; accessToken?: string; expiresAt?: number }
-const b64url = (b: Buffer) => b.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-
-export class NodeDropboxAuth implements TokenSource {
-  private t: StoredToken;
-  constructor(t: StoredToken, private file = tokenPath()) { this.t = t; }
-  static load(file = tokenPath()): NodeDropboxAuth | null {
-    try { const t = JSON.parse(fs.readFileSync(file, 'utf8')) as StoredToken; return t.refreshToken ? new NodeDropboxAuth(t, file) : null; } catch { return null; }
-  }
-  async token(force = false) {
-    if (!force && this.t.accessToken && (this.t.expiresAt ?? 0) > Date.now() + 60_000) return this.t.accessToken;
-    const res = await fetch('https://api.dropboxapi.com/oauth2/token', {
-      method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: this.t.refreshToken, client_id: this.t.appKey })
-    });
-    if (!res.ok) { const e = new Error(`Dropbox の接続が切れました（${res.status}）。もう一度「接続し直す」を行ってください`) as Error & { auth: boolean }; e.auth = true; throw e; }
-    const j = await res.json() as { access_token: string; expires_in: number };
-    this.t.accessToken = j.access_token; this.t.expiresAt = Date.now() + j.expires_in * 1000;
-    this.persist();
-    return j.access_token;
-  }
-  private persist() {
-    fs.mkdirSync(path.dirname(this.file), { recursive: true });
-    fs.writeFileSync(this.file, JSON.stringify(this.t), { encoding: 'utf8', mode: 0o600 });
-  }
-  static async connect(appKey: string, ask: (q: string) => Promise<string>, file = tokenPath()) {
-    const verifier = b64url(crypto.randomBytes(48));
-    const challenge = b64url(crypto.createHash('sha256').update(verifier).digest());
-    const q = new URLSearchParams({ client_id: appKey, response_type: 'code', code_challenge: challenge, code_challenge_method: 'S256', token_access_type: 'offline', scope: SCOPES.join(' ') });
-    const url = `https://www.dropbox.com/oauth2/authorize?${q}`;
-    console.log('\n🔑 Dropbox に接続します。');
-    console.log('  1. 次のアドレスをブラウザで開いてください（自動で開かない場合はコピーして貼り付け）：\n');
-    console.log('     ' + url + '\n');
-    console.log('  2. Dropbox の画面で「許可」を押すと、英数字のコードが表示されます。');
-    openBrowser(url);
-    const code = (await ask('  3. そのコードをここに貼り付けて Enter：')).trim();
-    const res = await fetch('https://api.dropboxapi.com/oauth2/token', {
-      method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({ code, grant_type: 'authorization_code', code_verifier: verifier, client_id: appKey })
-    });
-    if (!res.ok) throw new Error(`接続できませんでした（${res.status}）：${await res.text()}`);
-    const j = await res.json() as { access_token: string; refresh_token: string; expires_in: number };
-    const a = new NodeDropboxAuth({ appKey, refreshToken: j.refresh_token, accessToken: j.access_token, expiresAt: Date.now() + j.expires_in * 1000 }, file);
-    a.persist();
-    console.log('  ✅ 接続しました（この情報はこのパソコンの中にだけ保存されます）\n');
-    return a;
-  }
-}
-
-function openBrowser(url: string) {
-  try {
-    if (process.platform === 'win32') spawn('cmd', ['/c', 'start', '', url.replace(/&/g, '^&')], { detached: true, stdio: 'ignore' }).unref();
-    else if (process.platform === 'darwin') spawn('open', [url], { detached: true, stdio: 'ignore' }).unref();
-  } catch { /* 開けなくても、表示したアドレスを使える */ }
-}
+import { NodeDropboxAuth, type StoredToken } from './dropbox-node';
+export { NodeDropboxAuth };
 
 // ───────── 計算（1つの地球） ─────────
 export interface JobStatus {
@@ -361,8 +305,8 @@ async function main() {
   let cfg = loadConfig();
   if (!cfg || args.has('--setup')) cfg = await interactiveSetup(rl);
   try { os.setPriority(os.constants.priority.PRIORITY_BELOW_NORMAL); } catch { /* 優先度を変えられない環境でも続ける */ }
-  let auth = args.has('--reconnect') ? null : NodeDropboxAuth.load();
-  if (!auth) auth = await NodeDropboxAuth.connect(cfg.appKey, ask);
+  let auth = args.has('--reconnect') ? null : NodeDropboxAuth.load(tokenPath());
+  if (!auth) auth = await NodeDropboxAuth.connect(cfg.appKey, ask, tokenPath());
   if (!cfg.jobs.length || args.has('--new')) await chooseJob(rl, cfg, auth);
   else {
     const j = cfg.jobs[0];
@@ -409,7 +353,7 @@ async function main() {
 
 async function workerMain() {
   const { job, cfg, token } = workerData as { job: Job; cfg: PcConfig; token: StoredToken };
-  const auth = new NodeDropboxAuth(token);
+  const auth = new NodeDropboxAuth(token, tokenPath());
   const queue: Control[] = [];
   parentPort!.on('message', (m: Control) => queue.push(m));
   try {

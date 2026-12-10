@@ -78,8 +78,14 @@ EARTH TERRARIUM　PC 計算エンジン（Windows）
   （万一読めないときは、ひとつ前の途中保存を使います）。
 
 ■ iPhone で見る（時代アーカイブ）
-・保存先を Dropbox の「アプリ」（Apps）の中の、EARTH TERRARIUM が Dropbox に接続したときにできたフォルダの中にします
-  （例：Dropbox\アプリ\EARTH TERRARIUM ○○\pc-runs。このフォルダが1つだけなら、最初からそこが選ばれています）。
+方法A：Dropbox に直接保存（Dropbox のデスクトップアプリは不要・おすすめ）
+  1. 操作画面の「Dropbox に直接保存」で「Dropbox に接続」を押します
+     （App key を聞かれたら、Web 版の ☁️ の画面で使っている App key を貼り付けます）。
+  2. 開いた Dropbox の画面で「許可」を押し、表示されたコードを操作画面に貼り付けて「接続する」を押します。
+  3. 以後、確定した保存・時代アーカイブ・経過の記録が、Dropbox の EARTH TERRARIUM のアプリのフォルダの中の
+     pc-runs に自動で送られます（手元の保存先にも残ります）。送れなかったときは1分ごとに送り直します。
+     接続の情報はこのパソコンの中（%LOCALAPPDATA%\EARTH TERRARIUM\pc）にだけ保存します。
+方法B：Dropbox のデスクトップアプリを使う場合は、保存先を Dropbox\アプリ\（このアプリのフォルダ）\pc-runs にします。
 ・iPhone の Web 版で Dropbox に接続し、メニュー「🗂️ Dropbox の時代アーカイブを見る」→ 地球を選ぶと、
   年代のスライダーで時代を切り替えて見られます（選んだ時代だけを読み込み、計算はしません）。
 
