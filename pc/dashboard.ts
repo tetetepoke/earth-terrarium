@@ -98,7 +98,17 @@ function render(){
     '<button '+(busy?'disabled':'')+' onclick="editJob(\''+j.id+'\')">✏ 条件</button><button class="warn" '+(busy?'disabled':'')+' onclick="reset(\''+j.id+'\')">↺ 最初から</button></div></div>'}).join('');
   const d=S.dropbox;$('dbxFolder').textContent=S.settings.dropboxFolder;
   if(!dbxEditing){let h='';
-  if(d.connected){h='<div class="row small"><span class="state running">接続しています</span><label class="chk"><input type="checkbox" '+(S.settings.dropboxUpload?'checked':'')+' onchange="dbxToggle(this.checked)"> 直接保存する</label><span>送った数 '+d.done+'</span><span>送る順番待ち '+d.queue+'</span><span>最後に送った時刻 '+(d.lastAt?new Date(d.lastAt).toLocaleTimeString():'—')+'</span>'+(d.lastError?'<span class="error">'+d.lastError+'</span>':'')+'</div><div class="row"><button onclick="dbxAll()">今までのファイルもまとめて送る</button><button class="warn" onclick="dbxOff()">接続を解除</button></div>';}
+  const gb=x=>(x/1073741824).toFixed(2)+' GB';
+  if(d.connected&&!d.authError){h='<div class="sys">'+[
+    ['Dropbox','<span class="state running">接続しています</span>'],
+    ['最後に送った日時',d.lastAt?new Date(d.lastAt).toLocaleString():'まだ'],
+    ['送ったファイル',d.done+' 個（同じ中身で送らなかった '+d.skipped+'）'],
+    ['送る順番待ち',d.queue+' 個'+(d.busy?'（送っています）':'')],
+    ['Dropbox の使用容量',d.space?gb(d.space.used)+(d.space.allocated?' / '+gb(d.space.allocated):''):'確認中']
+  ].map(([k,v])=>'<div class="meter"><div class="small">'+k+'</div><b style="font-size:15px">'+v+'</b></div>').join('')+'</div>'+
+  (d.lastError?'<div class="small error" style="margin-top:6px">通信のエラー（'+(d.lastErrorAt?new Date(d.lastErrorAt).toLocaleString():'')+'）：'+d.lastError+(d.retryAt?'　→ '+new Date(d.retryAt).toLocaleTimeString()+' にもう一度送ります':'')+'</div>':'')+
+  '<div class="row" style="margin-top:6px"><label class="chk"><input type="checkbox" '+(S.settings.dropboxUpload?'checked':'')+' onchange="dbxToggle(this.checked)"> 直接保存する</label><button onclick="dbxAll()">今までのファイルもまとめて送る（変わったものだけ）</button><button class="warn" onclick="dbxOff()">接続を解除</button></div>';}
+  else if(d.connected&&d.authError){h='<div class="small error">Dropbox の認証が切れました（送る順番は残っています）。もう一度接続してください。</div><div class="row"><button class="main" onclick="dbxBegin()">Dropbox に接続し直す</button></div>';}
   else if(d.waiting){h='<div class="small">開いた Dropbox の画面で「許可」を押し、表示されたコードを貼り付けてください。</div><div class="row"><input type="text" id="dbxCode" class="grow" placeholder="Dropbox に表示されたコード" onfocus="dbxEditing=true"><button class="main" onclick="dbxFinish()">接続する</button></div>';}
   else{h='<div class="row">'+(d.builtKey?'':'<input type="text" id="dbxKey" class="grow" placeholder="Dropbox の App key（Web 版の ☁️ の画面で使っているもの）" value="'+(d.appKey||'')+'" onfocus="dbxEditing=true">')+'<button class="main" onclick="dbxBegin()">Dropbox に接続</button></div>';}
   $('dbx').innerHTML=h;}

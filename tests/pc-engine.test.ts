@@ -69,3 +69,40 @@ describe('PC 計算エンジン（Phase 2-11）：共通の長期計算・保存
     expect(eraFromFileName('checkpoint.json')).toBeNull();
   }, 60000);
 });
+
+describe('PC 計算エンジン：Dropbox への直接のアップロード', () => {
+  it('同じ中身は二度送らず、変わったファイルだけ上書きで送る。通信の失敗は順番を残して送り直し、認証切れは再接続を求める', async () => {
+    const fs = await import('node:fs'), os = await import('node:os'), path = await import('node:path');
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'etpc-'));
+    process.env.EARTH_PC_HOME = home;
+    const { Manager } = await import('../pc/earth-pc');
+    const { MemoryBackend } = await import('./memory-backend');
+    const mgr = new Manager('/nonexistent');
+    const out = path.join(home, 'out'); fs.mkdirSync(path.join(out, 'A', 'S11.1', 'eras'), { recursive: true });
+    mgr.state.settings.outputDir = out; mgr.state.settings.dropboxUpload = true; mgr.state.settings.dropboxFolder = '/pc-runs';
+    const mem = new MemoryBackend();
+    let uploads = 0, fail: string | null = null;
+    mgr.makeBackend = () => ({ upload: async (p: string, d: Uint8Array, m: never) => { if (fail) { const e = new Error(fail) as Error & { code: string }; e.code = fail; throw e; } uploads++; return mem.upload(p, d, m); }, spaceUsage: async () => ({ used: 1, allocated: 2 }) }) as never;
+    (mgr.dbx as { auth: unknown }).auth = { token: async () => 't', appKey: 'k' };
+    const f1 = path.join(out, 'A', 'S11.1', '最新の保存.json'), f2 = path.join(out, 'A', 'S11.1', 'eras', '00005Myr-life.json');
+    fs.writeFileSync(f1, 'v1'); fs.writeFileSync(f2, 'era');
+    mgr.queueUpload(f1); mgr.queueUpload(f2); mgr.queueUpload(f1);
+    await (mgr as unknown as { upload(): Promise<void> }).upload();
+    expect(uploads).toBe(2);
+    expect(new TextDecoder().decode((await mem.download('/pc-runs/A/S11.1/eras/00005Myr-life.json')).data)).toBe('era');
+    mgr.queueAll(); await (mgr as unknown as { upload(): Promise<void> }).upload();
+    expect(uploads).toBe(2); // 変わっていないので送らない
+    fs.writeFileSync(f1, 'v2'); mgr.queueUpload(f1);
+    fail = 'offline'; await (mgr as unknown as { upload(): Promise<void> }).upload();
+    expect(mgr.state.uploads!.length).toBe(1); expect(mgr.dbx.lastError).toBe('offline');
+    fail = null; mgr.dbx.retryAt = 0; await (mgr as unknown as { upload(): Promise<void> }).upload();
+    expect(uploads).toBe(3);
+    expect(new TextDecoder().decode((await mem.download('/pc-runs/A/S11.1/最新の保存.json')).data)).toBe('v2');
+    fs.writeFileSync(f1, 'v3'); mgr.queueUpload(f1); fail = 'auth';
+    await (mgr as unknown as { upload(): Promise<void> }).upload();
+    expect(mgr.dbx.authError).toBe(true); expect(mgr.state.uploads!.length).toBe(1);
+    // 認証の情報（トークン）は記録に書かない
+    const logText = fs.existsSync(path.join(home, 'pc-log.txt')) ? fs.readFileSync(path.join(home, 'pc-log.txt'), 'utf8') : '';
+    expect(logText).not.toContain('refresh_token');
+  });
+});

@@ -395,3 +395,10 @@ body.vis .point:not(.hidden) ~ .vis-layer .vis-section { bottom: auto; top: calc
 .era-slider input[type=range] { flex: 1; accent-color: #ffb347; height: 32px; }
 .era-slider button { background: #2c3c86; color: #fff; border: 0; border-radius: 10px; min-width: 40px; min-height: 36px; font-size: 16px; }
 .era-slider .era-note { font-size: 11px; opacity: .7; margin-top: 2px; }
+.era-slider .era-info { font-size: 12px; opacity: .85; margin-bottom: 4px; }
+.era-slider .era-list-btn { font-size: 13px; padding: 4px 10px; }
+.era-slider .era-list { max-height: 40vh; overflow: auto; margin-top: 6px; display: flex; flex-direction: column; gap: 4px; }
+.era-slider .era-list.hidden { display: none; }
+.era-slider .era-item { text-align: left; font-size: 13px; padding: 6px 10px; display: block; width: 100%; }
+.era-slider .era-item.on { outline: 2px solid #ffb347; }
+.era-slider .era-item small { display: block; opacity: .75; font-size: 11px; }
