@@ -65,13 +65,13 @@ export function phenotype(cp: Uint8Array, q: Float32Array, off: number, mode: nu
   if (mode !== 3 && mode !== 5) out[outOff + T.ox] = 0;
 }
 
-/** 形質から部品を作る（創始・古い保存の読み込み）：形質 > 0 の部品はコピー 1・質 = 形質。分裂・運動は 1・0.5、主な経路は 1・0.5 */
+/** 形質から部品を作る（創始・古い保存の読み込み）：形質 > 0 の部品と必須の部品（core）はコピー 1・質 = 形質。分裂・運動は 1・0.5、主な経路は 1・0.5 */
 export function genomeFromTraits(tr: ArrayLike<number>, trOff: number, mode: number, cp: Uint8Array, q: Float32Array, off: number) {
   for (let g = 0; g < G; g++) { cp[off + g] = 0; q[off + g] = 0; }
   for (let g = 0; g < G; g++) {
     const t = GENES[g].trait; if (t < 0) continue;
     const v = tr[trOff + t] ?? 0;
-    if (v > 0) { cp[off + g] = 1; q[off + g] = Math.min(1, v); }
+    if (v > 0 || GENES[g].kind === 'core') { cp[off + g] = 1; q[off + g] = Math.min(1, Math.max(0, v)); } // 必須の部品は形質が 0 でもコピー 1（質 0）で持つ
   }
   cp[off + GI.div] = 1; q[off + GI.div] = 0.5;
   const p = PATH_OF_MODE[mode] ?? GI.p_ferm; cp[off + p] = 1; q[off + p] = 0.5;
@@ -83,3 +83,10 @@ export function copyCount(cp: Uint8Array, off: number) { let s = 0; for (let g =
 export function genomeCost(cp: Uint8Array, off: number) { return 1 + GENE_COST * (copyCount(cp, off) - COPY_REF); }
 /** 2つの系統の部品の有無が同じか（系統をまとめる条件） */
 export function samePresence(cp: Uint8Array, a: number, b: number) { for (let g = 0; g < G; g++) if ((cp[a + g] > 0) !== (cp[b + g] > 0)) return false; return true; }
+/** 2つの系統の部品のコピー数がすべて同じか（系統をまとめる条件。Phase 2-12A の修正：有無だけでなく重複の数も同じときだけまとめ、重複の情報を失わない） */
+export function sameCopies(cp: Uint8Array, a: number, b: number) { for (let g = 0; g < G; g++) if (cp[a + g] !== cp[b + g]) return false; return true; }
+/** 必須の部品（細胞分裂・複製・たんぱく質合成・ATP 合成酵素・いまの代謝の主な経路）がそろっているか。1つでもコピー 0 なら増えられない（Phase 2-12A の修正） */
+export function hasEssentials(cp: Uint8Array, off: number, mode: number) {
+  if (cp[off + GI.div] === 0 || cp[off + GI.pol] === 0 || cp[off + GI.trl] === 0 || cp[off + GI.atp] === 0) return false;
+  return cp[off + (PATH_OF_MODE[mode] ?? GI.p_ferm)] > 0;
+}

@@ -3,7 +3,7 @@
  * 顕微鏡風の画面は分子の構造を再現したものではなく、計算結果（系統・存在量・膜の有無・代謝の型）を表した模式図。
  */
 import type { LineageRecord, CellLineage } from '../life/biosphere';
-import { CAUSES, METABOLISMS, MUT_KIND, T, kineticsOf } from '../life/biosphere';
+import { CAUSES, METABOLISMS, MUT_KIND, T, kineticsOf, mutBase } from '../life/biosphere';
 import { GENES, G, GI, PATH_OF_MODE, dose } from '../life/genome';
 
 const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
@@ -51,14 +51,14 @@ export function openTree(tree: LineageRecord[]) {
     const p = byId.get(x.parent);
     if (p) svg += `<path d="M${x0.toFixed(1)},${yOf.get(p.id)!.toFixed(1)}V${y.toFixed(1)}" stroke="${col}" stroke-width="1" fill="none" opacity=".55"/>`;
     svg += `<line x1="${x0.toFixed(1)}" y1="${y}" x2="${Math.max(x0 + 2, x1).toFixed(1)}" y2="${y}" stroke="${col}" stroke-width="${x.alive ? 3 : 1.6}" stroke-linecap="round" opacity="${x.alive ? 1 : 0.7}"/>`;
-    const m = KIND_MARK[x.kind ?? 0];
+    const m = KIND_MARK[mutBase(x.kind ?? 0)];
     if (m) svg += `<text x="${x0.toFixed(1)}" y="${(y + 3).toFixed(1)}" font-size="${Math.min(10, rowH + 2)}" fill="${m.col}" text-anchor="middle">${m.ch}</text>`;
     // 水平伝播：部品をくれた系統（記録が残っていれば）から、受け取って生まれた点へ破線
-    if ((x.kind ?? 0) === -5 && x.donor && yOf.has(x.donor)) hgt += `<path d="M${x0.toFixed(1)},${yOf.get(x.donor)!.toFixed(1)}L${x0.toFixed(1)},${y.toFixed(1)}" stroke="#7fd3ff" stroke-width="1.2" stroke-dasharray="3 2" fill="none" opacity=".9"/><circle cx="${x0.toFixed(1)}" cy="${yOf.get(x.donor)!.toFixed(1)}" r="1.8" fill="#7fd3ff"/>`;
+    if (mutBase(x.kind ?? 0) === -5 && x.donor && yOf.has(x.donor)) hgt += `<path d="M${x0.toFixed(1)},${yOf.get(x.donor)!.toFixed(1)}L${x0.toFixed(1)},${y.toFixed(1)}" stroke="#7fd3ff" stroke-width="1.2" stroke-dasharray="3 2" fill="none" opacity=".9"/><circle cx="${x0.toFixed(1)}" cy="${yOf.get(x.donor)!.toFixed(1)}" r="1.8" fill="#7fd3ff"/>`;
     // タップしやすいように、見えない太い線を重ねる
     hit += `<rect x="0" y="${(y - rowH / 2).toFixed(1)}" width="${W}" height="${rowH.toFixed(1)}" fill="transparent" data-id="${x.id}"/>`;
   }
-  const nH = tree.filter(x => (x.kind ?? 0) === -5).length, nExt = tree.filter(x => !x.alive).length;
+  const nH = tree.filter(x => mutBase(x.kind ?? 0) === -5).length, nExt = tree.filter(x => !x.alive).length;
   body.innerHTML = `<svg class="lo-tree" viewBox="0 0 ${W} ${H}" width="100%">${svg}${hgt}${hit}</svg>
     <div class="row"><small>${fy(tMin)}</small><small>${fy(now)}</small></div>
     <p class="note">記録 ${tree.length} 系統（生きている ${tree.length - nExt}・絶滅 ${nExt}）。水平伝播で生まれた系統 ${nH}。形質と部品の有無が同じ近い系統は、枠が足りないときに計算の都合でまとめることがあります（部品の有無が違う系統・別の場所の系統はまとめません）。</p>
@@ -137,10 +137,10 @@ export function inspectorHtml(x: LineageRecord, tree: LineageRecord[]) {
       if (r.mode !== p.mode) ch.push(`${METABOLISMS[p.mode]?.ja} → ${METABOLISMS[r.mode]?.ja}`);
       if (ch.length) what += `：${ch.slice(0, 3).join('・')}${ch.length > 3 ? ' ほか' : ''}`;
     }
-    if (kd === -5) what += `（相手 #${r.donor ?? 0}${r.donor && byId.has(r.donor) ? `・${esc(METABOLISMS[byId.get(r.donor)!.mode]?.ja ?? '')}` : ''}）`;
+    if (mutBase(kd) === -5) what += `（相手 #${r.donor ?? 0}${r.donor && byId.has(r.donor) ? `・${esc(METABOLISMS[byId.get(r.donor)!.mode]?.ja ?? '')}` : ''}）`;
     return `<li><b>#${r.id}</b> ${fy(r.born)}：${what}</li>`;
   });
-  const nH = anc.filter(r => (r.kind ?? 0) === -5).length;
+  const nH = anc.filter(r => mutBase(r.kind ?? 0) === -5).length;
   return `<div class="lo-card" style="border-color:${col}">
     <div class="lo-insp"><div>${organismSvg(x)}</div><div>
       <b>系統 #${x.id}</b>${x.alive ? '' : '（絶滅）'}<br>

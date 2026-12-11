@@ -1,6 +1,6 @@
 import { Rng } from '../sim/rng';
 import { SPECIES, SP, S_COUNT, type Element } from './species';
-import { G, GI, GENES, PATH_OF_MODE, MAX_COPY, phenotype, genomeFromTraits, genomeCost, samePresence, dose } from './genome';
+import { G, GI, GENES, PATH_OF_MODE, MAX_COPY, phenotype, genomeFromTraits, genomeCost, sameCopies, hasEssentials, dose } from './genome';
 
 /**
  * 生物圏（Phase 2-3）：自己複製系の個体群・代謝・遺伝・突然変異・自然選択・移動。
@@ -25,7 +25,12 @@ export const RK_BASE = 12 + NT;
 export const RC = { ID: 0, PARENT: 1, BORN: 2, CELL: 3, MODE: 4, TR: 5, PEAK: 5 + NT, AB: 6 + NT, CELLS: 7 + NT, EXT: 8 + NT, CAUSE: 9 + NT, HYP: 10 + NT, MERGED: 11 + NT, GCP: RK_BASE, GQ: RK_BASE + G, DONOR: RK_BASE + 2 * G, KIND: RK_BASE + 2 * G + 1 } as const;
 export const RK = RK_BASE + 2 * G + 2;
 /** 変異の種類（記録の KIND 列。0 = 創始。MERGED 列は絶滅のときにまとめ先の番号で上書きされるので、種類は別の列に残す）：−1 点変異、−2 欠損、−3 代謝の型の変化、−4 重複、−5 水平伝播、−6 新しい機能（重複した遺伝子の新機能化） */
-export const MUT_KIND: Record<number, string> = { [-1]: '点変異', [-2]: '欠損', [-3]: '代謝の型の変化', [-4]: '重複', [-5]: '水平伝播', [-6]: '新しい機能の獲得' };
+export const MUT_KIND: Record<number, string> = { [-1]: '点変異', [-2]: '欠損', [-3]: '代謝の型の変化', [-4]: '重複', [-5]: '水平伝播', [-6]: '新しい機能の獲得',
+  [-12]: '欠損＋代謝の型の変化', [-14]: '重複＋代謝の型の変化', [-15]: '水平伝播＋代謝の型の変化', [-16]: '新しい機能の獲得＋代謝の型の変化' };
+/** 変異の種類の、代謝の型の変化を除いた元の種類（−12〜−16 → −2〜−6。Phase 2-12A の修正：水平伝播などと代謝の型の変化が同時に起きても両方を残す） */
+export function mutBase(kind: number) { return kind <= -12 ? kind + 10 : kind; }
+/** 変異で代謝の型が変わったか */
+export function mutMeta(kind: number) { return kind === -3 || kind <= -12; }
 export const TRAITS = ['rate', 'fidelity', 'heat', 'cold', 'acid', 'alkali', 'salt', 'uv', 'efficiency', 'uptake', 'durability', 'membrane', 'nfix', 'oxygenic', 'o2tol'] as const;
 export const TRAIT_JA = ['複製速度', '複製精度', '耐熱性', '耐寒性', '耐酸性', '耐アルカリ性', '耐塩性', '紫外線耐性', 'エネルギー利用効率', '栄養物質の利用能力', '分解されにくさ', '細胞膜', '窒素固定', '水を分解する力（酸素発生）', '酸素への耐性'];
 export const T = { rate: 0, fid: 1, heat: 2, cold: 3, acid: 4, alk: 5, salt: 6, uv: 7, eff: 8, upt: 9, dur: 10, mem: 11, nfix: 12, ox: 13, o2tol: 14 } as const;
@@ -482,10 +487,10 @@ export class Biosphere {
     for (let j = 0; j < LMAX; j++) if (this.slot[j] < 0) return j;
     // 空きが無い：近い形質の2系統をまとめる、それでも無ければ最も少ない希少な系統を消す（遺伝的浮動として）
     // まとめてよいのは、同じ場所に住んでいる（少ない方の生息セルがすべて多い方と重なる）近い系統だけ。隔離された集団はまとめない
-    const tot = this.totals();
+    const tot = this.totals(), root = this.roots();
     let a = -1, b = -1, dmin = Infinity;
     for (let i = 0; i < LMAX; i++) for (let k = i + 1; k < LMAX; k++) {
-      if (this.mode[i] !== this.mode[k] || !samePresence(this.gcp, i * G, k * G)) continue; // Phase 2-12A：部品の有無が違う系統はまとめない
+      if (!this.mergeable(i, k, root)) continue;
       let d = 0; for (let x = 0; x < NT; x++) d += Math.abs(this.traits[i * NT + x] - this.traits[k * NT + x]);
       if (d >= dmin || d >= 0.25) continue;
       const [bg, sm] = tot[i] >= tot[k] ? [i, k] : [k, i];
@@ -521,7 +526,7 @@ export class Biosphere {
       const sj = order[oi];
       let near = -1, dn = Infinity;
       for (let j = 0; j < LMAX; j++) {
-        if (j === sj || this.slot[j] < 0 || this.mode[j] !== this.mode[sj]) continue;
+        if (j === sj || this.slot[j] < 0 || !this.mergeable(j, sj, root)) continue;
         if (!this.inside(sj, j)) continue;
         let d = 0; for (let x = 0; x < NT; x++) d += Math.abs(this.traits[j * NT + x] - this.traits[sj * NT + x]);
         if (d < dn) { dn = d; near = j; }
@@ -537,6 +542,25 @@ export class Biosphere {
     return -1;
   }
 
+  /**
+   * まとめてよい2系統か（Phase 2-12A の修正）：同じ代謝の型・部品のコピー数がすべて同じ・同じ創始の系統の子孫（祖先の区別を失わない）。
+   * 以前は部品の有無だけを見て（重複の数の違う系統をまとめていた）、空きを作る最後の手段では部品も祖先も見ずにまとめていた
+   */
+  private mergeable(i: number, k: number, root: Float64Array) {
+    return this.slot[i] >= 0 && this.slot[k] >= 0 && this.mode[i] === this.mode[k] && root[i] > 0 && root[i] === root[k] && sameCopies(this.gcp, i * G, k * G);
+  }
+  /** 計算中の系統ごとの、創始の系統の番号（記録の親をたどる。生きている系統の祖先の記録は消さないので途切れない。途切れたら 0 = まとめない） */
+  private roots() {
+    const R = this.reg, byId = new Map<number, number>(), out = new Float64Array(LMAX);
+    for (let i = 0; i < this.regCount; i++) byId.set(R[i * RK], i);
+    for (let j = 0; j < LMAX; j++) {
+      if (this.slot[j] < 0) continue;
+      let cur = this.reg[this.slot[j] * RK], guard = 0, ok = true;
+      while (guard++ < RMAX) { const row = byId.get(cur); if (row === undefined) { ok = false; break; } const p = R[row * RK + 1]; if (!(p > 0)) break; cur = p; }
+      out[j] = ok ? cur : 0;
+    }
+    return out;
+  }
   /** 系統 sm の住む（層・セル）がすべて系統 bg の住む所に含まれるか（隔離された集団はまとめない） */
   private inside(sm: number, bg: number) {
     for (const L of this.layers) for (let c = 0; c < this.n; c++) if (L.bio[c * LMAX + sm] > 0 && !(L.bio[c * LMAX + bg] > 0)) return false;
@@ -1087,7 +1111,7 @@ export class Biosphere {
           }
         }
         { const phi = Math.min(pNN[i] > 0 ? phiN : 1, pNS[i] > 0 ? phiS : 1);
-          if (phi < 1) { if (B1 > B0) B1 = B0 + phi * (B1 - B0); intB *= phi; cause[i] = 2; } }
+          if (phi < 1) { if (B1 > B0) B1 = B0 + phi * (B1 - B0); intB *= phi; cause[i] = 2; } } // 死亡・維持（∫B）も φ で縮む：既知の問題（docs/LIFE_ENGINE.md）。2-12B で刻みの中の N・S の供給と合わせて直す
         // 収容力（密度）で頭打ちのとき：増える分は密度に応じた死亡（ウイルス・捕食など）で入れかわる。生産と基質の消費は μ で続く
         //（Phase 2-5：以前は頭打ちになると消費が死亡の分だけになり、酸素の多い海で有機物が分解されずにたまり続けた）
         let extraTurn = 0;
@@ -1781,8 +1805,10 @@ export class Biosphere {
     // 光合成の系統は、水を分解する形質が 0.5 以上になると「酸素を出す光合成」、0.5 未満なら「酸素を出さない光合成」と呼ぶ（形質は少しずつ変わる）
     let mode = this.mode[j];
     const tr = this.nTr; phenotype(cp, q, 0, mode === 5 ? 5 : mode, tr, 0);
-    if (mode === 3) { phenotype(cp, q, 0, 3, tr, 0); if (tr[T.ox] >= 0.5) { mode = 5; kind = -3; } }
-    else if (mode === 5 && tr[T.ox] < 0.5) { mode = 3; kind = -3; }
+    // 代謝の型の変化は、点変異なら −3、欠損・重複・水平伝播・新しい機能の獲得と同時なら −12〜−16（元の種類と相手の記録を残す）
+    const meta = (k0: number) => k0 === -1 ? -3 : k0 - 10;
+    if (mode === 3) { phenotype(cp, q, 0, 3, tr, 0); if (tr[T.ox] >= 0.5) { mode = 5; kind = meta(kind); } }
+    else if (mode === 5 && tr[T.ox] < 0.5) { mode = 3; kind = meta(kind); }
     phenotype(cp, q, 0, mode, tr, 0);
     const row = this.newRecord(this.idOf(j), t, cell, mode, tr, this.reg[this.slot[j] * RK + RC.HYP]);
     if (row < 0) return;
@@ -2098,7 +2124,9 @@ export function kineticsOf(tr: ArrayLike<number>, o: number, md: number, gcp: Ui
   // 窒素固定の酵素（ニトロゲナーゼ）を持つコスト、水を分解するしくみ（光化学系II）のコスト（光合成だけ）
   const Y = Y0 * yieldF * (1 - P.NFIX_COST * nfix) * (photo ? 1 - P.OX_COST * tr[o + T.ox] : 1);
   // Phase 2-12A：遺伝の部品の構造のコスト（コピーの総数）と細胞分裂の部品（無いと増えられない。質が下がると遅くなる）
-  const gc = genomeCost(gcp, go), dv = Math.min(1, 2 * gq[go + GI.div] * dose(gcp[go + GI.div]));
+  // 必須の部品（複製・たんぱく質合成・ATP 合成酵素・いまの代謝の主な経路）が1つでも無いと増えられない（修正：以前は細胞分裂だけで、
+  // ATP 合成酵素を失うと効率の形質が 0 になり、速さと収率のトレードオフでかえって速く増えていた）
+  const gc = genomeCost(gcp, go), dv = hasEssentials(gcp, go, md) ? Math.min(1, 2 * gq[go + GI.div] * dose(gcp[go + GI.div])) : 0;
   const rmaxG = rmax * dv / gc;
   const maint = P.M0 * (1 + 2 * invest) * gc;
   const death = P.D0 * (1 - 0.8 * tr[o + T.dur]) * (1 - 0.5 * tr[o + T.mem]);

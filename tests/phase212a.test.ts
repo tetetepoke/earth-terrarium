@@ -61,13 +61,20 @@ describe('Phase 2-12A：変異・系統樹・保存則', () => {
     expect(bio.depthOf(cid)).toBeGreaterThanOrEqual(1);
     expect(bio.commonAncestor()).toBeGreaterThanOrEqual(0);
     expect(bio.conservationError()).toBeLessThan(1e-9);
-    // 保存→復元で同じ続き
+    // 保存→復元で同じ続き（レビュー項目5：遺伝子のコピー数だけでなく、質・乱数の状態・系統の記録・元素の台帳も比べる）
+    type BioS = { gcp: Uint8Array; gq: Float32Array; reg: Float64Array; regCount: number; ledger: Float64Array; slot: Int32Array; rngState(): number[] | null };
+    const snap = (b: BioS) => ({ gcp: Array.from(b.gcp), gq: Array.from(b.gq), reg: Array.from(b.reg.subarray(0, b.regCount * RK)), ledger: Array.from(b.ledger), slot: Array.from(b.slot), rng: b.rngState() });
     const ck = r.checkpoint();
     const r2 = LongRun.restore(ck, 'test');
+    const b2 = (r2.life as unknown as { bio: BioS }).bio, b1 = bio as unknown as BioS;
+    expect(snap(b2)).toEqual(snap(b1)); // 復元した直後
+    expect(b1.rngState()).not.toBeNull();
     for (let k = 0; k < 3; k++) { r.step(); r2.step(); }
     expect(r2.metrics().biomass).toBe(r.metrics().biomass);
-    const b2 = (r2.life as unknown as { bio: { gcp: Uint8Array } }).bio;
-    expect(Array.from(b2.gcp)).toEqual(Array.from(bio.gcp));
+    expect(snap(b2)).toEqual(snap(b1)); // 続きを計算した後も、部品・質・乱数・記録・台帳が一致
+    // 生命エンジンの元素の出入りの台帳（L.TAKEN・L.RELEASED など）と、環境の元素の台帳
+    expect(Array.from((r2.life as unknown as { ledger: Float64Array }).ledger)).toEqual(Array.from((r.life as unknown as { ledger: Float64Array }).ledger));
+    expect(Array.from(r2.world.elements)).toEqual(Array.from(r.world.elements));
   }, 400000);
 });
 
