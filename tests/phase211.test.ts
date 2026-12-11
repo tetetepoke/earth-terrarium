@@ -76,12 +76,17 @@ describe('Phase 2-11：窒素・炭素の長期循環', () => {
     expect(sim.chemistry.photo.coOx).toBeGreaterThanOrEqual(0);
   }, 240000);
 
-  it('埋没した有機物の元素は海から堆積物へ移り、総量は変わらない', () => {
+  it('埋没した有機物の元素は海（炭素・窒素）または生命（リン）から堆積物へ移る', () => {
     const w = generateWorld('bury211', params('prebiotic', 8)), sim = new Simulation(w);
     sim.stepGeo(1e6 * YR);
     const tot = [EL.C, EL.N, EL.P].map(e => w.elements[e * COLS + RES_COUNT]);
+    const pOcean = w.elements[EL.P * COLS + RES.OCEAN];
     sim.applyLifeExchange({ co2: 0, h2: 0, p: 0, bury: [1e12, 1.8e12, 2e11, 5e11, 1e10, 5e9, 0] }, 1);
-    [EL.C, EL.N, EL.P].forEach((e, k) => expect(w.elements[e * COLS + RES_COUNT]).toBe(tot[k]));
+    // 炭素・窒素は元素の台帳の海に生物の分も含めて数えているので、海 → 堆積物（台帳の総量は同じ）
+    [EL.C, EL.N].forEach((e, k) => expect(w.elements[e * COLS + RES_COUNT]).toBe(tot[k]));
+    // S11.3：リンは取り込んだときに台帳から出ている（生命エンジンが持つ）ので、埋没は生命 → 堆積物（台帳の総量が埋没の分だけ増え、海のリンは減らない）
+    expect(Math.abs(w.elements[EL.P * COLS + RES_COUNT] - tot[2] - 1e10 * 0.030974)).toBeLessThan(1e-3 * 1e10 * 0.030974); // 総量（約 10²¹ kg）の丸めの範囲で
+    expect(w.elements[EL.P * COLS + RES.OCEAN]).toBe(pOcean);
   }, 120000);
 });
 

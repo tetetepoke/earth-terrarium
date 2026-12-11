@@ -766,7 +766,7 @@ export class Biosphere {
       if (rest > 0 && k > 0) { const a0 = k === 1 ? P[0].no3 : P[0].so4, t0 = Math.min(a0[c], rest); a0[c] -= t0; rest -= t0; }
       if (rest > 0) {
         if (k === 0) this.env('O2', -rest * envs[0].area[c]);
-        else if (k === 1) this.add(LG.ENV_TAKE, A_NO3, rest * envs[0].area[c]); // 上限で抑えているので、ふつうは 0（丸めの誤差）
+        else if (k === 1) { this.add(LG.ENV_TAKE, A_NO3, rest * envs[0].area[c]); this.pending.nfb += rest * envs[0].area[c]; } // 上限で抑えているので、ふつうは 0（丸めの誤差）。S11.3：環境の元素の台帳でも大気の N₂ から取る
         else this.env('SO4', -rest * envs[0].area[c]);
       }
     }

@@ -61,6 +61,9 @@ export const COLLISION_LOSS = 0;
 export const F_LOWER = 1 / 3;
 /** 厚すぎる地殻を同じプレートの中で広げる範囲（格子の周の数。16 分割で 1 周 約 600 km。チベット高原の広がり 1000〜2000 km の桁） */
 export const RELAX_RINGS = 6;
+/** S11.3：海嶺にする離れる速さの下限（相対速度に対する割合。境界の向きはまわりの配置から） */
+export let DIVERGE_MIN = 0.1;
+export function setDivergeMin(v: number) { DIVERGE_MIN = v; }
 /** 続成作用：深さ H_LITH より下の堆積物は時間 TAU_LITH で岩石（大陸性の結晶質の地殻の密度）になる（圧密・セメント化：Allen & Allen 2013 §9、仮定の時間） */
 export const H_LITH = 2000;
 export const TAU_LITH = 20e6;
@@ -522,10 +525,16 @@ export class Plates {
       for (let b = a + 1; b < 4; b++) {
         const jb = g.neighbors[c * 4 + b], pb = w.plateId[jb];
         if (pb < 0 || pb === pa) continue;
-        const da = g.center.subarray(ja * 3, ja * 3 + 3), db = g.center.subarray(jb * 3, jb * 3 + 3);
-        const va = this.velocity(pa, da, factor), vb = this.velocity(pb, db, factor);
-        const nx = db[0] - da[0], ny = db[1] - da[1], nz = db[2] - da[2];
-        if ((va[0] - vb[0]) * nx + (va[1] - vb[1]) * ny + (va[2] - vb[2]) * nz < 0) return true;
+        // S11.3：境界の向きは格子の辺ではなく、まわりのセルの配置（2つ先の隣まで）から決める。格子の辺の向きを使うと、斜めの境界が階段になり、
+        // 横ずれの動きでも半分の辺が「離れる」と判定され、見かけの海嶺で海洋地殻がつくられていた（N=8 で離れる量の約半分：scripts/plate-audit.mts）。
+        // 離れる速さが相対速度の 0.4 倍（境界の種類の判定 boundaryType と同じ）より大きいときだけ離れる境界とする
+        const d = g.center.subarray(c * 3, c * 3 + 3);
+        const nrm = boundaryNormal(this, c, pa, pb);
+        if (!nrm) continue;
+        const va = this.velocity(pa, d, factor), vb = this.velocity(pb, d, factor);
+        const rx = vb[0] - va[0], ry = vb[1] - va[1], rz = vb[2] - va[2];
+        const opening = rx * nrm[0] + ry * nrm[1] + rz * nrm[2], rel = Math.hypot(rx, ry, rz);
+        if (opening > DIVERGE_MIN * rel) return true;
       }
     }
     return false;
@@ -1057,6 +1066,8 @@ export function boundaryType(pl: Plates, c: number) {
     const j = g.neighbors[c * 4 + q], pj = w.plateId[j];
     if (pj < 0 || pj === p) continue;
     const a = pl.velocity(p, d, 1), b = pl.velocity(pj, d, 1);
+    // 境界の種類（表示・地震・浮く地殻の重なりの扱い）は格子の辺の向きのまま（S11.3 ではまわりの配置の向き boundaryNormal を海嶺の判定だけに使う。
+    // こちらにも使うと横ずれの境界の浮く地殻の重なりが上のプレートへ積み重なる回数が増え、75 km を超える地殻が増えたため：既知の問題）
     const dj = g.center.subarray(j * 3, j * 3 + 3);
     const nx = dj[0] - d[0], ny = dj[1] - d[1], nz = dj[2] - d[2], nl = Math.hypot(nx, ny, nz);
     const closing = ((a[0] - b[0]) * nx + (a[1] - b[1]) * ny + (a[2] - b[2]) * nz) / nl;
@@ -1066,3 +1077,29 @@ export function boundaryType(pl: Plates, c: number) {
   }
   return 0;
 }
+
+/**
+ * S11.3：セル c の近くの、プレート pa から pb へ向かう境界の法線（地表に沿った単位ベクトル）。c と、その 2 つ先の隣までのセルのうち、
+ * pa のセルの中心の平均から pb のセルの中心の平均へ向かう向き（境界の向きを格子の辺ではなく、面の配置から決める。指示関数の勾配の近似）。
+ */
+export function boundaryNormal(pl: Plates, c: number, pa: number, pb: number): [number, number, number] | null {
+  const w = pl.w, g = w.grid, nb = g.neighbors, pid = w.plateId, C = g.center;
+  let ax = 0, ay = 0, az = 0, na = 0, bx = 0, by = 0, bz = 0, nbn = 0;
+  const seen = BN_SEEN.length >= w.grid.cellCount ? BN_SEEN : (BN_SEEN = new Int32Array(w.grid.cellCount).fill(-1));
+  const stamp = ++BN_STAMP;
+  const visit = (j: number) => {
+    if (seen[j] === stamp) return; seen[j] = stamp;
+    const p = pid[j];
+    if (p === pa) { ax += C[j * 3]; ay += C[j * 3 + 1]; az += C[j * 3 + 2]; na++; }
+    else if (p === pb) { bx += C[j * 3]; by += C[j * 3 + 1]; bz += C[j * 3 + 2]; nbn++; }
+  };
+  visit(c);
+  for (let q = 0; q < 4; q++) { const j = nb[c * 4 + q]; visit(j); for (let r = 0; r < 4; r++) visit(nb[j * 4 + r]); }
+  if (!na || !nbn) return null;
+  let nx = bx / nbn - ax / na, ny = by / nbn - ay / na, nz = bz / nbn - az / na;
+  const ux = C[c * 3], uy = C[c * 3 + 1], uz = C[c * 3 + 2], dot = nx * ux + ny * uy + nz * uz; // 地表に沿う成分だけ
+  nx -= dot * ux; ny -= dot * uy; nz -= dot * uz;
+  const l = Math.hypot(nx, ny, nz);
+  return l > 0 ? [nx / l, ny / l, nz / l] : null;
+}
+let BN_SEEN = new Int32Array(0), BN_STAMP = 0;

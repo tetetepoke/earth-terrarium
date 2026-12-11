@@ -124,6 +124,9 @@ const unpack = (f: Record<string, { type: string; encoding?: string; base64?: st
   const raw = Buffer.from(v.base64 ?? v.data ?? '', 'base64');
   return [k, { type: v.type, data: new Uint8Array(v.encoding === 'gzip' ? zlib.gunzipSync(raw) : raw) }];
 }));
+/** S11.3：異常の分類の表示 */
+const KIND_NOTE: Record<Anomaly['kind'], string> = { program: 'プログラムの誤りの疑い（計算は止めずに記録）', model: '科学モデルの適用範囲・時間刻みによるもの（止めない）', environment: '環境の条件から説明できる大きな変化（自然に起こり得る。止めない）', undetermined: '原因未確定（止めない）' };
+const KIND_LABEL: Record<Anomaly['kind'], string> = { program: '⚠ プログラムの異常の疑い', model: '🧮 モデルの適用範囲・時間刻み', environment: '🔍 大きな環境の変化', undetermined: '❓ 原因未確定' };
 export function checkpointToJSON(ck: Checkpoint) { return JSON.stringify({ format: ck.format, version: ck.version, meta: ck.meta, record: ck.record, fields: pack(ck.fields), life: pack(ck.life) }); }
 export function checkpointFromJSON(text: string): Checkpoint {
   const j = JSON.parse(text);
@@ -253,12 +256,12 @@ async function workerMain() {
       if (fs.existsSync(d)) return;
       try {
         anomalies++;
-        const report = { anomaly: a, kindNote: a.kind === 'program' ? 'プログラムの誤りの疑い（計算は止めずに記録）' : 'モデルの中の自然な変化かもしれない大きな変化（止めない）', engine: ENGINE_VERSION, science: SCIENCE_VERSION, commit: COMMIT, job: { preset: job.preset, seed: job.seed, dtYears: job.dtYears }, history: diag.hist };
+        const report = { anomaly: a, kindNote: KIND_NOTE[a.kind], engine: ENGINE_VERSION, science: SCIENCE_VERSION, commit: COMMIT, job: { preset: job.preset, seed: job.seed, dtYears: job.dtYears }, history: diag.hist };
         writeAtomic(path.join(d, 'report.json'), JSON.stringify(report, null, 1));
         if (ring.length) writeAtomic(path.join(d, 'before.json'), checkpointToJSON(ring[0]));
         writeAtomic(path.join(d, 'after.json'), checkpointToJSON(run.checkpoint(eras)));
         for (const f of ['report.json', 'before.json', 'after.json']) if (fs.existsSync(path.join(d, f))) post({ type: 'file', local: path.join(d, f) });
-        post({ type: 'log', line: `${job.label}：${a.kind === 'program' ? '⚠ プログラムの異常の疑い' : '🔍 大きな環境の変化'}「${a.title}」${(a.time / 1e8).toFixed(2)}億年：${a.detail}`, error: a.kind === 'program' });
+        post({ type: 'log', line: `${job.label}：${KIND_LABEL[a.kind]}「${a.title}」${(a.time / 1e8).toFixed(2)}億年：${a.detail}`, error: a.kind === 'program' });
       } catch (e) { post({ type: 'log', line: `${job.label}：診断データを保存できませんでした：${(e as Error).message}`, error: true }); }
     };
     // 最初の状態の出来事（地球形成期など）

@@ -40,7 +40,7 @@ describe('S11.2：海の窒素とリン', () => {
   it('生命と地質の組み合わせ：元素の台帳の海の窒素の変化が、生命エンジンの中の窒素の変化と一致する（以前は台帳だけが増減した）', () => {
     const r = LongRun.create({ preset: 'prebiotic', seed: 'n112', dtYears: 1e6, N: 8, lambda: 1e-14 }, 'test');
     const lifeN = () => { const eng = r.life as unknown as { totals(): Float64Array; bio: { inventory(): Float64Array } }; const t = eng.totals(); let n = 0; SPECIES.forEach((sp, k) => { n += t[k] * (sp.atoms.N ?? 0); }); return eng.bio.inventory()[2] + n; };
-    const led = () => r.world.elements[EL.N * COLS + RES.OCEAN] / 0.014007;
+    const led = () => r.world.elements[EL.N * COLS + RES.OCEAN] / 0.0140067;
     for (let k = 0; k < 30; k++) r.step();
     const l0 = led(), b0 = lifeN();
     for (let k = 0; k < 10; k++) r.step();

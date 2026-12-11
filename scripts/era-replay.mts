@@ -7,25 +7,31 @@ import fs from 'node:fs';
 import zlib from 'node:zlib';
 import { LongRun, CHECKPOINT_FORMAT, type Checkpoint } from '../src/runner/long-run';
 import { SCIENCE_VERSION } from '../src/sim/version';
-import { checkpointToJSON } from '../pc/earth-pc';
+import { checkpointToJSON, checkpointFromJSON } from '../pc/earth-pc';
 import { interiorAt } from '../src/sim/interior';
 import { ELEMENTS, RES_COUNT, RES } from '../src/sim/elements';
 const unpack = (f: Record<string, { type: string; encoding?: string; base64?: string }>) => Object.fromEntries(Object.entries(f).map(([k, v]) => { const raw = Buffer.from(v.base64 ?? '', 'base64'); return [k, { type: v.type, data: new Uint8Array(v.encoding === 'gzip' ? zlib.gunzipSync(raw) : raw) }]; }));
 const [file, preset, seed, endY, out, ck = ''] = process.argv.slice(2).filter(a => a !== '--');
-const j = JSON.parse(fs.readFileSync(file, 'utf8')), e = j.eras[0];
-const config = { preset, seed, dtYears: j.source.dtYears ?? 1e6, N: 16, lambda: 1e-14 };
-const ckp: Checkpoint = { format: CHECKPOINT_FORMAT, version: 1, meta: { engineVersion: j.source.engineVersion, scienceVersion: SCIENCE_VERSION, commit: j.source.commit, config, simTime: e.time, steps: Math.round(e.time / config.dtYears), rng: { world: null, plates: null, life: null }, hash: '', savedAt: '' }, record: e.file.record, fields: unpack(e.file.fields), life: unpack(e.file.life) };
+const text = fs.readFileSync(file, 'utf8'), j = JSON.parse(text);
+let ckp: Checkpoint;
+if (j.format === CHECKPOINT_FORMAT) ckp = checkpointFromJSON(text); // 途中保存（この版の検証用の続き）
+else {
+  const e = j.eras[0];
+  const config = { preset, seed, dtYears: j.source.dtYears ?? 1e6, N: 16, lambda: 1e-14 };
+  ckp = { format: CHECKPOINT_FORMAT, version: 1, meta: { engineVersion: j.source.engineVersion, scienceVersion: SCIENCE_VERSION, commit: j.source.commit, config, simTime: e.time, steps: Math.round(e.time / config.dtYears), rng: { world: null, plates: null, life: null }, hash: '', savedAt: '' }, record: e.file.record, fields: unpack(e.file.fields), life: unpack(e.file.life) };
+}
 const run = LongRun.restore(ckp, 'replay');
 const ckTimes = ck.split(',').filter(Boolean).map(Number);
 const N = ELEMENTS.findIndex(x => x.symbol === 'N'), P = ELEMENTS.findIndex(x => x.symbol === 'P'), COLS = RES_COUNT + 1;
 const log = fs.createWriteStream(out + '.log');
 const t0 = Date.now();
-let next = Math.ceil(run.world.simTime / 1e7) * 1e7;
+const every = Number(process.env.EVERY ?? 1e7);
+let next = Math.ceil((run.world.simTime + 1) / every) * every;
 while (run.world.simTime < Number(endY) - 1) {
   run.step();
   const w = run.world;
   if (w.simTime >= next) {
-    next += 1e7;
+    next += every;
     const m = run.metrics(), b = run.life.bio as unknown as { rates: Record<string, number>; summary(f: boolean): { byMode: number[] } };
     const r = b.rates, s = b.summary(false);
     let sst = 0, A = 0; for (let c = 0; c < w.grid.cellCount; c++) if (w.waterDepth[c] > 0) { sst += w.surfaceTemperature[c] * w.area[c]; A += w.area[c]; }

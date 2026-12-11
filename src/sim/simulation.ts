@@ -37,6 +37,8 @@ export const SPEEDS: SpeedTier[] = [
 export const GEO_CLIMATE_DT = 100 * YEAR;
 /** 地質の速さで1刻みに熱収支を解き直す最大の回数（Phase 2-5） */
 export let GEO_THERMAL_ITERS = 8;
+/** S11.3：地質の速さで、雲の放射に使う雲量を診断した値へ近づける割合（1回の気候の解き直しごと。潜熱の加熱の不足緩和 0.15 と同じ） */
+export const GEO_CLOUD_RELAX = 0.15;
 export function setGeoThermalIters(k: number) { GEO_THERMAL_ITERS = k; }
 /** 水蒸気・雲の放射の基準（説明は updateLocalRadiation） */
 export const W_REF = 20;
@@ -168,7 +170,7 @@ export class Simulation {
    * 雲の効果：短波 −47 W/m²・長波 +26 W/m²（雲量 0.67 のとき、Loeb et al. 2009）を雲量あたりに直して、短波は反射率 0.21、長波は τ 0.35。
    * W_REF = 20 kg/m²・C_REF = 0.25 は、このモデルの現在の地球の全球平均の水蒸気量と雲量（τ₀ の基準の状態）
    */
-  private updateLocalRadiation() {
+  private updateLocalRadiation(geo = false) {
     const w = this.world, n = w.grid.cellCount;
     if (!this.atmosphere.moistActive) { this.thermal.setLocalRadiation(null, null); return; }
     if (!this.dTau) { this.dTau = new Float64Array(n); this.dAlb = new Float64Array(n); }
@@ -181,7 +183,15 @@ export class Simulation {
     Lm /= A;
     // 雲：全球平均の雲量の、現在の地球の値（C_REF）からのずれ（Phase 2-10：雲量の式を見直し、係数 0 で止めていた雲の放射のフィードバックを入れた）。
     // セルごとに使うと、このモデルの極の雲が観測より少ない（約0.2、観測 約0.7）ため極が暖まり赤道が冷えるので（試した結果：赤道 −1.6 K）、全球平均で使う
-    const dc = Cm / A - C_REF;
+    // S11.3：地質の速さ（100年〜100万年の刻み）では、雲の放射に使う全球平均の雲量を、診断した雲量へゆっくり近づける（不足緩和 0.15。潜熱の加熱と同じ）。
+    // 雲量は前の気温から決まり、その雲で次の気温を解くので、雲の短波の効果が強い状態（低い気圧・暖かい海）では刻みごとに雲量 0.3 ↔ 0.9、
+    // 気温 16 ↔ 31 ℃の振動が起きた（18.9億年：scripts/trace の結果、docs/SIMULATION_MODELS.md §36.9）。釣り合いの状態（不動点）は変わらない。
+    // 値は chemState[7] に保存する（保存→復元で同じ続きになる）。日・時間の刻みではそのまま使い、値を合わせておく
+    const cDiag = Cm / A, cs = w.chemState;
+    let cUse = cDiag;
+    if (geo && cs.length > 7 && cs[7] > 0) cUse = cs[7] + GEO_CLOUD_RELAX * (cDiag - cs[7]);
+    if (cs.length > 7) cs[7] = Math.max(1e-9, cUse);
+    const dc = cUse - C_REF;
     for (let c = 0; c < n; c++) {
       // 場所ごとの水蒸気の温室効果（Phase 2-6）：湿った熱帯は τ が大きく、乾いた極は小さい。全球平均は 0（全球の量は wv が決める）。
       // 観測の k = 外向き放射/σT⁴ は熱帯 約0.55・北極 約0.73・南極 約0.85（CERES）で、同じ 0.17/ln W でおおよそ表せる
@@ -321,9 +331,9 @@ export class Simulation {
       }
       this.chemistry.addN2(mol); applied.n2 = mol;
     }
-    // Phase 2-11（S11.2）：化学進化のたまり（NH₃・HCN など）の窒素の出入りを元素の台帳と大気の N₂ に反映する
+    // Phase 2-11（S11.2）：化学進化のたまり（NH₃・HCN など）の窒素の出入りを元素の台帳と大気の N₂ に反映する（S11.3：N の原子量は 0.0140067 kg/mol＝N₂ の半分。以前の 0.014007 では N₂ との換算が 4×10⁻⁵ ずれた）
     if (f.nchem && this.minerals.initialized) {
-      const kg = (i: number) => Math.max(0, f.nchem![i] ?? 0) * 0.014007;
+      const kg = (i: number) => Math.max(0, f.nchem![i] ?? 0) * 0.0140067;
       const tin = this.minerals.moveElement(EL.N, RES.ATMOSPHERE, RES.OCEAN, kg(0)); this.chemistry.addN2(-tin / 0.0280134);
       this.minerals.moveElement(EL.N, RES.OCEAN, RES.SEDIMENT, kg(1));
       const air = this.minerals.moveElement(EL.N, RES.OCEAN, RES.ATMOSPHERE, kg(2)); this.chemistry.addN2(air / 0.0280134);
@@ -331,12 +341,16 @@ export class Simulation {
     }
     // 埋没した有機物（元素 C,H,N,O,P,S の mol）→ 堆積物
     if (f.bury && this.minerals.initialized) {
-      const els = [EL.C, EL.H, EL.N, EL.O, EL.P, EL.S, EL.Fe], mm = [0.012011, 0.001008, 0.014007, 0.015999, 0.030974, 0.03206, 0.055845];
+      const els = [EL.C, EL.H, EL.N, EL.O, EL.P, EL.S, EL.Fe], mm = [0.012011, 0.001008, 0.0140067, 0.015999, 0.030974, 0.03206, 0.055845];
       // Phase 2-11：埋没は海（炭素は大気＋海の CO₂）から堆積物への移動（以前は堆積物に足すだけで、元素がつくられていた）
       for (let k = 0; k < Math.min(7, f.bury.length); k++) {
         if (!(f.bury[k] > 0)) continue;
         const kg = f.bury[k] * mm[k];
         if (els[k] === EL.C) { const got = this.minerals.moveElement(EL.C, RES.OCEAN, RES.SEDIMENT, kg); if (got < kg) this.minerals.moveElement(EL.C, RES.ATMOSPHERE, RES.SEDIMENT, kg - got); }
+        // S11.3：リンと鉄は、生物が取り込んだときに元素の台帳から出ている（addOcean・海洋地殻から：総量の基準も動かした）。埋没は「生命 → 堆積物」で、
+        // 台帳の海からは引かない（以前は海の溶けたリンを2回引いていた：取り込みと埋没。12〜19億年の海のリンの枯渇と絶滅の引き金）。
+        // 窒素・硫黄・炭素・水素・酸素は、台帳の海に生物の分も含めて数えている（窒素は S11.2 で確認）ので、海 → 堆積物
+        else if (els[k] === EL.P || els[k] === EL.Fe) this.minerals.addSediment(els[k], kg);
         else this.minerals.moveElement(els[k], RES.OCEAN, RES.SEDIMENT, kg);
       }
       applied.buryC = f.bury[0];
@@ -410,7 +424,7 @@ export class Simulation {
       let tPrev = meanT();
       for (let k = 1; k < iters; k++) {
         this.atmosphere.step(GEO_CLIMATE_DT, this.thermal.cap, 0.2, 2 * 86400);
-        this.updateLocalRadiation();
+        this.updateLocalRadiation(true);
         this.hydrology.step(GEO_CLIMATE_DT, this.atmosphere);
         this.afterWater();
         this.thermal.step(GEO_CLIMATE_DT, this.annualInsolation(), 1e-5, gl0[n0] === 1 ? gl0.subarray(0, n0) : undefined);
@@ -420,7 +434,7 @@ export class Simulation {
     }
     // 地質の速さでは水蒸気を2日ぶん進め（3時間だと雨が一度に降ったり降らなかったりと揺れるため）、降水の平均も刻みをまたいで平滑化する
     this.atmosphere.step(Math.min(dt, GEO_CLIMATE_DT), this.thermal.cap, 0.2, 2 * 86400);
-    this.updateLocalRadiation();
+    this.updateLocalRadiation(true);
     // 陸の水も1ステップ100年ぶんだけ進める（長期近似）
     this.hydrology.step(Math.min(dt, GEO_CLIMATE_DT), this.atmosphere);
     // 残りの年数ぶん氷床を進める（Phase 1-10：刻みの長さで氷の量が変わらないように）
@@ -441,7 +455,7 @@ export class Simulation {
       bioBurial: this.bioBurial
     });
     // Phase 2-11（S11.2）：風化・熱水で岩石から海に入った窒素（mol/年）。生命エンジンの NH₃ のたまりへ渡す（元素の台帳ではもう海にある）
-    this.nGeoOcean = this.minerals.initialized && years > 0 ? Math.max(0, this.minerals.mass(EL.N, RES.OCEAN) - nOcean0) / 0.014007 / years : 0;
+    this.nGeoOcean = this.minerals.initialized && years > 0 ? Math.max(0, this.minerals.mass(EL.N, RES.OCEAN) - nOcean0) / 0.0140067 / years : 0;
     // Phase 2-11：沈み込み・変成・マントルから大気へ出た窒素と炭素を大気化学エンジンへ（元素の貯蔵領域ではもう大気へ移してある）
     // 宇宙への散逸（Phase 2-11：別に記録）：大気から逃げた水素を元素の貯蔵領域の「宇宙」へ（大気に水素が足りなければ、もとは水なので海から）
     if (this.minerals.initialized) { const kg = this.chemistry.photo.h2Escape * years * 2 * 0.001008; const got = this.minerals.moveElement(EL.H, RES.ATMOSPHERE, RES.SPACE, kg); if (got < kg) this.minerals.moveElement(EL.H, RES.OCEAN, RES.SPACE, kg - got); }

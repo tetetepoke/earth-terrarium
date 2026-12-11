@@ -14,7 +14,7 @@ const run = LongRun.restore(ckp, 'x');
 const Ni = ELEMENTS.findIndex(x => x.symbol === 'N'), COLS = RES_COUNT + 1;
 const st = () => { const eng = run.life as any, bio = eng.bio; const tot = eng.totals(); let chemN = 0; SPECIES.forEach((sp: any, k: number) => { chemN += tot[k] * (sp.atoms.N ?? 0); });
   const BL = bio.ledger;
-  return { led: run.world.elements[Ni * COLS + RES.OCEAN] / 0.014007, life: bio.inventory()[2] + chemN, bioEnv: BL[0 + 2] - BL[6 + 2], bioChem: BL[12 + 2] - BL[18 + 2] }; };
+  return { led: run.world.elements[Ni * COLS + RES.OCEAN] / 0.0140067, life: bio.inventory()[2] + chemN, bioEnv: BL[0 + 2] - BL[6 + 2], bioChem: BL[12 + 2] - BL[18 + 2] }; };
 let mir = 0;
 const orig = run.sim.applyLifeExchange.bind(run.sim);
 (run.sim as any).applyLifeExchange = (f: any, dt: number) => { mir += -2 * (f.n2 ?? 0) - (f.bury?.[2] ?? 0) + (f.nchem ? f.nchem[0] - f.nchem[1] - f.nchem[2] - f.nchem[3] : 0); return orig(f, dt); };

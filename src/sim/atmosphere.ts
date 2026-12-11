@@ -272,7 +272,8 @@ export class Atmosphere {
   step(dt: number, heatCapacity?: Float64Array, meanWeight?: number, moistWindow = ATM_DT_MAX) {
     this.diagnose();
     const dryColumn = this.w.params.dryAtmosphereMass / (4 * Math.PI * this.w.params.planetRadius ** 2);
-    this.moistActive = this.vaporMass() / (4 * Math.PI * this.w.params.planetRadius ** 2) < 0.05 * dryColumn;
+    void dryColumn;
+    this.moistActive = moistCycleActive(this.w); // S11.3：判定の式を moistCycleActive にまとめた（地点の情報・温室効果と同じ）
     if (!this.moistActive) { this.latent.fill(0); this.w.precipitation.fill(0); this.evaporation.fill(0); this.landP.fill(0); this.landE.fill(0); this.lastOceanExchange = 0; this.lastDtA = Math.min(dt, moistWindow); this.lastSubsteps = 0; return this.lastDtA; }
     const w = this.w, n = this.n, nb = w.grid.neighbors, area = w.area, W = w.vapor, soil = w.soilWater;
     const dtA = Math.min(dt, moistWindow);
@@ -485,9 +486,29 @@ export function initialVapor(w: WorldState) {
   if (tot > cap) { const k = cap / tot; for (let c = 0; c < n; c++) w.vapor[c] *= k; }
 }
 
-/** 水の循環を計算できる大気か（水蒸気が大気の質量の5%未満）。地点の情報・API 用 */
-export function moistCycleActive(w: WorldState) {
+/**
+ * 水の循環を計算できる大気か（S11.3 で見直し）。水蒸気が乾燥大気に比べて少ない「薄い水蒸気」の近似（dilute approximation：
+ * Pierrehumbert 2010, Principles of Planetary Climate §2.7）が成り立つ範囲：釣り合いの水蒸気（相対湿度 0.7 の飽和量）の全球平均の
+ * モル数が、乾燥大気のモル数の STEAM_MOLAR（0.25）倍未満。
+ * 以前は「いまの水蒸気の質量が乾燥大気の 5% 未満」だったため、(1) 窒素が減って乾燥大気が薄くなると（0.2 気圧）ふつうの気温（約 22 ℃）で境を越え、
+ * 温室効果が初期条件の値の式に切り替わり（光学的厚さ +0.5）雲の効果が消えて、1刻みで 21 → 31 ℃に跳ねた（18.9億年）。
+ * (2) 越えると水の循環を止めるので水蒸気が変わらず、冷えても戻れなかった（いまの水蒸気でなく、気温から決まる釣り合いの水蒸気で判定する）。
+ */
+export const STEAM_MOLAR = 0.25;
+export function equilibriumVaporColumn(w: WorldState) {
   let v = 0, A = 0;
-  for (let c = 0; c < w.grid.cellCount; c++) { v += w.vapor[c] * w.area[c]; A += w.area[c]; }
-  return v / A < 0.05 * w.params.dryAtmosphereMass / (4 * Math.PI * w.params.planetRadius ** 2);
+  for (let c = 0; c < w.grid.cellCount; c++) {
+    const land = w.waterDepth[c] <= 0;
+    const ta = w.surfaceTemperature[c] - (land ? LAPSE * Math.max(0, elevationOf(w, c)) : 0);
+    const ws = saturatedColumn(ta);
+    if (!isFinite(ws)) return Infinity;
+    v += 0.7 * ws * w.area[c]; A += w.area[c];
+  }
+  return v / A;
+}
+export function moistCycleActive(w: WorldState) {
+  const dryColumn = w.params.dryAtmosphereMass / (4 * Math.PI * w.params.planetRadius ** 2);
+  const M = w.derived.meanMolarMass > 0 ? w.derived.meanMolarMass : 0.029;
+  const v = equilibriumVaporColumn(w);
+  return isFinite(v) && dryColumn > 0 && (v / M_H2O) < STEAM_MOLAR * (dryColumn / M);
 }
