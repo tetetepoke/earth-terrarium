@@ -1,7 +1,7 @@
 import { MOLAR_MASS, YEAR } from './constants';
 import { derive, OXIDES } from './planet';
 import { interiorAt } from './interior';
-import { LAPSE, moistCycleActive } from './atmosphere';
+import { LAPSE, steamBlend } from './atmosphere';
 import { elevationOf, type WorldState } from './world';
 import { impactFluxFactor, impactMassFlux } from './bombardment';
 
@@ -424,15 +424,19 @@ export class Chemistry {
   /** CO₂ の放射強制力から温室効果の光学的厚さを決める */
   updateTau() {
     const w = this.w, p = w.params, d = w.derived;
-    if (!d.molten && moistCycleActive(w)) return this.tau = compositionTau(this.pCO2, this.ch4Ppm());
-    // 水蒸気の濃い大気（水蒸気が乾燥大気の 5% 以上）・マグマの惑星：初期条件の τ₀ から CO₂ の変化だけを足す（従来の式）
+    // 水蒸気の濃い大気・マグマの惑星：初期条件の τ₀ から CO₂ の変化だけを足す（従来の式）
     const C = Math.max(1e-3, w.carbon[0]), C0 = Math.max(1e-3, w.carbon[1]);
     const dF = C0 > 1 ? 5.35 * Math.log(C / C0) : 0;
     const area = 4 * Math.PI * p.planetRadius ** 2;
     const Sabs = d.meanInsolation * (1 - p.surfaceAlbedo) / 4 + p.internalHeatFlow / area;
     const tau0 = p.greenhouseOpticalDepth;
-    this.tau = Math.max(0, tau0 + dF * (1 + 0.75 * tau0) / (0.75 * Math.max(1, Sabs)));
-    return this.tau;
+    const steamTau = Math.max(0, tau0 + dF * (1 + 0.75 * tau0) / (0.75 * Math.max(1, Sabs)));
+    if (d.molten) return this.tau = steamTau;
+    // S11.4：水蒸気のモル比 r が 0.25〜1、または全球平均の地表の温度が 353〜373 K のあいだは、組成からの式と水蒸気の濃い大気の式を線形に混ぜる（以前は境で光学的厚さが跳ねた）
+    const sb = steamBlend(w); // 水蒸気のモル比と温度から（atmosphere.steamBlend）
+    if (sb >= 1) return this.tau = steamTau;
+    const tc = compositionTau(this.pCO2, this.ch4Ppm(), pressureFactor(w));
+    return this.tau = (1 - sb) * tc + sb * steamTau;
   }
 
   /** CH₄ の濃度 [ppm]（初期条件の組成。いまは変化させない） */
@@ -480,9 +484,19 @@ export function co2Forcing(pPa: number) {
   const x = Math.max(1e-12, pPa / CO2_REF_PA), l = Math.log(x);
   return x <= 1 ? 5.32 * l : 5.32 * l + 0.39 * l * l;
 }
-export function compositionTau(pCO2: number, ch4ppm: number) {
-  const fc = Math.max(-F_CO2_REF, co2Forcing(pCO2)); // CO₂ の温室効果の合計（F_CO2_REF + fc）は 0 以上
-  const fm = Math.min(30, Math.max(0, 0.036 * (Math.sqrt(ch4ppm * 1000) - Math.sqrt(1.9))));
+/**
+ * S11.4：気圧による吸収線の広がり（圧力広がり）。吸収係数は全体の気圧にほぼ比例するので（ローレンツ形の線の裾：Pierrehumbert 2010 §4.4）、
+ * 温室効果の気体の「効く量」を全体の気圧 ÷ 1 気圧（P/P₀）倍にする：CO₂ は分圧 × P/P₀、CH₄ は混合比 × (P/P₀)²（柱の量 ∝ 混合比 × P）、
+ * 水蒸気は柱の量 × P/P₀（Simulation の水蒸気の温室効果）。確かめ：窒素を2倍（約 1.8 気圧）にすると現在の地球で約 +4 K
+ * （Goldblatt et al. 2009, Nature Geosci. 2, 891 の +4.4 K とおおよそ合う）。以前は全体の気圧によらず、0.1〜0.2 気圧でも 1 気圧と同じ温室効果だった
+ */
+export function pressureFactor(w: { derived: { surfacePressure: number } }) {
+  const P = w.derived.surfacePressure;
+  return P > 0 ? P / 101325 : 1;
+}
+export function compositionTau(pCO2: number, ch4ppm: number, pf = 1) {
+  const fc = Math.max(-F_CO2_REF, co2Forcing(pCO2 * pf)); // CO₂ の温室効果の合計（F_CO2_REF + fc）は 0 以上
+  const fm = Math.min(30, Math.max(0, 0.036 * (Math.sqrt(ch4ppm * pf * pf * 1000) - Math.sqrt(1.9))));
   const k = Math.min(0.95, Math.max(0.05, 1 / (1 + 0.75 * TAU_REF) - (fc + fm) / SURF_LW_REF));
   return (1 / k - 1) / 0.75;
 }
