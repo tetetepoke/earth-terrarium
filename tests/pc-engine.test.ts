@@ -35,8 +35,8 @@ describe('PC 計算エンジン（Phase 2-11）：共通の長期計算・保存
     expect(r2).toContain('科学計算の版が違います');
     expect(r2).toContain('S11.1');
     expect(compatible({ ...m, scienceVersion: undefined }, cfg)).not.toBeNull();
-    // 科学計算の版を記録する前の PC 計算エンジン（1.23.0）のうち、同じ科学計算だと確かめたビルドは引き継げる
-    expect(compatible({ ...m, scienceVersion: undefined, engineVersion: '1.23.0', commit: 'f1d87d2' }, cfg)).toBeNull();
+    // 科学計算の版を記録する前の PC 計算エンジン（1.23.0）のうち、確かめたビルドは S11.1 として扱う（S11.2 からは引き継がず、理由を示す）
+    expect(compatible({ ...m, scienceVersion: undefined, engineVersion: '1.23.0', commit: 'f1d87d2' }, cfg)).toContain('保存 S11.1');
     expect(compatible({ ...m, scienceVersion: undefined, engineVersion: '1.23.0', commit: 'aa78b08' }, cfg)).not.toBeNull();
   }, 60000);
 
@@ -105,4 +105,23 @@ describe('PC 計算エンジン：Dropbox への直接のアップロード', ()
     const logText = fs.existsSync(path.join(home, 'pc-log.txt')) ? fs.readFileSync(path.join(home, 'pc-log.txt'), 'utf8') : '';
     expect(logText).not.toContain('refresh_token');
   });
+});
+
+describe('異常の自動検出（Phase 2-11）', () => {
+  it('プログラムの誤りの疑い（台帳と大気化学の窒素の不一致）と、大きな環境の変化（気圧の急な低下）を区別して見つける', async () => {
+    const { diagnose, newDiagState } = await import('../src/runner/long-run');
+    const r = LongRun.create(cfg, 'test');
+    for (let k = 0; k < 3; k++) r.step();
+    const s = newDiagState();
+    expect(diagnose(r, s)).toEqual([]); // 正常
+    // 5000万年前に気圧が高かったことにする（環境の変化）
+    s.hist.unshift({ ...s.hist[0], t: r.world.simTime - 6e7, pressure: s.hist[0].pressure * 2 });
+    const a = diagnose(r, s);
+    expect(a.map(x => [x.key, x.kind])).toContainEqual(['pressure-drop', 'environment']);
+    // 大気化学の N₂ だけを台帳を通さずに減らす（プログラムの誤りの再現）
+    r.world.params.dryAtmosphereMass *= 0.5;
+    const b = diagnose(r, s);
+    expect(b.map(x => [x.key, x.kind])).toContainEqual(['n-mismatch', 'program']);
+    expect(diagnose(r, s).find(x => x.key === 'n-mismatch')).toBeUndefined(); // 同じ種類は間をあけて記録
+  }, 120000);
 });

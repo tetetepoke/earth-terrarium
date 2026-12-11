@@ -16,7 +16,7 @@ import zlib from 'node:zlib';
 import { spawn, execFile } from 'node:child_process';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { fileURLToPath } from 'node:url';
-import { LongRun, compatible, detectEras, newEraState, CHECKPOINT_FORMAT, DEFAULT_RUN, type Checkpoint, type Fields, type RunConfig, type EraState, type Metrics, type EraEvent } from '../src/runner/long-run';
+import { LongRun, compatible, detectEras, newEraState, diagnose, newDiagState, type Anomaly, CHECKPOINT_FORMAT, DEFAULT_RUN, type Checkpoint, type Fields, type RunConfig, type EraState, type Metrics, type EraEvent } from '../src/runner/long-run';
 import { ERA_ARCHIVE_KIND } from '../src/storage/era-archive';
 import { ENGINE_VERSION, SCIENCE_VERSION } from '../src/sim/version';
 import v8 from 'node:v8';
@@ -124,6 +124,9 @@ const unpack = (f: Record<string, { type: string; encoding?: string; base64?: st
   const raw = Buffer.from(v.base64 ?? v.data ?? '', 'base64');
   return [k, { type: v.type, data: new Uint8Array(v.encoding === 'gzip' ? zlib.gunzipSync(raw) : raw) }];
 }));
+/** S11.3：異常の分類の表示 */
+const KIND_NOTE: Record<Anomaly['kind'], string> = { program: 'プログラムの誤りの疑い（計算は止めずに記録）', model: '科学モデルの適用範囲・時間刻みによるもの（止めない）', environment: '環境の条件から説明できる大きな変化（自然に起こり得る。止めない）', undetermined: '原因未確定（止めない）' };
+const KIND_LABEL: Record<Anomaly['kind'], string> = { program: '⚠ プログラムの異常の疑い', model: '🧮 モデルの適用範囲・時間刻み', environment: '🔍 大きな環境の変化', undetermined: '❓ 原因未確定' };
 export function checkpointToJSON(ck: Checkpoint) { return JSON.stringify({ format: ck.format, version: ck.version, meta: ck.meta, record: ck.record, fields: pack(ck.fields), life: pack(ck.life) }); }
 export function checkpointFromJSON(text: string): Checkpoint {
   const j = JSON.parse(text);
@@ -243,6 +246,24 @@ async function workerMain() {
     };
     if (!fs.existsSync(csv())) { try { writeAtomic(csv(), '﻿年,気温℃,氷の割合,CO2,O2,CH4,N2,気圧Pa,海の割合,陸の割合,大陸性の地殻の割合,生物量molC,系統,酸素発生型の生物量\n'); } catch { /* 保存先が無くても計算は続ける */ } }
     let nextCsv = Math.ceil(run.world.simTime / 1e7) * 1e7;
+    // 異常の自動検出：10 刻みごとに診断。異常の前（25〜50 刻み前）と後の保存と、直前の経過を diagnostics に残す
+    const diag = newDiagState();
+    const ring: Checkpoint[] = [];
+    let anomalies = 0;
+    const saveAnomaly = (a: Anomaly) => {
+      if (anomalies >= 30) return;
+      const d = path.join(dir(), 'diagnostics', `${String(Math.round(a.time / 1e6)).padStart(5, '0')}Myr-${a.key}`);
+      if (fs.existsSync(d)) return;
+      try {
+        anomalies++;
+        const report = { anomaly: a, kindNote: KIND_NOTE[a.kind], engine: ENGINE_VERSION, science: SCIENCE_VERSION, commit: COMMIT, job: { preset: job.preset, seed: job.seed, dtYears: job.dtYears }, history: diag.hist };
+        writeAtomic(path.join(d, 'report.json'), JSON.stringify(report, null, 1));
+        if (ring.length) writeAtomic(path.join(d, 'before.json'), checkpointToJSON(ring[0]));
+        writeAtomic(path.join(d, 'after.json'), checkpointToJSON(run.checkpoint(eras)));
+        for (const f of ['report.json', 'before.json', 'after.json']) if (fs.existsSync(path.join(d, f))) post({ type: 'file', local: path.join(d, f) });
+        post({ type: 'log', line: `${job.label}：${KIND_LABEL[a.kind]}「${a.title}」${(a.time / 1e8).toFixed(2)}億年：${a.detail}`, error: a.kind === 'program' });
+      } catch (e) { post({ type: 'log', line: `${job.label}：診断データを保存できませんでした：${(e as Error).message}`, error: true }); }
+    };
     // 最初の状態の出来事（地球形成期など）
     { const m = run.metrics(); for (const ev of detectEras(m, eras)) saveEra(ev, undefined, m); }
     while (run.world.simTime < job.targetYears - 1) {
@@ -277,6 +298,8 @@ async function workerMain() {
         }
         post({ type: 'status', p: { simTime: run.world.simTime, metrics: m, computeSec, heapMB: Math.round(process.memoryUsage().heapUsed / 1048576) } });
       }
+      if (run.steps % 25 === 0) { ring.push(run.checkpoint(eras)); while (ring.length > 2) ring.shift(); }
+      if (run.steps % 10 === 0) for (const a of diagnose(run, diag)) saveAnomaly(a);
       if (run.steps % 20 === 0) { const bad = run.health(); if (bad) throw new Error(`計算の異常のため止めました（最後の保存は正常な状態です）：${bad}`); }
       // メモリの上限：スレッドのヒープが上限の 85% を超えたら、保存して一時停止（業務のパソコンのメモリを使い切らない）
       if (run.steps % 5 === 0) {

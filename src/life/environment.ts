@@ -15,6 +15,8 @@ export interface LifeInputs {
   oceanPmol?: number;                   // 海の溶けたリンの総量 [mol]（Phase 2-10：生物が1刻みに取れるリンの上限）
   oceanFe: number;                      // 海の溶けた鉄 [mol/kg]
   heatFlow: number;                     // 内部の熱流量の平均 W/m²
+  /** S11.2：風化・熱水で岩石から海に入った窒素 [mol/年]（NH₄⁺ として生命エンジンのたまりへ） */
+  nGeo?: number;
   hydrothermalRate: number;             // 海嶺でできる地殻の面積の速さ（現在の地球 = 1 とした比）
   sulfurOutgas: number;                 // 火山の硫黄の放出 [mol/年]
   atmMol?: number;                      // 乾燥大気の mol

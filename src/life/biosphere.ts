@@ -219,7 +219,7 @@ export class Biosphere {
   growth: Float32Array;    // セル × LMAX：正味の増える速さ 1/年
   fit: Float32Array;       // セル × LMAX：環境への適応 0〜1
   lastCause: Uint8Array;   // 系統ごとの直近のいちばん大きな死亡の原因
-  pending = { co2: 0, h2: 0, p: 0, ch4: 0, n2: 0, o2: 0, orgC: 0, pyr: 0, feox: 0, bury: new Float64Array(7), crust: new Float64Array(2) }; // 環境へ返す（feox：埋没した酸化鉄 mol Fe、リンの吸着に使う）（+）・取る（−）mol（埋没は元素 C,H,N,O,P,S,Fe の mol、crust は海洋地殻から取った Fe・O）
+  pending = { co2: 0, h2: 0, p: 0, ch4: 0, n2: 0, o2: 0, orgC: 0, pyr: 0, feox: 0, nsrc: 0, nfb: 0, bury: new Float64Array(7), crust: new Float64Array(2) }; // 環境へ返す（feox：埋没した酸化鉄 mol Fe、リンの吸着に使う）（+）・取る（−）mol（埋没は元素 C,H,N,O,P,S,Fe の mol、crust は海洋地殻から取った Fe・O）
   rates = { growth: 0, death: 0, co2: 0, h2: 0, energy: 0, ch4: 0, nfix: 0, bury: 0, sox: 0, sred: 0, oxy: 0, feox: 0, bif: 0, pyr: 0, sid: 0, fered: 0, resp: 0, o2sea: 0, nitr: 0, denit: 0, amm: 0 }; // 全球の直近の速さ（/年）
   modeBio = new Float64Array(MODE_COUNT);
   private capDrop = false;
@@ -679,6 +679,7 @@ export class Biosphere {
         const x = prod * h * decayShare(A[i], prod, h);
         if (!(x > 0)) continue;
         this.add(LG.ENV_TAKE, atoms, x * a); this.toChem(e, atoms, x * a); A[i] += x;
+        if (q === 1) this.pending.nsrc += x * a; // S11.2：熱水の N₂ の還元でできた NH₃（環境の元素の台帳でも大気 → 海へ動かす）
       }
     }
   }
@@ -765,7 +766,7 @@ export class Biosphere {
       if (rest > 0 && k > 0) { const a0 = k === 1 ? P[0].no3 : P[0].so4, t0 = Math.min(a0[c], rest); a0[c] -= t0; rest -= t0; }
       if (rest > 0) {
         if (k === 0) this.env('O2', -rest * envs[0].area[c]);
-        else if (k === 1) this.add(LG.ENV_TAKE, A_NO3, rest * envs[0].area[c]); // 上限で抑えているので、ふつうは 0（丸めの誤差）
+        else if (k === 1) { this.add(LG.ENV_TAKE, A_NO3, rest * envs[0].area[c]); this.pending.nfb += rest * envs[0].area[c]; } // 上限で抑えているので、ふつうは 0（丸めの誤差）。S11.3：環境の元素の台帳でも大気の N₂ から取る
         else this.env('SO4', -rest * envs[0].area[c]);
       }
     }
@@ -1377,7 +1378,11 @@ export class Biosphere {
       if (y > 0) { this.doc[c] -= y; this.env('CO2', y * a); this.env('H2O', y * a); }
       this.o2[c] += 2 * fromNo3 - y;
     }
-    if (rest > fromStock + fromNo3) { this.add(LG.ENV_TAKE, atoms, (rest - fromStock - fromNo3) * a); }
+    if (rest > fromStock + fromNo3) {
+      this.add(LG.ENV_TAKE, atoms, (rest - fromStock - fromNo3) * a);
+      // S11.2：足りない窒素を環境から取った分（ふつうは小さい）。環境の元素の台帳でも大気の N₂ から取る（以前はどこからも引かず、窒素が増えていた）
+      if (idx === I_NH3) this.pending.nfb += (rest - fromStock - fromNo3) * a;
+    }
     return -hPer * rest;
   }
 
@@ -1783,7 +1788,7 @@ export class Biosphere {
   }
 
   /** 環境へ渡す物質（取ったら −、出したら +）を取り出す */
-  drainExchange() { const p = { ...this.pending }; this.pending = { co2: 0, h2: 0, p: 0, ch4: 0, n2: 0, o2: 0, orgC: 0, pyr: 0, feox: 0, bury: new Float64Array(7), crust: new Float64Array(2) }; return p; }
+  drainExchange() { const p = { ...this.pending }; this.pending = { co2: 0, h2: 0, p: 0, ch4: 0, n2: 0, o2: 0, orgC: 0, pyr: 0, feox: 0, nsrc: 0, nfb: 0, bury: new Float64Array(7), crust: new Float64Array(2) }; return p; }
 
   // ───────── 表示・保存 ─────────
   /** セルの水の柱全体（表層＋深層＋堆積物）の生き物の量（mol C/m²） */

@@ -110,6 +110,7 @@ const record = () => {
 };
 while (w.simTime < years) {
   const te = performance.now();
+  sim.bioBurial = life.alive;
   sim.stepGeo(dt);
   envMs += performance.now() - te;
   const tl = performance.now();
