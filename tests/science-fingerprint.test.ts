@@ -13,7 +13,8 @@ const FINGERPRINTS: Record<string, { prebiotic: string; earlyOcean: string }> = 
   'S11.1': { prebiotic: '4f66e32f:171625080101.60754', earlyOcean: '949cc583:511424773685.61444' },
   'S11.2': { prebiotic: 'd4dfb28b:158137589034.90222', earlyOcean: '80bf0969:445812540021.1414' },
   'S11.3': { prebiotic: 'f5bb994e:158329531200.0202', earlyOcean: '92276215:532944183331.1742' },
-  'S11.4': { prebiotic: '75d74dd9:1561606014302.5315', earlyOcean: '73764760:309753361811.0828' }
+  'S11.4': { prebiotic: '75d74dd9:1561606014302.5315', earlyOcean: '73764760:309753361811.0828' },
+  'S12.0': { prebiotic: '60bdc877:158823248483.6368', earlyOcean: '1d1d4108:448512558336.951' }
 };
 
 describe('科学計算の指紋', () => {
