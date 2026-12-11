@@ -88,7 +88,7 @@ export class LifeEngine {
   private soil: Float32Array;
   last = { extent: {} as Record<string, number>, sources: {} as Record<string, number>, lambda: new Array(H_COUNT).fill(0) as number[] };
 
-  constructor(n: number, area: ArrayLike<number>, fields?: Record<string, { type: string; data: Uint8Array }>) {
+  constructor(n: number, area: ArrayLike<number>, fields?: Record<string, { type: string; data: Uint8Array }>, lineageCap?: number) {
     this.n = n;
     this.area = Float64Array.from(area);
     this.amounts = new Float64Array(n * S_COUNT);
@@ -101,7 +101,7 @@ export class LifeEngine {
     this.rep = new Float32Array(n);
     this.protocell = new Float32Array(n);
     this.founder = new Float64Array(EV_MAX);
-    this.bio = new Biosphere(n, this.area, fields);
+    this.bio = new Biosphere(n, this.area, fields, lineageCap);
     for (let h = 0; h < H_COUNT; h++) this.ledger[L.LOGLAMBDA + h] = Math.log10(DEFAULT_LAMBDA);
     if (fields) this.decode(fields);
     this.ledger[L.INIT] = 1;

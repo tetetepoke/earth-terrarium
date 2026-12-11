@@ -3,14 +3,19 @@
  * 使い方：npx vite-node scripts/compare-evolution-rates.mts -- <比べる版の src の場所（例：別の作業ツリーの src）> [種の数]
  * 事前に決めた基準（結果を見る前に docs/LIFE_ENGINE.md に記録）：
  *   - 種は校正・テストのどれとも別の cmp-0〜cmp-(N−1)（既定 N = 128）。両方の版で同じ種を使う
- *   - 割合の差（いまの版 − 比べる版）の 90% 信頼区間（Newcombe のハイブリッド・スコア法）が ±0.15 に入れば「同等」（TOST、有意水準 5%）。
- *     入らなければ「同等とは言えない」と報告する（差がある、とも言えない場合を含む）
+ *   - 両方の版で同じ種を使うので、結果は種ごとの組（対応あり）。S12.3（チャッピーの S12.2 再レビュー項目3）：以前は独立 2 標本用の
+ *     Newcombe の方法 10 を使っていたが、対応のある組には適切でない。種ごとの組の結果を保存し、割合の差（いまの版 − 比べる版）の 90% 信頼区間を
+ *     (1) 種の組を単位にしたブートストラップ（10000 回・百分位法・乱数の種は固定）と (2) 対応のある割合の差の Newcombe (1998, Stat Med 17:2635) の方法 10
+ *     で出す。主な判定は (1)。区間が ±0.15 に入れば「同等」（TOST、有意水準 5%）。入らなければ「同等とは言えない」と報告する
+ *   - ±0.15 は仮の許容差で、科学的な同等性一般を保証しない（この試行の条件で、起きる割合が大きく変わっていないことの確認）
+ * 使い方の 4 番目の引数に JSON の場所を渡すと、種ごとの組の結果を保存する
  * テストの tests/phase212a-evolution.test.ts と同じ条件の試行（小さな人工の環境）。
  */
 import path from 'node:path';
 
 const otherSrc = path.resolve(process.argv[2] ?? '');
 const N = Number(process.argv[3] ?? 128);
+const outJson = process.argv[4];
 const here = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../src');
 
 type Mods = { bio: Record<string, any>; gen: Record<string, any>; sp: Record<string, any> };
@@ -59,8 +64,8 @@ function helpers(m: Mods) {
 }
 
 function divTrial(m: Mods, sd: string) {
-  const { Biosphere, LMAX, NT, T } = m.bio, { seed, family, run } = helpers(m);
-  const e = makeEnv(m, 2, { h2: 0.1, par: 150, connected: true }); e.T.fill(298); e.seed = sd; const b = new Biosphere(2, e.area);
+  const { Biosphere, NT, T } = m.bio, { seed, family, run } = helpers(m);
+  const e = makeEnv(m, 2, { h2: 0.1, par: 150, connected: true }); e.T.fill(298); e.seed = sd; const b = new Biosphere(2, e.area); const LMAX: number = b.cap ?? m.bio.LMAX;
   const F = seed(b, e, 3, { heat: 0.3, cold: 0.15 });
   run(b, e, 20);
   e.neighbors.fill(-1);
@@ -74,12 +79,12 @@ function divTrial(m: Mods, sd: string) {
 }
 
 function hgtTrial(m: Mods, sd: string) {
-  const { Biosphere, LMAX, BIO_PARAMS } = m.bio, { G, GI } = m.gen, { seed, family, run } = helpers(m);
+  const { Biosphere, BIO_PARAMS } = m.bio, { G, GI } = m.gen, { seed, family, run } = helpers(m);
   const mutBase = m.bio.mutBase ?? ((k: number) => k);
   const P0 = BIO_PARAMS.P_HGT; BIO_PARAMS.P_HGT = 0.5;
   try {
     const e = makeEnv(m, 2, { h2: 0.1, par: 150, connected: true }); e.seed = sd; e.prodN.fill(1e-5); e.T[0] = 328; e.T[1] = 293;
-    const b = new Biosphere(2, e.area);
+    const b = new Biosphere(2, e.area); const LMAX: number = b.cap ?? m.bio.LMAX;
     const D = seed(b, e, 1, { heat: 0.8 }, 0), R = seed(b, e, 3, { heat: 0 }, 1);
     run(b, e, 1500);
     const tree = b.tree(), byId = new Map(tree.map((r: any) => [r.id, r])), fr = family(b, R.id), fd = family(b, D.id);
@@ -92,20 +97,44 @@ function hgtTrial(m: Mods, sd: string) {
 
 /** Wilson のスコア区間（両側、z） */
 function wilson(k: number, n: number, z: number) { const p = k / n, d = 1 + z * z / n, c = (p + z * z / (2 * n)) / d, h = z * Math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / d; return [c - h, c + h]; }
-/** 2つの割合の差 p1 − p2 の信頼区間（Newcombe 1998 の方法 10：ハイブリッド・スコア） */
-function newcombe(k1: number, n1: number, k2: number, n2: number, z: number) {
-  const p1 = k1 / n1, p2 = k2 / n2, [l1, u1] = wilson(k1, n1, z), [l2, u2] = wilson(k2, n2, z), d = p1 - p2;
-  return [d - Math.sqrt((p1 - l1) ** 2 + (u2 - p2) ** 2), d + Math.sqrt((u1 - p1) ** 2 + (p2 - l2) ** 2)];
+/**
+ * 対応のある 2 つの割合の差 p1 − p2 の信頼区間（Newcombe 1998, Stat Med 17:2635 の方法 10）。
+ * a：両方で起きた、b：いまの版だけ、c：比べる版だけ、d：どちらも起きない（種の組の数）
+ */
+function newcombePaired(a: number, b: number, c: number, d: number, z: number) {
+  const n = a + b + c + d, p1 = (a + b) / n, p2 = (a + c) / n, D = p1 - p2;
+  const [l1, u1] = wilson(a + b, n, z), [l2, u2] = wilson(a + c, n, z);
+  // 相関の補正 φ（周辺の積が 0 のときは 0）
+  const den = (a + b) * (c + d) * (a + c) * (b + d);
+  let phi = den > 0 ? (a * d - b * c) / Math.sqrt(den) : 0;
+  if (a * d - b * c > 0) phi = Math.max(0, a * d - b * c - n / 2) / Math.sqrt(den || 1);
+  const dl = Math.sqrt(Math.max(0, (p1 - l1) ** 2 - 2 * phi * (p1 - l1) * (u2 - p2) + (u2 - p2) ** 2));
+  const du = Math.sqrt(Math.max(0, (u1 - p1) ** 2 - 2 * phi * (u1 - p1) * (p2 - l2) + (p2 - l2) ** 2));
+  return [D - dl, D + du];
+}
+/** 種の組を単位にしたブートストラップの百分位区間（決まった乱数：mulberry32） */
+function pairedBootstrap(x: boolean[], y: boolean[], reps: number, alpha: number) {
+  let st = 0x9e3779b9; const rnd = () => { st = (st + 0x6d2b79f5) | 0; let t = Math.imul(st ^ (st >>> 15), 1 | st); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const n = x.length, ds: number[] = [];
+  for (let r = 0; r < reps; r++) { let s = 0; for (let i = 0; i < n; i++) { const k = Math.floor(rnd() * n); s += (x[k] ? 1 : 0) - (y[k] ? 1 : 0); } ds.push(s / n); }
+  ds.sort((p, q) => p - q);
+  return [ds[Math.floor(alpha / 2 * reps)], ds[Math.ceil((1 - alpha / 2) * reps) - 1]];
 }
 
 const cur = await load(here), old = await load(otherSrc);
 const seeds = Array.from({ length: N }, (_, i) => `cmp-${i}`);
 const MARGIN = 0.15, Z90 = 1.645;
+const saved: Record<string, { seed: string; current: boolean; other: boolean }[]> = {};
 for (const [name, fn] of [['分かれる', divTrial], ['水平伝播で広がる', hgtTrial]] as const) {
   const t0 = Date.now();
-  const kc = seeds.filter(s => fn(cur, s)).length, ko = seeds.filter(s => fn(old, s)).length;
-  const [lo, hi] = newcombe(kc, N, ko, N, Z90);
+  const xc = seeds.map(s => fn(cur, s)), xo = seeds.map(s => fn(old, s));
+  saved[name] = seeds.map((s, i) => ({ seed: s, current: xc[i], other: xo[i] }));
+  let a = 0, b = 0, c = 0, d = 0; for (let i = 0; i < N; i++) { if (xc[i] && xo[i]) a++; else if (xc[i]) b++; else if (xo[i]) c++; else d++; }
+  const kc = a + b, ko = a + c;
+  const [lo, hi] = pairedBootstrap(xc, xo, 10000, 0.10), [nl, nh] = newcombePaired(a, b, c, d, Z90);
   const eq = lo > -MARGIN && hi < MARGIN;
-  console.log(`${name}：いまの版 ${kc}/${N}（${(kc / N).toFixed(3)}）・比べる版 ${ko}/${N}（${(ko / N).toFixed(3)}）・差 ${((kc - ko) / N).toFixed(3)}・90%区間 [${lo.toFixed(3)}, ${hi.toFixed(3)}]・`
-    + `${eq ? `同等（±${MARGIN} の中）` : `同等とは言えない（±${MARGIN} を越える）`}・${((Date.now() - t0) / 1000).toFixed(1)} 秒`);
+  console.log(`${name}：いまの版 ${kc}/${N}（${(kc / N).toFixed(3)}）・比べる版 ${ko}/${N}（${(ko / N).toFixed(3)}）・差 ${((kc - ko) / N).toFixed(3)}・`
+    + `組の内訳 両方 ${a}／いまの版だけ ${b}／比べる版だけ ${c}／どちらも無し ${d}・90%区間（組のブートストラップ）[${lo.toFixed(3)}, ${hi.toFixed(3)}]・`
+    + `（対応ありの Newcombe 法10）[${nl.toFixed(3)}, ${nh.toFixed(3)}]・${eq ? `同等（±${MARGIN} の中）` : `同等とは言えない（±${MARGIN} を越える）`}・${((Date.now() - t0) / 1000).toFixed(1)} 秒`);
 }
+if (outJson) { const { writeFileSync } = await import('node:fs'); writeFileSync(outJson, JSON.stringify({ N, margin: MARGIN, other: otherSrc, pairs: saved }, null, 1)); }

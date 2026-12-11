@@ -19,6 +19,8 @@ import { G, GI, GENES, PATH_OF_MODE, MAX_COPY, phenotype, genomeFromTraits, geno
  *   メタンをつくる型は、大気の CH₄ を初期条件のまま保つというユーザーの決定（2026-12-07）のため、Phase 2-3 では入れない
  */
 export const LMAX = 32, NT = 15, RMAX = 4096;
+/** 系統の容量の上限（Phase 2-12A S12.3：容量の感度の診断用。既定の容量は LMAX） */
+export const CAP_MAX = 512;
 /** 系統の記録の列（版3は形質12・24列。読み込みで変換する） */
 /** Phase 2-12A：記録の後ろに遺伝の部品（コピー数 G 列・質 G 列）と水平伝播の相手の番号を足した（版4。古い記録は形質から部品を作る） */
 export const RK_BASE = 12 + NT;
@@ -245,20 +247,27 @@ export class Biosphere {
   rates = { growth: 0, death: 0, co2: 0, h2: 0, energy: 0, ch4: 0, nfix: 0, bury: 0, sox: 0, sred: 0, oxy: 0, feox: 0, bif: 0, pyr: 0, sid: 0, fered: 0, resp: 0, o2sea: 0, nitr: 0, denit: 0, amm: 0 }; // 全球の直近の速さ（/年）
   modeBio = new Float64Array(MODE_COUNT);
   private capDrop = false;
-  /** 新しい系統に使える枠の数（既定 LMAX。枠の数の感度を確かめる検証用：これより後ろの枠は使わない。Phase 2-12A S12.2） */
-  slotLimit = LMAX;
+  /** 新しい系統に使える枠の数（既定は容量 cap いっぱい。枠の数の感度を確かめる検証用：これより後ろの枠は使わない。Phase 2-12A S12.2） */
+  slotLimit = Infinity;
+  /**
+   * 同時に計算する系統の容量（Phase 2-12A S12.3：以前は定数 LMAX = 32 で、32 を超える容量を試せなかった）。既定は LMAX。
+   * 保存データの容量がこれより大きいときは保存データの容量にする（読み込んだ系統を失わない）。上限 CAP_MAX
+   */
+  readonly cap: number;
   private curFix = 0;
   private rng: Rng | null = null;
   static debug = false;
   static prof = { cell: 0, dec: 0, disp: 0, rest: 0 };
 
-  constructor(n: number, readonly area: Float64Array, fields?: Record<string, { type: string; data: Uint8Array }>) {
+  constructor(n: number, readonly area: Float64Array, fields?: Record<string, { type: string; data: Uint8Array }>, cap?: number) {
     this.n = n;
-    this.slot = new Int32Array(LMAX).fill(-1);
-    this.traits = new Float32Array(LMAX * NT);
-    this.gcp = new Uint8Array(LMAX * G); this.gq = new Float32Array(LMAX * G);
-    this.mode = new Uint8Array(LMAX);
-    this.bio = new Float64Array(n * LMAX);
+    const stored = fields?.bioSlot ? fields.bioSlot.data.byteLength / 8 : 0;
+    this.cap = Math.min(CAP_MAX, Math.max(1, Math.round(cap ?? LMAX), stored));
+    this.slot = new Int32Array(this.cap).fill(-1);
+    this.traits = new Float32Array(this.cap * NT);
+    this.gcp = new Uint8Array(this.cap * G); this.gq = new Float32Array(this.cap * G);
+    this.mode = new Uint8Array(this.cap);
+    this.bio = new Float64Array(n * this.cap);
     this.doc = new Float64Array(n);
     this.ace = new Float64Array(n);
     this.so4 = new Float64Array(n);
@@ -270,12 +279,12 @@ export class Biosphere {
     this.events = new Float64Array(EVB_MAX * EVB_K);
     this.reg = new Float64Array(RMAX * RK);
     this.ledger = new Float64Array(LG.LEN);
-    this.growth = new Float32Array(n * LMAX);
-    this.fit = new Float32Array(n * LMAX);
-    this.lastCause = new Uint8Array(LMAX);
+    this.growth = new Float32Array(n * this.cap);
+    this.fit = new Float32Array(n * this.cap);
+    this.lastCause = new Uint8Array(this.cap);
     const mk = (l: number): LayerState => l === 0
       ? { bio: this.bio, doc: this.doc, ace: this.ace, so4: this.so4, h2loc: this.h2loc, necro: this.necro, fe2: this.fe2, fe3: this.fe3, o2: this.o2, no3: this.no3, bif: this.bif, growth: this.growth, fit: this.fit, amt: null, h2Rate: new Float64Array(n), h2Left: new Float64Array(n), cred: new Float64Array(3 * n), wasAct: new Uint8Array(n) }
-      : { bio: new Float64Array(n * LMAX), doc: new Float64Array(n), ace: new Float64Array(n), so4: new Float64Array(n), h2loc: new Float64Array(n), necro: new Float64Array(n), fe2: new Float64Array(n), fe3: new Float64Array(n), o2: new Float64Array(n), no3: new Float64Array(n), bif: new Float32Array(n), growth: new Float32Array(n * LMAX), fit: new Float32Array(n * LMAX), amt: new Float64Array(n * S_COUNT), h2Rate: new Float64Array(n), h2Left: new Float64Array(n), cred: new Float64Array(3 * n), wasAct: new Uint8Array(n) };
+      : { bio: new Float64Array(n * this.cap), doc: new Float64Array(n), ace: new Float64Array(n), so4: new Float64Array(n), h2loc: new Float64Array(n), necro: new Float64Array(n), fe2: new Float64Array(n), fe3: new Float64Array(n), o2: new Float64Array(n), no3: new Float64Array(n), bif: new Float32Array(n), growth: new Float32Array(n * this.cap), fit: new Float32Array(n * this.cap), amt: new Float64Array(n * S_COUNT), h2Rate: new Float64Array(n), h2Left: new Float64Array(n), cred: new Float64Array(3 * n), wasAct: new Uint8Array(n) };
     this.layers = [mk(0), mk(1), mk(2)];
     this.useLayer(0);
     if (fields) this.decode(fields);
@@ -291,10 +300,10 @@ export class Biosphere {
     this.h2Rate = L.h2Rate; this.h2Left = L.h2Left; this.cred = L.cred;
   }
   /** 層 l の系統 j のセル c の量 */
-  bioAt(l: number, c: number, j: number) { return this.layers[l].bio[c * LMAX + j]; }
+  bioAt(l: number, c: number, j: number) { return this.layers[l].bio[c * this.cap + j]; }
 
   get regCount() { return this.ledger[LG.REG_COUNT]; }
-  get alive() { let k = 0; for (let j = 0; j < LMAX; j++) if (this.slot[j] >= 0) k++; return k; }
+  get alive() { let k = 0; for (let j = 0; j < this.cap; j++) if (this.slot[j] >= 0) k++; return k; }
 
   // ───────── 台帳 ─────────
   private add(base: number, atoms: Partial<Record<Element, number>>, mol: number) {
@@ -310,7 +319,7 @@ export class Biosphere {
     const spA = SPECIES.map(sp => ELS.map(el => sp.atoms[el] ?? 0));
     for (const L of this.layers) for (let c = 0; c < this.n; c++) {
       const a = this.area[c];
-      let b = L.necro[c]; for (let j = 0; j < LMAX; j++) b += L.bio[c * LMAX + j];
+      let b = L.necro[c]; for (let j = 0; j < this.cap; j++) b += L.bio[c * this.cap + j];
       const dc = L.doc[c] + L.ace[c], so = L.so4[c], hl = L.h2loc[c], no = L.no3[c];
       if (b === 0 && dc === 0 && so === 0 && hl === 0 && no === 0 && L.fe2[c] === 0 && L.fe3[c] === 0 && L.o2[c] === 0 && !L.amt) continue;
       for (let e = 0; e < 6; e++) out[e] += (b * bioA[e] + dc * docA[e] + so * so4A[e] + hl * h2A[e] + no * no3A[e]) * a;
@@ -429,7 +438,7 @@ export class Biosphere {
     const R = this.reg, cnt = this.regCount, keep = new Set<number>();
     const byId = new Map<number, number>();
     for (let i = 0; i < cnt; i++) byId.set(R[i * RK], i);
-    for (let j = 0; j < LMAX; j++) {
+    for (let j = 0; j < this.cap; j++) {
       let row = this.slot[j];
       while (row >= 0 && !keep.has(row)) { keep.add(row); const p = R[row * RK + 1]; row = p > 0 ? (byId.get(p) ?? -1) : -1; }
     }
@@ -488,13 +497,13 @@ export class Biosphere {
   }
 
   private freeSlot(seed: string, newMode = -1) {
-    const lim = Math.min(LMAX, this.slotLimit);
+    const lim = Math.min(this.cap, this.slotLimit);
     for (let j = 0; j < lim; j++) if (this.slot[j] < 0) return j;
     // 空きが無い：近い形質の2系統をまとめる、それでも無ければ最も少ない希少な系統を消す（遺伝的浮動として）
     // まとめてよいのは、同じ場所に住んでいる（少ない方の生息セルがすべて多い方と重なる）近い系統だけ。隔離された集団はまとめない
     const tot = this.totals(), root = this.roots();
     let a = -1, b = -1, dmin = Infinity;
-    for (let i = 0; i < LMAX; i++) for (let k = i + 1; k < LMAX; k++) {
+    for (let i = 0; i < this.cap; i++) for (let k = i + 1; k < this.cap; k++) {
       if (!this.mergeable(i, k, root)) continue;
       let d = 0; for (let x = 0; x < NT; x++) d += Math.abs(this.traits[i * NT + x] - this.traits[k * NT + x]);
       if (d >= dmin || d >= 0.25) continue;
@@ -511,26 +520,26 @@ export class Biosphere {
       return small;
     }
     // 消す候補は、系統の数がいちばん多い代謝の型の中から（新しい系統と同じ型が最多ならその型から）。少ない代謝の型が上限で消されないように（Phase 2-5）
-    const cnt = new Array(MODE_COUNT).fill(0); for (let j = 0; j < LMAX; j++) if (this.slot[j] >= 0) cnt[this.mode[j]]++;
+    const cnt = new Array(MODE_COUNT).fill(0); for (let j = 0; j < this.cap; j++) if (this.slot[j] >= 0) cnt[this.mode[j]]++;
     let top = 0; for (let m = 1; m < MODE_COUNT; m++) if (cnt[m] > cnt[top]) top = m;
     if (newMode >= 0 && cnt[newMode] === cnt[top]) top = newMode;
     let s = -1, sm = Infinity;
-    for (let j = 0; j < LMAX; j++) if (this.slot[j] >= 0 && this.mode[j] === top && tot[j] < sm) { sm = tot[j]; s = j; }
+    for (let j = 0; j < this.cap; j++) if (this.slot[j] >= 0 && this.mode[j] === top && tot[j] < sm) { sm = tot[j]; s = j; }
     const individuals = sm / BIO_PARAMS.UNIT;
     if (s >= 0 && individuals < 1e6 && this.r(seed).next() < Math.exp(-individuals / 1e5)) {
-      for (const L of this.layers) for (let c = 0; c < this.n; c++) { L.necro[c] += L.bio[c * LMAX + s]; L.bio[c * LMAX + s] = 0; }
+      for (const L of this.layers) for (let c = 0; c < this.n; c++) { L.necro[c] += L.bio[c * this.cap + s]; L.bio[c * this.cap + s] = 0; }
       this.capDrop = true; this.extinguish(s, CAUSE_CAPDROP, -1); this.capDrop = false;
       return s;
     }
     // それでも空かなければ、いちばん多い型のいちばん少ない系統を、同じ型でいちばん形質の近い系統にまとめる（バイオマスは保存。Phase 2-5：
     // 以前は空きが無いと新しい系統を作れず、代謝の多様化が止まっていた）
     // まとめる相手は、少ない系統の住むセルをすべて含む系統だけ（隔離された集団はまとめない）。少ない順に相手を探す
-    const order: number[] = []; for (let j = 0; j < LMAX; j++) if (this.slot[j] >= 0 && this.mode[j] === top) order.push(j);
+    const order: number[] = []; for (let j = 0; j < this.cap; j++) if (this.slot[j] >= 0 && this.mode[j] === top) order.push(j);
     order.sort((x, y) => tot[x] - tot[y]);
     for (let oi = 0; oi < Math.min(6, order.length); oi++) {
       const sj = order[oi];
       let near = -1, dn = Infinity;
-      for (let j = 0; j < LMAX; j++) {
+      for (let j = 0; j < this.cap; j++) {
         if (j === sj || this.slot[j] < 0 || !this.mergeable(j, sj, root)) continue;
         if (!this.inside(sj, j)) continue;
         let d = 0; for (let x = 0; x < NT; x++) d += Math.abs(this.traits[j * NT + x] - this.traits[sj * NT + x]);
@@ -549,7 +558,8 @@ export class Biosphere {
 
   /**
    * まとめてよい2系統か（Phase 2-12A の修正 S12.1・再修正 S12.2）：同じ代謝の型・部品のコピー数がすべて同じ・部品の質の差が Q_MERGE 以下・
-   * 同じ創始の系統の子孫で、直近の祖先も同じ（兄弟、または親と子）。品質の違う系統・別の枝の系統は生きていればまとめない（遺伝情報と系統の区別を失わない）。
+   * 同じ創始の系統の子孫で、直近の祖先も同じ（兄弟、または親と子）。品質の違う系統・別の枝の系統は生きていればまとめない。
+   * 注意（S12.3、チャッピーの S12.2 再レビュー項目2）：これでも近似で、遺伝情報を厳密には保存しない。質の差 Q_MERGE 以下の違い・親子や兄弟の区別は、まとめると失われる（バイオマスと元素は保存する）。
    * 以前（S12.1）は創始とコピー数だけを見て、質や直近の祖先の違う系統をまとめていた
    */
   private mergeable(i: number, k: number, root: Float64Array) {
@@ -560,9 +570,9 @@ export class Biosphere {
   }
   /** 計算中の系統ごとの、創始の系統の番号（記録の親をたどる。生きている系統の祖先の記録は消さないので途切れない。途切れたら 0 = まとめない） */
   private roots() {
-    const R = this.reg, byId = new Map<number, number>(), out = new Float64Array(LMAX);
+    const R = this.reg, byId = new Map<number, number>(), out = new Float64Array(this.cap);
     for (let i = 0; i < this.regCount; i++) byId.set(R[i * RK], i);
-    for (let j = 0; j < LMAX; j++) {
+    for (let j = 0; j < this.cap; j++) {
       if (this.slot[j] < 0) continue;
       let cur = this.reg[this.slot[j] * RK], guard = 0, ok = true;
       while (guard++ < RMAX) { const row = byId.get(cur); if (row === undefined) { ok = false; break; } const p = R[row * RK + 1]; if (!(p > 0)) break; cur = p; }
@@ -572,19 +582,19 @@ export class Biosphere {
   }
   /** 系統 sm の住む（層・セル）がすべて系統 bg の住む所に含まれるか（隔離された集団はまとめない） */
   private inside(sm: number, bg: number) {
-    for (const L of this.layers) for (let c = 0; c < this.n; c++) if (L.bio[c * LMAX + sm] > 0 && !(L.bio[c * LMAX + bg] > 0)) return false;
+    for (const L of this.layers) for (let c = 0; c < this.n; c++) if (L.bio[c * this.cap + sm] > 0 && !(L.bio[c * this.cap + bg] > 0)) return false;
     return true;
   }
   /** 系統 s の量をすべて系統 big に移す（どの層も） */
   private mergeInto(s: number, big: number) {
-    for (const L of this.layers) for (let c = 0; c < this.n; c++) { L.bio[c * LMAX + big] += L.bio[c * LMAX + s]; L.bio[c * LMAX + s] = 0; }
+    for (const L of this.layers) for (let c = 0; c < this.n; c++) { L.bio[c * this.cap + big] += L.bio[c * this.cap + s]; L.bio[c * this.cap + s] = 0; }
   }
   private extinguish(j: number, cause: number, mergedInto: number) {
     const row = this.slot[j]; if (row < 0) return;
     const o = row * RK;
     this.reg[o + RC.EXT] = this.reg[o + RC.EXT] >= 0 ? this.reg[o + RC.EXT] : this.lastT; this.reg[o + RC.CAUSE] = cause; this.reg[o + RC.MERGED] = mergedInto;
     this.reg[o + RC.AB] = 0;
-    this.ledger[LG.EXT_TOTAL]++; // 絶滅（まとめた系統を含む）の累計（記録の上限で古い記録を消しても数え続ける）
+    this.ledger[LG.EXT_TOTAL]++; // 記録を閉じた系統の累計（自然の絶滅＋計算の都合のまとめ・除去。S12.3：自然の絶滅は summary の extinctNatural = 累計 − まとめた − 枠で除いた で別に数える。記録の上限で古い記録を消しても数え続ける）
     // 上限の影響の検証：上限で消した・まとめた系統の、年齢の合計と存在量の最大（大きな系統が消されていないかを見る）
     if (cause === 4) { this.ledger[LG.MERGES]++; this.ledger[LG.MERGE_PEAK] = Math.max(this.ledger[LG.MERGE_PEAK], this.reg[o + RC.PEAK]); }
     else if (cause === CAUSE_CAPDROP && this.capDrop) { this.ledger[LG.CAPDROPS]++; this.ledger[LG.DROP_AGE] += this.lastT - this.reg[o + RC.BORN]; this.ledger[LG.DROP_PEAK] = Math.max(this.ledger[LG.DROP_PEAK], this.reg[o + RC.PEAK]); }
@@ -602,8 +612,8 @@ export class Biosphere {
 
   /** 系統ごとの全球の量（mol C） */
   totals() {
-    const t = new Float64Array(LMAX);
-    for (const L of this.layers) for (let c = 0; c < this.n; c++) { const a = this.area[c], o = c * LMAX; for (let j = 0; j < LMAX; j++) if (L.bio[o + j] > 0) t[j] += L.bio[o + j] * a; }
+    const t = new Float64Array(this.cap);
+    for (const L of this.layers) for (let c = 0; c < this.n; c++) { const a = this.area[c], o = c * this.cap; for (let j = 0; j < this.cap; j++) if (L.bio[o + j] > 0) t[j] += L.bio[o + j] * a; }
     return t;
   }
 
@@ -647,7 +657,7 @@ export class Biosphere {
     this.pruneQueue.length = 0; // 刻みの境で空にする（保存→復元しても同じ記録を消すように）
     const P = BIO_PARAMS;
     this.useLayer(0);
-    const live: number[] = []; for (let j = 0; j < LMAX; j++) if (this.slot[j] >= 0) live.push(j);
+    const live: number[] = []; for (let j = 0; j < this.cap; j++) if (this.slot[j] >= 0) live.push(j);
     // 死骸と DOC の分解（生き物がいなくても進む）
     if (live.length === 0 && !this.anyMatter() && !e.feProd?.some(x => x > 0)) { this.record(t, e); this.detectEvents(t, e, years); return; }
     // 小刻みは物理的な時間で決める（Phase 2-6）：h ≤ SUB_H（31,250 年）。刻みが 62,500 年でも 25万年でも 100万年でも
@@ -656,7 +666,7 @@ export class Biosphere {
     const h = years / nsub;
     let kin = live.map(j => this.kinetics(j));
     for (const k of Object.keys(this.rates) as (keyof Biosphere['rates'])[]) this.rates[k] = 0;
-    const births = new Float64Array(LMAX);
+    const births = new Float64Array(this.cap);
     this.co2Left = e.co2Mol !== undefined ? 0.5 * e.co2Mol : Infinity; this.co2Start = this.co2Left; this.pLeft = e.pMol !== undefined ? e.pMol : Infinity; this.pStart = this.pLeft; this.co2Cred = 0; this.co2RetRate = 0; this.wAutoAcc = 0; this.wAutoPrev = 0; // 刻みの中だけで使う（保存しない）。 1刻みに正味で取れるのは大気＋海の炭素の半分まで（環境は刻みの境でしか更新されないため）
     const envs = this.layerEnvs(e);
     this.co2Diag.start = this.co2Left; this.co2Diag.starved = 0; this.co2Diag.nsub = nsub;
@@ -696,11 +706,11 @@ export class Biosphere {
       this.mutate(h, t - years + (s + 1) * h, live, kin, births, e);
       // 絶滅の判定も小刻みごと（空いた枠を次の変異が使う順序が、刻みの長さによらないように）
       this.lastT = t - years + (s + 1) * h;
-      live.length = 0; for (let j = 0; j < LMAX; j++) if (this.slot[j] >= 0) live.push(j);
+      live.length = 0; for (let j = 0; j < this.cap; j++) if (this.slot[j] >= 0) live.push(j);
       this.bookkeep(live);
       this.lastT = t;
       if (s < nsub - 1) {
-        live.length = 0; for (let j = 0; j < LMAX; j++) if (this.slot[j] >= 0) live.push(j);
+        live.length = 0; for (let j = 0; j < this.cap; j++) if (this.slot[j] >= 0) live.push(j);
         kin = live.map(j => this.kinetics(j));
       }
       Biosphere.prof.rest += performance.now() - t0;
@@ -708,7 +718,7 @@ export class Biosphere {
     const t1 = performance.now();
     this.co2Diag.end = this.co2Left;
     for (let c = 0; c < this.n; c++) { this.o2Prod[c] /= years; this.o2Cons[c] /= years; }
-    live.length = 0; for (let j = 0; j < LMAX; j++) if (this.slot[j] >= 0) live.push(j);
+    live.length = 0; for (let j = 0; j < this.cap; j++) if (this.slot[j] >= 0) live.push(j);
     this.bookkeep(live);
     for (const k of Object.keys(this.rates) as (keyof Biosphere['rates'])[]) this.rates[k] /= years;
     const sm = this.summary(false); // 1刻みに1回だけまとめる
@@ -752,9 +762,9 @@ export class Biosphere {
     const L = this.layers[l], out: number[] = [];
     for (let c = 0; c < this.n; c++) {
       let any = false;
-      if (l === 0 || el.kind[c] !== WATER_DRY) for (const j of live) if (L.bio[c * LMAX + j] > 0) { any = true; break; }
+      if (l === 0 || el.kind[c] !== WATER_DRY) for (const j of live) if (L.bio[c * this.cap + j] > 0) { any = true; break; }
       if (any) { out.push(c); L.wasAct[c] = 1; }
-      else if (L.wasAct[c]) { L.wasAct[c] = 0; for (let j = 0; j < LMAX; j++) { L.growth[c * LMAX + j] = 0; L.fit[c * LMAX + j] = 0; } }
+      else if (L.wasAct[c]) { L.wasAct[c] = 0; for (let j = 0; j < this.cap; j++) { L.growth[c * this.cap + j] = 0; L.fit[c * this.cap + j] = 0; } }
     }
     return out;
   }
@@ -764,7 +774,7 @@ export class Biosphere {
     let autoSum = 0;
     for (let l = 0; l < 3; l++) {
       const L = this.layers[l]; L.h2Rate.fill(0);
-      for (const c of acts[l]) { let b = 0; for (const j of live) if (USES_H2[this.mode[j]]) b += L.bio[c * LMAX + j]; L.h2Rate[c] = b; autoSum += b * envs[l].area[c]; }
+      for (const c of acts[l]) { let b = 0; for (const j of live) if (USES_H2[this.mode[j]]) b += L.bio[c * this.cap + j]; L.h2Rate[c] = b; autoSum += b * envs[l].area[c]; }
     }
     const cap = envs[0].h2Cap;
     for (let l = 0; l < 3; l++) {
@@ -915,7 +925,7 @@ export class Biosphere {
         const eqD = P.HENRY_O2 * 1e-3 * (envs[0].gas?.o2 ?? 0) * hd * 1000;
         const dO2 = (L[1].o2[c] - eqD) * (1 - Math.exp(-h / P.TAU_VENT));
         if (dO2 !== 0) { L[1].o2[c] -= dO2; o2Net += dO2 * a; }
-        for (let j = 0; j < LMAX; j++) if (this.slot[j] >= 0) { const o = c * LMAX + j; const M = L[0].bio[o] + L[1].bio[o]; if (M > 0) { const xs = M * fs + (L[0].bio[o] - M * fs) * g; L[0].bio[o] = xs; L[1].bio[o] = M - xs; } }
+        for (let j = 0; j < this.cap; j++) if (this.slot[j] >= 0) { const o = c * this.cap + j; const M = L[0].bio[o] + L[1].bio[o]; if (M > 0) { const xs = M * fs + (L[0].bio[o] - M * fs) * g; L[0].bio[o] = xs; L[1].bio[o] = M - xs; } }
         // 化学の量（表層は生命エンジンの化学、深層は生物圏の中）：NH₃・H₂S・有機物
         this.mixChem(c, a, envs[0], L[1].amt!, fs, g);
         // 酸化鉄の粒子は海底へ
@@ -929,8 +939,8 @@ export class Biosphere {
       mix2(W.doc, L[2].doc); mix2(W.ace, L[2].ace); mix2(W.so4, L[2].so4); mix2(W.fe2, L[2].fe2); mix2(W.o2, L[2].o2); mix2(W.no3, L[2].no3);
       if (hasDeep) { for (const s of MIX_SP) { const i = c * S_COUNT + s, x = L[1].amt!, y = L[2].amt!, M = x[i] + y[i]; if (M > 0) { const xs = M * fw + (x[i] - M * fw) * g2; x[i] = xs; y[i] = M - xs; } } }
       else this.mixChem(c, a, envs[0], L[2].amt!, fw, g2);
-      for (let j = 0; j < LMAX; j++) if (this.slot[j] >= 0) {
-        const o = c * LMAX + j, x = W.bio[o], y = L[2].bio[o];
+      for (let j = 0; j < this.cap; j++) if (this.slot[j] >= 0) {
+        const o = c * this.cap + j, x = W.bio[o], y = L[2].bio[o];
         if (x > 0 || y > 0) { const d = (x - y) * fBio * 0.5; W.bio[o] = x - d; L[2].bio[o] = y + d; }
       }
     }
@@ -940,7 +950,7 @@ export class Biosphere {
   private collapseLayer(l: number, c: number, a: number, e0: BioEnv) {
     const L = this.layers[l], T0 = this.layers[0];
     let any = false;
-    for (let j = 0; j < LMAX; j++) { const o = c * LMAX + j; if (L.bio[o] !== 0) { T0.bio[o] += L.bio[o]; L.bio[o] = 0; any = true; } }
+    for (let j = 0; j < this.cap; j++) { const o = c * this.cap + j; if (L.bio[o] !== 0) { T0.bio[o] += L.bio[o]; L.bio[o] = 0; any = true; } }
     for (const k of ['doc', 'ace', 'so4', 'h2loc', 'necro', 'fe2', 'fe3', 'o2', 'no3'] as const) { const x = L[k][c]; if (x !== 0) { T0[k][c] += x; L[k][c] = 0; any = true; } }
     if (L.bif[c] !== 0) { T0.bif[c] += L.bif[c]; L.bif[c] = 0; }
     const amt = L.amt!;
@@ -986,7 +996,7 @@ export class Biosphere {
    * 供給は「取り込みの能力（μ·B/Y × 取り込みの形質）」に比例して分ける（小刻みごとに配分し直すので、効率のよい系統が増える＝選択）
    */
   private cellStep(c: number, h: number, live: number[], kin: ReturnType<Biosphere['kinetics']>[], e: BioEnv, births: Float64Array) {
-    const o = c * LMAX;
+    const o = c * this.cap;
     let Btot = 0; for (const j of live) Btot += this.bio[o + j];
     if (!(Btot > 0)) { for (const j of live) { this.growth[o + j] = 0; this.fit[o + j] = 0; } return; }
     // 収容力（密度の効果）は代謝の型ごと（生産者と分解者は同じ「すきま」を取り合わない：捕食・ウイルスは型ごとに効くとする。Phase 2-5）
@@ -1019,7 +1029,7 @@ export class Biosphere {
     const kd = e.kind[c];
     const light = (e.par[c] / (e.par[c] + P.PAR_K)) * (kd === WATER_ICE ? 0.05 : 1);
     const L = live.length;
-    const mu = this.sMu.length >= L ? this.sMu : (this.sMu = new Float64Array(LMAX));
+    const mu = this.sMu.length >= L ? this.sMu : (this.sMu = new Float64Array(this.cap));
     const wt = this.sWt, fitv = this.sFit, dth = this.sDth, cause = this.sCause;
     const W = this.sW; W.fill(0); // 0〜4：1回目の代謝の重み、5〜9：2回目の代謝の重み（たまりごと）
     let wAll = 0;
@@ -1174,10 +1184,10 @@ export class Biosphere {
     }
     this.rates.growth += newB * a; this.rates.death += deadB * a;
   }
-  private pB1 = new Float64Array(LMAX); private pInt = new Float64Array(LMAX); private pSR = new Float64Array(LMAX); private pKc = new Float64Array(LMAX);
-  private pSh = new Float64Array(LMAX * NP); private pCap = new Float64Array(LMAX); private pLim = new Int8Array(LMAX); private pNN = new Float64Array(LMAX); private pNS = new Float64Array(LMAX);
-  private sMu = new Float64Array(LMAX); private sWt = new Float64Array(LMAX); private sFit = new Float64Array(LMAX); private sDth = new Float64Array(LMAX);
-  private sCause = new Uint8Array(LMAX); private sW = new Float64Array(2 * NP); private sRate = new Float64Array(NP); private sSh = new Float64Array(NP);
+  private pB1 = new Float64Array(CAP_MAX); private pInt = new Float64Array(CAP_MAX); private pSR = new Float64Array(CAP_MAX); private pKc = new Float64Array(CAP_MAX);
+  private pSh = new Float64Array(CAP_MAX * NP); private pCap = new Float64Array(CAP_MAX); private pLim = new Int8Array(CAP_MAX); private pNN = new Float64Array(CAP_MAX); private pNS = new Float64Array(CAP_MAX);
+  private sMu = new Float64Array(CAP_MAX); private sWt = new Float64Array(CAP_MAX); private sFit = new Float64Array(CAP_MAX); private sDth = new Float64Array(CAP_MAX);
+  private sCause = new Uint8Array(CAP_MAX); private sW = new Float64Array(2 * NP); private sRate = new Float64Array(NP); private sSh = new Float64Array(NP);
   private curOx = 0;
   private sTh = { aceto: 1, methH: 1, methA: 1 };
   private co2Left = Infinity;
@@ -1250,7 +1260,7 @@ export class Biosphere {
     // 酢酸分解：酢酸 x mol C → CH₄ x/2 + CO₂ x/2（元素はそのまま釣り合う）
     if (x > 0) { this.ace[c] -= x; this.env('CH4', x / 2 * a); this.env('CO2', x / 2 * a); }
     this.closeHO(dH, dO, c);
-    this.bio[c * LMAX + this.curJ] += g;
+    this.bio[c * this.cap + this.curJ] += g;
     const eIn = (catH + x * P.ACE_EQ) * E_METH * a;
     this.ledger[LG.E_IN] += eIn; this.rates.energy += eIn;
     const ch4 = (catH / 4 + x / 2) * a;
@@ -1287,7 +1297,7 @@ export class Biosphere {
       this.rates.feox += fe * a; this.ledger[LG.FEOX] += fe * a;
     }
     this.closeHO(dH, dO, c);
-    this.bio[c * LMAX + this.curJ] += g;
+    this.bio[c * this.cap + this.curJ] += g;
     this.rates.co2 -= g * a;
   }
 
@@ -1322,7 +1332,7 @@ export class Biosphere {
     let dH = el.H - g * BIO.H - 2 * back + xH, dO = el.O - g * BIO.O - back + xO;
     ({ dH, dO } = this.nutrients(c, el.N - g * BIO.N, el.P - g * BIO.P, el.S - g * BIO.S, dH, dO, e));
     this.closeHO(dH, dO, c);
-    this.bio[c * LMAX + this.curJ] += g;
+    this.bio[c * this.cap + this.curJ] += g;
     const eIn = cat * (kind === 'fe' ? E_FERED : kind === 'o2' ? E_AER : E_DEN) * a;
     this.ledger[LG.E_IN] += eIn; this.rates.energy += eIn; this.rates.co2 += cat * a;
   }
@@ -1347,7 +1357,7 @@ export class Biosphere {
     // 元素：NH₃（H 3）→ HNO₃（H 1・O 3）。同化の分は水の O、異化の分は O₂ の O を使う
     dH += 3 * nTot - nTot; dO -= 3 * nAna - 2 * cat * 2 + 3 * cat; // 異化：O₂ の O 4·cat のうち 3·cat が硝酸、cat が水
     this.closeHO(dH, dO, c);
-    this.bio[c * LMAX + this.curJ] += g;
+    this.bio[c * this.cap + this.curJ] += g;
     const eIn = cat * E_NIT * a;
     this.ledger[LG.E_IN] += eIn; this.rates.energy += eIn; this.rates.co2 -= g * a;
     this.rates.nitr += nTot * a; this.ledger[LG.NITR] += nTot * a;
@@ -1375,7 +1385,7 @@ export class Biosphere {
     let dH = el.H - g * BIO.H - 2 * back, dO = el.O - g * BIO.O - back - 2 * cat + 4 * sRed;
     ({ dH, dO } = this.nutrients(c, el.N - g * BIO.N, el.P - g * BIO.P, el.S - g * BIO.S, dH, dO, e));
     this.closeHO(dH, dO, c);
-    this.bio[c * LMAX + this.curJ] += g;
+    this.bio[c * this.cap + this.curJ] += g;
     const eIn = cat * E_SRB * a;
     this.ledger[LG.E_IN] += eIn; this.rates.energy += eIn;
     this.rates.sred += sRed * a; this.ledger[LG.SRED] += sRed * a; this.rates.co2 += cat * a;
@@ -1398,7 +1408,7 @@ export class Biosphere {
     this.ace[c] += docC; // 発酵の最後の産物（酢酸）：酸化剤の無い世界ではこれ以上発酵できない
     ({ dH, dO } = this.nutrients(c, el.N - g * BIO.N, el.P - g * BIO.P, el.S - g * BIO.S, dH, dO, e));
     this.closeHO(dH, dO, c);
-    this.bio[c * LMAX + this.curJ] += g;
+    this.bio[c * this.cap + this.curJ] += g;
     this.ledger[LG.E_IN] += cat * E_FERM * a;
     this.rates.energy += cat * E_FERM * a; this.rates.co2 += co2 * a;
   }
@@ -1421,7 +1431,7 @@ export class Biosphere {
     this.ace[c] += 2 * ace;
     dO += 4 * ace - 2 * ace; dH -= 4 * ace;
     this.closeHO(dH, dO, c);
-    this.bio[c * LMAX + this.curJ] += g;
+    this.bio[c * this.cap + this.curJ] += g;
     const h2Cat = 4 * ace;
     this.ledger[LG.E_IN] += h2Cat * E_ACETO * a;
     this.rates.energy += h2Cat * E_ACETO * a; this.rates.h2 -= (h2Ana + h2Cat) * a; this.rates.co2 -= (g + 2 * ace) * a;
@@ -1511,7 +1521,7 @@ export class Biosphere {
     if (toBio > 0) {
       // 創始：取った有機物をそのままバイオマスへ。N・P・S と H・O の差を合わせる
       const g = out.C;
-      this.bio[c * LMAX + this.curJ] += g;
+      this.bio[c * this.cap + this.curJ] += g;
       const r = this.nutrients(c, out.N - g * BIO.N, out.P - g * BIO.P, out.S - g * BIO.S, out.H - g * BIO.H, out.O - g * BIO.O, e);
       this.closeHO(r.dH, r.dO, c);
     }
@@ -1719,7 +1729,7 @@ export class Biosphere {
     };
     void fields;
     if (!any && live.length === 0) return;
-    for (const j of live) move(c => this.bio[c * LMAX + j], (c, v) => { this.bio[c * LMAX + j] = v; });
+    for (const j of live) move(c => this.bio[c * this.cap + j], (c, v) => { this.bio[c * this.cap + j] = v; });
     move(c => this.doc[c], (c, v) => { this.doc[c] = v; });
     move(c => this.ace[c], (c, v) => { this.ace[c] = v; });
   }
@@ -1728,9 +1738,9 @@ export class Biosphere {
   private drift(live: number[], seed: string) {
     const r = this.r(seed), U = BIO_PARAMS.UNIT;
     for (let c = 0; c < this.n; c++) for (const j of live) {
-      const B = this.bio[c * LMAX + j]; if (!(B > 0)) continue;
+      const B = this.bio[c * this.cap + j]; if (!(B > 0)) continue;
       const N = B * this.area[c] / U;
-      if (N < 1 || (N < 50 && r.next() < Math.exp(-N / 5))) { this.necro[c] += B; this.bio[c * LMAX + j] = 0; }
+      if (N < 1 || (N < 50 && r.next() < Math.exp(-N / 5))) { this.necro[c] += B; this.bio[c * this.cap + j] = 0; }
     }
   }
 
@@ -1738,10 +1748,10 @@ export class Biosphere {
   /** 代謝の型の違う系統を親 j から作る（親がいちばん多いセルで、親の 0.1%） */
   private spawn(j: number, t: number, r: Rng, e: BioEnv, mode: number) {
     // 場所：親のいる（層・セル）から、親の量に比例した確率で選ぶ（新しい代謝に合う場所を選ぶことはしない）
-    let tot = 0; for (const L of this.layers) for (let c = 0; c < this.n; c++) tot += L.bio[c * LMAX + j] * this.area[c];
+    let tot = 0; for (const L of this.layers) for (let c = 0; c < this.n; c++) tot += L.bio[c * this.cap + j] * this.area[c];
     if (!(tot > 0)) return;
     let x = r.next() * tot, cell = -1, lay = 0;
-    outer: for (let l = 0; l < 3; l++) for (let c = 0; c < this.n; c++) { const v = this.layers[l].bio[c * LMAX + j] * this.area[c]; if (v > 0) { cell = c; lay = l; x -= v; if (x <= 0) break outer; } }
+    outer: for (let l = 0; l < 3; l++) for (let c = 0; c < this.n; c++) { const v = this.layers[l].bio[c * this.cap + j] * this.area[c]; if (v > 0) { cell = c; lay = l; x -= v; if (x <= 0) break outer; } }
     if (cell < 0) return;
     const k = this.freeSlot(e.seed, mode);
     if (k < 0 || this.slot[j] < 0) return;
@@ -1756,8 +1766,8 @@ export class Biosphere {
     if (row < 0) return;
     this.reg[row * RK + RC.MERGED] = -3; this.reg[row * RK + RC.KIND] = -3;
     this.setSlot(k, row, mode);
-    const B = this.layers[lay].bio, m = B[cell * LMAX + j] * 1e-3;
-    B[cell * LMAX + j] -= m; B[cell * LMAX + k] += m;
+    const B = this.layers[lay].bio, m = B[cell * this.cap + j] * 1e-3;
+    B[cell * this.cap + j] -= m; B[cell * this.cap + k] += m;
   }
 
   /**
@@ -1790,7 +1800,7 @@ export class Biosphere {
   private mutant(j: number, t: number, r: Rng, e: BioEnv) {
     const P = BIO_PARAMS;
     let cell = -1, best = 0, lay = 0;
-    for (let l = 0; l < 3; l++) { const B = this.layers[l].bio; for (let c = 0; c < this.n; c++) { const v = B[c * LMAX + j] * this.area[c]; if (v > best) { best = v; cell = c; lay = l; } } }
+    for (let l = 0; l < 3; l++) { const B = this.layers[l].bio; for (let c = 0; c < this.n; c++) { const v = B[c * this.cap + j] * this.area[c]; if (v > best) { best = v; cell = c; lay = l; } } }
     if (cell < 0) return;
     const k = this.freeSlot(e.seed, this.mode[j]);
     if (k < 0 || this.slot[j] < 0) return;
@@ -1825,8 +1835,8 @@ export class Biosphere {
     this.reg[row * RK + RC.DONOR] = donor;
     this.setSlot(k, row, mode);
     // 親の集団の 0.1% を変異体として分ける（質量は保存）
-    const B = this.layers[lay].bio, m = B[cell * LMAX + j] * 1e-3;
-    B[cell * LMAX + j] -= m; B[cell * LMAX + k] += m;
+    const B = this.layers[lay].bio, m = B[cell * this.cap + j] * 1e-3;
+    B[cell * this.cap + j] -= m; B[cell * this.cap + k] += m;
   }
 
   /**
@@ -1834,12 +1844,12 @@ export class Biosphere {
    * 経路の部品も受け取れる（2-12A では潜在：主な代謝は変わらない）。相手がいなければ slot = −1
    */
   private hgtDonor(j: number, lay: number, cell: number, r: Rng) {
-    const B = this.layers[lay].bio, o = cell * LMAX;
-    let tot = 0; for (let k = 0; k < LMAX; k++) if (k !== j && this.slot[k] >= 0 && B[o + k] > 0) tot += B[o + k];
+    const B = this.layers[lay].bio, o = cell * this.cap;
+    let tot = 0; for (let k = 0; k < this.cap; k++) if (k !== j && this.slot[k] >= 0 && B[o + k] > 0) tot += B[o + k];
     const none = { slot: -1, gene: -1 };
     if (!(tot > 0)) return none;
     let x = r.next() * tot, d = -1;
-    for (let k = 0; k < LMAX; k++) { if (k === j || this.slot[k] < 0 || !(B[o + k] > 0)) continue; d = k; x -= B[o + k]; if (x <= 0) break; }
+    for (let k = 0; k < this.cap; k++) { if (k === j || this.slot[k] < 0 || !(B[o + k] > 0)) continue; d = k; x -= B[o + k]; if (x <= 0) break; }
     if (d < 0) return none;
     const cand: number[] = [];
     for (let g = 0; g < G; g++) if (this.gcp[d * G + g] > 0 && (this.gcp[j * G + g] === 0 || this.gq[j * G + g] < this.gq[d * G + g])) cand.push(g);
@@ -1853,7 +1863,7 @@ export class Biosphere {
     for (const j of live) {
       const row = this.slot[j]; if (row < 0) continue;
       const o = row * RK;
-      let cells = 0; for (let c = 0; c < this.n; c++) if (this.layers[0].bio[c * LMAX + j] > 0 || this.layers[1].bio[c * LMAX + j] > 0 || this.layers[2].bio[c * LMAX + j] > 0) cells++;
+      let cells = 0; for (let c = 0; c < this.n; c++) if (this.layers[0].bio[c * this.cap + j] > 0 || this.layers[1].bio[c * this.cap + j] > 0 || this.layers[2].bio[c * this.cap + j] > 0) cells++;
       this.reg[o + RC.AB] = tot[j]; this.reg[o + RC.CELLS] = cells;
       if (tot[j] > this.reg[o + RC.PEAK]) this.reg[o + RC.PEAK] = tot[j];
       if (!(tot[j] > 0)) this.extinguish(j, this.lastCause[j] || 7, -1);
@@ -1923,13 +1933,13 @@ export class Biosphere {
 
   // ───────── 表示・保存 ─────────
   /** セルの水の柱全体（表層＋深層＋堆積物）の生き物の量（mol C/m²） */
-  cellTotal(c: number) { let s = 0; for (const L of this.layers) for (let j = 0; j < LMAX; j++) s += L.bio[c * LMAX + j]; return s; }
+  cellTotal(c: number) { let s = 0; for (const L of this.layers) for (let j = 0; j < this.cap; j++) s += L.bio[c * this.cap + j]; return s; }
   /** セルの層ごとの量（mol C/m²） */
-  cellLayers(c: number) { return this.layers.map(L => { let s = 0; for (let j = 0; j < LMAX; j++) s += L.bio[c * LMAX + j]; return s; }); }
+  cellLayers(c: number) { return this.layers.map(L => { let s = 0; for (let j = 0; j < this.cap; j++) s += L.bio[c * this.cap + j]; return s; }); }
   /** 系統の記録の一覧（系統樹用） */
   tree() {
     const out: LineageRecord[] = [], R = this.reg;
-    const aliveRow = new Map<number, number>(); for (let j = 0; j < LMAX; j++) if (this.slot[j] >= 0) aliveRow.set(this.slot[j], j);
+    const aliveRow = new Map<number, number>(); for (let j = 0; j < this.cap; j++) if (this.slot[j] >= 0) aliveRow.set(this.slot[j], j);
     for (let i = 0; i < this.regCount; i++) {
       const o = i * RK;
       out.push({ id: R[o], parent: R[o + 1], born: R[o + 2], cell: R[o + 3], mode: R[o + 4], traits: Array.from(R.subarray(o + RC.TR, o + RC.TR + NT)), peak: R[o + RC.PEAK], abundance: R[o + RC.AB], cells: R[o + RC.CELLS], extinct: R[o + RC.EXT] >= 0 ? R[o + RC.EXT] : null, cause: R[o + RC.CAUSE], hypothesis: R[o + RC.HYP], mergedInto: R[o + RC.MERGED], alive: aliveRow.has(i), genes: Array.from(R.subarray(o + RC.GCP, o + RC.GCP + G)), geneQuality: Array.from(R.subarray(o + RC.GQ, o + RC.GQ + G)), donor: R[o + RC.DONOR], kind: R[o + RC.KIND] });
@@ -1943,7 +1953,7 @@ export class Biosphere {
   commonAncestor(ids?: number[]) {
     const R = this.reg, byId = new Map<number, number>();
     for (let i = 0; i < this.regCount; i++) byId.set(R[i * RK], i);
-    const list = ids ?? Array.from({ length: LMAX }, (_, j) => this.idOf(j)).filter(x => x > 0);
+    const list = ids ?? Array.from({ length: this.cap }, (_, j) => this.idOf(j)).filter(x => x > 0);
     if (!list.length) return 0;
     const path = (id: number) => { const p: number[] = []; let cur = id, guard = 0; while (cur > 0 && guard++ < RMAX) { p.push(cur); const row = byId.get(cur); if (row === undefined) break; cur = R[row * RK + 1]; } return p; };
     let common = path(list[0]);
@@ -1962,7 +1972,7 @@ export class Biosphere {
     const tot = this.totals();
     const byMode = new Array(MODE_COUNT).fill(0), linMode = new Array(MODE_COUNT).fill(0);
     let biomass = 0, aliveN = 0, auto = 0, membrane = 0, fixers = 0, aerobic = 0;
-    for (let j = 0; j < LMAX; j++) if (this.slot[j] >= 0) {
+    for (let j = 0; j < this.cap; j++) if (this.slot[j] >= 0) {
       aliveN++; biomass += tot[j]; byMode[this.mode[j]] += tot[j]; linMode[this.mode[j]]++;
       if ((this.mode[j] >= 1 && this.mode[j] <= 3) || this.mode[j] === 5) auto++;
       if (this.isAerobic(j)) aerobic += tot[j];
@@ -1979,16 +1989,16 @@ export class Biosphere {
         const a = this.area[c];
         so4 += Ly.so4[c] * a; ace += Ly.ace[c] * a; fe2 += Ly.fe2[c] * a; fe3 += Ly.fe3[c] * a; o2 += Ly.o2[c] * a; bif += Ly.bif[c] * a; no3 += Ly.no3[c] * a;
         layerO2[l] += Ly.o2[c] * a; layerNO3[l] += Ly.no3[c] * a; layerOrg[l] += (Ly.doc[c] + Ly.necro[c] + Ly.ace[c]) * a;
-        for (let j = 0; j < LMAX; j++) if (this.slot[j] >= 0) byLayer[l] += Ly.bio[c * LMAX + j] * a;
+        for (let j = 0; j < this.cap; j++) if (this.slot[j] >= 0) byLayer[l] += Ly.bio[c * this.cap + j] * a;
       }
     });
     return {
-      biomass, lineages: aliveN, extinctTotal: L[LG.EXT_TOTAL], born: L[LG.NEXT_ID], autotrophs: auto, protocells: membrane, fixers, aerobic, byMode, linMode, recorded: this.regCount, extinct, cells, rates: { ...this.rates },
+      biomass, lineages: aliveN, extinctTotal: L[LG.EXT_TOTAL], extinctNatural: Math.max(0, L[LG.EXT_TOTAL] - L[LG.MERGES] - L[LG.CAPDROPS]), extinctCompute: L[LG.MERGES] + L[LG.CAPDROPS], born: L[LG.NEXT_ID], autotrophs: auto, protocells: membrane, fixers, aerobic, byMode, linMode, recorded: this.regCount, extinct, cells, rates: { ...this.rates },
       exchange: { co2: L[LG.CO2], h2: L[LG.H2], p: L[LG.P], water: L[LG.H2O], ch4: L[LG.CH4], n2: L[LG.N2], buriedC: L[LG.BURY_C], fallbackN: L[LG.ENV_TAKE + 2] - L[LG.NFIX], fallbackS: L[LG.ENV_TAKE + 5] - L[LG.SO4_IN] },
       totals: { methane: L[LG.METH], nfix: L[LG.NFIX], sox: L[LG.SOX], sred: L[LG.SRED], oxygen: L[LG.OXY], feox: L[LG.FEOX], bif: L[LG.BIF], pyrite: L[LG.PYR], siderite: L[LG.SID], fered: L[LG.FERED], resp: L[LG.RESP], o2ToAir: L[LG.O2], nitr: L[LG.NITR], denit: L[LG.DENIT], amm: L[LG.AMM], no3Assim: L[LG.NO3_ASSIM] },
       pools: { so4, ace, fe2, fe3, o2, bif, no3 }, layerO2, layerNO3, layerOrg, byLayer,
       iron: this.feBalance(),
-      cap: { merges: L[LG.MERGES], drops: L[LG.CAPDROPS], full: L[LG.CAPFULL], dropMeanAge: L[LG.CAPDROPS] > 0 ? L[LG.DROP_AGE] / L[LG.CAPDROPS] : 0, dropMaxPeak: L[LG.DROP_PEAK], mergeMaxPeak: L[LG.MERGE_PEAK] },
+      cap: { size: this.cap, merges: L[LG.MERGES], drops: L[LG.CAPDROPS], full: L[LG.CAPFULL], dropMeanAge: L[LG.CAPDROPS] > 0 ? L[LG.DROP_AGE] / L[LG.CAPDROPS] : 0, dropMaxPeak: L[LG.DROP_PEAK], mergeMaxPeak: L[LG.MERGE_PEAK] },
       energy: L[LG.E_IN], error: withError ? this.conservationError() : NaN
     };
   }
@@ -1996,10 +2006,10 @@ export class Biosphere {
   cellInfo(c: number) {
     const out: CellLineage[] = [];
     const L0 = this.layers[0];
-    for (let j = 0; j < LMAX; j++) {
+    for (let j = 0; j < this.cap; j++) {
       if (this.slot[j] < 0) continue;
-      const bl = this.layers.map(L => L.bio[c * LMAX + j]), B = bl[0] + bl[1] + bl[2]; if (!(B > 0)) continue;
-      out.push({ id: this.idOf(j), mode: this.mode[j], biomass: B, individuals: B * this.area[c] / BIO_PARAMS.UNIT, growth: L0.growth[c * LMAX + j], fit: L0.fit[c * LMAX + j], traits: Array.from(this.traits.subarray(j * NT, j * NT + NT)), layers: bl });
+      const bl = this.layers.map(L => L.bio[c * this.cap + j]), B = bl[0] + bl[1] + bl[2]; if (!(B > 0)) continue;
+      out.push({ id: this.idOf(j), mode: this.mode[j], biomass: B, individuals: B * this.area[c] / BIO_PARAMS.UNIT, growth: L0.growth[c * this.cap + j], fit: L0.fit[c * this.cap + j], traits: Array.from(this.traits.subarray(j * NT, j * NT + NT)), layers: bl });
     }
     const lay = this.layers.map(L => ({ o2: L.o2[c], no3: L.no3[c], doc: L.doc[c], necro: L.necro[c], so4: L.so4[c], fe2: L.fe2[c], nh3: L.amt ? L.amt[c * S_COUNT + I_NH3] : NaN }));
     return { lineages: out.sort((a, b) => b.biomass - a.biomass), doc: L0.doc[c], ace: L0.ace[c], necro: L0.necro[c], so4: L0.so4[c], fe2: L0.fe2[c], fe3: L0.fe3[c] + this.layers[2].fe3[c], o2: L0.o2[c], bif: this.layers[2].bif[c], no3: L0.no3[c], layers: lay };
@@ -2015,14 +2025,14 @@ export class Biosphere {
       return { idx: Float64Array.from(idx), val: Float64Array.from(val), stride };
     };
     const L0 = this.layers[0];
-    const b = sparse(L0.bio, LMAX), dc = sparse(L0.doc, 1), ne = sparse(L0.necro, 1), ac = sparse(L0.ace, 1), so = sparse(L0.so4, 1), f2 = sparse(L0.fe2, 1), f3 = sparse(L0.fe3, 1), ox = sparse(L0.o2, 1), bf = sparse(Float64Array.from(L0.bif), 1);
+    const b = sparse(L0.bio, this.cap), dc = sparse(L0.doc, 1), ne = sparse(L0.necro, 1), ac = sparse(L0.ace, 1), so = sparse(L0.so4, 1), f2 = sparse(L0.fe2, 1), f3 = sparse(L0.fe3, 1), ox = sparse(L0.o2, 1), bf = sparse(Float64Array.from(L0.bif), 1);
     // Phase 2-6：硝酸と、深層（L1）・堆積物（L2）の層
     const extra: Record<string, { type: string; data: Uint8Array }> = {};
     const put = (key: string, arr: Float64Array, stride = 1) => { const x = sparse(arr, stride); extra[key + 'Idx'] = f64(x.idx); extra[key + 'Val'] = f64(x.val); };
     put('no3', L0.no3); put('buriedC', Float64Array.from(this.buriedC));
     for (const l of [1, 2]) {
       const L = this.layers[l], p = 'L' + l;
-      put(p + 'bio', L.bio, LMAX); put(p + 'doc', L.doc); put(p + 'necro', L.necro); put(p + 'ace', L.ace); put(p + 'so4', L.so4); put(p + 'fe2', L.fe2); put(p + 'fe3', L.fe3); put(p + 'o2', L.o2); put(p + 'no3', L.no3); put(p + 'amt', L.amt!, S_COUNT);
+      put(p + 'bio', L.bio, this.cap); put(p + 'doc', L.doc); put(p + 'necro', L.necro); put(p + 'ace', L.ace); put(p + 'so4', L.so4); put(p + 'fe2', L.fe2); put(p + 'fe3', L.fe3); put(p + 'o2', L.o2); put(p + 'no3', L.no3); put(p + 'amt', L.amt!, S_COUNT);
       put(p + 'bif', Float64Array.from(L.bif));
     }
     return {
@@ -2037,21 +2047,25 @@ export class Biosphere {
     const f64 = (k: string) => { const x = fields[k]; return x ? new Float64Array(x.data.buffer.slice(x.data.byteOffset, x.data.byteOffset + x.data.byteLength)) : null; };
     const f32 = (k: string) => { const x = fields[k]; return x ? new Float32Array(x.data.buffer.slice(x.data.byteOffset, x.data.byteOffset + x.data.byteLength)) : null; };
     const slot = f64('bioSlot'); if (!slot) return;
-    for (let j = 0; j < LMAX; j++) this.slot[j] = slot[j] ?? -1;
+    // 保存したときの容量 c0（S12.3：容量を変えられるようにした。版の古い保存は 32）。系統 j は同じ枠 j に読む（c0 ≤ cap）
+    const c0 = slot.length;
+    for (let j = 0; j < this.cap; j++) this.slot[j] = j < c0 ? slot[j] : -1;
     // 版3（形質12・記録24列・歴史5列）からの変換：窒素固定の形質は 0、新しい列は 0
     const dims = f64('bioNT'), nt0 = dims ? dims[0] : 12, bk0 = dims ? dims[1] : 5, g0 = dims && dims.length > 2 ? dims[2] : 0, rk0 = nt0 + 12 + (g0 > 0 ? 2 * g0 + 2 : 0);
     const tr = f32('bioTraits');
-    if (tr && tr.length === LMAX * nt0) for (let j = 0; j < LMAX; j++) for (let x = 0; x < Math.min(nt0, NT); x++) this.traits[j * NT + x] = tr[j * nt0 + x];
-    const md = f64('bioMode'); if (md) for (let j = 0; j < LMAX; j++) this.mode[j] = md[j] ?? 0;
+    if (tr && tr.length === c0 * nt0) for (let j = 0; j < c0; j++) for (let x = 0; x < Math.min(nt0, NT); x++) this.traits[j * NT + x] = tr[j * nt0 + x];
+    const md = f64('bioMode'); if (md) for (let j = 0; j < c0; j++) this.mode[j] = md[j] ?? 0;
     // Phase 2-12A：遺伝の部品。無い（古い保存）ときは形質から作る。表現型は部品から計算し直す
     const gc = f64('bioGenCp'), gqq = f32('bioGenQ');
-    if (gc && gqq && gc.length === LMAX * G && gqq.length === LMAX * G) { for (let i = 0; i < LMAX * G; i++) this.gcp[i] = gc[i]; this.gq.set(gqq); }
-    else for (let j = 0; j < LMAX; j++) if (this.slot[j] >= 0) genomeFromTraits(this.traits, j * NT, this.mode[j], this.gcp, this.gq, j * G);
-    for (let j = 0; j < LMAX; j++) if (this.slot[j] >= 0) phenotype(this.gcp, this.gq, j * G, this.mode[j], this.traits, j * NT);
-    const cs = f64('bioCause'); if (cs) for (let j = 0; j < LMAX; j++) this.lastCause[j] = cs[j] ?? 0;
+    if (gc && gqq && gc.length === c0 * G && gqq.length === c0 * G) { for (let i = 0; i < c0 * G; i++) this.gcp[i] = gc[i]; this.gq.set(gqq); }
+    else for (let j = 0; j < this.cap; j++) if (this.slot[j] >= 0) genomeFromTraits(this.traits, j * NT, this.mode[j], this.gcp, this.gq, j * G);
+    for (let j = 0; j < this.cap; j++) if (this.slot[j] >= 0) phenotype(this.gcp, this.gq, j * G, this.mode[j], this.traits, j * NT);
+    const cs = f64('bioCause'); if (cs) for (let j = 0; j < c0; j++) this.lastCause[j] = cs[j] ?? 0;
     const fill = (arr: Float64Array, ik: string, vk: string) => { const i = f64(ik), v = f64(vk); if (i && v) for (let q = 0; q < i.length; q++) if (i[q] < arr.length) arr[i[q]] = v[q]; };
+    // セル × 系統の量：保存の並び（c·c0 + j）を いまの容量の並び（c·cap + j）に直す
+    const fillBio = (arr: Float64Array, ik: string, vk: string) => { const i = f64(ik), v = f64(vk); if (i && v) for (let q = 0; q < i.length; q++) { const c = Math.floor(i[q] / c0), j = i[q] - c * c0; if (c < this.n) arr[c * this.cap + j] = v[q]; } };
     const L0 = this.layers[0];
-    fill(L0.bio, 'bioIdx', 'bioVal'); fill(L0.doc, 'docIdx', 'docVal'); fill(L0.necro, 'necroIdx', 'necroVal'); fill(L0.ace, 'aceIdx', 'aceVal'); fill(L0.so4, 'so4Idx', 'so4Val'); fill(L0.fe2, 'fe2Idx', 'fe2Val'); fill(L0.fe3, 'fe3Idx', 'fe3Val'); fill(L0.o2, 'o2Idx', 'o2Val');
+    fillBio(L0.bio, 'bioIdx', 'bioVal'); fill(L0.doc, 'docIdx', 'docVal'); fill(L0.necro, 'necroIdx', 'necroVal'); fill(L0.ace, 'aceIdx', 'aceVal'); fill(L0.so4, 'so4Idx', 'so4Val'); fill(L0.fe2, 'fe2Idx', 'fe2Val'); fill(L0.fe3, 'fe3Idx', 'fe3Val'); fill(L0.o2, 'o2Idx', 'o2Val');
     fill(L0.no3, 'no3Idx', 'no3Val');
     { const bc = new Float64Array(this.n); fill(bc, 'buriedCIdx', 'buriedCVal'); this.buriedC.set(bc); }
     { const bf = new Float64Array(this.n); fill(bf, 'bifIdx', 'bifVal'); L0.bif.set(bf); }
@@ -2059,7 +2073,7 @@ export class Biosphere {
     const ly = f64('bioLayers');
     if (ly && ly[1] === S_COUNT) for (const l of [1, 2]) {
       const L = this.layers[l], p = 'L' + l;
-      fill(L.bio, p + 'bioIdx', p + 'bioVal'); fill(L.doc, p + 'docIdx', p + 'docVal'); fill(L.necro, p + 'necroIdx', p + 'necroVal'); fill(L.ace, p + 'aceIdx', p + 'aceVal');
+      fillBio(L.bio, p + 'bioIdx', p + 'bioVal'); fill(L.doc, p + 'docIdx', p + 'docVal'); fill(L.necro, p + 'necroIdx', p + 'necroVal'); fill(L.ace, p + 'aceIdx', p + 'aceVal');
       fill(L.so4, p + 'so4Idx', p + 'so4Val'); fill(L.fe2, p + 'fe2Idx', p + 'fe2Val'); fill(L.fe3, p + 'fe3Idx', p + 'fe3Val'); fill(L.o2, p + 'o2Idx', p + 'o2Val'); fill(L.no3, p + 'no3Idx', p + 'no3Val'); fill(L.amt!, p + 'amtIdx', p + 'amtVal');
       const bf = new Float64Array(this.n); fill(bf, p + 'bifIdx', p + 'bifVal'); L.bif.set(bf);
     }

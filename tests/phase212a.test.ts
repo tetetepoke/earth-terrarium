@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { NT, T, RK, RC, LMAX } from '../src/life/biosphere';
 import { G, GI, GENES, NT_G, T_G, dose, phenotype, genomeFromTraits, genomeCost, COPY_REF } from '../src/life/genome';
 import { LongRun } from '../src/runner/long-run';
+import { S_COUNT } from '../src/life/species';
 
 // Phase 2-12A：遺伝の部品（genome.ts）と変異（biosphere.ts の mutant）
 describe('Phase 2-12A：遺伝の部品と表現型', () => {
@@ -66,9 +67,19 @@ describe('Phase 2-12A：変異・系統樹・保存則', () => {
     // S12.2（再レビュー項目5）：全体量だけでなく、各層の各セルの生物量（系統ごと）・資源（死骸・溶けた有機物・酢酸・硫酸・H₂・鉄・O₂・硝酸など）の配列も比べる
     // 保存する状態の配列（Biosphere.encode と同じ）。growth・fit（表示用の直前の値）や計算の作業用の配列は保存せず、刻みの中で計算し直すので比べない
     const STATE = ['bio', 'doc', 'ace', 'so4', 'necro', 'fe2', 'fe3', 'o2', 'no3', 'bif', 'amt'];
-    const arrays = (o: Record<string, unknown>, keys: string[]) => Object.fromEntries(keys.filter(k => ArrayBuffer.isView(o[k])).map(k => [k, Array.from(o[k] as Float64Array)]));
+    // S12.3（再レビュー項目4）：以前は存在しないキーを filter で黙って除いていた。必須のキーがあり、長さが合うことを確かめてから比べる
+    const n = (bio as unknown as { n: number }).n, cap = (bio as unknown as { cap: number }).cap;
+    const LEN: Record<string, number> = { bio: n * cap, amt: n * S_COUNT, buriedC: n, traits: cap * NT, mode: cap, lastCause: cap };
+    const arrays = (o: Record<string, unknown>, keys: string[]) => Object.fromEntries(keys.map(k => {
+      if (!ArrayBuffer.isView(o[k])) throw new Error(`必須の配列 ${k} がありません`);
+      const a = o[k] as Float64Array, want = LEN[k] ?? n;
+      if (!['events', 'hist'].includes(k) && a.length !== want) throw new Error(`配列 ${k} の長さ ${a.length} ≠ ${want}`);
+      return [k, Array.from(a)];
+    }));
     const snap = (b: BioS) => ({ gcp: Array.from(b.gcp), gq: Array.from(b.gq), reg: Array.from(b.reg.subarray(0, b.regCount * RK)), ledger: Array.from(b.ledger), slot: Array.from(b.slot), rng: b.rngState(),
-      layers: b.layers.map(L => arrays(L, STATE)), cellFields: arrays(b, ['buriedC', 'traits', 'mode', 'lastCause', 'events', 'hist']) });
+      layers: b.layers.map((L, l) => arrays(L, l === 0 ? STATE.filter(k => k !== 'amt') : STATE)), cellFields: arrays(b, ['buriedC', 'traits', 'mode', 'lastCause', 'events', 'hist']) });
+    expect(Object.keys(snap(bio as unknown as BioS).layers[0]).length).toBe(STATE.length - 1); // 表層の化学の量は生命エンジンが持つ（amt は null。下で amounts を比べる）
+    expect(Object.keys(snap(bio as unknown as BioS).layers[2]).length).toBe(STATE.length);
     const ck = r.checkpoint();
     const r2 = LongRun.restore(ck, 'test');
     const b2 = (r2.life as unknown as { bio: BioS }).bio, b1 = bio as unknown as BioS;

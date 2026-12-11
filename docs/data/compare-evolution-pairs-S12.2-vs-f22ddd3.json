@@ -1,0 +1,1291 @@
+{
+ "N": 128,
+ "margin": 0.15,
+ "other": "f22ddd3 (S12.0)",
+ "pairs": {
+  "分かれる": [
+   {
+    "seed": "cmp-0",
+    "current": false,
+    "other": false
+   },
+   {
+    "seed": "cmp-1",
+    "current": false,
+    "other": false
+   },
+   {
+    "seed": "cmp-2",
+    "current": false,
+    "other": false
+   },
+   {
+    "seed": "cmp-3",
+    "current": true,
+    "other": false
+   },
+   {
+    "seed": "cmp-4",
+    "current": false,
+    "other": false
+   },
+   {
+    "seed": "cmp-5",
+    "current": true,
+    "other": false
+   },
+   {
+    "seed": "cmp-6",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-7",
+    "current": false,
+    "other": false
+   },
+   {
+    "seed": "cmp-8",
+    "current": false,
+    "other": false
+   },
+   {
+    "seed": "cmp-9",
+    "current": false,
+    "other": false
+   },
+   {
+    "seed": "cmp-10",
+    "current": true,
+    "other": false
+   },
+   {
+    "seed": "cmp-11",
+    "current": false,
+    "other": false
+   },
+   {
+    "seed": "cmp-12",
+    "current": false,
+    "other": false
+   },
+   {
+    "seed": "cmp-13",
+    "current": true,
+    "other": false
+   },
+   {
+    "seed": "cmp-14",
+    "current": false,
+    "other": false
+   },
+   {
+    "seed": "cmp-15",
+    "current": false,
+    "other": false
+   },
+   {
+    "seed": "cmp-16",
+    "current": false,
+    "other": false
+   },
+   {
+    "seed": "cmp-17",
+    "current": false,
+    "other": false
+   },
+   {
+    "seed": "cmp-18",
+    "current": false,
+    "other": true
+   },
+   {
+    "seed": "cmp-19",
+    "current": false,
+    "other": false
+   },
+   {
+    "seed": "cmp-20",
+    "current": false,
+    "other": false
+   },
+   {
+    "seed": "cmp-21",
+    "current": false,
+    "other": false
+   },
+   {
+    "seed": "cmp-22",
+    "current": false,
+    "other": false
+   },
+   {
+    "seed": "cmp-23",
+    "current": false,
+    "other": false
+   },
+   {
+    "seed": "cmp-24",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-25",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-26",
+    "current": false,
+    "other": false
+   },
+   {
+    "seed": "cmp-27",
+    "current": false,
+    "other": false
+   },
+   {
+    "seed": "cmp-28",
+    "current": false,
+    "other": true
+   },
+   {
+    "seed": "cmp-29",
+    "current": false,
+    "other": false
+   },
+   {
+    "seed": "cmp-30",
+    "current": false,
+    "other": false
+   },
+   {
+    "seed": "cmp-31",
+    "current": false,
+    "other": true
+   },
+   {
+    "seed": "cmp-32",
+    "current": false,
+    "other": false
+   },
+   {
+    "seed": "cmp-33",
+    "current": false,
+    "other": false
+   },
+   {
+    "seed": "cmp-34",
+    "current": true,
+    "other": false
+   },
+   {
+    "seed": "cmp-35",
+    "current": false,
+    "other": true
+   },
+   {
+    "seed": "cmp-36",
+    "current": false,
+    "other": false
+   },
+   {
+    "seed": "cmp-37",
+    "current": false,
+    "other": false
+   },
+   {
+    "seed": "cmp-38",
+    "current": true,
+    "other": false
+   },
+   {
+    "seed": "cmp-39",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-40",
+    "current": false,
+    "other": false
+   },
+   {
+    "seed": "cmp-41",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-42",
+    "current": true,
+    "other": false
+   },
+   {
+    "seed": "cmp-43",
+    "current": true,
+    "other": false
+   },
+   {
+    "seed": "cmp-44",
+    "current": false,
+    "other": false
+   },
+   {
+    "seed": "cmp-45",
+    "current": false,
+    "other": false
+   },
+   {
+    "seed": "cmp-46",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-47",
+    "current": false,
+    "other": false
+   },
+   {
+    "seed": "cmp-48",
+    "current": false,
+    "other": false
+   },
+   {
+    "seed": "cmp-49",
+    "current": false,
+    "other": false
+   },
+   {
+    "seed": "cmp-50",
+    "current": true,
+    "other": false
+   },
+   {
+    "seed": "cmp-51",
+    "current": false,
+    "other": false
+   },
+   {
+    "seed": "cmp-52",
+    "current": false,
+    "other": true
+   },
+   {
+    "seed": "cmp-53",
+    "current": false,
+    "other": false
+   },
+   {
+    "seed": "cmp-54",
+    "current": false,
+    "other": false
+   },
+   {
+    "seed": "cmp-55",
+    "current": false,
+    "other": false
+   },
+   {
+    "seed": "cmp-56",
+    "current": false,
+    "other": true
+   },
+   {
+    "seed": "cmp-57",
+    "current": false,
+    "other": false
+   },
+   {
+    "seed": "cmp-58",
+    "current": true,
+    "other": false
+   },
+   {
+    "seed": "cmp-59",
+    "current": false,
+    "other": false
+   },
+   {
+    "seed": "cmp-60",
+    "current": false,
+    "other": false
+   },
+   {
+    "seed": "cmp-61",
+    "current": true,
+    "other": false
+   },
+   {
+    "seed": "cmp-62",
+    "current": false,
+    "other": false
+   },
+   {
+    "seed": "cmp-63",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-64",
+    "current": false,
+    "other": true
+   },
+   {
+    "seed": "cmp-65",
+    "current": false,
+    "other": false
+   },
+   {
+    "seed": "cmp-66",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-67",
+    "current": false,
+    "other": false
+   },
+   {
+    "seed": "cmp-68",
+    "current": false,
+    "other": false
+   },
+   {
+    "seed": "cmp-69",
+    "current": false,
+    "other": false
+   },
+   {
+    "seed": "cmp-70",
+    "current": false,
+    "other": true
+   },
+   {
+    "seed": "cmp-71",
+    "current": false,
+    "other": false
+   },
+   {
+    "seed": "cmp-72",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-73",
+    "current": false,
+    "other": false
+   },
+   {
+    "seed": "cmp-74",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-75",
+    "current": false,
+    "other": false
+   },
+   {
+    "seed": "cmp-76",
+    "current": false,
+    "other": true
+   },
+   {
+    "seed": "cmp-77",
+    "current": false,
+    "other": false
+   },
+   {
+    "seed": "cmp-78",
+    "current": false,
+    "other": true
+   },
+   {
+    "seed": "cmp-79",
+    "current": false,
+    "other": false
+   },
+   {
+    "seed": "cmp-80",
+    "current": true,
+    "other": false
+   },
+   {
+    "seed": "cmp-81",
+    "current": false,
+    "other": false
+   },
+   {
+    "seed": "cmp-82",
+    "current": false,
+    "other": false
+   },
+   {
+    "seed": "cmp-83",
+    "current": false,
+    "other": false
+   },
+   {
+    "seed": "cmp-84",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-85",
+    "current": false,
+    "other": false
+   },
+   {
+    "seed": "cmp-86",
+    "current": false,
+    "other": false
+   },
+   {
+    "seed": "cmp-87",
+    "current": false,
+    "other": false
+   },
+   {
+    "seed": "cmp-88",
+    "current": false,
+    "other": true
+   },
+   {
+    "seed": "cmp-89",
+    "current": false,
+    "other": false
+   },
+   {
+    "seed": "cmp-90",
+    "current": true,
+    "other": false
+   },
+   {
+    "seed": "cmp-91",
+    "current": false,
+    "other": true
+   },
+   {
+    "seed": "cmp-92",
+    "current": false,
+    "other": true
+   },
+   {
+    "seed": "cmp-93",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-94",
+    "current": false,
+    "other": false
+   },
+   {
+    "seed": "cmp-95",
+    "current": true,
+    "other": false
+   },
+   {
+    "seed": "cmp-96",
+    "current": true,
+    "other": false
+   },
+   {
+    "seed": "cmp-97",
+    "current": true,
+    "other": false
+   },
+   {
+    "seed": "cmp-98",
+    "current": false,
+    "other": false
+   },
+   {
+    "seed": "cmp-99",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-100",
+    "current": false,
+    "other": false
+   },
+   {
+    "seed": "cmp-101",
+    "current": true,
+    "other": false
+   },
+   {
+    "seed": "cmp-102",
+    "current": false,
+    "other": false
+   },
+   {
+    "seed": "cmp-103",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-104",
+    "current": false,
+    "other": false
+   },
+   {
+    "seed": "cmp-105",
+    "current": false,
+    "other": true
+   },
+   {
+    "seed": "cmp-106",
+    "current": false,
+    "other": false
+   },
+   {
+    "seed": "cmp-107",
+    "current": false,
+    "other": false
+   },
+   {
+    "seed": "cmp-108",
+    "current": true,
+    "other": false
+   },
+   {
+    "seed": "cmp-109",
+    "current": false,
+    "other": false
+   },
+   {
+    "seed": "cmp-110",
+    "current": false,
+    "other": false
+   },
+   {
+    "seed": "cmp-111",
+    "current": true,
+    "other": false
+   },
+   {
+    "seed": "cmp-112",
+    "current": false,
+    "other": false
+   },
+   {
+    "seed": "cmp-113",
+    "current": false,
+    "other": false
+   },
+   {
+    "seed": "cmp-114",
+    "current": false,
+    "other": false
+   },
+   {
+    "seed": "cmp-115",
+    "current": false,
+    "other": true
+   },
+   {
+    "seed": "cmp-116",
+    "current": false,
+    "other": true
+   },
+   {
+    "seed": "cmp-117",
+    "current": false,
+    "other": false
+   },
+   {
+    "seed": "cmp-118",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-119",
+    "current": false,
+    "other": false
+   },
+   {
+    "seed": "cmp-120",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-121",
+    "current": false,
+    "other": false
+   },
+   {
+    "seed": "cmp-122",
+    "current": false,
+    "other": false
+   },
+   {
+    "seed": "cmp-123",
+    "current": false,
+    "other": false
+   },
+   {
+    "seed": "cmp-124",
+    "current": false,
+    "other": false
+   },
+   {
+    "seed": "cmp-125",
+    "current": false,
+    "other": false
+   },
+   {
+    "seed": "cmp-126",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-127",
+    "current": false,
+    "other": true
+   }
+  ],
+  "水平伝播で広がる": [
+   {
+    "seed": "cmp-0",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-1",
+    "current": false,
+    "other": false
+   },
+   {
+    "seed": "cmp-2",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-3",
+    "current": true,
+    "other": false
+   },
+   {
+    "seed": "cmp-4",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-5",
+    "current": true,
+    "other": false
+   },
+   {
+    "seed": "cmp-6",
+    "current": true,
+    "other": false
+   },
+   {
+    "seed": "cmp-7",
+    "current": false,
+    "other": false
+   },
+   {
+    "seed": "cmp-8",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-9",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-10",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-11",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-12",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-13",
+    "current": true,
+    "other": false
+   },
+   {
+    "seed": "cmp-14",
+    "current": false,
+    "other": true
+   },
+   {
+    "seed": "cmp-15",
+    "current": false,
+    "other": true
+   },
+   {
+    "seed": "cmp-16",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-17",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-18",
+    "current": false,
+    "other": false
+   },
+   {
+    "seed": "cmp-19",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-20",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-21",
+    "current": false,
+    "other": false
+   },
+   {
+    "seed": "cmp-22",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-23",
+    "current": false,
+    "other": true
+   },
+   {
+    "seed": "cmp-24",
+    "current": true,
+    "other": false
+   },
+   {
+    "seed": "cmp-25",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-26",
+    "current": true,
+    "other": false
+   },
+   {
+    "seed": "cmp-27",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-28",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-29",
+    "current": true,
+    "other": false
+   },
+   {
+    "seed": "cmp-30",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-31",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-32",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-33",
+    "current": false,
+    "other": true
+   },
+   {
+    "seed": "cmp-34",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-35",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-36",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-37",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-38",
+    "current": false,
+    "other": false
+   },
+   {
+    "seed": "cmp-39",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-40",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-41",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-42",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-43",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-44",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-45",
+    "current": false,
+    "other": false
+   },
+   {
+    "seed": "cmp-46",
+    "current": false,
+    "other": true
+   },
+   {
+    "seed": "cmp-47",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-48",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-49",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-50",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-51",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-52",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-53",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-54",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-55",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-56",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-57",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-58",
+    "current": true,
+    "other": false
+   },
+   {
+    "seed": "cmp-59",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-60",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-61",
+    "current": false,
+    "other": true
+   },
+   {
+    "seed": "cmp-62",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-63",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-64",
+    "current": false,
+    "other": true
+   },
+   {
+    "seed": "cmp-65",
+    "current": true,
+    "other": false
+   },
+   {
+    "seed": "cmp-66",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-67",
+    "current": false,
+    "other": false
+   },
+   {
+    "seed": "cmp-68",
+    "current": false,
+    "other": false
+   },
+   {
+    "seed": "cmp-69",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-70",
+    "current": true,
+    "other": false
+   },
+   {
+    "seed": "cmp-71",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-72",
+    "current": false,
+    "other": true
+   },
+   {
+    "seed": "cmp-73",
+    "current": false,
+    "other": true
+   },
+   {
+    "seed": "cmp-74",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-75",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-76",
+    "current": false,
+    "other": false
+   },
+   {
+    "seed": "cmp-77",
+    "current": false,
+    "other": false
+   },
+   {
+    "seed": "cmp-78",
+    "current": false,
+    "other": true
+   },
+   {
+    "seed": "cmp-79",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-80",
+    "current": false,
+    "other": true
+   },
+   {
+    "seed": "cmp-81",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-82",
+    "current": true,
+    "other": false
+   },
+   {
+    "seed": "cmp-83",
+    "current": true,
+    "other": false
+   },
+   {
+    "seed": "cmp-84",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-85",
+    "current": false,
+    "other": false
+   },
+   {
+    "seed": "cmp-86",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-87",
+    "current": false,
+    "other": false
+   },
+   {
+    "seed": "cmp-88",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-89",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-90",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-91",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-92",
+    "current": false,
+    "other": false
+   },
+   {
+    "seed": "cmp-93",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-94",
+    "current": false,
+    "other": false
+   },
+   {
+    "seed": "cmp-95",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-96",
+    "current": false,
+    "other": true
+   },
+   {
+    "seed": "cmp-97",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-98",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-99",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-100",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-101",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-102",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-103",
+    "current": false,
+    "other": true
+   },
+   {
+    "seed": "cmp-104",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-105",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-106",
+    "current": false,
+    "other": true
+   },
+   {
+    "seed": "cmp-107",
+    "current": false,
+    "other": true
+   },
+   {
+    "seed": "cmp-108",
+    "current": true,
+    "other": false
+   },
+   {
+    "seed": "cmp-109",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-110",
+    "current": true,
+    "other": false
+   },
+   {
+    "seed": "cmp-111",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-112",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-113",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-114",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-115",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-116",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-117",
+    "current": false,
+    "other": true
+   },
+   {
+    "seed": "cmp-118",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-119",
+    "current": false,
+    "other": true
+   },
+   {
+    "seed": "cmp-120",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-121",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-122",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-123",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-124",
+    "current": false,
+    "other": true
+   },
+   {
+    "seed": "cmp-125",
+    "current": false,
+    "other": false
+   },
+   {
+    "seed": "cmp-126",
+    "current": true,
+    "other": true
+   },
+   {
+    "seed": "cmp-127",
+    "current": true,
+    "other": false
+   }
+  ]
+ }
+}

@@ -28,6 +28,8 @@ export interface RunConfig {
   dtYears: number;     // 時間刻み [年]
   N: number;           // 格子の細かさ（gridResolution）
   lambda: number;      // 生命誕生の係数 Λ（すべての仮説）
+  /** 同時に計算する系統の容量（省略 = 既定の 32。Phase 2-12A S12.3：容量の感度の診断用） */
+  lineageCap?: number;
 }
 export const DEFAULT_RUN: Omit<RunConfig, 'preset' | 'seed'> = { dtYears: 1e6, N: 16, lambda: 1e-14 };
 
@@ -66,7 +68,7 @@ export class LongRun {
     const p = presetById(config.preset);
     if (!p) throw new Error(`プリセットがありません：${config.preset}`);
     const w = generateWorld(config.seed, { ...p.params, gridResolution: config.N });
-    const life = new LifeEngine(w.grid.cellCount, w.area);
+    const life = new LifeEngine(w.grid.cellCount, w.area, undefined, config.lineageCap);
     const r = new LongRun(config, w, new Simulation(w), life, commit);
     r.setLambda();
     return r;
@@ -75,7 +77,7 @@ export class LongRun {
     if (ck.format !== CHECKPOINT_FORMAT) throw new Error('長期計算の保存データではありません');
     ck = migrateCheckpoint(ck);
     const w = restore(ck.record, ck.fields).world;
-    const life = new LifeEngine(w.grid.cellCount, w.area, ck.life);
+    const life = new LifeEngine(w.grid.cellCount, w.area, ck.life, ck.meta.config.lineageCap);
     const r = new LongRun(ck.meta.config, w, new Simulation(w), life, commit);
     r.steps = ck.meta.steps;
     r.setLambda();
@@ -152,7 +154,7 @@ export function migrateCheckpoint(ck: Checkpoint): Checkpoint {
  */
 export function compatible(meta: RunMeta, config: RunConfig): string | null {
   const c = meta.config;
-  if (c.preset !== config.preset || c.seed !== config.seed || c.dtYears !== config.dtYears || c.N !== config.N || c.lambda !== config.lambda) return '初期条件・時間刻みが違います';
+  if (c.preset !== config.preset || c.seed !== config.seed || c.dtYears !== config.dtYears || c.N !== config.N || c.lambda !== config.lambda || (c.lineageCap ?? 32) !== (config.lineageCap ?? 32)) return '初期条件・時間刻みが違います';
   const sv = meta.scienceVersion ?? KNOWN_SCIENCE[`${meta.engineVersion}@${meta.commit}`];
   if (!sv) return `科学計算の版の記録が無い保存です（エンジン ${meta.engineVersion}）。科学計算が同じか確かめられないので引き継ぎません`;
   if (sv !== SCIENCE_VERSION) {
