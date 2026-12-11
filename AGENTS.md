@@ -59,4 +59,4 @@ MASTER_PLAN / DEVELOPMENT_ROADMAP / ENVIRONMENT_ENGINE_SPEC / ARCHITECTURE / DAT
 
 ## 連携（2026-12-11〜）
 
-開発監督・品質管理は ChatGPT（チャッピー）、実装は Claude。Pull Request で報告・レビュー・指示をやりとりする。手順とコメントの見出しは docs/COLLABORATION.md。main へのマージ・公開・重要な設計方針の変更はユーザーの承認を待つ。
+開発監督・品質管理は ChatGPT（チャッピー）、実装は Claude。Pull Request で報告・レビュー・指示をやりとりする。手順とコメントの見出しは docs/COLLABORATION.md。ユーザーは 2026-12-11 に、完成まで main へのマージ・公開・設計方針の変更を事前に承認した（条件と禁止は docs/COLLABORATION.md）。CLAUDE.md の「段階ごとに止まる」は、チャッピーのレビューとこの事前の承認で満たす。
