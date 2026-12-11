@@ -21,6 +21,17 @@ import { G, GI, GENES, PATH_OF_MODE, MAX_COPY, phenotype, genomeFromTraits, geno
 export const LMAX = 32, NT = 15, RMAX = 4096;
 /** 系統の容量の上限（Phase 2-12A S12.3：容量の感度の診断用。既定の容量は LMAX） */
 export const CAP_MAX = 512;
+/**
+ * 参照計算（Phase 2-12A S12.4、チャッピーの容量診断レビュー項目1 (A)）の容量・記録の絶対の上限。
+ * 参照計算は系統をまとめず・除かず、満杯になると容量を倍にする。これを超えるときは CapacityExhausted を投げて明示的に止める（黙って変異を拒否しない）
+ */
+export const CAP_HARD = 4096, REG_HARD = 1 << 18;
+/** 参照計算で容量・記録の上限に達した（呼ぶ側は直前の整合したチェックポイントへ戻す。src/runner/long-run.ts の ReferenceStop） */
+export class CapacityExhausted extends Error {
+  constructor(readonly what: 'lineage' | 'registry', readonly limit: number) { super(`参照計算の${what === 'lineage' ? '系統の容量' : '系統の記録の枠'}の上限 ${limit} に達しました（まとめ・除去をしない計算なので、ここで止めます）`); this.name = 'CapacityExhausted'; }
+}
+/** 参照計算の設定（Phase 2-12A S12.4） */
+export interface BioOptions { reference?: boolean; capLimit?: number; regLimit?: number }
 /** 系統の記録の列（版3は形質12・24列。読み込みで変換する） */
 /** Phase 2-12A：記録の後ろに遺伝の部品（コピー数 G 列・質 G 列）と水平伝播の相手の番号を足した（版4。古い記録は形質から部品を作る） */
 export const RK_BASE = 12 + NT;
@@ -196,7 +207,7 @@ export interface BioEnv {
 
 const LG = { ENV_TAKE: 0, ENV_GIVE: 6, CHEM_TAKE: 12, CHEM_GIVE: 18, E_IN: 24, RNG: 25, RNG_INIT: 29, REG_COUNT: 30, NEXT_ID: 31, CO2: 32, H2: 33, P: 34, H2O: 35, HCOUNT: 36,
   MERGES: 40, CAPDROPS: 41, CAPFULL: 50, SO4_IN: 51, DROP_AGE: 52, DROP_PEAK: 53, MERGE_PEAK: 54, CH4: 42, N2: 43, BURY_C: 44, SO4: 45, NFIX: 46, SOX: 47, SRED: 48, METH: 49,
-  FE_TAKE: 55, FE_GIVE: 56, O2: 57, FEOX: 58, OXY: 59, PYR: 60, BIF: 61, EVN: 62, SID: 63, FERED: 64, RESP: 65, PRESENT: 66, LAST_OX: 67, LAST_COLD: 68, LAST_ALIVE: 69, NITR: 70, DENIT: 71, AMM: 72, NO3_ASSIM: 73, EXT_TOTAL: 74, P_REGEN: 75, PYR_BURY: 76, LAST_T: 77, LEN: 80 } as const;
+  FE_TAKE: 55, FE_GIVE: 56, O2: 57, FEOX: 58, OXY: 59, PYR: 60, BIF: 61, EVN: 62, SID: 63, FERED: 64, RESP: 65, PRESENT: 66, LAST_OX: 67, LAST_COLD: 68, LAST_ALIVE: 69, NITR: 70, DENIT: 71, AMM: 72, NO3_ASSIM: 73, EXT_TOTAL: 74, P_REGEN: 75, PYR_BURY: 76, LAST_T: 77, EXT_BASE: 78, LEN: 80 } as const;
 /** 生物圏の歴史の列：時刻・バイオマス・生きている系統・絶滅した系統・独立栄養の割合・代謝ごとのバイオマス（5）・CH₄・CO₂・窒素固定・埋没・硫黄の酸化・硫酸還元（mol/年） */
 const BH_MAX = 400, BH_K = 48;
 /** 出来事の記録（時刻・種類・値）：1 新しい代謝が広がった（値 = 型）、2 大量絶滅（値 = 失われた系統の割合）、3 酸素の急増、4 酸素の減少、5 全球凍結、6 全球凍結の終わり */
@@ -253,16 +264,42 @@ export class Biosphere {
    * 同時に計算する系統の容量（Phase 2-12A S12.3：以前は定数 LMAX = 32 で、32 を超える容量を試せなかった）。既定は LMAX。
    * 保存データの容量がこれより大きいときは保存データの容量にする（読み込んだ系統を失わない）。上限 CAP_MAX
    */
-  readonly cap: number;
+  cap: number;
+  /**
+   * 参照計算（Phase 2-12A S12.4）：true のとき系統のまとめ・容量による除去・変異の拒否をせず、満杯になると容量を倍にする（上限 capLimit を超えると CapacityExhausted）。
+   * 記録（registry）も古い記録を消さずに倍にする（祖先・水平伝播の相手の記録を失わない。上限 regLimit）。既定（false）は従来の固定の容量の計算
+   */
+  readonly reference: boolean;
+  readonly capLimit: number;
+  readonly regLimit: number;
+  /** 記録の行の数の上限（固定の計算は RMAX。参照計算・大きな保存は増える） */
+  regMax = RMAX;
+  /** 参照計算で容量を倍にした回数（この計算の中で。保存しない：容量そのものは保存の bioSlot の長さで分かる） */
+  grows = 0;
+  /** 保存の容量と違う容量で読み込んだとき（容量を変える実験）：{ from: 保存の容量, to: いまの容量 }。同じ容量の継続は null（S12.4、レビュー項目4） */
+  capChange: { from: number; to: number } | null = null;
   private curFix = 0;
   private rng: Rng | null = null;
   static debug = false;
-  static prof = { cell: 0, dec: 0, disp: 0, rest: 0 };
+  static prof = { cell: 0, dec: 0, disp: 0, rest: 0, slot: 0, slotCalls: 0 };
 
-  constructor(n: number, readonly area: Float64Array, fields?: Record<string, { type: string; data: Uint8Array }>, cap?: number) {
+  constructor(n: number, readonly area: Float64Array, fields?: Record<string, { type: string; data: Uint8Array }>, cap?: number, opts: BioOptions = {}) {
     this.n = n;
-    const stored = fields?.bioSlot ? fields.bioSlot.data.byteLength / 8 : 0;
-    this.cap = Math.min(CAP_MAX, Math.max(1, Math.round(cap ?? LMAX), stored));
+    this.reference = !!opts.reference;
+    this.capLimit = Math.min(CAP_HARD, Math.max(1, Math.round(opts.capLimit ?? CAP_HARD)));
+    this.regLimit = Math.min(REG_HARD, Math.max(RMAX, Math.round(opts.regLimit ?? REG_HARD)));
+    // 保存の容量：不正な長さ・上限超過は黙って切り捨てずにエラー（S12.4、レビュー項目4）
+    const bs = fields?.bioSlot?.data.byteLength ?? 0;
+    if (bs % 8 !== 0) throw new Error(`生物圏の保存データが壊れています（bioSlot の長さ ${bs} バイトが 8 の倍数でない）`);
+    const stored = bs / 8;
+    if (stored > CAP_HARD) throw new Error(`生物圏の保存データの系統の容量 ${stored} が上限 ${CAP_HARD} を超えています`);
+    if (cap !== undefined && !(Number.isFinite(cap) && cap >= 1)) throw new Error(`系統の容量の指定が不正です（${cap}）`);
+    const want = Math.round(cap ?? LMAX);
+    const lim = this.reference ? this.capLimit : CAP_MAX;
+    if (this.reference && stored > this.capLimit) throw new Error(`保存データの系統の容量 ${stored} が参照計算の上限 ${this.capLimit} を超えています`);
+    this.cap = Math.max(Math.min(lim, want), stored);
+    if (fields && stored > 0 && cap !== undefined && this.cap !== stored) this.capChange = { from: stored, to: this.cap };
+    this.ensureScratch(this.cap);
     this.slot = new Int32Array(this.cap).fill(-1);
     this.traits = new Float32Array(this.cap * NT);
     this.gcp = new Uint8Array(this.cap * G); this.gq = new Float32Array(this.cap * G);
@@ -416,7 +453,12 @@ export class Biosphere {
   }
   private newRecord(parent: number, t: number, cell: number, mode: number, tr: ArrayLike<number>, hyp: number): number {
     let row = this.regCount;
-    if (row >= RMAX) { row = this.prune(); if (row < 0) return -1; } else this.ledger[LG.REG_COUNT] = row + 1;
+    if (row >= this.regMax && this.reference) {
+      // 参照計算：古い記録を消さない（祖先・水平伝播の相手を失わない）。枠を倍にし、上限なら明示的に止める
+      if (this.regMax >= this.regLimit) throw new CapacityExhausted('registry', this.regLimit);
+      this.growReg(Math.min(this.regLimit, 2 * this.regMax));
+    }
+    if (row >= this.regMax) { row = this.prune(); if (row < 0) return -1; } else this.ledger[LG.REG_COUNT] = row + 1;
     const id = ++this.ledger[LG.NEXT_ID];
     const R = this.reg, o = row * RK;
     R.fill(0, o, o + RK);
@@ -466,6 +508,33 @@ export class Biosphere {
     const row = this.slot[j]; if (row < 0) return;
     for (let g = 0; g < G; g++) { this.reg[row * RK + RC.GCP + g] = this.gcp[j * G + g]; this.reg[row * RK + RC.GQ + g] = this.gq[j * G + g]; }
   }
+  /**
+   * 容量を nc に広げる（参照計算。Phase 2-12A S12.4）。系統 j は同じ枠 j のまま、セル×系統の並び c·cap + j を c·nc + j に移すだけで、
+   * 量・遺伝の部品・記録・乱数は変えない（tests/phase212a-reference.test.ts で、最初から大きな容量の計算と全部の量が一致することを確かめる）
+   */
+  private grow(nc: number) {
+    const oc = this.cap, n = this.n;
+    if (!(nc > oc)) return;
+    const ext = <A extends Int32Array | Float32Array | Uint8Array>(a: A, per: number, fillv = 0): A => { const b = new (a.constructor as new (k: number) => A)(nc * per); if (fillv) b.fill(fillv); b.set(a); return b; };
+    this.slot = ext(this.slot, 1, -1); this.traits = ext(this.traits, NT); this.gcp = ext(this.gcp, G); this.gq = ext(this.gq, G); this.mode = ext(this.mode, 1); this.lastCause = ext(this.lastCause, 1);
+    const lay = <A extends Float64Array | Float32Array>(a: A): A => { const b = new (a.constructor as new (k: number) => A)(n * nc); for (let c = 0; c < n; c++) b.set(a.subarray(c * oc, c * oc + oc), c * nc); return b; };
+    for (const L of this.layers) { L.bio = lay(L.bio); L.growth = lay(L.growth); L.fit = lay(L.fit); }
+    this.ensureScratch(nc);
+    this.cap = nc; this.grows++;
+    this.useLayer(this.layer);
+  }
+  /** 系統ごとの作業用の配列（既定 CAP_MAX）を nc 以上にする（中身は写す） */
+  private ensureScratch(nc: number) {
+    if (nc <= this.sMu.length) return;
+    const up = <A extends Float64Array | Uint8Array | Int8Array>(a: A, per = 1): A => { const b = new (a.constructor as new (k: number) => A)(nc * per); b.set(a); return b; };
+    this.pB1 = up(this.pB1); this.pInt = up(this.pInt); this.pSR = up(this.pSR); this.pKc = up(this.pKc); this.pSh = up(this.pSh, NP); this.pCap = up(this.pCap); this.pLim = up(this.pLim); this.pNN = up(this.pNN); this.pNS = up(this.pNS);
+    this.sMu = up(this.sMu); this.sWt = up(this.sWt); this.sFit = up(this.sFit); this.sDth = up(this.sDth); this.sCause = up(this.sCause);
+  }
+  /** 記録の枠を広げる（参照計算・大きな保存の読み込み。行の中身・番号は変えない） */
+  private growReg(rows: number) {
+    if (!(rows > this.regMax)) return;
+    const r = new Float64Array(rows * RK); r.set(this.reg); this.reg = r; this.regMax = rows;
+  }
   rowOf(j: number) { return this.slot[j]; }
   idOf(j: number) { return this.slot[j] >= 0 ? this.reg[this.slot[j] * RK] : 0; }
 
@@ -497,8 +566,21 @@ export class Biosphere {
   }
 
   private freeSlot(seed: string, newMode = -1) {
+    if (this.reference) {
+      // 参照計算：まとめ・除去・拒否をしない。空きが無ければ容量を倍にする（上限を超えるなら明示的に止める）
+      for (let j = 0; j < this.cap; j++) if (this.slot[j] < 0) return j;
+      if (this.cap >= this.capLimit) throw new CapacityExhausted('lineage', this.capLimit);
+      const j0 = this.cap;
+      this.grow(Math.min(this.capLimit, 2 * this.cap));
+      return j0;
+    }
     const lim = Math.min(this.cap, this.slotLimit);
     for (let j = 0; j < lim; j++) if (this.slot[j] < 0) return j;
+    // 満杯のときの探索（まとめる組の全ペア探索は容量の 2 乗に比例する）の時間を測る（S12.4：時間が容量に比例するとは仮定せず計測で確かめる）
+    const tS = performance.now(); Biosphere.prof.slotCalls++;
+    try { return this.fullSlot(seed, newMode); } finally { Biosphere.prof.slot += performance.now() - tS; }
+  }
+  private fullSlot(seed: string, newMode: number) {
     // 空きが無い：近い形質の2系統をまとめる、それでも無ければ最も少ない希少な系統を消す（遺伝的浮動として）
     // まとめてよいのは、同じ場所に住んでいる（少ない方の生息セルがすべて多い方と重なる）近い系統だけ。隔離された集団はまとめない
     const tot = this.totals(), root = this.roots();
@@ -575,7 +657,7 @@ export class Biosphere {
     for (let j = 0; j < this.cap; j++) {
       if (this.slot[j] < 0) continue;
       let cur = this.reg[this.slot[j] * RK], guard = 0, ok = true;
-      while (guard++ < RMAX) { const row = byId.get(cur); if (row === undefined) { ok = false; break; } const p = R[row * RK + 1]; if (!(p > 0)) break; cur = p; }
+      while (guard++ < this.regMax) { const row = byId.get(cur); if (row === undefined) { ok = false; break; } const p = R[row * RK + 1]; if (!(p > 0)) break; cur = p; }
       out[j] = ok ? cur : 0;
     }
     return out;
@@ -666,7 +748,7 @@ export class Biosphere {
     const h = years / nsub;
     let kin = live.map(j => this.kinetics(j));
     for (const k of Object.keys(this.rates) as (keyof Biosphere['rates'])[]) this.rates[k] = 0;
-    const births = new Float64Array(this.cap);
+    let births = new Float64Array(this.cap);
     this.co2Left = e.co2Mol !== undefined ? 0.5 * e.co2Mol : Infinity; this.co2Start = this.co2Left; this.pLeft = e.pMol !== undefined ? e.pMol : Infinity; this.pStart = this.pLeft; this.co2Cred = 0; this.co2RetRate = 0; this.wAutoAcc = 0; this.wAutoPrev = 0; // 刻みの中だけで使う（保存しない）。 1刻みに正味で取れるのは大気＋海の炭素の半分まで（環境は刻みの境でしか更新されないため）
     const envs = this.layerEnvs(e);
     this.co2Diag.start = this.co2Left; this.co2Diag.starved = 0; this.co2Diag.nsub = nsub;
@@ -704,6 +786,7 @@ export class Biosphere {
       this.ocean3(h, envs);
       // 変異は小刻みごと（物理的な時間 h あたりの確率）。新しい系統は次の小刻みから競争に加わる
       this.mutate(h, t - years + (s + 1) * h, live, kin, births, e);
+      if (births.length !== this.cap) births = new Float64Array(this.cap); // 参照計算で容量を広げたとき（次の小刻みから使う。中身は小刻みの最初に 0 にする）
       // 絶滅の判定も小刻みごと（空いた枠を次の変異が使う順序が、刻みの長さによらないように）
       this.lastT = t - years + (s + 1) * h;
       live.length = 0; for (let j = 0; j < this.cap; j++) if (this.slot[j] >= 0) live.push(j);
@@ -1955,7 +2038,7 @@ export class Biosphere {
     for (let i = 0; i < this.regCount; i++) byId.set(R[i * RK], i);
     const list = ids ?? Array.from({ length: this.cap }, (_, j) => this.idOf(j)).filter(x => x > 0);
     if (!list.length) return 0;
-    const path = (id: number) => { const p: number[] = []; let cur = id, guard = 0; while (cur > 0 && guard++ < RMAX) { p.push(cur); const row = byId.get(cur); if (row === undefined) break; cur = R[row * RK + 1]; } return p; };
+    const path = (id: number) => { const p: number[] = []; let cur = id, guard = 0; while (cur > 0 && guard++ < this.regMax) { p.push(cur); const row = byId.get(cur); if (row === undefined) break; cur = R[row * RK + 1]; } return p; };
     let common = path(list[0]);
     for (let k = 1; k < list.length && common.length; k++) { const s = new Set(path(list[k])); common = common.filter(x => s.has(x)); }
     return common[0] ?? 0;
@@ -1964,7 +2047,7 @@ export class Biosphere {
   depthOf(id: number) {
     const R = this.reg, byId = new Map<number, number>();
     for (let i = 0; i < this.regCount; i++) byId.set(R[i * RK], i);
-    let d = 0, cur = id; while (cur > 0 && d < RMAX) { const row = byId.get(cur); if (row === undefined) break; cur = R[row * RK + 1]; if (cur > 0) d++; }
+    let d = 0, cur = id; while (cur > 0 && d < this.regMax) { const row = byId.get(cur); if (row === undefined) break; cur = R[row * RK + 1]; if (cur > 0) d++; }
     return d;
   }
   /** 全体のまとめ。withError = false なら元素の保存の誤差（全セルの在庫の計算）を省く（毎刻みの記録用：Phase 2-6 の速さの改善） */
@@ -1993,12 +2076,12 @@ export class Biosphere {
       }
     });
     return {
-      biomass, lineages: aliveN, extinctTotal: L[LG.EXT_TOTAL], extinctNatural: Math.max(0, L[LG.EXT_TOTAL] - L[LG.MERGES] - L[LG.CAPDROPS]), extinctCompute: L[LG.MERGES] + L[LG.CAPDROPS], born: L[LG.NEXT_ID], autotrophs: auto, protocells: membrane, fixers, aerobic, byMode, linMode, recorded: this.regCount, extinct, cells, rates: { ...this.rates },
+      biomass, lineages: aliveN, extinctTotal: L[LG.EXT_TOTAL], extinctNatural: Math.max(0, L[LG.EXT_TOTAL] - (L[LG.MERGES] + L[LG.CAPDROPS] - L[LG.EXT_BASE])), extinctNaturalComplete: !(L[LG.EXT_BASE] > 0), extinctCompute: L[LG.MERGES] + L[LG.CAPDROPS], born: L[LG.NEXT_ID], autotrophs: auto, protocells: membrane, fixers, aerobic, byMode, linMode, recorded: this.regCount, extinct, cells, rates: { ...this.rates },
       exchange: { co2: L[LG.CO2], h2: L[LG.H2], p: L[LG.P], water: L[LG.H2O], ch4: L[LG.CH4], n2: L[LG.N2], buriedC: L[LG.BURY_C], fallbackN: L[LG.ENV_TAKE + 2] - L[LG.NFIX], fallbackS: L[LG.ENV_TAKE + 5] - L[LG.SO4_IN] },
       totals: { methane: L[LG.METH], nfix: L[LG.NFIX], sox: L[LG.SOX], sred: L[LG.SRED], oxygen: L[LG.OXY], feox: L[LG.FEOX], bif: L[LG.BIF], pyrite: L[LG.PYR], siderite: L[LG.SID], fered: L[LG.FERED], resp: L[LG.RESP], o2ToAir: L[LG.O2], nitr: L[LG.NITR], denit: L[LG.DENIT], amm: L[LG.AMM], no3Assim: L[LG.NO3_ASSIM] },
       pools: { so4, ace, fe2, fe3, o2, bif, no3 }, layerO2, layerNO3, layerOrg, byLayer,
       iron: this.feBalance(),
-      cap: { size: this.cap, merges: L[LG.MERGES], drops: L[LG.CAPDROPS], full: L[LG.CAPFULL], dropMeanAge: L[LG.CAPDROPS] > 0 ? L[LG.DROP_AGE] / L[LG.CAPDROPS] : 0, dropMaxPeak: L[LG.DROP_PEAK], mergeMaxPeak: L[LG.MERGE_PEAK] },
+      cap: { size: this.cap, reference: this.reference, grows: this.grows, changedFrom: this.capChange?.from ?? null, merges: L[LG.MERGES], drops: L[LG.CAPDROPS], full: L[LG.CAPFULL], dropMeanAge: L[LG.CAPDROPS] > 0 ? L[LG.DROP_AGE] / L[LG.CAPDROPS] : 0, dropMaxPeak: L[LG.DROP_PEAK], mergeMaxPeak: L[LG.MERGE_PEAK] },
       energy: L[LG.E_IN], error: withError ? this.conservationError() : NaN
     };
   }
@@ -2049,21 +2132,35 @@ export class Biosphere {
     const slot = f64('bioSlot'); if (!slot) return;
     // 保存したときの容量 c0（S12.3：容量を変えられるようにした。版の古い保存は 32）。系統 j は同じ枠 j に読む（c0 ≤ cap）
     const c0 = slot.length;
-    for (let j = 0; j < this.cap; j++) this.slot[j] = j < c0 ? slot[j] : -1;
+    // 不正な長さ・番号は黙って切り捨てずにエラー（S12.4、レビュー項目4）
+    const bad = (msg: string) => { throw new Error(`生物圏の保存データが壊れています（${msg}）`); };
+    if (c0 > this.cap) bad(`系統の容量 ${c0} が いまの容量 ${this.cap} より大きい`);
     // 版3（形質12・記録24列・歴史5列）からの変換：窒素固定の形質は 0、新しい列は 0
     const dims = f64('bioNT'), nt0 = dims ? dims[0] : 12, bk0 = dims ? dims[1] : 5, g0 = dims && dims.length > 2 ? dims[2] : 0, rk0 = nt0 + 12 + (g0 > 0 ? 2 * g0 + 2 : 0);
+    const rg = f64('bioReg');
+    if (rg && rg.length % rk0 !== 0) bad(`記録の長さ ${rg.length} が列の数 ${rk0} の倍数でない`);
+    const rows = rg ? rg.length / rk0 : 0;
+    if (rows > REG_HARD) bad(`記録の行の数 ${rows} が上限 ${REG_HARD} を超える`);
+    if (rows > this.regMax) this.growReg(rows);
+    for (let j = 0; j < c0; j++) { const v = slot[j]; if (!(Number.isInteger(v) && v >= -1 && v < rows)) bad(`系統の枠 ${j} の記録の番号 ${v} が範囲外`); }
+    for (let j = 0; j < this.cap; j++) this.slot[j] = j < c0 ? slot[j] : -1;
     const tr = f32('bioTraits');
-    if (tr && tr.length === c0 * nt0) for (let j = 0; j < c0; j++) for (let x = 0; x < Math.min(nt0, NT); x++) this.traits[j * NT + x] = tr[j * nt0 + x];
-    const md = f64('bioMode'); if (md) for (let j = 0; j < c0; j++) this.mode[j] = md[j] ?? 0;
+    if (tr && tr.length !== c0 * nt0) bad(`形質の長さ ${tr.length} ≠ ${c0}×${nt0}`);
+    if (tr) for (let j = 0; j < c0; j++) for (let x = 0; x < Math.min(nt0, NT); x++) this.traits[j * NT + x] = tr[j * nt0 + x];
+    const md = f64('bioMode'); if (md && md.length !== c0) bad(`代謝の型の長さ ${md.length} ≠ ${c0}`);
+    if (md) for (let j = 0; j < c0; j++) this.mode[j] = md[j] ?? 0;
     // Phase 2-12A：遺伝の部品。無い（古い保存）ときは形質から作る。表現型は部品から計算し直す
     const gc = f64('bioGenCp'), gqq = f32('bioGenQ');
-    if (gc && gqq && gc.length === c0 * G && gqq.length === c0 * G) { for (let i = 0; i < c0 * G; i++) this.gcp[i] = gc[i]; this.gq.set(gqq); }
+    if ((gc || gqq) && !(gc && gqq && gc.length === c0 * G && gqq.length === c0 * G)) bad(`遺伝の部品の長さが ${c0}×${G} でない`);
+    if (gc && gqq) { for (let i = 0; i < c0 * G; i++) this.gcp[i] = gc[i]; this.gq.set(gqq); }
     else for (let j = 0; j < this.cap; j++) if (this.slot[j] >= 0) genomeFromTraits(this.traits, j * NT, this.mode[j], this.gcp, this.gq, j * G);
     for (let j = 0; j < this.cap; j++) if (this.slot[j] >= 0) phenotype(this.gcp, this.gq, j * G, this.mode[j], this.traits, j * NT);
-    const cs = f64('bioCause'); if (cs) for (let j = 0; j < c0; j++) this.lastCause[j] = cs[j] ?? 0;
-    const fill = (arr: Float64Array, ik: string, vk: string) => { const i = f64(ik), v = f64(vk); if (i && v) for (let q = 0; q < i.length; q++) if (i[q] < arr.length) arr[i[q]] = v[q]; };
+    const cs = f64('bioCause'); if (cs && cs.length !== c0) bad(`死亡の原因の長さ ${cs.length} ≠ ${c0}`);
+    if (cs) for (let j = 0; j < c0; j++) this.lastCause[j] = cs[j] ?? 0;
+    const pair = (ik: string, vk: string) => { const i = f64(ik), v = f64(vk); if (!i && !v) return null; if (!i || !v || i.length !== v.length) bad(`${ik}・${vk} の長さが合わない`); return [i!, v!] as const; };
+    const fill = (arr: Float64Array, ik: string, vk: string) => { const p = pair(ik, vk); if (!p) return; const [i, v] = p; for (let q = 0; q < i.length; q++) { const x = i[q]; if (!(Number.isInteger(x) && x >= 0 && x < arr.length)) bad(`${ik} の番号 ${x} が範囲外（0〜${arr.length - 1}）`); arr[x] = v[q]; } };
     // セル × 系統の量：保存の並び（c·c0 + j）を いまの容量の並び（c·cap + j）に直す
-    const fillBio = (arr: Float64Array, ik: string, vk: string) => { const i = f64(ik), v = f64(vk); if (i && v) for (let q = 0; q < i.length; q++) { const c = Math.floor(i[q] / c0), j = i[q] - c * c0; if (c < this.n) arr[c * this.cap + j] = v[q]; } };
+    const fillBio = (arr: Float64Array, ik: string, vk: string) => { const p = pair(ik, vk); if (!p) return; const [i, v] = p; for (let q = 0; q < i.length; q++) { const x = i[q]; if (!(Number.isInteger(x) && x >= 0 && x < this.n * c0)) bad(`${ik} の番号 ${x} が範囲外（セル ${this.n}×容量 ${c0}）`); const c = Math.floor(x / c0), j = x - c * c0; arr[c * this.cap + j] = v[q]; } };
     const L0 = this.layers[0];
     fillBio(L0.bio, 'bioIdx', 'bioVal'); fill(L0.doc, 'docIdx', 'docVal'); fill(L0.necro, 'necroIdx', 'necroVal'); fill(L0.ace, 'aceIdx', 'aceVal'); fill(L0.so4, 'so4Idx', 'so4Val'); fill(L0.fe2, 'fe2Idx', 'fe2Val'); fill(L0.fe3, 'fe3Idx', 'fe3Val'); fill(L0.o2, 'o2Idx', 'o2Val');
     fill(L0.no3, 'no3Idx', 'no3Val');
@@ -2078,9 +2175,7 @@ export class Biosphere {
       const bf = new Float64Array(this.n); fill(bf, p + 'bifIdx', p + 'bifVal'); L.bif.set(bf);
     }
     const ev = f64('bioEvents'); if (ev && ev.length === this.events.length) this.events.set(ev);
-    const rg = f64('bioReg');
     if (rg) {
-      const rows = Math.min(RMAX, Math.floor(rg.length / rk0));
       for (let i = 0; i < rows; i++) {
         const a = i * rk0, o = i * RK;
         for (let k = 0; k < 5; k++) this.reg[o + k] = rg[a + k];
@@ -2095,6 +2190,10 @@ export class Biosphere {
       }
     }
     const lg = f64('bioLedger'); if (lg) this.ledger.set(lg.subarray(0, Math.min(lg.length, this.ledger.length)));
+    // 旧版（Phase 2-6 より前）の保存は記録を閉じた系統の累計 EXT_TOTAL が無く、まとめた・除いた回数だけがある。読み込んだ時点の
+    // まとめた＋除いた回数を EXT_BASE に置き、自然の絶滅 = EXT_TOTAL −（まとめた＋除いた − EXT_BASE）とする（以前の自然の絶滅は数えられないので不完全と表示。S12.4、レビュー項目4）
+    if (this.ledger[LG.EXT_TOTAL] === 0 && this.ledger[LG.EXT_BASE] === 0 && this.ledger[LG.MERGES] + this.ledger[LG.CAPDROPS] > 0) this.ledger[LG.EXT_BASE] = this.ledger[LG.MERGES] + this.ledger[LG.CAPDROPS];
+    if (rg && lg && lg.length > LG.REG_COUNT && this.ledger[LG.REG_COUNT] !== rows) bad(`記録の数 ${this.ledger[LG.REG_COUNT]} が保存の行の数 ${rows} と合わない`);
     const bh = f64('bioHist');
     if (bh && bh.length === BH_MAX * bk0) for (let i = 0; i < BH_MAX; i++) for (let k = 0; k < Math.min(bk0, BH_K); k++) this.hist[i * BH_K + k] = bh[i * bk0 + k];
   }
