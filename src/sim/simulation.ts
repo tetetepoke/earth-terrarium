@@ -6,7 +6,7 @@ import { interiorAt } from './interior';
 import { Atmosphere } from './atmosphere';
 import { Hydrology } from './hydrology';
 import { Ocean, seawaterDensity } from './ocean';
-import { Chemistry, W0, co2Forcing } from './chemistry';
+import { Chemistry, W0, co2Forcing, pressureFactor } from './chemistry';
 import { Minerals } from './minerals';
 import { Erosion } from './erosion';
 import { Disasters } from './disasters';
@@ -179,7 +179,8 @@ export class Simulation {
       Wm += w.vapor[c] * w.area[c]; Cm += w.cloud[c] * w.area[c]; A += w.area[c];
       Lm += Math.log(Math.max(WV_MIN, w.vapor[c])) * w.area[c];
     }
-    const wv = WV_K * Math.log(Math.max(0.05, Wm / A) / W_REF);
+    // S11.4：水蒸気の吸収も気圧で広がる（効く量 ＝ 柱の量 × P/P₀：chemistry.pressureFactor）
+    const wv = WV_K * Math.log(Math.max(0.05, Wm / A * pressureFactor(w)) / W_REF);
     Lm /= A;
     // 雲：全球平均の雲量の、現在の地球の値（C_REF）からのずれ（Phase 2-10：雲量の式を見直し、係数 0 で止めていた雲の放射のフィードバックを入れた）。
     // セルごとに使うと、このモデルの極の雲が観測より少ない（約0.2、観測 約0.7）ため極が暖まり赤道が冷えるので（試した結果：赤道 −1.6 K）、全球平均で使う

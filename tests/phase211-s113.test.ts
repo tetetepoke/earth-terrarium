@@ -39,7 +39,7 @@ describe('S11.3：気候の切り替えと格子', () => {
     for (let c = 0; c < w.grid.cellCount; c++) { w.surfaceTemperature[c] = 295; w.vapor[c] = 110; } // いまの水蒸気は乾燥大気の 5% を越える
     expect(moistCycleActive(w)).toBe(true);
     // 水蒸気の多い大気（暖かい）では切り替わる（判定は、いまの水蒸気ではなく気温から決まる釣り合いの水蒸気）
-    for (let c = 0; c < w.grid.cellCount; c++) w.surfaceTemperature[c] = 345;
+    for (let c = 0; c < w.grid.cellCount; c++) w.surfaceTemperature[c] = 380; // S11.4：水の循環の式を使う温度の上限（373 K）を越える
     expect(moistCycleActive(w)).toBe(false);
     for (let c = 0; c < w.grid.cellCount; c++) w.surfaceTemperature[c] = 290;
     expect(moistCycleActive(w)).toBe(true);

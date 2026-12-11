@@ -60,7 +60,8 @@ export const COLLISION_LOSS = 0;
 /** 大陸地殻のうち苦鉄質の下部地殻の厚さの割合（Rudnick & Fountain 1995・Rudnick & Gao 2003：下部地殻は全体の約 1/3） */
 export const F_LOWER = 1 / 3;
 /** 厚すぎる地殻を同じプレートの中で広げる範囲（格子の周の数。16 分割で 1 周 約 600 km。チベット高原の広がり 1000〜2000 km の桁） */
-export const RELAX_RINGS = 6;
+export let RELAX_RINGS = 6;
+export function setRelaxRings(n: number) { RELAX_RINGS = n; }
 /** S11.3：海嶺にする離れる速さの下限（相対速度に対する割合。境界の向きはまわりの配置から） */
 export let DIVERGE_MIN = 0.1;
 export function setDivergeMin(v: number) { DIVERGE_MIN = v; }
@@ -573,6 +574,40 @@ export class Plates {
   /**
    * 75 km を超えた地殻を、同じプレートの 75 km 未満の隣へ入るだけ広げ、入りきらない分はマントルへ（Phase 2-8）。
    */
+  /**
+   * S11.4：同じプレートの中に入りきらなかった厚すぎる地殻を、地表で隣り合う別のプレートの地殻（75 km 未満の所）へも広げる。
+   * 下部地殻の流動はプレートの境界で止まらない（衝突帯の厚い地殻は両側へ広がる：Clark & Royden 2000、Beaumont et al. 2001 の流路の流れ）。
+   * 以前は衝突帯の縁で、同じプレートに空きが無いと珪長質の地殻が 75 km を超えたまま残った（最大 約 180 km）。体積は保つ。残りを返す
+   */
+  private spreadAcross(p: number, L: number, excess: number, k0: number) {
+    const w = this.w, g = w.grid, a = w.area, n = this.n;
+    const c0 = this.cellOf(p, L);
+    const seen = new Set<number>([c0]); let ring = [c0];
+    for (let r = 0; r < RELAX_RINGS && excess > 0 && ring.length; r++) {
+      const nxt: number[] = [];
+      for (const m of ring) for (let q = 0; q < 4; q++) { const j = g.neighbors[m * 4 + q]; if (!seen.has(j)) { seen.add(j); nxt.push(j); } }
+      const targets: [number, number][] = [], used = new Set<number>();
+      let room = 0;
+      for (const c of nxt) {
+        const pp = this.claimP[c], LL = this.claimL[c];
+        if (pp < 0 || pp === p) continue;
+        const k = pp * n + LL; if (used.has(k) || !this.owned[k] || this.thick[k] >= MAX_CRUST) continue; // 同じ格子を2回数えない（体積を保つ）
+        used.add(k); targets.push([k, LL]); room += (MAX_CRUST - this.thick[k]) * a[LL];
+      }
+      if (room > 0) {
+        const fr = Math.min(1, excess / room);
+        for (const [k] of targets) {
+          const addH = (MAX_CRUST - this.thick[k]) * fr; if (addH <= 0) continue;
+          this.cont[k] = (this.cont[k] * this.thick[k] + k0 * addH) / (this.thick[k] + addH);
+          this.thick[k] += addH;
+        }
+        excess -= Math.min(excess, room);
+      }
+      ring = nxt;
+    }
+    return excess;
+  }
+
   private relaxThickness() {
     // Phase 2-8：75 km を超えた分は、同じプレートの 75 km 未満の所へ広げる（重力による広がり＝高原の拡大の近似）。
     // Phase 2-11：隣だけでなく同じプレートの中を RELAX_RINGS 周まで広げる（チベットの下部地殻の流動は数百〜千 km：Clark & Royden 2000）。
@@ -606,8 +641,11 @@ export class Plates {
         // 苦鉄質の部分だけ沈む
         const mf = 1 - k0 * (1 - F_LOWER), sink = excess * mf, keep = excess - sink;
         const kSink = mf > 0 ? k0 * F_LOWER / mf : 0;
-        this.thick[i] += keep / a[L];
-        this.cont[i] = Math.min(1, (k0 * (MAX_CRUST * a[L] + excess) - kSink * sink) / (this.thick[i] * a[L]));
+        // S11.4：残る珪長質の部分は、地表で隣り合う別のプレートの地殻へも広げる（spreadAcross）。入りきらない分だけここに積む
+        const kKeep = keep > 0 ? Math.min(1, (k0 * excess - kSink * sink) / keep) : 0;
+        const left = keep > 0 ? this.spreadAcross(p, L, keep, kKeep) : 0;
+        this.thick[i] += left / a[L];
+        this.cont[i] = Math.min(1, (k0 * (MAX_CRUST * a[L] + excess) - kSink * sink - kKeep * (keep - left)) / (this.thick[i] * a[L]));
         this.budget.delaminated += sink; this.budget.delaminatedContinental += sink * kSink;
         this.budget.subducted += sink; this.budget.subductedContinental += sink * kSink;
         this.budget.crust!.delamOrogenV += sink * kSink; this.budget.crust!.delamOrogenM += sink * kSink * ρc;
@@ -1093,8 +1131,16 @@ export function boundaryNormal(pl: Plates, c: number, pa: number, pb: number): [
     if (p === pa) { ax += C[j * 3]; ay += C[j * 3 + 1]; az += C[j * 3 + 2]; na++; }
     else if (p === pb) { bx += C[j * 3]; by += C[j * 3 + 1]; bz += C[j * 3 + 2]; nbn++; }
   };
+  // S11.4：まわりを見る範囲を、格子の数ではなく長さ（BN_RADIUS ≈ 2300 km：N=8 の 2 つ先）で決める。N=16 では 4 つ先まで。
+  // 以前は 2 つ先まで（N=16 では約 1150 km）で、細かい格子ほど境界の小さな凹凸を拾い、見かけの離れる量が残った（scripts/plate-audit.mts）
+  const rings = bnRings(w);
   visit(c);
-  for (let q = 0; q < 4; q++) { const j = nb[c * 4 + q]; visit(j); for (let r = 0; r < 4; r++) visit(nb[j * 4 + r]); }
+  let ring = [c];
+  for (let r = 0; r < rings; r++) {
+    const nxt: number[] = [];
+    for (const m of ring) for (let q = 0; q < 4; q++) { const j = nb[m * 4 + q]; if (seen[j] !== stamp) { visit(j); nxt.push(j); } }
+    ring = nxt;
+  }
   if (!na || !nbn) return null;
   let nx = bx / nbn - ax / na, ny = by / nbn - ay / na, nz = bz / nbn - az / na;
   const ux = C[c * 3], uy = C[c * 3 + 1], uz = C[c * 3 + 2], dot = nx * ux + ny * uy + nz * uz; // 地表に沿う成分だけ
@@ -1103,3 +1149,9 @@ export function boundaryNormal(pl: Plates, c: number, pa: number, pb: number): [
   return l > 0 ? [nx / l, ny / l, nz / l] : null;
 }
 let BN_SEEN = new Int32Array(0), BN_STAMP = 0;
+/** S11.4：境界の向きを決めるときにまわりを見る長さ [m] */
+export const BN_RADIUS = 2.3e6;
+function bnRings(w: WorldState) {
+  const width = Math.sqrt(4 * Math.PI * w.params.planetRadius ** 2 / w.grid.cellCount);
+  return Math.max(2, Math.round(BN_RADIUS / width));
+}

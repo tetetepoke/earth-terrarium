@@ -489,12 +489,15 @@ export function initialVapor(w: WorldState) {
 /**
  * 水の循環を計算できる大気か（S11.3 で見直し）。水蒸気が乾燥大気に比べて少ない「薄い水蒸気」の近似（dilute approximation：
  * Pierrehumbert 2010, Principles of Planetary Climate §2.7）が成り立つ範囲：釣り合いの水蒸気（相対湿度 0.7 の飽和量）の全球平均の
- * モル数が、乾燥大気のモル数の STEAM_MOLAR（0.25）倍未満。
+ * モル数が、乾燥大気のモル数より少ない（STEAM_MOLAR＝1：S11.4。S11.3 は 0.25）。0.25〜1 では温室効果を「水蒸気の濃い大気」の式へ連続に混ぜる（chemistry.updateTau）。
+ * 水蒸気が乾燥大気より多い大気（暴走温室に近い）でだけ、水の循環の近似をやめる。
  * 以前は「いまの水蒸気の質量が乾燥大気の 5% 未満」だったため、(1) 窒素が減って乾燥大気が薄くなると（0.2 気圧）ふつうの気温（約 22 ℃）で境を越え、
  * 温室効果が初期条件の値の式に切り替わり（光学的厚さ +0.5）雲の効果が消えて、1刻みで 21 → 31 ℃に跳ねた（18.9億年）。
  * (2) 越えると水の循環を止めるので水蒸気が変わらず、冷えても戻れなかった（いまの水蒸気でなく、気温から決まる釣り合いの水蒸気で判定する）。
  */
-export const STEAM_MOLAR = 0.25;
+export const STEAM_MOLAR = 1;
+/** S11.4：温室効果を「水蒸気の濃い大気」の式へ連続につなぎ始める比（0.25〜1 で線形に混ぜる） */
+export const STEAM_BLEND_START = 0.25;
 export function equilibriumVaporColumn(w: WorldState) {
   let v = 0, A = 0;
   for (let c = 0; c < w.grid.cellCount; c++) {
@@ -506,9 +509,29 @@ export function equilibriumVaporColumn(w: WorldState) {
   }
   return v / A;
 }
-export function moistCycleActive(w: WorldState) {
+/** 釣り合いの水蒸気のモル数 ÷ 乾燥大気のモル数（S11.4） */
+export function vaporMolarRatio(w: WorldState) {
   const dryColumn = w.params.dryAtmosphereMass / (4 * Math.PI * w.params.planetRadius ** 2);
   const M = w.derived.meanMolarMass > 0 ? w.derived.meanMolarMass : 0.029;
   const v = equilibriumVaporColumn(w);
-  return isFinite(v) && dryColumn > 0 && (v / M_H2O) < STEAM_MOLAR * (dryColumn / M);
+  return isFinite(v) && dryColumn > 0 ? (v / M_H2O) / (dryColumn / M) : Infinity;
+}
+/**
+ * S11.4：水の循環（雲・降水）の式は、現在の地球に近い温度で作ったもの。全球平均の地表の温度が MOIST_T_MAX（373 K：1 気圧の沸点）以上では使わない
+ * （高温の水蒸気大気：例 初期条件「冷えた原始惑星」の 500 K）。MOIST_T_BLEND（353 K）から温室効果を水蒸気の濃い大気の式へ連続に混ぜる
+ */
+export const MOIST_T_MAX = 373.15, MOIST_T_BLEND = 353.15;
+export function meanSurfaceTemperature(w: WorldState) {
+  let t = 0, A = 0; for (let c = 0; c < w.grid.cellCount; c++) { t += w.surfaceTemperature[c] * w.area[c]; A += w.area[c]; }
+  return A > 0 ? t / A : 0;
+}
+/** 温室効果を水蒸気の濃い大気の式へ混ぜる割合（0〜1。水蒸気のモル比と温度の大きい方） */
+export function steamBlend(w: WorldState) {
+  const r = vaporMolarRatio(w), T = meanSurfaceTemperature(w);
+  const sr = Math.min(1, Math.max(0, (r - STEAM_BLEND_START) / (STEAM_MOLAR - STEAM_BLEND_START)));
+  const sT = Math.min(1, Math.max(0, (T - MOIST_T_BLEND) / (MOIST_T_MAX - MOIST_T_BLEND)));
+  return isFinite(r) ? Math.max(sr, sT) : 1;
+}
+export function moistCycleActive(w: WorldState) {
+  return vaporMolarRatio(w) < STEAM_MOLAR && meanSurfaceTemperature(w) < MOIST_T_MAX;
 }
