@@ -44,7 +44,7 @@ describe('Phase 2-12A：変異・系統樹・保存則', () => {
     for (let k = 0; k < 60; k++) r.step();
     const bio = (r.life as unknown as { bio: { reg: Float64Array; regCount: number; gcp: Uint8Array; slot: Int32Array; commonAncestor(ids?: number[]): number; depthOf(id: number): number; conservationError(): number } }).bio;
     const kinds = new Set<number>();
-    for (let i = 0; i < bio.regCount; i++) kinds.add(bio.reg[i * RK + RC.MERGED]);
+    for (let i = 0; i < bio.regCount; i++) kinds.add(bio.reg[i * RK + RC.KIND]);
     expect(kinds.has(-1)).toBe(true);
     expect([-2, -4, -5, -6].some(k => kinds.has(k))).toBe(true);
     // 記録に遺伝の部品が入っている（細胞分裂の部品はどの系統にもある：創始から）
@@ -69,4 +69,51 @@ describe('Phase 2-12A：変異・系統樹・保存則', () => {
     const b2 = (r2.life as unknown as { bio: { gcp: Uint8Array } }).bio;
     expect(Array.from(b2.gcp)).toEqual(Array.from(bio.gcp));
   }, 400000);
+});
+
+describe('Phase 2-12A：観察の画面（計算の結果だけを表示する）', () => {
+  it('系統の観察の表示に、26 の部品・速さ・耐性・祖先・水平伝播の相手が出る。絶滅した系統と古い記録も表示できる', async () => {
+    const { inspectorHtml, organismSvg } = await import('../src/ui/life-observe');
+    const { GENES } = await import('../src/life/genome');
+    const tr = new Array(15).fill(0.3); tr[11] = 1;
+    const genes: number[] = GENES.map((g, i) => (i < 8 ? 1 : 0)); const gq = GENES.map(() => 0.6);
+    const base = { born: 0, cell: 0, mode: 3, traits: tr, peak: 1, abundance: 0.5, cells: 2, extinct: null as number | null, cause: 0, hypothesis: 1, mergedInto: 0, alive: true, genes, geneQuality: gq, donor: 0, kind: 0 };
+    const donorGenes: number[] = genes.slice(); donorGenes[8] = 2;
+    const tree = [
+      { ...base, id: 1, parent: 0 },
+      { ...base, id: 2, parent: 0, mode: 1, genes: donorGenes },
+      { ...base, id: 3, parent: 1, kind: -5, donor: 2, genes: genes.map((v, i) => (i === 8 ? 1 : v)) },
+      { ...base, id: 4, parent: 3, kind: -2, alive: false, extinct: 5e6, cause: 1 }
+    ];
+    const h = inspectorHtml(tree[2] as never, tree as never);
+    expect((h.match(/<tr class="/g) ?? []).length).toBe(26);
+    expect(h).toContain('水平伝播'); expect(h).toContain('相手 #2'); expect(h).toContain('#1');
+    expect(h).toContain('生きられる温度'); expect(h).toContain('維持のエネルギー');
+    expect(inspectorHtml(tree[3] as never, tree as never)).toContain('絶滅');
+    const old = { ...base, id: 9, parent: 0, genes: undefined, geneQuality: undefined, kind: undefined };
+    expect(inspectorHtml(old as never, [old] as never)).toContain('古い記録');
+    expect(organismSvg(tree[0] as never)).toContain('<polygon');
+  });
+});
+
+describe('Phase 2-12A：古い保存を「読める」ことと「同じ科学の結果になる」ことは別', () => {
+  it('遺伝の部品の無い保存（S11.4 以前）も読めて計算を続けられるが、科学計算の版が違うので長期計算の続きとしては引き継がない', async () => {
+    const { LongRun, compatible } = await import('../src/runner/long-run');
+    const cfg = { preset: 'early-ocean' as const, seed: 'g212old', dtYears: 1e6, N: 8, lambda: 1e-14 };
+    const r = LongRun.create(cfg, 'test');
+    for (let k = 0; k < 3; k++) r.step();
+    // 読める：部品の列を消した（古い形の）生物圏を復元すると、形質から部品を作って続きを計算できる
+    const bio = (r.life as unknown as { bio: InstanceType<typeof import('../src/life/biosphere').Biosphere> }).bio;
+    const enc = bio.encode() as Record<string, { type: string; data: Uint8Array }>; delete enc.bioGenCp; delete enc.bioGenQ;
+    const { Biosphere } = await import('../src/life/biosphere');
+    const b = new Biosphere(bio.n, bio.area, enc);
+    expect(b.alive).toBe(bio.alive);
+    expect(b.totals().reduce((x, y) => x + y, 0)).toBeCloseTo(bio.totals().reduce((x, y) => x + y, 0), 6);
+    // 同じ結果とは限らない：保存の科学計算の版が古ければ、理由を示して引き継がない（混ぜた計算は再現できないため）
+    const m = r.checkpoint().meta;
+    const why = compatible({ ...m, scienceVersion: 'S11.4' }, cfg);
+    expect(why).toContain('科学計算の版が違います');
+    expect(why).toContain('S12.0');
+    expect(compatible(m, cfg)).toBeNull();
+  }, 240000);
 });

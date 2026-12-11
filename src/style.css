@@ -402,3 +402,20 @@ body.vis .point:not(.hidden) ~ .vis-layer .vis-section { bottom: auto; top: calc
 .era-slider .era-item { text-align: left; font-size: 13px; padding: 6px 10px; display: block; width: 100%; }
 .era-slider .era-item.on { outline: 2px solid #ffb347; }
 .era-slider .era-item small { display: block; opacity: .75; font-size: 11px; }
+/* Phase 2-12A：生物の観察・系統樹 */
+.lo-tree rect.sel { fill: rgba(255,255,255,0.08); }
+.lo-tree rect { cursor: pointer; }
+.lo-insp { display: flex; gap: 8px; align-items: center; }
+.lo-org { flex: none; background: radial-gradient(circle, #1d3550, #0c1726); border-radius: 50%; }
+.lo-kin, .lo-genes { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 6px; }
+.lo-kin td, .lo-genes td { padding: 2px 4px; border-bottom: 1px solid rgba(255,255,255,0.06); vertical-align: middle; }
+.lo-kin td:last-child { text-align: right; white-space: nowrap; }
+.lo-genes th { text-align: left; font-size: 11px; opacity: .7; padding-top: 6px; }
+.lo-genes tr.off { opacity: .35; }
+.lo-genes td:nth-child(2) { white-space: nowrap; letter-spacing: -1px; font-size: 10px; }
+.lo-genes small { margin-left: 3px; opacity: .7; }
+.lo-bar { display: inline-block; width: 44px; height: 6px; background: rgba(255,255,255,0.12); border-radius: 3px; margin-right: 4px; vertical-align: middle; overflow: hidden; }
+.lo-bar b { display: block; height: 100%; }
+.lo-hist { padding-left: 18px; font-size: 12px; max-height: 220px; overflow: auto; }
+.lo-pick { cursor: pointer; }
+.lo-genes td:nth-child(3) { white-space: nowrap; }

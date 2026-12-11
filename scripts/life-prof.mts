@@ -19,3 +19,6 @@ const h = crypto.createHash('sha256');
 for (const L of life.bio.layers) h.update(Buffer.from(L.bio.buffer));
 h.update(Buffer.from(life.bio.ledger.buffer)); h.update(Buffer.from(run.world.elements.buffer));
 console.log(`1刻み ${(tot / K).toFixed(0)} ms、生命エンジン ${(tLife / K).toFixed(0)} ms（${(100 * tLife / tot).toFixed(0)}%）、指紋 ${h.digest('hex').slice(0, 16)}`);
+import { Biosphere } from '../src/life/biosphere';
+const pr = (Biosphere as unknown as { prof: Record<string, number> }).prof;
+console.log('生物圏の内訳（ms/刻み）', Object.entries(pr).map(([k, v]) => `${k} ${(v / K).toFixed(0)}`).join('・'));

@@ -22,9 +22,9 @@ export const LMAX = 32, NT = 15, RMAX = 4096;
 /** 系統の記録の列（版3は形質12・24列。読み込みで変換する） */
 /** Phase 2-12A：記録の後ろに遺伝の部品（コピー数 G 列・質 G 列）と水平伝播の相手の番号を足した（版4。古い記録は形質から部品を作る） */
 export const RK_BASE = 12 + NT;
-export const RC = { ID: 0, PARENT: 1, BORN: 2, CELL: 3, MODE: 4, TR: 5, PEAK: 5 + NT, AB: 6 + NT, CELLS: 7 + NT, EXT: 8 + NT, CAUSE: 9 + NT, HYP: 10 + NT, MERGED: 11 + NT, GCP: RK_BASE, GQ: RK_BASE + G, DONOR: RK_BASE + 2 * G } as const;
-export const RK = RK_BASE + 2 * G + 1;
-/** 変異の種類（記録の MERGED 列が負のとき）：−1 点変異、−2 欠損、−3 代謝の型の変化、−4 重複、−5 水平伝播、−6 新しい機能（重複した遺伝子の新機能化） */
+export const RC = { ID: 0, PARENT: 1, BORN: 2, CELL: 3, MODE: 4, TR: 5, PEAK: 5 + NT, AB: 6 + NT, CELLS: 7 + NT, EXT: 8 + NT, CAUSE: 9 + NT, HYP: 10 + NT, MERGED: 11 + NT, GCP: RK_BASE, GQ: RK_BASE + G, DONOR: RK_BASE + 2 * G, KIND: RK_BASE + 2 * G + 1 } as const;
+export const RK = RK_BASE + 2 * G + 2;
+/** 変異の種類（記録の KIND 列。0 = 創始。MERGED 列は絶滅のときにまとめ先の番号で上書きされるので、種類は別の列に残す）：−1 点変異、−2 欠損、−3 代謝の型の変化、−4 重複、−5 水平伝播、−6 新しい機能（重複した遺伝子の新機能化） */
 export const MUT_KIND: Record<number, string> = { [-1]: '点変異', [-2]: '欠損', [-3]: '代謝の型の変化', [-4]: '重複', [-5]: '水平伝播', [-6]: '新しい機能の獲得' };
 export const TRAITS = ['rate', 'fidelity', 'heat', 'cold', 'acid', 'alkali', 'salt', 'uv', 'efficiency', 'uptake', 'durability', 'membrane', 'nfix', 'oxygenic', 'o2tol'] as const;
 export const TRAIT_JA = ['複製速度', '複製精度', '耐熱性', '耐寒性', '耐酸性', '耐アルカリ性', '耐塩性', '紫外線耐性', 'エネルギー利用効率', '栄養物質の利用能力', '分解されにくさ', '細胞膜', '窒素固定', '水を分解する力（酸素発生）', '酸素への耐性'];
@@ -442,6 +442,12 @@ export class Biosphere {
     const row = this.slot[j]; if (row < 0) return;
     for (let g = 0; g < G; g++) { this.reg[row * RK + RC.GCP + g] = this.gcp[j * G + g]; this.reg[row * RK + RC.GQ + g] = this.gq[j * G + g]; }
   }
+  /** 系統 j の遺伝の部品を書きかえたあとに表現型（traits）と記録を計算し直す（テスト・道具用） */
+  syncPhenotype(j: number) {
+    phenotype(this.gcp, this.gq, j * G, this.mode[j], this.traits, j * NT);
+    const row = this.slot[j]; if (row < 0) return;
+    for (let g = 0; g < G; g++) { this.reg[row * RK + RC.GCP + g] = this.gcp[j * G + g]; this.reg[row * RK + RC.GQ + g] = this.gq[j * G + g]; }
+  }
   rowOf(j: number) { return this.slot[j]; }
   idOf(j: number) { return this.slot[j] >= 0 ? this.reg[this.slot[j] * RK] : 0; }
 
@@ -599,27 +605,7 @@ export class Biosphere {
   private sEnvFit = { fit: 0, stress: 0, uv: 0, dry: false, ox: 0 };
 
   /** 形質から決まる速さ（トレードオフ：どの形質にもコストがある） */
-  kinetics(j: number) {
-    const tr = this.traits, o = j * NT, P = BIO_PARAMS;
-    const invest = 0.25 * (tr[o + T.heat] + tr[o + T.cold] + tr[o + T.acid] + tr[o + T.alk] + tr[o + T.salt] + tr[o + T.uv])
-      + 0.3 * (tr[o + T.upt] + tr[o + T.dur] + tr[o + T.mem]) + 0.2 * tr[o + T.rate] + 0.25 * tr[o + T.o2tol];
-    const eff = tr[o + T.eff], fid = tr[o + T.fid];
-    const mut = 0.02 + 0.3 * (1 - fid);                    // 複製1回あたりの有害な変異の割合（Eigen の誤りのしきい値の考え方の簡略化）
-    const viable = Math.pow(1 - mut, 10);                 // 子のうち生きられる割合
-    const rmax = P.R_MAX * (0.2 + 0.8 * tr[o + T.rate]) * (1 - 0.5 * eff) * (1 - 0.5 * fid) * viable / (1 + invest);
-    const yieldF = 0.5 + eff;                             // 速さと収率のトレードオフ（Pfeiffer, Schuster & Bonhoeffer 2001）
-    const md = this.mode[j], nfix = tr[o + T.nfix], photo = md === 3 || md === 5;
-    const Y0 = [P.Y_HET, P.Y_AUTO, P.Y_METH, P.Y_PHOTO, P.Y_SRB, P.Y_PHOTO, P.Y_FERED, P.Y_AER, P.Y_NIT, P.Y_DEN][md];
-    // 窒素固定の酵素（ニトロゲナーゼ）を持つコスト、水を分解するしくみ（光化学系II）のコスト（光合成だけ）
-    const Y = Y0 * yieldF * (1 - P.NFIX_COST * nfix) * (photo ? 1 - P.OX_COST * tr[o + T.ox] : 1);
-    // Phase 2-12A：遺伝の部品の構造のコスト（コピーの総数）と細胞分裂の部品（無いと増えられない。質が下がると遅くなる）
-    const gc = genomeCost(this.gcp, j * G), dv = Math.min(1, 2 * this.gq[j * G + GI.div] * dose(this.gcp[j * G + GI.div]));
-    const rmaxG = rmax * dv / gc;
-    const maint = P.M0 * (1 + 2 * invest) * gc;
-    const death = P.D0 * (1 - 0.8 * tr[o + T.dur]) * (1 - 0.5 * tr[o + T.mem]);
-    const K = (md === 0 || md === 4 || md === 6 || md === 7 || md === 9 ? P.K_ORG : P.K_H2) * (1 - 0.9 * tr[o + T.upt]);
-    return { rmax: rmaxG, Y, maint, death, K, mut, invest, nfix, ox: photo ? tr[o + T.ox] : 0, genomeCost: gc };
-  }
+  kinetics(j: number) { return kineticsOf(this.traits, j * NT, this.mode[j], this.gcp, this.gq, j * G); }
 
   // ───────── 1刻み ─────────
   step(years: number, t: number, e: BioEnv) {
@@ -1041,7 +1027,14 @@ export class Biosphere {
         rate[PO] = Math.min(orgRate, st / h + e.prodOrgC[c] * decayShare(st, e.prodOrgC[c], h));
         rate[PH] = this.h2Left[c] + this.h2loc[c] / h; rate[PA] = this.ace[c] / h; rate[PS] = A[base + I_H2S] / h; rate[PF] = this.fe2[c] / h; rate[PN] = A[base + I_NH3] / h;
       }
+      // Phase 2-12A：栄養（N・S）の取り合いを公平にする。以前は系統の並び順に N・S を先取りでき、先に計算された系統が
+      // この場の NH₃ を使い切ると、後の系統（より環境に合っていても）は増えられなかった（並び順の偏り）。
+      // 先にすべての系統の必要量を計算し、足りないときは同じ割合 φ で配る
+      const undec = h > 0 ? Math.min(1, P.NECRO_TAU / h * (1 - Math.exp(-h / P.NECRO_TAU))) : 1;
+      let needN = 0, needS = 0;
+      const pB1 = this.pB1, pInt = this.pInt, pSR = this.pSR, pKc = this.pKc, pCap = this.pCap, pLim = this.pLim, pNN = this.pNN, pNS = this.pNS;
       for (let i = 0; i < L; i++) {
+        pLim[i] = -1;
         const j = live[i], B0 = this.bio[o + j]; if (!(B0 > 0) || !(wt[i] > 0)) continue;
         const md = this.mode[j]; if (PHASE1[md] !== (phase === 1)) continue;
         const kx = kin[i], eq = POOL_EQ[md], sh = this.sSh, off = phase === 1 ? 0 : NP;
@@ -1066,13 +1059,40 @@ export class Biosphere {
         const capShare = B0 + nutCap * (wt[i] / Math.max(1e-300, wAll));
         const Bmd = Bm[md], Kc = Math.min(P.KCAP * B0 / Math.max(1e-300, Bmd) + Math.max(0, P.KCAP - Bmd) * wt[i] / Math.max(1e-300, Wm[md]), capShare);
         const r = solvePop(B0, mu[i], kx.maint, dth[i], kx.Y * sRate, h, Kc);
-        let B1 = r.B1, intB = r.intB;
+        for (let p = 0; p < NP; p++) this.pSh[i * NP + p] = sh[p];
+        pB1[i] = r.B1; pInt[i] = r.intB; pSR[i] = sRate; pKc[i] = Kc; pCap[i] = capShare; pLim[i] = r.limited ? 1 : 0;
+        const gross = Math.max(0, r.B1 - B0) + dth[i] * r.intB * undec;
+        pNN[i] = gross * BIO.N * (1 - kx.nfix); pNS[i] = gross * BIO.S; needN += pNN[i]; needS += pNS[i];
+      }
+      const availN0 = A[base + I_NH3] + this.no3[c], availS0 = A[base + I_H2S] + this.so4[c];
+      const phiN = needN > availN0 && needN > 0 ? Math.max(0, availN0 / needN) : 1, phiS = needS > availS0 && needS > 0 ? Math.max(0, availS0 / needS) : 1;
+      for (let i = 0; i < L; i++) {
+        if (pLim[i] < 0) continue;
+        const j = live[i], B0 = this.bio[o + j];
+        const md = this.mode[j];
+        const kx = kin[i], sh = this.sSh;
+        for (let p = 0; p < NP; p++) sh[p] = this.pSh[i * NP + p]; // 先の計算で残した基質の割合
+        let sRate = pSR[i];
+        const Kc = pKc[i], capShare = pCap[i];
+        const r = { limited: pLim[i] === 1 };
+        let B1 = pB1[i], intB = pInt[i];
+        // CO₂ の上限は、前の系統・セルが使った後の残りで確かめ直す（CO₂ は全体で共有。先に計算した上限のままだと使い切って次の小刻みに一斉に止まる。Phase 2-9 の扱いを保つ）
+        if (AUTO_CO2[md] && Number.isFinite(this.co2Left) && this.wAutoPrev > 0) {
+          const sup = (Math.max(0, this.co2Left) / h + this.co2RetRate) * wt[i] / this.wAutoPrev;
+          const cap = sup / Math.max(1e-30, kx.Y);
+          if (cap < sRate) {
+            sRate = cap;
+            const r2 = solvePop(B0, mu[i], kx.maint, dth[i], kx.Y * sRate, h, Kc);
+            B1 = r2.B1; intB = r2.intB; r.limited = r2.limited;
+          }
+        }
+        { const phi = Math.min(pNN[i] > 0 ? phiN : 1, pNS[i] > 0 ? phiS : 1);
+          if (phi < 1) { if (B1 > B0) B1 = B0 + phi * (B1 - B0); intB *= phi; cause[i] = 2; } }
         // 収容力（密度）で頭打ちのとき：増える分は密度に応じた死亡（ウイルス・捕食など）で入れかわる。生産と基質の消費は μ で続く
         //（Phase 2-5：以前は頭打ちになると消費が死亡の分だけになり、酸素の多い海で有機物が分解されずにたまり続けた）
         let extraTurn = 0;
         const capped = Kc > 0 && B1 >= 0.999 * Kc && mu[i] > 0;
-        const undec = h > 0 ? Math.min(1, P.NECRO_TAU / h * (1 - Math.exp(-h / P.NECRO_TAU))) : 1;
-        // N・S の正確な確認：このセルの NH₃・H₂S で足りる分しか作れない（窒素固定の形質の割合は大気の N₂ から取れる）
+        // N・S の正確な確認（上の公平な配分の後の、丸めの安全のため）：このセルの NH₃・H₂S で足りる分しか作れない（窒素固定の形質の割合は大気の N₂ から取れる）
         for (let q = 0; q < 2; q++) {
           const f = q === 0 ? BIO.N * (1 - kx.nfix) : BIO.S, avail = q === 0 ? A[base + I_NH3] + this.no3[c] : A[base + I_H2S] + this.so4[c];
           const need = (Math.max(0, B1 - B0) + dth[i] * intB * undec) * f;
@@ -1121,6 +1141,8 @@ export class Biosphere {
     }
     this.rates.growth += newB * a; this.rates.death += deadB * a;
   }
+  private pB1 = new Float64Array(LMAX); private pInt = new Float64Array(LMAX); private pSR = new Float64Array(LMAX); private pKc = new Float64Array(LMAX);
+  private pSh = new Float64Array(LMAX * NP); private pCap = new Float64Array(LMAX); private pLim = new Int8Array(LMAX); private pNN = new Float64Array(LMAX); private pNS = new Float64Array(LMAX);
   private sMu = new Float64Array(LMAX); private sWt = new Float64Array(LMAX); private sFit = new Float64Array(LMAX); private sDth = new Float64Array(LMAX);
   private sCause = new Uint8Array(LMAX); private sW = new Float64Array(2 * NP); private sRate = new Float64Array(NP); private sSh = new Float64Array(NP);
   private curOx = 0;
@@ -1699,7 +1721,7 @@ export class Biosphere {
     const tr = this.nTr; phenotype(this.nCp, this.nQ, 0, mode, tr, 0);
     const row = this.newRecord(this.idOf(j), t, cell, mode, tr, this.reg[this.slot[j] * RK + RC.HYP]);
     if (row < 0) return;
-    this.reg[row * RK + RC.MERGED] = -3;
+    this.reg[row * RK + RC.MERGED] = -3; this.reg[row * RK + RC.KIND] = -3;
     this.setSlot(k, row, mode);
     const B = this.layers[lay].bio, m = B[cell * LMAX + j] * 1e-3;
     B[cell * LMAX + j] -= m; B[cell * LMAX + k] += m;
@@ -1764,7 +1786,7 @@ export class Biosphere {
     phenotype(cp, q, 0, mode, tr, 0);
     const row = this.newRecord(this.idOf(j), t, cell, mode, tr, this.reg[this.slot[j] * RK + RC.HYP]);
     if (row < 0) return;
-    this.reg[row * RK + RC.MERGED] = kind;
+    this.reg[row * RK + RC.MERGED] = kind; this.reg[row * RK + RC.KIND] = kind;
     this.reg[row * RK + RC.DONOR] = donor;
     this.setSlot(k, row, mode);
     // 親の集団の 0.1% を変異体として分ける（質量は保存）
@@ -1875,7 +1897,7 @@ export class Biosphere {
     const aliveRow = new Map<number, number>(); for (let j = 0; j < LMAX; j++) if (this.slot[j] >= 0) aliveRow.set(this.slot[j], j);
     for (let i = 0; i < this.regCount; i++) {
       const o = i * RK;
-      out.push({ id: R[o], parent: R[o + 1], born: R[o + 2], cell: R[o + 3], mode: R[o + 4], traits: Array.from(R.subarray(o + RC.TR, o + RC.TR + NT)), peak: R[o + RC.PEAK], abundance: R[o + RC.AB], cells: R[o + RC.CELLS], extinct: R[o + RC.EXT] >= 0 ? R[o + RC.EXT] : null, cause: R[o + RC.CAUSE], hypothesis: R[o + RC.HYP], mergedInto: R[o + RC.MERGED], alive: aliveRow.has(i), genes: Array.from(R.subarray(o + RC.GCP, o + RC.GCP + G)), geneQuality: Array.from(R.subarray(o + RC.GQ, o + RC.GQ + G)), donor: R[o + RC.DONOR] });
+      out.push({ id: R[o], parent: R[o + 1], born: R[o + 2], cell: R[o + 3], mode: R[o + 4], traits: Array.from(R.subarray(o + RC.TR, o + RC.TR + NT)), peak: R[o + RC.PEAK], abundance: R[o + RC.AB], cells: R[o + RC.CELLS], extinct: R[o + RC.EXT] >= 0 ? R[o + RC.EXT] : null, cause: R[o + RC.CAUSE], hypothesis: R[o + RC.HYP], mergedInto: R[o + RC.MERGED], alive: aliveRow.has(i), genes: Array.from(R.subarray(o + RC.GCP, o + RC.GCP + G)), geneQuality: Array.from(R.subarray(o + RC.GQ, o + RC.GQ + G)), donor: R[o + RC.DONOR], kind: R[o + RC.KIND] });
     }
     return out;
   }
@@ -1982,7 +2004,7 @@ export class Biosphere {
     const slot = f64('bioSlot'); if (!slot) return;
     for (let j = 0; j < LMAX; j++) this.slot[j] = slot[j] ?? -1;
     // 版3（形質12・記録24列・歴史5列）からの変換：窒素固定の形質は 0、新しい列は 0
-    const dims = f64('bioNT'), nt0 = dims ? dims[0] : 12, bk0 = dims ? dims[1] : 5, g0 = dims && dims.length > 2 ? dims[2] : 0, rk0 = nt0 + 12 + (g0 > 0 ? 2 * g0 + 1 : 0);
+    const dims = f64('bioNT'), nt0 = dims ? dims[0] : 12, bk0 = dims ? dims[1] : 5, g0 = dims && dims.length > 2 ? dims[2] : 0, rk0 = nt0 + 12 + (g0 > 0 ? 2 * g0 + 2 : 0);
     const tr = f32('bioTraits');
     if (tr && tr.length === LMAX * nt0) for (let j = 0; j < LMAX; j++) for (let x = 0; x < Math.min(nt0, NT); x++) this.traits[j * NT + x] = tr[j * nt0 + x];
     const md = f64('bioMode'); if (md) for (let j = 0; j < LMAX; j++) this.mode[j] = md[j] ?? 0;
@@ -2015,7 +2037,7 @@ export class Biosphere {
         for (let k = 0; k < 5; k++) this.reg[o + k] = rg[a + k];
         for (let x = 0; x < NT; x++) this.reg[o + RC.TR + x] = x < nt0 ? rg[a + 5 + x] : 0;
         for (let k = 0; k < 7; k++) this.reg[o + RC.PEAK + k] = rg[a + 5 + nt0 + k];
-        if (g0 === G) { for (let k = 0; k < 2 * G + 1; k++) this.reg[o + RC.GCP + k] = rg[a + 12 + nt0 + k]; }
+        if (g0 === G) { for (let k = 0; k < 2 * G + 2; k++) this.reg[o + RC.GCP + k] = rg[a + 12 + nt0 + k]; }
         else {
           // Phase 2-12A より前の記録：形質から遺伝の部品を作る（表示・系統樹用。科学計算の版が違うので続きの計算には使わない）
           genomeFromTraits(this.reg, o + RC.TR, this.reg[o + RC.MODE], this.nCp, this.nQ, 0);
@@ -2029,8 +2051,8 @@ export class Biosphere {
   }
 }
 
-/** genes：部品ごとのコピー数（genome.ts の GENES の順）、geneQuality：質、donor：水平伝播の相手の系統（0 = なし） */
-export interface LineageRecord { id: number; parent: number; born: number; cell: number; mode: number; traits: number[]; peak: number; abundance: number; cells: number; extinct: number | null; cause: number; hypothesis: number; mergedInto: number; alive: boolean; genes?: number[]; geneQuality?: number[]; donor?: number }
+/** genes：部品ごとのコピー数（genome.ts の GENES の順）、geneQuality：質、donor：水平伝播の相手の系統（0 = なし）、kind：生まれたときの変異の種類（MUT_KIND） */
+export interface LineageRecord { id: number; parent: number; born: number; cell: number; mode: number; traits: number[]; peak: number; abundance: number; cells: number; extinct: number | null; cause: number; hypothesis: number; mergedInto: number; alive: boolean; genes?: number[]; geneQuality?: number[]; donor?: number; kind?: number }
 export interface CellLineage { id: number; mode: number; biomass: number; individuals: number; growth: number; fit: number; traits: number[]; layers?: number[] }
 
 /** 従属栄養が使える有機物（生命エンジンの分子） */
@@ -2056,6 +2078,32 @@ function decayShare(stock: number, prod: number, h: number) {
   if (!(tau > 0)) return 1;
   const x = h / tau;
   return x < 1e-6 ? x / 2 : 1 - (1 - Math.exp(-x)) / x;
+}
+
+/**
+ * 形質・代謝の型・遺伝の部品から決まる速さ（トレードオフ：どの形質にもコストがある）。生物圏の計算と観察画面で同じ式を使う（Phase 2-12A）。
+ * rmax：最大の増える速さ（1/年）、Y：収率、maint：維持のエネルギー（バイオマス換算 1/年）、death：基本の死亡（1/年）、K：半飽和、mut：有害な変異の割合
+ */
+export function kineticsOf(tr: ArrayLike<number>, o: number, md: number, gcp: Uint8Array, gq: Float32Array, go: number) {
+  const P = BIO_PARAMS;
+  const invest = 0.25 * (tr[o + T.heat] + tr[o + T.cold] + tr[o + T.acid] + tr[o + T.alk] + tr[o + T.salt] + tr[o + T.uv])
+    + 0.3 * (tr[o + T.upt] + tr[o + T.dur] + tr[o + T.mem]) + 0.2 * tr[o + T.rate] + 0.25 * tr[o + T.o2tol];
+  const eff = tr[o + T.eff], fid = tr[o + T.fid];
+  const mut = 0.02 + 0.3 * (1 - fid);                    // 複製1回あたりの有害な変異の割合（Eigen の誤りのしきい値の考え方の簡略化）
+  const viable = Math.pow(1 - mut, 10);                 // 子のうち生きられる割合
+  const rmax = P.R_MAX * (0.2 + 0.8 * tr[o + T.rate]) * (1 - 0.5 * eff) * (1 - 0.5 * fid) * viable / (1 + invest);
+  const yieldF = 0.5 + eff;                             // 速さと収率のトレードオフ（Pfeiffer, Schuster & Bonhoeffer 2001）
+  const nfix = tr[o + T.nfix], photo = md === 3 || md === 5;
+  const Y0 = [P.Y_HET, P.Y_AUTO, P.Y_METH, P.Y_PHOTO, P.Y_SRB, P.Y_PHOTO, P.Y_FERED, P.Y_AER, P.Y_NIT, P.Y_DEN][md];
+  // 窒素固定の酵素（ニトロゲナーゼ）を持つコスト、水を分解するしくみ（光化学系II）のコスト（光合成だけ）
+  const Y = Y0 * yieldF * (1 - P.NFIX_COST * nfix) * (photo ? 1 - P.OX_COST * tr[o + T.ox] : 1);
+  // Phase 2-12A：遺伝の部品の構造のコスト（コピーの総数）と細胞分裂の部品（無いと増えられない。質が下がると遅くなる）
+  const gc = genomeCost(gcp, go), dv = Math.min(1, 2 * gq[go + GI.div] * dose(gcp[go + GI.div]));
+  const rmaxG = rmax * dv / gc;
+  const maint = P.M0 * (1 + 2 * invest) * gc;
+  const death = P.D0 * (1 - 0.8 * tr[o + T.dur]) * (1 - 0.5 * tr[o + T.mem]);
+  const K = (md === 0 || md === 4 || md === 6 || md === 7 || md === 9 ? P.K_ORG : P.K_H2) * (1 - 0.9 * tr[o + T.upt]);
+  return { rmax: rmaxG, Y, maint, death, K, mut, invest, nfix, ox: photo ? tr[o + T.ox] : 0, genomeCost: gc };
 }
 
 /**
