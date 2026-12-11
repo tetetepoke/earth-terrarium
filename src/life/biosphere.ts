@@ -1,6 +1,6 @@
 import { Rng } from '../sim/rng';
 import { SPECIES, SP, S_COUNT, type Element } from './species';
-import { G, GI, GENES, PATH_OF_MODE, MAX_COPY, phenotype, genomeFromTraits, genomeCost, sameCopies, hasEssentials, dose } from './genome';
+import { G, GI, GENES, PATH_OF_MODE, MAX_COPY, phenotype, genomeFromTraits, genomeCost, sameCopies, essentialFactor, hasEssentials, dose, maxQualityDiff, Q_MERGE } from './genome';
 
 /**
  * 生物圏（Phase 2-3）：自己複製系の個体群・代謝・遺伝・突然変異・自然選択・移動。
@@ -71,7 +71,9 @@ const META_TARGETS = [0, 1, 2, 3, 4, 6, 7, 8, 9];
 const TH_ONE = { aceto: 1, methH: 1, methA: 1 };
 /** CO₂ を固定する代謝（酢酸生成・メタン生成・光合成2つ） */
 const AUTO_CO2 = [false, true, true, true, false, true, false, false, true, false];
-export const CAUSES = ['', '環境が合わなくなった（温度・pH・塩分）', '資源（エネルギー・栄養）の不足', '少数で偶然消えた（遺伝的浮動）', '近い形質の系統にまとめた（計算の集約）', '生息地が無くなった（乾燥・マグマ）', '紫外線', '競争に負けた', '光が足りない', '酸素の毒性'];
+export const CAUSES = ['', '環境が合わなくなった（温度・pH・塩分）', '資源（エネルギー・栄養）の不足', '少数で偶然消えた（遺伝的浮動）', '近い形質の系統にまとめた（計算の集約）', '生息地が無くなった（乾燥・マグマ）', '紫外線', '競争に負けた', '光が足りない', '酸素の毒性', '記録の枠の上限で除いた（計算の都合。自然の絶滅ではない）'];
+/** 記録の枠（LMAX）の上限で希少な系統を除いた原因の番号（Phase 2-12A S12.2：以前は自然の遺伝的浮動と同じ 3 で記録していた。S12.1 以前の保存では 3 のまま） */
+export const CAUSE_CAPDROP = 10;
 
 /** バイオマス 1 mol C あたりの元素 */
 export const BIO: Record<Element, number> = { C: 1, H: 1.8, O: 0.5, N: 0.2, P: 0.01, S: 0.005 };
@@ -243,6 +245,8 @@ export class Biosphere {
   rates = { growth: 0, death: 0, co2: 0, h2: 0, energy: 0, ch4: 0, nfix: 0, bury: 0, sox: 0, sred: 0, oxy: 0, feox: 0, bif: 0, pyr: 0, sid: 0, fered: 0, resp: 0, o2sea: 0, nitr: 0, denit: 0, amm: 0 }; // 全球の直近の速さ（/年）
   modeBio = new Float64Array(MODE_COUNT);
   private capDrop = false;
+  /** 新しい系統に使える枠の数（既定 LMAX。枠の数の感度を確かめる検証用：これより後ろの枠は使わない。Phase 2-12A S12.2） */
+  slotLimit = LMAX;
   private curFix = 0;
   private rng: Rng | null = null;
   static debug = false;
@@ -484,7 +488,8 @@ export class Biosphere {
   }
 
   private freeSlot(seed: string, newMode = -1) {
-    for (let j = 0; j < LMAX; j++) if (this.slot[j] < 0) return j;
+    const lim = Math.min(LMAX, this.slotLimit);
+    for (let j = 0; j < lim; j++) if (this.slot[j] < 0) return j;
     // 空きが無い：近い形質の2系統をまとめる、それでも無ければ最も少ない希少な系統を消す（遺伝的浮動として）
     // まとめてよいのは、同じ場所に住んでいる（少ない方の生息セルがすべて多い方と重なる）近い系統だけ。隔離された集団はまとめない
     const tot = this.totals(), root = this.roots();
@@ -510,11 +515,11 @@ export class Biosphere {
     let top = 0; for (let m = 1; m < MODE_COUNT; m++) if (cnt[m] > cnt[top]) top = m;
     if (newMode >= 0 && cnt[newMode] === cnt[top]) top = newMode;
     let s = -1, sm = Infinity;
-    for (let j = 0; j < LMAX; j++) if (this.mode[j] === top && tot[j] < sm) { sm = tot[j]; s = j; }
+    for (let j = 0; j < LMAX; j++) if (this.slot[j] >= 0 && this.mode[j] === top && tot[j] < sm) { sm = tot[j]; s = j; }
     const individuals = sm / BIO_PARAMS.UNIT;
     if (s >= 0 && individuals < 1e6 && this.r(seed).next() < Math.exp(-individuals / 1e5)) {
       for (const L of this.layers) for (let c = 0; c < this.n; c++) { L.necro[c] += L.bio[c * LMAX + s]; L.bio[c * LMAX + s] = 0; }
-      this.capDrop = true; this.extinguish(s, 3, -1); this.capDrop = false;
+      this.capDrop = true; this.extinguish(s, CAUSE_CAPDROP, -1); this.capDrop = false;
       return s;
     }
     // それでも空かなければ、いちばん多い型のいちばん少ない系統を、同じ型でいちばん形質の近い系統にまとめる（バイオマスは保存。Phase 2-5：
@@ -529,7 +534,7 @@ export class Biosphere {
         if (j === sj || this.slot[j] < 0 || !this.mergeable(j, sj, root)) continue;
         if (!this.inside(sj, j)) continue;
         let d = 0; for (let x = 0; x < NT; x++) d += Math.abs(this.traits[j * NT + x] - this.traits[sj * NT + x]);
-        if (d < dn) { dn = d; near = j; }
+        if (d < dn && d < 0.25) { dn = d; near = j; } // 最初の探索と同じ形質の距離の上限（S12.2：以前は最後の手段に上限が無かった）
       }
       if (near >= 0) {
         const s = sj;
@@ -543,11 +548,15 @@ export class Biosphere {
   }
 
   /**
-   * まとめてよい2系統か（Phase 2-12A の修正）：同じ代謝の型・部品のコピー数がすべて同じ・同じ創始の系統の子孫（祖先の区別を失わない）。
-   * 以前は部品の有無だけを見て（重複の数の違う系統をまとめていた）、空きを作る最後の手段では部品も祖先も見ずにまとめていた
+   * まとめてよい2系統か（Phase 2-12A の修正 S12.1・再修正 S12.2）：同じ代謝の型・部品のコピー数がすべて同じ・部品の質の差が Q_MERGE 以下・
+   * 同じ創始の系統の子孫で、直近の祖先も同じ（兄弟、または親と子）。品質の違う系統・別の枝の系統は生きていればまとめない（遺伝情報と系統の区別を失わない）。
+   * 以前（S12.1）は創始とコピー数だけを見て、質や直近の祖先の違う系統をまとめていた
    */
   private mergeable(i: number, k: number, root: Float64Array) {
-    return this.slot[i] >= 0 && this.slot[k] >= 0 && this.mode[i] === this.mode[k] && root[i] > 0 && root[i] === root[k] && sameCopies(this.gcp, i * G, k * G);
+    if (!(this.slot[i] >= 0 && this.slot[k] >= 0 && this.mode[i] === this.mode[k] && root[i] > 0 && root[i] === root[k])) return false;
+    if (!sameCopies(this.gcp, i * G, k * G) || maxQualityDiff(this.gq, i * G, k * G) > Q_MERGE) return false;
+    const ri = this.slot[i] * RK, rk = this.slot[k] * RK, pi = this.reg[ri + RC.PARENT], pk = this.reg[rk + RC.PARENT];
+    return (pi > 0 && pi === pk) || pi === this.reg[rk + RC.ID] || pk === this.reg[ri + RC.ID];
   }
   /** 計算中の系統ごとの、創始の系統の番号（記録の親をたどる。生きている系統の祖先の記録は消さないので途切れない。途切れたら 0 = まとめない） */
   private roots() {
@@ -578,7 +587,7 @@ export class Biosphere {
     this.ledger[LG.EXT_TOTAL]++; // 絶滅（まとめた系統を含む）の累計（記録の上限で古い記録を消しても数え続ける）
     // 上限の影響の検証：上限で消した・まとめた系統の、年齢の合計と存在量の最大（大きな系統が消されていないかを見る）
     if (cause === 4) { this.ledger[LG.MERGES]++; this.ledger[LG.MERGE_PEAK] = Math.max(this.ledger[LG.MERGE_PEAK], this.reg[o + RC.PEAK]); }
-    else if (cause === 3 && mergedInto === -1 && this.capDrop) { this.ledger[LG.CAPDROPS]++; this.ledger[LG.DROP_AGE] += this.lastT - this.reg[o + RC.BORN]; this.ledger[LG.DROP_PEAK] = Math.max(this.ledger[LG.DROP_PEAK], this.reg[o + RC.PEAK]); }
+    else if (cause === CAUSE_CAPDROP && this.capDrop) { this.ledger[LG.CAPDROPS]++; this.ledger[LG.DROP_AGE] += this.lastT - this.reg[o + RC.BORN]; this.ledger[LG.DROP_PEAK] = Math.max(this.ledger[LG.DROP_PEAK], this.reg[o + RC.PEAK]); }
     this.slot[j] = -1;
   }
   /** 直前の刻みの時刻（Phase 2-11：保存→復元で同じ記録になるよう台帳に置く。刻みの外で絶滅を記録するときに使う） */
@@ -2126,7 +2135,9 @@ export function kineticsOf(tr: ArrayLike<number>, o: number, md: number, gcp: Ui
   // Phase 2-12A：遺伝の部品の構造のコスト（コピーの総数）と細胞分裂の部品（無いと増えられない。質が下がると遅くなる）
   // 必須の部品（複製・たんぱく質合成・ATP 合成酵素・いまの代謝の主な経路）が1つでも無いと増えられない（修正：以前は細胞分裂だけで、
   // ATP 合成酵素を失うと効率の形質が 0 になり、速さと収率のトレードオフでかえって速く増えていた）
-  const gc = genomeCost(gcp, go), dv = hasEssentials(gcp, go, md) ? Math.min(1, 2 * gq[go + GI.div] * dose(gcp[go + GI.div])) : 0;
+  // S12.2：コピー数だけでなく働き（質 × 量の効果）も見る。複製・たんぱく質合成・（化学浸透の型の）ATP 合成酵素・主な経路の働きが最低限（F_FUNC）未満なら
+  // 比例して増えられなくなる（機能の喪失）。最低限以上では速さと収率のトレードオフ（効率の違い）だけが効く。発酵は ATP 合成酵素を必須にしない（genome.ts）
+  const gc = genomeCost(gcp, go), dv = hasEssentials(gcp, go, md) ? Math.min(1, 2 * gq[go + GI.div] * dose(gcp[go + GI.div])) * essentialFactor(gcp, gq, go, md) : 0;
   const rmaxG = rmax * dv / gc;
   const maint = P.M0 * (1 + 2 * invest) * gc;
   const death = P.D0 * (1 - 0.8 * tr[o + T.dur]) * (1 - 0.5 * tr[o + T.mem]);

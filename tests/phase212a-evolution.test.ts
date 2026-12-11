@@ -80,10 +80,16 @@ describe('Phase 2-12A：自然淘汰', () => {
   });
 
   // 次の2つは、変異の乱数で結果が変わる現象（1つの乱数の種で起きる・起きないを確かめるのは再現性の確認で、自然淘汰の検証にならない）。
-  // 同じ条件で乱数の種を 16 通りに変え、起きた割合で確かめる（統計的な確認。Phase 2-12A の修正：以前は 1 つの種だけで、種を変えると半分ほど失敗した。
-  // 修正前の計算でも、分かれるのは 8/16、水平伝播で広がるのは 13/16。修正後は 6/16・11/16：16 通りの二項分布のばらつき（標準偏差 約2）の中）
-  const SEEDS = ['ox-test', 's1', 's2', 's3', 's4', 's5', 's6', 's7', 's8', 's9', 's10', 's11', 's12', 's13', 's14', 's15'];
-  it('同じ祖先から、違う環境で違う特徴の子孫に分かれる（一つの湖に広がった後、二つに分かれて片方だけゆっくり熱くなる）：乱数の種 16 通りのうち一定の割合で起きる', () => {
+  // S12.2（チャッピーの再レビュー項目4）：判定の基準は結果を見る前に決めた（docs/LIFE_ENGINE.md「確率的な現象の判定」）。
+  // ・校正に使った 16 通りの種（SEEDS）とは別の、独立した 64 通りの種（div-ind-0〜63・hgt-ind-0〜63）で判定する
+  // ・判定：起きた割合の Wilson の信頼区間（片側 95%）の下限が、事前に決めた値（分かれる 0.10・水平伝播で広がる 0.40）を超える
+  // ・これは「起きる割合が十分ある」ことの検定で、修正の前後で割合が同じ（同等性）ことの証明ではない（前後の比較は scripts/compare-evolution-rates.mts）
+  // ・仕組みそのもの（環境に合う系統が増える・不要な部品を失う方が有利など）は、上の固定の条件のテストで確かめる
+  const N_IND = 64;
+  const DIV_SEEDS = Array.from({ length: N_IND }, (_, i) => `div-ind-${i}`), HGT_SEEDS = Array.from({ length: N_IND }, (_, i) => `hgt-ind-${i}`);
+  /** Wilson のスコア信頼区間の下限（片側 95%：z = 1.645） */
+  const wilsonLo = (k: number, n: number, z = 1.645) => { const p = k / n, d = 1 + z * z / n; return (p + z * z / (2 * n) - z * Math.sqrt(p * (1 - p) / n + z * z / (4 * n * n))) / d; };
+  it('同じ祖先から、違う環境で違う特徴の子孫に分かれる（一つの湖に広がった後、二つに分かれて片方だけゆっくり熱くなる）：独立した乱数の種 64 通りで、起きる割合の下限が事前の基準を超える', () => {
     // 25 ℃の湖でつながっている間に広がり、その後、地形で二つの湖に隔てられて、温度が変わる（地理的な隔離。隣のセルの拡散は約1年で混ざるので、
     // つながったままでは同じ集団になる）
     const trial = (sd: string) => {
@@ -102,14 +108,13 @@ describe('Phase 2-12A：自然淘汰', () => {
       // （熱い湖の集団が適応できずに絶滅することもある：変異は環境に合わせて起きないため）
       return heatAt(0) > 0.4 && heatAt(0) > heatAt(1) && t0 > 0 && t1 > 0 && fam.has(t0) && fam.has(t1) && t0 !== t1 && fam.has(b.commonAncestor([t0, t1]));
     };
-    const ok = SEEDS.filter(trial).length;
-    console.log(`分かれた割合：${ok}/${SEEDS.length}`);
-    // 熱い湖の集団は、耐熱の変異が間に合わずに絶滅することが多い（既定の種で確認）。分かれるのは確率的な現象なので、起きる割合の下限だけを見る
-    // （下限 2/16：修正後の割合 6/16 を真の値とすると、二項分布で偶然に下回る確率が 1% 未満になる値）
-    expect(ok).toBeGreaterThanOrEqual(2);
+    const ok = DIV_SEEDS.filter(trial).length;
+    console.log(`分かれた割合（独立の種）：${ok}/${N_IND}・片側95%の下限 ${wilsonLo(ok, N_IND).toFixed(3)}（事前の基準 > 0.10）`);
+    // 熱い湖の集団は、耐熱の変異が間に合わずに絶滅することも多い。分かれるのは確率的な現象なので、起きる割合が十分あること（下限 > 0.10）を見る
+    expect(wilsonLo(ok, N_IND)).toBeGreaterThan(0.10);
   });
 
-  it('水平伝播で新しい能力が広がる（熱い湖と涼しい湖：熱い湖のアセトゲン型から耐熱の部品を受け取った光合成の系統が、熱い湖で増える）：乱数の種 16 通りの多数で起きる', () => {
+  it('水平伝播で新しい能力が広がる（熱い湖と涼しい湖：熱い湖のアセトゲン型から耐熱の部品を受け取った光合成の系統が、熱い湖で増える）：独立した乱数の種 64 通りで、起きる割合の下限が事前の基準を超える', () => {
     const P0 = BIO_PARAMS.P_HGT;
     (BIO_PARAMS as { P_HGT: number }).P_HGT = 0.5; // 仕組みの検証のため、変異体のうち水平伝播の割合を上げる（既定 0.1）
     try {
@@ -129,10 +134,10 @@ describe('Phase 2-12A：自然淘汰', () => {
         for (let j = 0; j < LMAX; j++) { if (b.slot[j] < 0 || !fr.has(b.idOf(j))) continue; const v = b.bio[0 * LMAX + j]; if (b.gcp[j * G + GI.hsp] > 0) withH += v; else withoutH += v; }
         return got.some(r => fd.has(r.donor ?? 0)) && withH > withoutH && withH > 0;
       };
-      const ok = SEEDS.filter(trial).length;
-      console.log(`水平伝播で広がった割合：${ok}/${SEEDS.length}（受け取りの記録 ${recorded}/${SEEDS.length}）`);
-      expect(recorded).toBeGreaterThanOrEqual(SEEDS.length / 2);
-      expect(ok).toBeGreaterThanOrEqual(SEEDS.length / 2);
+      const ok = HGT_SEEDS.filter(trial).length;
+      console.log(`水平伝播で広がった割合（独立の種）：${ok}/${N_IND}・下限 ${wilsonLo(ok, N_IND).toFixed(3)}（受け取りの記録 ${recorded}/${N_IND}・下限 ${wilsonLo(recorded, N_IND).toFixed(3)}。事前の基準 > 0.40）`);
+      expect(wilsonLo(recorded, N_IND)).toBeGreaterThan(0.40);
+      expect(wilsonLo(ok, N_IND)).toBeGreaterThan(0.40);
     } finally { (BIO_PARAMS as { P_HGT: number }).P_HGT = P0; }
   });
 

@@ -62,8 +62,13 @@ describe('Phase 2-12A：変異・系統樹・保存則', () => {
     expect(bio.commonAncestor()).toBeGreaterThanOrEqual(0);
     expect(bio.conservationError()).toBeLessThan(1e-9);
     // 保存→復元で同じ続き（レビュー項目5：遺伝子のコピー数だけでなく、質・乱数の状態・系統の記録・元素の台帳も比べる）
-    type BioS = { gcp: Uint8Array; gq: Float32Array; reg: Float64Array; regCount: number; ledger: Float64Array; slot: Int32Array; rngState(): number[] | null };
-    const snap = (b: BioS) => ({ gcp: Array.from(b.gcp), gq: Array.from(b.gq), reg: Array.from(b.reg.subarray(0, b.regCount * RK)), ledger: Array.from(b.ledger), slot: Array.from(b.slot), rng: b.rngState() });
+    type BioS = { gcp: Uint8Array; gq: Float32Array; reg: Float64Array; regCount: number; ledger: Float64Array; slot: Int32Array; layers: Record<string, unknown>[]; rngState(): number[] | null } & Record<string, unknown>;
+    // S12.2（再レビュー項目5）：全体量だけでなく、各層の各セルの生物量（系統ごと）・資源（死骸・溶けた有機物・酢酸・硫酸・H₂・鉄・O₂・硝酸など）の配列も比べる
+    // 保存する状態の配列（Biosphere.encode と同じ）。growth・fit（表示用の直前の値）や計算の作業用の配列は保存せず、刻みの中で計算し直すので比べない
+    const STATE = ['bio', 'doc', 'ace', 'so4', 'necro', 'fe2', 'fe3', 'o2', 'no3', 'bif', 'amt'];
+    const arrays = (o: Record<string, unknown>, keys: string[]) => Object.fromEntries(keys.filter(k => ArrayBuffer.isView(o[k])).map(k => [k, Array.from(o[k] as Float64Array)]));
+    const snap = (b: BioS) => ({ gcp: Array.from(b.gcp), gq: Array.from(b.gq), reg: Array.from(b.reg.subarray(0, b.regCount * RK)), ledger: Array.from(b.ledger), slot: Array.from(b.slot), rng: b.rngState(),
+      layers: b.layers.map(L => arrays(L, STATE)), cellFields: arrays(b, ['buriedC', 'traits', 'mode', 'lastCause', 'events', 'hist']) });
     const ck = r.checkpoint();
     const r2 = LongRun.restore(ck, 'test');
     const b2 = (r2.life as unknown as { bio: BioS }).bio, b1 = bio as unknown as BioS;
@@ -71,10 +76,14 @@ describe('Phase 2-12A：変異・系統樹・保存則', () => {
     expect(b1.rngState()).not.toBeNull();
     for (let k = 0; k < 3; k++) { r.step(); r2.step(); }
     expect(r2.metrics().biomass).toBe(r.metrics().biomass);
-    expect(snap(b2)).toEqual(snap(b1)); // 続きを計算した後も、部品・質・乱数・記録・台帳が一致
+    expect(snap(b2)).toEqual(snap(b1)); // 続きを計算した後も、部品・質・乱数・記録・台帳・各層の各セルの生物量と資源が一致
     // 生命エンジンの元素の出入りの台帳（L.TAKEN・L.RELEASED など）と、環境の元素の台帳
     expect(Array.from((r2.life as unknown as { ledger: Float64Array }).ledger)).toEqual(Array.from((r.life as unknown as { ledger: Float64Array }).ledger));
     expect(Array.from(r2.world.elements)).toEqual(Array.from(r.world.elements));
+    // 化学進化の分子の量（セル × 分子）も、セルごとに一致
+    expect(Array.from((r2.life as unknown as { amounts: Float64Array }).amounts)).toEqual(Array.from((r.life as unknown as { amounts: Float64Array }).amounts));
+    expect(snap(b2).layers.length).toBe(3);
+    expect(Object.keys(snap(b2).layers[1])).toEqual(expect.arrayContaining(['bio', 'necro', 'doc', 'amt']));
   }, 400000);
 });
 

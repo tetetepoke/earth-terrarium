@@ -85,8 +85,41 @@ export function genomeCost(cp: Uint8Array, off: number) { return 1 + GENE_COST *
 export function samePresence(cp: Uint8Array, a: number, b: number) { for (let g = 0; g < G; g++) if ((cp[a + g] > 0) !== (cp[b + g] > 0)) return false; return true; }
 /** 2つの系統の部品のコピー数がすべて同じか（系統をまとめる条件。Phase 2-12A の修正：有無だけでなく重複の数も同じときだけまとめ、重複の情報を失わない） */
 export function sameCopies(cp: Uint8Array, a: number, b: number) { for (let g = 0; g < G; g++) if (cp[a + g] !== cp[b + g]) return false; return true; }
-/** 必須の部品（細胞分裂・複製・たんぱく質合成・ATP 合成酵素・いまの代謝の主な経路）がそろっているか。1つでもコピー 0 なら増えられない（Phase 2-12A の修正） */
-export function hasEssentials(cp: Uint8Array, off: number, mode: number) {
-  if (cp[off + GI.div] === 0 || cp[off + GI.pol] === 0 || cp[off + GI.trl] === 0 || cp[off + GI.atp] === 0) return false;
-  return cp[off + (PATH_OF_MODE[mode] ?? GI.p_ferm)] > 0;
+/**
+ * 代謝の型ごとの必須の部品（Phase 2-12A の再修正 S12.2）。どの型でも細胞分裂・複製・たんぱく質合成・いまの代謝の主な経路は必須。
+ * ATP 合成酵素は、膜の電気化学的な勾配（化学浸透）で ATP を作る型（発酵以外のすべて：酢酸生成・メタン生成・光合成・硫酸還元・鉄還元・好気呼吸・硝化・脱窒）でだけ必須。
+ * 発酵は基質レベルのリン酸化で ATP を得るので ATP 合成酵素を ATP の生産に必要としない（Thauer, Jungermann & Decker 1977。発酵菌の F 型 ATP アーゼは
+ * 逆向きに働いて膜の勾配・細胞内の pH を保つ：Kobayashi 1985。「膜のエネルギーの維持」の役割で、2-12A では維持のエネルギーの計算に含めて別には扱わない＝簡略化）
+ */
+export function essentialGenes(mode: number): number[] {
+  const p = PATH_OF_MODE[mode] ?? GI.p_ferm;
+  return mode === 0 ? [GI.div, GI.pol, GI.trl, p] : [GI.div, GI.pol, GI.trl, GI.atp, p];
 }
+/** 必須の部品がそろっているか（コピー数だけ）。1つでもコピー 0 なら増えられない */
+export function hasEssentials(cp: Uint8Array, off: number, mode: number) {
+  for (const g of essentialGenes(mode)) if (cp[off + g] === 0) return false;
+  return true;
+}
+/** 部品の働きの量（質 × 量の効果。1 で切る） */
+export function geneFunction(cp: Uint8Array, q: Float32Array, off: number, g: number) { return Math.min(1, q[off + g] * dose(cp[off + g])); }
+/**
+ * 機能を保つのに要る最低限の働き（仮定）：働きがこれより小さいと、その機能は比例して失われる（機能の喪失）。これ以上では形質のトレードオフ
+ * （速さと収率など）だけが効く（効率の違い）。値は仮定（変異の大きさ MUT_SD 0.07 より小さく、創始の値 0.3〜0.6 より十分小さい）
+ */
+export const F_FUNC = 0.05;
+/**
+ * 必須の機能の働きによる増殖の係数（0〜1）。細胞分裂は別の式（kineticsOf の dv）で質を直接反映するのでここでは除く。
+ * 複製・たんぱく質合成・（化学浸透の型の）ATP 合成酵素・主な経路の働きが F_FUNC 未満なら比例して下がり、0 で増えられない
+ */
+export function essentialFactor(cp: Uint8Array, q: Float32Array, off: number, mode: number) {
+  let f = 1;
+  for (const g of essentialGenes(mode)) {
+    if (g === GI.div) continue;
+    f *= Math.min(1, geneFunction(cp, q, off, g) / F_FUNC);
+  }
+  return f;
+}
+/** 系統をまとめてよい質の差の上限（部品ごとの質の差の最大。仮定：点変異の大きさ MUT_SD 0.07 の 3 分の 1 より小さい差は区別しない） */
+export const Q_MERGE = 0.02;
+/** 2つの系統の部品の質の差の最大 */
+export function maxQualityDiff(q: Float32Array, a: number, b: number) { let m = 0; for (let g = 0; g < G; g++) m = Math.max(m, Math.abs(q[a + g] - q[b + g])); return m; }
