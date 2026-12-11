@@ -16,7 +16,7 @@ import zlib from 'node:zlib';
 import { spawn, execFile } from 'node:child_process';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { fileURLToPath } from 'node:url';
-import { LongRun, compatible, detectEras, newEraState, CHECKPOINT_FORMAT, DEFAULT_RUN, type Checkpoint, type Fields, type RunConfig, type EraState, type Metrics, type EraEvent } from '../src/runner/long-run';
+import { LongRun, compatible, detectEras, newEraState, diagnose, newDiagState, type Anomaly, CHECKPOINT_FORMAT, DEFAULT_RUN, type Checkpoint, type Fields, type RunConfig, type EraState, type Metrics, type EraEvent } from '../src/runner/long-run';
 import { ERA_ARCHIVE_KIND } from '../src/storage/era-archive';
 import { ENGINE_VERSION, SCIENCE_VERSION } from '../src/sim/version';
 import v8 from 'node:v8';
@@ -243,6 +243,24 @@ async function workerMain() {
     };
     if (!fs.existsSync(csv())) { try { writeAtomic(csv(), '﻿年,気温℃,氷の割合,CO2,O2,CH4,N2,気圧Pa,海の割合,陸の割合,大陸性の地殻の割合,生物量molC,系統,酸素発生型の生物量\n'); } catch { /* 保存先が無くても計算は続ける */ } }
     let nextCsv = Math.ceil(run.world.simTime / 1e7) * 1e7;
+    // 異常の自動検出：10 刻みごとに診断。異常の前（25〜50 刻み前）と後の保存と、直前の経過を diagnostics に残す
+    const diag = newDiagState();
+    const ring: Checkpoint[] = [];
+    let anomalies = 0;
+    const saveAnomaly = (a: Anomaly) => {
+      if (anomalies >= 30) return;
+      const d = path.join(dir(), 'diagnostics', `${String(Math.round(a.time / 1e6)).padStart(5, '0')}Myr-${a.key}`);
+      if (fs.existsSync(d)) return;
+      try {
+        anomalies++;
+        const report = { anomaly: a, kindNote: a.kind === 'program' ? 'プログラムの誤りの疑い（計算は止めずに記録）' : 'モデルの中の自然な変化かもしれない大きな変化（止めない）', engine: ENGINE_VERSION, science: SCIENCE_VERSION, commit: COMMIT, job: { preset: job.preset, seed: job.seed, dtYears: job.dtYears }, history: diag.hist };
+        writeAtomic(path.join(d, 'report.json'), JSON.stringify(report, null, 1));
+        if (ring.length) writeAtomic(path.join(d, 'before.json'), checkpointToJSON(ring[0]));
+        writeAtomic(path.join(d, 'after.json'), checkpointToJSON(run.checkpoint(eras)));
+        for (const f of ['report.json', 'before.json', 'after.json']) if (fs.existsSync(path.join(d, f))) post({ type: 'file', local: path.join(d, f) });
+        post({ type: 'log', line: `${job.label}：${a.kind === 'program' ? '⚠ プログラムの異常の疑い' : '🔍 大きな環境の変化'}「${a.title}」${(a.time / 1e8).toFixed(2)}億年：${a.detail}`, error: a.kind === 'program' });
+      } catch (e) { post({ type: 'log', line: `${job.label}：診断データを保存できませんでした：${(e as Error).message}`, error: true }); }
+    };
     // 最初の状態の出来事（地球形成期など）
     { const m = run.metrics(); for (const ev of detectEras(m, eras)) saveEra(ev, undefined, m); }
     while (run.world.simTime < job.targetYears - 1) {
@@ -277,6 +295,8 @@ async function workerMain() {
         }
         post({ type: 'status', p: { simTime: run.world.simTime, metrics: m, computeSec, heapMB: Math.round(process.memoryUsage().heapUsed / 1048576) } });
       }
+      if (run.steps % 25 === 0) { ring.push(run.checkpoint(eras)); while (ring.length > 2) ring.shift(); }
+      if (run.steps % 10 === 0) for (const a of diagnose(run, diag)) saveAnomaly(a);
       if (run.steps % 20 === 0) { const bad = run.health(); if (bad) throw new Error(`計算の異常のため止めました（最後の保存は正常な状態です）：${bad}`); }
       // メモリの上限：スレッドのヒープが上限の 85% を超えたら、保存して一時停止（業務のパソコンのメモリを使い切らない）
       if (run.steps % 5 === 0) {

@@ -21,6 +21,7 @@ export function lifeInputs(sim: Simulation): LifeInputs {
     oceanFe: m.initialized ? m.mass(EL.Fe, RES.OCEAN) / oceanMass / 0.055845 : 0,
     heatFlow: sim.thermal.geo,
     hydrothermalRate: tect,
+    nGeo: (sim as unknown as { nGeoOcean?: number }).nGeoOcean ?? 0,
     sulfurOutgas: DEGAS.S * tect / 0.03206,
     impactFlux: impactFluxFactor(w.params, w.simTime),
     atmH2Mol: ((ch.composition as Record<string, number>).H2 ?? 0) * w.params.dryAtmosphereMass / Math.max(1e-6, w.derived.meanMolarMass),

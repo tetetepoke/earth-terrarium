@@ -95,6 +95,7 @@ export class Simulation {
 
   /** dt 秒を1ステップ進める */
   step(dt: number) {
+    this.nGeoOcean = 0; // 地質の刻みでないときは岩石から海への窒素は無い（保存から戻したときと同じ結果にする）
     const w = this.world;
     const mid = celestialAt(w.params, w.derived, this.t + dt / 2);
     const solarDay = Math.abs(w.derived.solarDay);
@@ -276,9 +277,16 @@ export class Simulation {
    * - h2：H₂（使った分は大気化学の H₂ の放出の速さから引く。出した分も同じく速さとして足す）
    * - p：海の溶けたリン（元素・鉱物エンジンの海の貯蔵庫）
    */
-  applyLifeExchange(f: { co2: number; h2: number; p: number; feox?: number; ch4?: number; n2?: number; o2?: number; orgC?: number; pyr?: number; bury?: ArrayLike<number>; crust?: ArrayLike<number> }, dtYears = 1) {
+  /** Phase 2-11（S11.2）：生物圏が生きているか（刻みのはじめに生命エンジンの状態から呼び出し側が入れる。保存しない＝保存した生命の状態から決まる） */
+  bioBurial = false;
+  /** 直前の生物の交換で、元素の帳簿に足りず動かせなかった窒素 [kg]（診断用） */
+  n2Shortfall = 0;
+  /** 直前の地質の刻みで岩石から海に入った窒素 [mol/年]（S11.2。生命エンジンへの入力。保存しない：同じ刻みの中で使う） */
+  nGeoOcean = 0;
+  applyLifeExchange(f: { co2: number; h2: number; p: number; feox?: number; ch4?: number; n2?: number; o2?: number; orgC?: number; pyr?: number; bury?: ArrayLike<number>; crust?: ArrayLike<number>; nchem?: ArrayLike<number> }, dtYears = 1) {
     const w = this.world;
     const applied = { co2: 0, h2: 0, p: 0, ch4: 0, n2: 0, buryC: 0, o2: 0 };
+    this.n2Shortfall = 0;
     // CO₂ は交換できる炭素 R（大気＋海）との出入り。大気の量 carbon[0] は R × 大気の割合なので、割合をかけて足す（Phase 2-5 で修正：以前は 1/割合 倍に効いていた）
     if (f.co2) { const sh = this.chemistry.atmosphereShare(), kg = f.co2 * 0.0440095 * sh; const next = Math.max(0, w.carbon[0] + kg); applied.co2 = (next - w.carbon[0]) / 0.0440095 / sh; w.carbon[0] = next; }
     // H₂：大気の量から直接引かず、放出の速さから引く（生物圏が使った H₂ は宇宙へ逃げる前の H₂。大気の H₂ は光化学で新しい平衡へ近づく）
@@ -307,9 +315,19 @@ export class Simulation {
       if (this.minerals.initialized) {
         const kg = Math.abs(mol) * 0.0280134;
         const moved = mol < 0 ? this.minerals.moveElement(EL.N, RES.ATMOSPHERE, RES.OCEAN, kg) : this.minerals.moveElement(EL.N, RES.OCEAN, RES.ATMOSPHERE, kg);
+        // 帳簿の海・大気に足りずに動かせなかった窒素（S11.1 までの二重計上で起きていた。異常の検出に使う。物理には使わない）
+        this.n2Shortfall = Math.max(0, kg - moved);
         mol = Math.sign(mol) * moved / 0.0280134;
       }
       this.chemistry.addN2(mol); applied.n2 = mol;
+    }
+    // Phase 2-11（S11.2）：化学進化のたまり（NH₃・HCN など）の窒素の出入りを元素の台帳と大気の N₂ に反映する
+    if (f.nchem && this.minerals.initialized) {
+      const kg = (i: number) => Math.max(0, f.nchem![i] ?? 0) * 0.014007;
+      const tin = this.minerals.moveElement(EL.N, RES.ATMOSPHERE, RES.OCEAN, kg(0)); this.chemistry.addN2(-tin / 0.0280134);
+      this.minerals.moveElement(EL.N, RES.OCEAN, RES.SEDIMENT, kg(1));
+      const air = this.minerals.moveElement(EL.N, RES.OCEAN, RES.ATMOSPHERE, kg(2)); this.chemistry.addN2(air / 0.0280134);
+      this.minerals.moveElement(EL.N, RES.OCEAN, RES.OCEANIC, kg(3));
     }
     // 埋没した有機物（元素 C,H,N,O,P,S の mol）→ 堆積物
     if (f.bury && this.minerals.initialized) {
@@ -414,12 +432,16 @@ export class Simulation {
     this.chemistry.updateErodedFe2();
     // 元素・鉱物：プレート・侵食・炭素の出入りから元素を移し、鉱床をつくる・動かす
     const years = dt / YEAR, [exch, atm] = this.co2Pools();
+    const nOcean0 = this.minerals.initialized ? this.minerals.mass(EL.N, RES.OCEAN) : 0;
     this.minerals.step(dt, {
       created: b.created - b0.created, subducted: b.subducted - b0.subducted, subductedCont: b.subductedContinental - b0.cont, arc: b.arc - b0.arc, hotspot: b.hotspot - b0.hot,
       eroded, subductedArea, outgassedCO2: this.chemistry.outgassing * years, weatheredCO2: this.chemistry.weathering * years,
       co2Exchangeable: exch, co2Atmosphere: atm, weatherFactor: this.chemistry.weathering / W0, deposit: this.erosion.lastDeposit,
-      sed: { subducted: b.crust!.sedSubductedV - cl0.sedSubductedV, accreted: b.crust!.sedAccretedV - cl0.sedAccretedV, lithified: b.crust!.sedLithifiedV - cl0.sedLithifiedV, total: this.plates.sedimentVolume(), stacked: b.crust!.collisionStackV - cl0.collisionStackV, contVolume: this.plates.continentalVolume() }
+      sed: { subducted: b.crust!.sedSubductedV - cl0.sedSubductedV, accreted: b.crust!.sedAccretedV - cl0.sedAccretedV, lithified: b.crust!.sedLithifiedV - cl0.sedLithifiedV, total: this.plates.sedimentVolume(), stacked: b.crust!.collisionStackV - cl0.collisionStackV, contVolume: this.plates.continentalVolume() },
+      bioBurial: this.bioBurial
     });
+    // Phase 2-11（S11.2）：風化・熱水で岩石から海に入った窒素（mol/年）。生命エンジンの NH₃ のたまりへ渡す（元素の台帳ではもう海にある）
+    this.nGeoOcean = this.minerals.initialized && years > 0 ? Math.max(0, this.minerals.mass(EL.N, RES.OCEAN) - nOcean0) / 0.014007 / years : 0;
     // Phase 2-11：沈み込み・変成・マントルから大気へ出た窒素と炭素を大気化学エンジンへ（元素の貯蔵領域ではもう大気へ移してある）
     // 宇宙への散逸（Phase 2-11：別に記録）：大気から逃げた水素を元素の貯蔵領域の「宇宙」へ（大気に水素が足りなければ、もとは水なので海から）
     if (this.minerals.initialized) { const kg = this.chemistry.photo.h2Escape * years * 2 * 0.001008; const got = this.minerals.moveElement(EL.H, RES.ATMOSPHERE, RES.SPACE, kg); if (got < kg) this.minerals.moveElement(EL.H, RES.OCEAN, RES.SPACE, kg - got); }

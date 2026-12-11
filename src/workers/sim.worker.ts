@@ -44,7 +44,7 @@ function lifeTry<T>(f: () => T, fallback: T): T {
 function flushLife() {
   if (!(sim && life && lifeAcc > 0)) return;
   const s = sim, l = life, dt = lifeAcc; lifeAcc = 0;
-  lifeTry(() => { l.step(dt, lifeInputs(s)); s.applyLifeExchange(l.drainExchange(), dt / 31557600); }, undefined); // 生物圏が使った・出した物質を環境へ（共通API）
+  lifeTry(() => { l.step(dt, lifeInputs(s)); s.bioBurial = l.alive; s.applyLifeExchange(l.drainExchange(), dt / 31557600); }, undefined); // 生物圏が使った・出した物質を環境へ（共通API）
 }
 let speed: string | null = null;
 let backlog = 0;

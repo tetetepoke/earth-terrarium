@@ -194,6 +194,8 @@ export class LifeEngine {
         if (kt * years > 1e-12) { const e = Math.exp(-kt * years); a1 = a0 * e + (S / kt) * (1 - e); }
         else a1 = a0 + S * years;
         if (S > 0) this.take(sp.atoms, S * years * area[c]);
+        const nAt = sp.atoms.N ?? 0;
+        if (nAt && S > 0) this.nChem[0] += nAt * S * years * area[c];
         const lost = Math.max(0, a0 + S * years - a1) * area[c]; // mol
         A[i] = a1;
         if (lost <= 0 || kt <= 0) continue;
@@ -204,8 +206,19 @@ export class LifeEngine {
           const mono = s === SP.pep ? SP.aa : SP.nt;
           A[c * S_COUNT + mono] += gone / area[c];
           this.take({ H: 2, O: 1 }, gone);
-        } else this.give(sp.atoms, gone);
+        } else {
+          this.give(sp.atoms, gone);
+          // Phase 2-11（S11.2）：なくなった窒素の行き先を環境の元素の台帳にも伝える（以前は生命エンジンの中だけで消え、台帳の海に残り続けた）
+          // 分解（水中のアンモニウムの粘土への吸着などの仮定）→ 堆積物、紫外線（NH₃ → N₂）→ 大気、熱水の循環 → 海洋地殻（変質した海洋地殻のアンモニウム：Busigny et al. 2005）
+          if (nAt) { const kk = kDec + kUV + kHyd; if (kk > 0) { const g = nAt * gone; this.nChem[1] += g * kDec / kk; this.nChem[2] += g * kUV / kk; this.nChem[3] += g * kHyd / kk; } }
+        }
       }
+    }
+    // S11.2：岩石から海に入った窒素（風化・熱水）を、海のセルの表層の NH₃ へ面積に応じて配る（元素の台帳ではもう海にあるので nChem には数えない）
+    const nGeo = inp.nGeo ?? 0;
+    if (nGeo > 0) {
+      let oA = 0; for (let c = 0; c < n; c++) if (w.waterDepth[c] > 0) oA += area[c];
+      if (oA > 0) { const per = nGeo * years / oA; for (let c = 0; c < n; c++) if (w.waterDepth[c] > 0) A[c * S_COUNT + SP.nh3] += per; this.take(SPECIES[SP.nh3].atoms, nGeo * years); }
     }
     // 反応
     this.activity.fill(0);
@@ -518,7 +531,11 @@ export class LifeEngine {
   }
 
   /** 生物圏が環境と交換した物質（CO₂・H₂・リン酸、mol。+ は環境へ）。環境エンジンの共通API（Simulation.applyLifeExchange）で反映する */
-  drainExchange() { return this.bio.drainExchange(); }
+  /** 生きている系統があるか（Phase 2-11：環境エンジンのリンの埋没の二重計上を避けるため） */
+  get alive() { return this.bio.alive > 0; }
+  /** 化学進化のたまりの窒素の出入り（mol N）：0 取った（N₂ の還元・HCN）、1 堆積物へ、2 大気へ（N₂）、3 海洋地殻へ。drainExchange で渡して 0 に戻す（保存しない：同じ刻みの中で使う） */
+  private nChem = new Float64Array(4);
+  drainExchange() { const ex = this.bio.drainExchange(), nchem = Array.from(this.nChem); nchem[0] += ex.nsrc + ex.nfb; this.nChem.fill(0); return { ...ex, nchem }; }
 
   /**
    * 生命誕生を妨げている条件（Phase 2-3 の検証）：原始細胞のできやすさがいちばん高いセルで、どの係数がいちばん小さいか、

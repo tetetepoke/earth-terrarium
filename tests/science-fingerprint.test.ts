@@ -10,7 +10,8 @@ import { SCIENCE_VERSION, SCIENCE_HISTORY } from '../src/sim/version';
  * （PC 計算エンジンの長期計算は、版が変わると引き継げなくなる。利用者に理由が表示される）
  */
 const FINGERPRINTS: Record<string, { prebiotic: string; earlyOcean: string }> = {
-  'S11.1': { prebiotic: '4f66e32f:171625080101.60754', earlyOcean: '949cc583:511424773685.61444' }
+  'S11.1': { prebiotic: '4f66e32f:171625080101.60754', earlyOcean: '949cc583:511424773685.61444' },
+  'S11.2': { prebiotic: 'd4dfb28b:158137589034.90222', earlyOcean: '80bf0969:445812540021.1414' }
 };
 
 describe('科学計算の指紋', () => {

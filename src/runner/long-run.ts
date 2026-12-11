@@ -13,6 +13,8 @@ import { lifeInputs } from '../life/adapter';
 import { HYPOTHESES } from '../life/hypotheses';
 import { METABOLISMS } from '../life/biosphere';
 import { ENGINE_VERSION, SCIENCE_VERSION, scienceChanges } from '../sim/version';
+import { EL, RES_COUNT as RES_COUNT_ } from '../sim/elements';
+const EL_N = EL.N, EL_P = EL.P;
 
 export type Fields = Record<string, { type: string; data: Uint8Array }>;
 export const YEAR_S = 31557600;
@@ -39,6 +41,8 @@ export interface RunMeta {
   rng: { world: unknown; plates: number[] | null; life: number[] | null };
   hash: string;
   savedAt: string;
+  /** 計算した環境（Node.js・V8 の版。版が違うと浮動小数点の関数の結果がわずかに違い、長い計算は同じ道筋にならないことがある） */
+  runtime?: string;
   /** 時代の検出の状態（続きから計算しても同じ時代を二度記録しないため） */
   eras?: EraState;
 }
@@ -84,6 +88,7 @@ export class LongRun {
   /** 1刻み：環境（地質の速さ）→ 生命 → 生命から環境への交換（scripts/gyr-run.mts と同じ順） */
   step() {
     const dt = this.config.dtYears * YEAR_S;
+    this.sim.bioBurial = this.life.alive;
     this.sim.stepGeo(dt);
     this.life.step(dt, lifeInputs(this.sim));
     this.sim.applyLifeExchange(this.life.drainExchange(), this.config.dtYears);
@@ -120,7 +125,8 @@ export class LongRun {
     const meta: RunMeta = {
       engineVersion: ENGINE_VERSION, scienceVersion: SCIENCE_VERSION, commit: this.commit, config: { ...this.config }, simTime: w.simTime, steps: this.steps,
       rng: { world: record.rng, plates: (this.sim.plates as unknown as { rng: { state(): number[] } }).rng?.state?.() ?? null, life: this.life.bio.rngState() },
-      hash: physicsHash(w), savedAt: new Date().toISOString(), eras
+      hash: physicsHash(w), savedAt: new Date().toISOString(), eras,
+      runtime: typeof process !== 'undefined' && process.versions ? `node ${process.versions.node} / v8 ${process.versions.v8}` : (typeof navigator !== 'undefined' ? navigator.userAgent : 'unknown')
     };
     return { format: CHECKPOINT_FORMAT, version: 1, meta, record, fields: encodeFields(w), life: this.life.encode() };
   }
@@ -191,5 +197,61 @@ export function detectEras(m: Metrics, s: EraState): EraEvent[] {
   if (s.snowballArmed && m.ice >= 0.8 && s.snowballs < 10) { s.snowballArmed = false; s.snowballs++; out.push({ key: `snowball-${s.snowballs}`, label: `全球凍結（${s.snowballs} 回目）`, time: m.t, detail: `氷 ${pct(m.ice)}、気温 ${m.T.toFixed(1)} ℃` }); }
   else if (!s.snowballArmed && m.ice < 0.5) s.snowballArmed = true;
   while (s.userYears.length && m.t >= s.userYears[0]) { const y = s.userYears.shift()!; out.push({ key: `user-${y}`, label: `指定した年代（${y.toExponential(2)} 年）`, time: m.t, detail: '利用者の指定' }); }
+  return out;
+}
+
+// ───────── 異常の自動検出（Phase 2-11） ─────────
+/**
+ * 計算の異常と大きな環境の変化を見つける。
+ * - kind 'program'：プログラムの誤りの疑い（元素の保存の破れ、数値でない値、負の量、元素の台帳と大気化学の不一致）
+ * - kind 'environment'：モデルの中の自然な変化かもしれない大きな変化（気圧の急な低下、大陸地殻の大きな減少、生物量の急な減少、温度の急な変化、元素の枯渇）。
+ *   止めはしない（自然現象を止めない）。前後の診断データを保存して、あとで原因を調べる
+ */
+export interface Anomaly { key: string; kind: 'program' | 'environment'; time: number; title: string; detail: string }
+export interface DiagSample { t: number; T: number; pressure: number; biomass: number; contVolume: number; co2: number; o2: number; oceanP: number; oceanN: number; atmN: number; chemN2kg: number }
+export interface DiagState { hist: DiagSample[]; last: Record<string, number> }
+export const newDiagState = (): DiagState => ({ hist: [], last: {} });
+
+export function diagSample(run: LongRun): DiagSample {
+  const w = run.world, m = run.metrics(), el = w.elements, COLS = RES_COUNT_ + 1;
+  const comp = w.params.atmosphereComposition as Record<string, number>;
+  const chemN2kg = (comp.N2 ?? 0) * w.params.dryAtmosphereMass / w.derived.meanMolarMass * 0.0280134;
+  return {
+    t: w.simTime, T: m.T, pressure: m.pressure, biomass: m.biomass, contVolume: (run.sim.plates as unknown as { continentalVolume(): number }).continentalVolume(),
+    co2: m.co2, o2: m.o2, oceanP: el[EL_P * COLS + 4], oceanN: el[EL_N * COLS + 4], atmN: el[EL_N * COLS + 5], chemN2kg
+  };
+}
+
+/** 診断。cooldown：同じ種類は 2 億年に 1 回まで記録する */
+export function diagnose(run: LongRun, s: DiagState, cooldown = 2e8): Anomaly[] {
+  const cur = diagSample(run), out: Anomaly[] = [];
+  s.hist.push(cur);
+  while (s.hist.length > 40) s.hist.shift();
+  const add = (key: string, kind: Anomaly['kind'], title: string, detail: string) => {
+    if (cur.t - (s.last[key] ?? -Infinity) < cooldown) return;
+    s.last[key] = cur.t; out.push({ key, kind, time: cur.t, title, detail });
+  };
+  const ago = (dy: number) => { for (let i = s.hist.length - 1; i >= 0; i--) if (cur.t - s.hist[i].t >= dy) return s.hist[i]; return null; };
+  // プログラムの誤りの疑い
+  const cons = run.sim.minerals.initialized ? run.sim.minerals.conservationError() : 0;
+  if (!(cons < 1e-9)) add('conservation', 'program', '元素の保存の破れ', `元素の総量の相対誤差 ${cons.toExponential(2)}`);
+  const lifeErr = Math.max(run.life.conservationError(), run.life.bio.conservationError());
+  if (!(lifeErr < 1e-6)) add('life-conservation', 'program', '生命エンジンの元素の保存の破れ', `相対誤差 ${lifeErr.toExponential(2)}`);
+  if (![cur.T, cur.pressure, cur.biomass, cur.contVolume, cur.co2].every(Number.isFinite)) add('nan', 'program', '数値でない値', JSON.stringify(cur));
+  if (run.sim.n2Shortfall > 1e9) add('n2-shortfall', 'program', '窒素：生物の交換を元素の台帳で動かせなかった', `不足 ${run.sim.n2Shortfall.toExponential(3)} kg（台帳と生命エンジンの窒素がずれている）`);
+  if (run.sim.minerals.initialized && Math.abs(cur.chemN2kg - cur.atmN) > 1e-3 * Math.max(1, cur.atmN) + 1e14) add('n-mismatch', 'program', '大気の窒素：元素の台帳と大気化学の不一致', `台帳 ${cur.atmN.toExponential(3)} kg、大気化学の N₂ ${cur.chemN2kg.toExponential(3)} kg`);
+  // 大きな環境の変化（自然現象かもしれない）
+  const p50 = ago(5e7);
+  if (p50 && cur.pressure < 0.8 * p50.pressure) add('pressure-drop', 'environment', '大気圧の急な低下', `5000万年で ${(p50.pressure / 1e5).toFixed(3)} → ${(cur.pressure / 1e5).toFixed(3)} bar（元素の台帳と大気化学は一致：窒素などが別の貯蔵領域へ移った）`);
+  const p100 = ago(1e8);
+  if (p100 && cur.contVolume < 0.9 * p100.contVolume) add('continent-loss', 'environment', '大陸地殻の大きな減少', `1億年で ${(p100.contVolume / 1e18).toFixed(3)} → ${(cur.contVolume / 1e18).toFixed(3)}×10¹⁸ m³`);
+  if (p50 && p50.biomass > 1e6 && cur.biomass < 0.1 * p50.biomass) add('biomass-crash', 'environment', '生物量の急な減少', `5000万年で ${p50.biomass.toExponential(2)} → ${cur.biomass.toExponential(2)} mol C`);
+  const p10 = ago(1e7);
+  if (p10 && Math.abs(cur.T - p10.T) > 10) add('temperature-jump', 'environment', '温度の急な変化', `1000万年で ${p10.T.toFixed(1)} → ${cur.T.toFixed(1)} ℃`);
+  if (run.sim.minerals.initialized) {
+    if (cur.oceanP <= 0) add('p-depleted', 'environment', '海のリンの枯渇', '海の溶けたリンが 0');
+    if (cur.oceanN <= 0 && cur.biomass > 0) add('n-depleted', 'environment', '海の固定された窒素の枯渇', '海の窒素（生物と溶けた窒素）が 0');
+  }
+  if (cur.co2 <= 1e-6) add('co2-depleted', 'environment', '大気の CO₂ の枯渇', `CO₂ ${cur.co2.toExponential(2)}`);
   return out;
 }

@@ -50,6 +50,10 @@ export const DEGAS = { N: 3.6e7, S: 1e10, Cl: 2e9 }; // kg/年（現在の地球
 export const NC_RELEASE0 = { N: 0.3, C: 0.5 };
 export const F_META = { N: 0.5, C: 0.3 };
 export const DEGAS_N_MANTLE_SHARE = 0.5;
+/** 現在の地球の対流するマントルの窒素 [kg]（Zhang et al. 2024, nwae201） */
+export const N_MANTLE_REF = 2.52e18;
+/** 生物圏があるとき、リンの埋没のうち生命エンジンが数えない分（自生リン灰石など）の割合（Ruttenberg 1993） */
+export const P_ABIOTIC_SHARE = 0.5;
 const LEACH: Record<string, number> = { Cu: 0.005, Zn: 0.005, Fe: 0.002, Mn: 0.01, Au: 0.005, Ag: 0.005, S: 0.02 }; // 高温の熱水の金属の流量（Elderfield & Schultz 1996 の概数）÷ 海嶺でできる地殻の量
 const EVAPORITE_SHARE: Record<string, number> = { Na: 1, Cl: 1, K: 1, Ca: 0.3, S: 0.3 };
 const CORE_DENSITY = 11000; // kg/m³（核の密度の仮定。地球なら核の質量 1.9×10²⁴ kg）
@@ -84,6 +88,8 @@ export interface MineralInputs {
   deposit: Float32Array | null; // m（このステップでたまった厚さ）
   /** Phase 2-11：堆積物の層の体積の動き [m³]（無ければ以前の扱い：沈み込んだ面積の割合・時間 SED_ACCRETION_TIME）と、衝突で積み重なった大陸性の成分・大陸性の成分の体積 */
   sed?: { subducted: number; accreted: number; lithified: number; total: number; stacked: number; contVolume: number };
+  /** Phase 2-11（S11.2）：生物圏が生きている（有機物の埋没を生命エンジンが数える） */
+  bioBurial?: boolean;
 }
 
 export class Minerals {
@@ -354,7 +360,10 @@ export class Minerals {
     // 4. 火山のガス（地殻の動きやすさに比例）：窒素は大気に、硫黄・塩素は雨で海へ
     const hasOcean = (w.stats.oceanVolume ?? 0) > 0;
     // 窒素：マントルから直接出る分（Phase 2-11：以前は元素の貯蔵領域だけで動き、大気化学エンジンの N₂ には入っていなかった）
-    { const nm = this.move(EL.N, RES.MANTLE, RES.ATMOSPHERE, DEGAS.N * (inp.sed ? DEGAS_N_MANTLE_SHARE : 1) * tect * years); F.nMantle = nm / years; if (inp.sed) this.released.n2Mol += nm / 0.0280134; }
+    // Phase 2-11（S11.2）：マントルからの窒素の放出は、マントルの窒素の量（濃度）に比例する（溶けるマントルの窒素が多ければ多く出る）。
+    // 基準は現在の地球の対流するマントルの窒素 約 2.5×10¹⁸ kg（Zhang et al. 2024, Natl. Sci. Rev. nwae201 の表）。中央海嶺の放出 約 0.7×10⁸ kg/年（Busigny et al. 2011）
+    const nMantleFactor = Math.min(10, this.mass(EL.N, RES.MANTLE) / N_MANTLE_REF);
+    { const nm = this.move(EL.N, RES.MANTLE, RES.ATMOSPHERE, DEGAS.N * (inp.sed ? DEGAS_N_MANTLE_SHARE * nMantleFactor : 1) * tect * years); F.nMantle = nm / years; if (inp.sed) this.released.n2Mol += nm / 0.0280134; }
     this.move(EL.S, RES.MANTLE, hasOcean ? RES.OCEAN : RES.ATMOSPHERE, DEGAS.S * tect * years);
     this.move(EL.Cl, RES.MANTLE, hasOcean ? RES.OCEAN : RES.ATMOSPHERE, DEGAS.Cl * tect * years);
     this.stepCarbon(inp);
@@ -386,13 +395,20 @@ export class Minerals {
       const evap = new Float64Array(6);
       for (let e = 0; e < ELEMENT_COUNT; e++) {
         if (e === C || e === O) continue; // CO₂ は大気化学エンジンが扱う
+        // Phase 2-11（S11.2）：窒素は滞留時間で取り除かない。海の窒素（固定された窒素）が減るのは、生物の埋没と脱窒だけ（生命エンジンが数える）。
+        // 以前は窒素に既定の滞留時間（1万年）がかかり、100万年の刻みのたびに海の窒素のほぼすべてが堆積物へ移って、沈み込みでマントルへ入り、
+        // 大気の N₂ が 1.3 → 0.12 気圧まで減った（生物の埋没との二重計上。scripts/era-replay.mts・n-audit.mts で特定）
+        if (e === EL.N) continue;
         const m = this.mass(e, RES.OCEAN);
         if (m <= 0) continue;
         // 刻みのあいだに入った量 I は、刻みのあいだ一定の速さで入り続けたとして dm/dt = I/Δt − m/τ を厳密に解く。
         // Phase 2-7 で修正：以前は I を刻みのはじめに全部足してから m(1 − e^(−Δt/τ)) を取り除いていたので、
         // 滞留時間の短い元素（リン 約2〜5万年）は刻みの終わりにほとんど残らず、その量が e^(−Δt/τ) に比例した
         // （海のリン：25万年の刻みで 10⁻⁸ M、100万年の刻みで 10⁻¹³ M → 100万年の刻みで生物圏が育たない原因）
-        const x = years / ELEMENTS[e].tau, ex = Math.exp(-x), m0 = this.oceanStart[e], I = m - m0;
+        // Phase 2-11（S11.2）：生物圏が生きているあいだ、リンの滞留時間（現在の地球 5万年）のうち有機物の埋没（約 25%）と鉄の酸化物への吸着（約 25%）は
+        // 生命エンジン（bury・feox）が別に数えるので、残りの自生リン灰石（CFA）などの分だけ（約 50%）にする（Ruttenberg 1993, Chem. Geol. 107; Ruttenberg & Berner 1993）
+        const tauE = e === EL.P && inp.bioBurial ? ELEMENTS[e].tau / P_ABIOTIC_SHARE : ELEMENTS[e].tau;
+        const x = years / tauE, ex = Math.exp(-x), m0 = this.oceanStart[e], I = m - m0;
         const mEnd = I >= 0 ? m0 * ex + I * (x > 1e-9 ? (1 - ex) / x : 1) : m * ex;
         const r = m - mEnd;
         if (r <= 0) continue;

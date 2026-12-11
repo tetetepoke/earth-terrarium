@@ -90,10 +90,12 @@ describe('Phase 2-9：光合成の生物が約27億年以降に絶滅してい�
     const w = generateWorld('co2s', params('prebiotic')), sim = new Simulation(w), life = new LifeEngine(w.grid.cellCount, w.area);
     for (let h = 0; h < HYPOTHESES.length; h++) life.setLambda(h, 1e-14);
     const dt = 1e6 * YR;
-    for (let k = 0; k < 25; k++) { sim.stepGeo(dt); life.step(dt, lifeInputs(sim)); sim.applyLifeExchange(life.drainExchange(), 1e6); }
+    // 共通の長期計算（LongRun.step）と同じ順：生物圏が生きているかを地質の刻みに渡す（S11.2）
+    for (let k = 0; k < 25; k++) { sim.bioBurial = life.alive; sim.stepGeo(dt); life.step(dt, lifeInputs(sim)); sim.applyLifeExchange(life.drainExchange(), 1e6); }
     const auto = () => { const m = life.bio.summary().byMode; return m[1] + m[2] + m[3] + m[5]; };
     const before = auto();
     expect(before).toBeGreaterThan(0);
+    sim.bioBurial = life.alive;
     sim.stepGeo(dt);
     const inp = lifeInputs(sim);
     inp.co2Exchangeable = 5e17; // 半分（2.5×10¹⁷ mol）が 1刻みに使う量（約4×10¹⁷ mol：メタン・菱鉄鉱）より少ない。以前はここで使い切った小刻みに一斉に増えられなくなった
