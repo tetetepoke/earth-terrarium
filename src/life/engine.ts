@@ -3,7 +3,7 @@ import { ELEMS, REACTIONS, SP, SPECIES, S_COUNT, arrhenius, decayRate, type Elem
 import { DEFAULT_LAMBDA, HYPOTHESES, H_COUNT } from './hypotheses';
 import { vesicleInfo, PROTO_PARAMS, type VesicleInfo } from './protocell';
 import { Rng } from '../sim/rng';
-import { Biosphere, BIO_PARAMS, type BioEnv } from './biosphere';
+import { Biosphere, BIO_PARAMS, type BioEnv, type BioOptions } from './biosphere';
 
 /**
  * 生命エンジン Phase 2-1：化学進化（無機物 → 有機物 → 生命の材料 → 短い重合体）。
@@ -88,7 +88,7 @@ export class LifeEngine {
   private soil: Float32Array;
   last = { extent: {} as Record<string, number>, sources: {} as Record<string, number>, lambda: new Array(H_COUNT).fill(0) as number[] };
 
-  constructor(n: number, area: ArrayLike<number>, fields?: Record<string, { type: string; data: Uint8Array }>) {
+  constructor(n: number, area: ArrayLike<number>, fields?: Record<string, { type: string; data: Uint8Array }>, lineageCap?: number, bioOpts?: BioOptions) {
     this.n = n;
     this.area = Float64Array.from(area);
     this.amounts = new Float64Array(n * S_COUNT);
@@ -101,7 +101,7 @@ export class LifeEngine {
     this.rep = new Float32Array(n);
     this.protocell = new Float32Array(n);
     this.founder = new Float64Array(EV_MAX);
-    this.bio = new Biosphere(n, this.area, fields);
+    this.bio = new Biosphere(n, this.area, fields, lineageCap, bioOpts);
     for (let h = 0; h < H_COUNT; h++) this.ledger[L.LOGLAMBDA + h] = Math.log10(DEFAULT_LAMBDA);
     if (fields) this.decode(fields);
     this.ledger[L.INIT] = 1;

@@ -11,7 +11,7 @@ import { newRecord, encodeFields, restore, physicsHash, type WorldlineRecord } f
 import { LifeEngine } from '../life/engine';
 import { lifeInputs } from '../life/adapter';
 import { HYPOTHESES } from '../life/hypotheses';
-import { METABOLISMS } from '../life/biosphere';
+import { METABOLISMS, CapacityExhausted } from '../life/biosphere';
 import { ENGINE_VERSION, SCIENCE_VERSION, scienceChanges } from '../sim/version';
 import { EL, RES_COUNT as RES_COUNT_ } from '../sim/elements';
 import { SPECIES } from '../life/species';
@@ -28,6 +28,34 @@ export interface RunConfig {
   dtYears: number;     // 時間刻み [年]
   N: number;           // 格子の細かさ（gridResolution）
   lambda: number;      // 生命誕生の係数 Λ（すべての仮説）
+  /** 同時に計算する系統の容量（省略 = 既定の 32。Phase 2-12A S12.3：容量の感度の診断用） */
+  lineageCap?: number;
+  /**
+   * 参照計算（Phase 2-12A S12.4、チャッピーの容量診断レビュー項目1 (A)）：系統のまとめ・容量による除去・変異の拒否をせず、満杯なら容量を倍にする。
+   * 上限（refCapLimit、既定 4096）に達したら ReferenceStop を投げ、その刻みの前の整合したチェックポイントを渡す（刻みの途中の状態は使わない）。科学の本番の計算には使わない（近似の誤差を測る検証用）
+   */
+  reference?: boolean;
+  refCapLimit?: number;
+  /** 参照計算の系統の記録の行の上限（省略 = 2¹⁸。S12.5：記録の上限による停止を小さい上限で検証する） */
+  refRegLimit?: number;
+  /**
+   * 疎なセル×系統の格納（Phase 2-12A S12.8、(B)）。密な格納と同じ結果（演算の順番・乱数・ID・保存のバイト）で、メモリと計算を占有した（層・セル・系統）の数に比例させる。
+   * 保存の形式は同じなので、どちらの格納の保存からも続けられる。sparseMaxEntries：疎な格納の 9 つの格納（3 層 ×（量・速さ・適応））の共有の項目の領域の定常の上限、
+   * sparseMaxPeakEntries：行を広げる間の旧新同時の一時の上限（省略 = sparseMaxEntries。S12.9）。超える前に止める（参照計算なら ReferenceStop、固定の計算は例外で止まり状態を壊れた扱いにする）
+   */
+  sparse?: boolean;
+  sparseMaxEntries?: number;
+  sparseMaxPeakEntries?: number;
+  /**
+   * 密な格納の容量に比例する配列の見積もりの上限（バイト）。初期化・読み込み・容量の拡張（旧新同時）の確保の前に判定し、超えるなら確保せずに止める（参照計算の拡張なら ReferenceStop）。
+   * 格納の予算であって OOM を防ぐ保証ではない（記録・チェックポイント・GC は含まない。S12.9）
+   */
+  denseMemLimit?: number;
+}
+
+/** 参照計算が容量・記録の上限で止まった。checkpoint は止まった刻みの直前の状態（そこから容量の上限を上げて続けられる） */
+export class ReferenceStop extends Error {
+  constructor(readonly cause: CapacityExhausted, readonly checkpoint: Checkpoint, readonly step: number) { super(`${cause.message}（${step + 1} 刻み目。直前の刻みの状態に戻せます）`); this.name = 'ReferenceStop'; }
 }
 export const DEFAULT_RUN: Omit<RunConfig, 'preset' | 'seed'> = { dtYears: 1e6, N: 16, lambda: 1e-14 };
 
@@ -66,7 +94,7 @@ export class LongRun {
     const p = presetById(config.preset);
     if (!p) throw new Error(`プリセットがありません：${config.preset}`);
     const w = generateWorld(config.seed, { ...p.params, gridResolution: config.N });
-    const life = new LifeEngine(w.grid.cellCount, w.area);
+    const life = new LifeEngine(w.grid.cellCount, w.area, undefined, config.lineageCap, bioOptions(config));
     const r = new LongRun(config, w, new Simulation(w), life, commit);
     r.setLambda();
     return r;
@@ -75,7 +103,7 @@ export class LongRun {
     if (ck.format !== CHECKPOINT_FORMAT) throw new Error('長期計算の保存データではありません');
     ck = migrateCheckpoint(ck);
     const w = restore(ck.record, ck.fields).world;
-    const life = new LifeEngine(w.grid.cellCount, w.area, ck.life);
+    const life = new LifeEngine(w.grid.cellCount, w.area, ck.life, ck.meta.config.lineageCap, bioOptions(ck.meta.config));
     const r = new LongRun(ck.meta.config, w, new Simulation(w), life, commit);
     r.steps = ck.meta.steps;
     r.setLambda();
@@ -89,6 +117,31 @@ export class LongRun {
 
   /** 1刻み：環境（地質の速さ）→ 生命 → 生命から環境への交換（scripts/gyr-run.mts と同じ順） */
   step() {
+    this.assertUsable('続きを計算できません');
+    // 参照計算：刻みの前の状態を取っておき、刻みの途中で上限に達したらそこへ戻す（途中の状態を続きに使わない：乱数・環境交換・台帳・親の量の二重消費を防ぐ）
+    const before = this.config.reference ? this.checkpoint() : null;
+    try { this.stepInner(); }
+    catch (err) {
+      // S12.5（レビュー項目2）：刻みの途中で例外が出たら、この LongRun の状態は刻みの途中で壊れている。CapacityExhausted（参照計算の上限）は
+      // 刻みの前のチェックポイントを ReferenceStop で渡す。それ以外の例外（配列の確保の失敗・数値の異常など）も同じく、以後の step・checkpoint を拒否する
+      if (before && err instanceof CapacityExhausted) { this.#stopped = true; throw new ReferenceStop(err, before, this.steps); }
+      this.#broken = err instanceof Error ? err.message : String(err);
+      throw err;
+    }
+  }
+  /** 参照計算が上限で止まった（この LongRun の状態は刻みの途中なので使わない。続きは ReferenceStop.checkpoint から） */
+  get stopped() { return this.#stopped; }
+  /** 刻みの途中の例外で状態が壊れた（理由）。以後の step・checkpoint を拒否する（S12.5） */
+  get broken() { return this.#broken; }
+  // S12.6（レビュー項目4）：停止・破損の印は外から解除できない（JavaScript の private フィールドで、読み取りだけの getter。代入は TypeError）。
+  // 続けるには、ReferenceStop.checkpoint か最後の正常な保存から LongRun.restore で新しい LongRun を作る
+  #stopped = false;
+  #broken: string | null = null;
+  private assertUsable(what: string) {
+    if (this.stopped) throw new Error(`参照計算は上限で止まりました。${what}（ReferenceStop のチェックポイントから続けてください）`);
+    if (this.broken !== null) throw new Error(`刻みの途中で計算が止まり、状態が壊れています。${what}（最後の正常な保存から続けてください）：${this.broken}`);
+  }
+  private stepInner() {
     const dt = this.config.dtYears * YEAR_S;
     this.sim.bioBurial = this.life.alive;
     this.sim.stepGeo(dt);
@@ -122,8 +175,11 @@ export class LongRun {
   }
 
   checkpoint(eras?: EraState): Checkpoint {
+    // 止まった・壊れた状態（刻みの途中）は保存しない。再開できるのは ReferenceStop.checkpoint（刻みの前の状態）だけ（S12.5、レビュー項目2）
+    this.assertUsable('保存できません');
     const w = this.world;
-    const record = newRecord(w); record.simTime = w.simTime;
+    // 世界の乱数の状態・初期条件は参照ではなく写しにする（S12.4：参照のままだと、取っておいたチェックポイントがその後の計算で変わり、参照計算の巻き戻しで乱数を二重に使う）
+    const record = structuredClone(newRecord(w)); record.simTime = w.simTime;
     const meta: RunMeta = {
       engineVersion: ENGINE_VERSION, scienceVersion: SCIENCE_VERSION, commit: this.commit, config: { ...this.config }, simTime: w.simTime, steps: this.steps,
       rng: { world: record.rng, plates: (this.sim.plates as unknown as { rng: { state(): number[] } }).rng?.state?.() ?? null, life: this.life.bio.rngState() },
@@ -141,6 +197,13 @@ export class LongRun {
 const KNOWN_SCIENCE: Record<string, string> = { '1.23.0@dd6fd79': 'S11.1', '1.23.0@f1d87d2': 'S11.1' };
 
 /** 保存ファイルの形の移行（形だけの変更。科学計算の値は変えない）。いまは版1だけ */
+function bioOptions(c: RunConfig) {
+  // S12.10：疎な格納の上限は sparse のときだけ意味がある。sparse でないのに指定されたら黙って無視せず Error
+  if (!c.sparse && (c.sparseMaxEntries !== undefined || c.sparseMaxPeakEntries !== undefined)) throw new Error('資源の上限 sparseMaxEntries・sparseMaxPeakEntries は疎な格納（sparse: true）のときだけ指定できます');
+  if (!c.reference && !c.sparse && c.denseMemLimit === undefined) return undefined;
+  return { ...(c.reference ? { reference: true, capLimit: c.refCapLimit, regLimit: c.refRegLimit } : {}), ...(c.sparse ? { sparse: true, maxEntries: c.sparseMaxEntries, maxPeakEntries: c.sparseMaxPeakEntries } : {}), ...(c.denseMemLimit !== undefined ? { memLimit: c.denseMemLimit } : {}) };
+}
+
 export function migrateCheckpoint(ck: Checkpoint): Checkpoint {
   if ((ck.version as number) > 1) throw new Error(`新しい版の PC 計算エンジンで保存されたデータです（形式 ${ck.version}）。PC 計算エンジンを更新してください`);
   return ck;
@@ -152,7 +215,7 @@ export function migrateCheckpoint(ck: Checkpoint): Checkpoint {
  */
 export function compatible(meta: RunMeta, config: RunConfig): string | null {
   const c = meta.config;
-  if (c.preset !== config.preset || c.seed !== config.seed || c.dtYears !== config.dtYears || c.N !== config.N || c.lambda !== config.lambda) return '初期条件・時間刻みが違います';
+  if (c.preset !== config.preset || c.seed !== config.seed || c.dtYears !== config.dtYears || c.N !== config.N || c.lambda !== config.lambda || (c.lineageCap ?? 32) !== (config.lineageCap ?? 32) || !!c.reference !== !!config.reference) return '初期条件・時間刻みが違います';
   const sv = meta.scienceVersion ?? KNOWN_SCIENCE[`${meta.engineVersion}@${meta.commit}`];
   if (!sv) return `科学計算の版の記録が無い保存です（エンジン ${meta.engineVersion}）。科学計算が同じか確かめられないので引き継ぎません`;
   if (sv !== SCIENCE_VERSION) {

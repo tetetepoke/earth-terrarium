@@ -462,7 +462,7 @@ export class Hud {
   private bindLifeButtons(el: HTMLElement) {
     const info = this.lifeInfo?.info;
     const mic = el.querySelector('[data-lo=micro]') as HTMLElement | null, tree = el.querySelector('[data-lo=tree]') as HTMLElement | null;
-    if (mic && info) mic.onclick = () => openMicro(info.life.lineages, (this.pointPanel.querySelector('h3, .place b') as HTMLElement | null)?.textContent ?? 'この場所');
+    if (mic && info) mic.onclick = () => openMicro(info.life.lineages, (this.pointPanel.querySelector('h3, .place b') as HTMLElement | null)?.textContent ?? 'この場所', () => this.h.lifeTree());
     if (tree) tree.onclick = () => { void this.h.lifeTree().then(t => openTree(t ?? [])); };
   }
   private lifeInfo: { cell: number; info: PointChem | null } | null = null;

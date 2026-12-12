@@ -1,0 +1,58 @@
+/**
+ * 起動の計測（チャッピーの「起動時の読み込みが非常に遅い」への調査）：保存のある地球を Dropbox から開くときの時間を、
+ * 模擬の保存先（メモリ。1 回の通信に遅延を足す）で測る。本物の Dropbox・本番の保存には触れない。
+ * 計るもの：保存の大きさ（生・64 KB のチャンクの数・同じ内容をまとめた数・圧縮後）、開く（見出し・コミット・チャンクの取得と展開）時間、復元（restore）の時間。
+ * 使い方：npx vite-node scripts/startup-bench.mts [N=64] [steps=3] [遅延 ms の並び=0,150,400] [同時の取得数の並び=4]
+ * 結果は探索的な計測（この計算機の Node.js。iPhone の Safari の値ではない）。科学計算の結果は変えない。
+ */
+import { LongRun } from '../src/runner/long-run';
+import { CloudSaveEngine } from '../src/storage/cloud/save-engine';
+import { CHUNK_BYTES, planChunks, encodeChunk } from '../src/storage/cloud/chunks';
+import { restore } from '../src/sim/history';
+import { MemoryBackend } from '../tests/memory-backend';
+import type { WorldPayload } from '../src/storage/cloud/format';
+
+const N = +(process.argv[2] ?? 64), steps = +(process.argv[3] ?? 3);
+const delays = (process.argv[4] ?? '0,150,400').split(',').map(Number);
+const concs = (process.argv[5] ?? '4').split(',').map(Number);
+let t = performance.now();
+const r = LongRun.create({ preset: 'prebiotic', seed: 'startup-bench', dtYears: 1e6, N, lambda: 1e-14 }, 'bench');
+const tCreate = performance.now() - t;
+t = performance.now();
+for (let k = 0; k < steps; k++) r.step();
+const tSteps = performance.now() - t;
+const ck = r.checkpoint();
+const payload: WorldPayload = {
+  name: 'bench', worldlineId: ck.record.worldlineId, simTime: ck.record.simTime, record: ck.record, view: {},
+  domains: { environment: { version: 1, fields: ck.fields }, life: { version: 1, fields: ck.life } }
+};
+const sum = (f: Record<string, { data: Uint8Array }>) => Object.values(f).reduce((s, x) => s + x.data.byteLength, 0);
+const nChunks = (f: Record<string, { data: Uint8Array }>) => Object.values(f).reduce((s, x) => s + Math.max(1, Math.ceil(x.data.byteLength / CHUNK_BYTES)), 0);
+const uniq = new Map<string, number>();
+for (const f of [...Object.values(ck.fields), ...Object.values(ck.life)]) for (const p of await planChunks(f.data)) if (!uniq.has(p.hash)) uniq.set(p.hash, (await encodeChunk(p.bytes)).data.byteLength);
+
+class SlowBackend extends MemoryBackend {
+  delay = 0; calls = 0;
+  private wait() { this.calls++; return new Promise(res => setTimeout(res, this.delay)); }
+  override async download(path: string) { await this.wait(); return super.download(path); }
+  override async metadata(path: string) { await this.wait(); return super.metadata(path); }
+  override async upload(...a: Parameters<MemoryBackend['upload']>) { await this.wait(); return super.upload(...a); }
+}
+const b = new SlowBackend();
+const noWait = { attempts: 4, sleep: async () => {}, random: () => 0 };
+const e = new CloudSaveEngine({ deviceId: 'bench', deviceLabel: 'bench', retry: noWait });
+e.setAutoSave(false); e.setBackend(b); e.setProvider(async () => payload);
+t = performance.now(); await e.save('manual'); const tSave = performance.now() - t;
+const id = (await e.listWorlds())[0].worldId;
+const opens: Record<string, number>[] = [];
+for (const c of concs) for (const d of delays) {
+  b.delay = d; b.calls = 0;
+  const e2 = new CloudSaveEngine({ deviceId: 'bench2', deviceLabel: 'bench2', retry: noWait, concurrency: c });
+  e2.setAutoSave(false); e2.setBackend(b);
+  t = performance.now(); await e2.open(id, { takeOver: true }); opens.push({ concurrency: c, delayMs: d, openMs: Math.round(performance.now() - t), requests: b.calls });
+}
+t = performance.now(); restore(structuredClone(ck.record), ck.fields); const tRestore = performance.now() - t;
+console.log(JSON.stringify({
+  N, steps, simYears: ck.record.simTime / 3.15576e7, createMs: Math.round(tCreate), stepsMs: Math.round(tSteps), saveMs: Math.round(tSave), restoreMs: Math.round(tRestore),
+  envBytes: sum(ck.fields), lifeBytes: sum(ck.life), chunks: nChunks(ck.fields) + nChunks(ck.life), uniqueChunks: uniq.size, storedBytes: [...uniq.values()].reduce((s, x) => s + x, 0), opens
+}, null, 1));
