@@ -9,7 +9,7 @@
  *   （tests/phase212a-sparse.test.ts で密な参照とバイト単位で比べる）
  * - 負・非数の値もそのまま持つ（密な配列と同じ。検証は保存の読み込みで行う）
  * - 資源の上限（S12.9、チャッピーの S12.8 レビュー項目1）：行の領域を広げる前に、共有の予算（pool：同じ生物圏の 9 つの SparseRows
- *   ＝ 3 層 ×（量・増える速さ・適応）の項目の領域の合計）について 2 つを確かめ、超えるなら onLimit() を呼ぶ（生物圏は CapacityExhausted('memory') を投げる）：
+ *   ＝ 3 層 ×（量・増える速さ・適応）の項目の領域の合計）について 2 つを確かめ、超えるなら onLimit(必要な量, 'steady' | 'peak') を呼ぶ（生物圏は CapacityExhausted('memory') を、抵触した予算を付けて投げる）：
  *   - 定常：広げた後の合計（allocated − 旧 + 新）≦ max
  *   - 一時（旧新同時）：広げる間は旧い行の配列が生きたまま新しい配列を確保するので、allocated ＋ 新 ≦ peakMax（保守的：旧い行の配列がすぐ回収されないとみなす）
  *   確保に失敗してから止めるのではない（JavaScript の致命的なメモリ不足は catch できる前提にしない）。
@@ -41,7 +41,7 @@ export class SparseRows {
   /** 項目の数の最大（この計算の中の最大。計測用） */
   peakEntries = 0;
 
-  constructor(readonly n: number, readonly f32: boolean, readonly pool: SparsePool, readonly onLimit: (need: number) => never) {
+  constructor(readonly n: number, readonly f32: boolean, readonly pool: SparsePool, readonly onLimit: (need: number, budget: 'steady' | 'peak') => never) {
     this.idx = new Array(n); this.val = new Array(n);
     this.len = new Int32Array(n);
     const z32 = new Int32Array(0), z64 = new Float64Array(0);
@@ -92,7 +92,12 @@ export class SparseRows {
     const nc = Math.max(4, need, old * 2), P = this.pool;
     if (!this.fits(old, nc)) {
       // 倍にできなくても、ちょうど必要な分なら上限の中に収まるか
-      if (!this.fits(old, need)) this.onLimit(Math.max(P.allocated - old + need, P.allocated + need));
+      if (!this.fits(old, need)) {
+        // どちらの予算に抵触したかを渡す（S12.10、診断用。両方なら定常を先に報告）
+        const steady = P.allocated - old + need;
+        if (steady > P.max) this.onLimit(steady, 'steady');
+        this.onLimit(P.allocated + need, 'peak');
+      }
       return this.resize(c, need);
     }
     this.resize(c, nc);

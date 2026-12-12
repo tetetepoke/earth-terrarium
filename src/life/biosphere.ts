@@ -28,8 +28,21 @@ export const CAP_MAX = 512;
  */
 export const CAP_HARD = 4096, REG_HARD = 1 << 18;
 /** 参照計算で容量・記録の上限に達した（呼ぶ側は直前の整合したチェックポイントへ戻す。src/runner/long-run.ts の ReferenceStop） */
+/**
+ * budget（S12.10、チャッピーの S12.9 レビュー項目2）：資源の上限のどの予算に抵触したか（診断用）。
+ * 'steady'：疎な格納の定常の項目の領域（maxEntries）、'peak'：疎な格納の旧新同時の一時の項目の領域（maxPeakEntries）、
+ * 'dense'：密な格納の容量に比例する配列の見積もり（memLimit、バイト）。need：その予算で必要になった量（分かるとき）
+ */
+export type CapacityBudget = 'steady' | 'peak' | 'dense';
 export class CapacityExhausted extends Error {
-  constructor(readonly what: 'lineage' | 'registry' | 'memory', readonly limit: number) { super(`参照計算の${what === 'lineage' ? '系統の容量' : what === 'registry' ? '系統の記録の枠' : 'セル×系統の格納の資源（項目の数）'}の上限 ${limit} に達しました（まとめ・除去をしない計算なので、ここで止めます）`); this.name = 'CapacityExhausted'; }
+  constructor(readonly what: 'lineage' | 'registry' | 'memory', readonly limit: number, readonly budget?: CapacityBudget, readonly need?: number) {
+    const name = what === 'lineage' ? '系統の容量' : what === 'registry' ? '系統の記録の枠'
+      : budget === 'peak' ? 'セル×系統の疎な格納の一時（旧新同時）の項目の領域（maxPeakEntries）'
+      : budget === 'steady' ? 'セル×系統の疎な格納の定常の項目の領域（maxEntries）'
+      : budget === 'dense' ? 'セル×系統の密な格納の配列の見積もり（memLimit、バイト）' : 'セル×系統の格納の資源';
+    super(`参照計算の${name}の上限 ${limit} に達しました${need !== undefined ? `（必要 ${need}）` : ''}（まとめ・除去をしない計算なので、ここで止めます）`);
+    this.name = 'CapacityExhausted';
+  }
 }
 /** 参照計算の設定（Phase 2-12A S12.4） */
 /**
@@ -39,8 +52,11 @@ export class CapacityExhausted extends Error {
  * maxPeakEntries：同じ予算の一時（行を広げる間の旧新同時）の上限（省略 = maxEntries。S12.9）。
  * memLimit：密な格納の容量に比例する配列（3 層の量・速さ・適応 ＋ 系統ごとの配列・作業の配列）の見積もりの上限（バイト）。初期化・保存の読み込み（decode が写す保存の配列を含む）・
  * 容量の拡張（旧新同時に生きている分を足す）の確保の前に判定する（S12.9）。
- * どれも「容量・セル×系統に比例する格納」の予算で、メモリ不足（OOM）を防ぐ保証ではない（記録・チェックポイント・V8 のヒープ・GC の遅れは含まない）。
- * 上限は 1 以上の安全な整数（それ以外は Error。S12.9）
+ * どれも「容量・セル×系統に比例する格納」の予算で、メモリ不足（OOM）を防ぐ保証ではない（実測の RSS とは別の量。疎の作業の行・1 セル分の作業配列、
+ * 保存の読み込みの復元のコピー（疎）、記録、チェックポイント、V8 のヒープ・GC の遅れは含まない。S12.10）。
+ * maxPeakEntries の既定を maxEntries と同じにするのは保守的な工学上の設定で、科学的な閾値ではない。
+ * 上限は 1 以上の安全な整数（それ以外は Error。S12.9）。maxEntries・maxPeakEntries は sparse: true のときだけ意味があるので、sparse でないときに指定すると Error
+ * （黙って無視しない。S12.10）。memLimit は密な格納の予算なので、sparse: true では使わない（疎な格納の資源は項目の予算で判定する）
  */
 export interface BioOptions { reference?: boolean; capLimit?: number; regLimit?: number; sparse?: boolean; maxEntries?: number; maxPeakEntries?: number; memLimit?: number }
 /** 系統ごとの配列（slot 4・形質 4·NT・部品 G＋4·G・mode 1・lastCause 1）と系統ごとの作業の配列（Float64 11 本＋pSh 8·NP・pLim 1・sCause 1）のバイト（S12.9） */
@@ -308,6 +324,7 @@ export class Biosphere {
     this.n = n;
     this.reference = !!opts.reference;
     this.sp = !!opts.sparse;
+    if (!this.sp && (opts.maxEntries !== undefined || opts.maxPeakEntries !== undefined)) throw new Error('資源の上限 maxEntries・maxPeakEntries は疎な格納（sparse: true）のときだけ指定できます（密な格納では memLimit を使います）');
     this.maxEntries = limitOpt('maxEntries', opts.maxEntries) ?? Number.MAX_SAFE_INTEGER;
     this.maxPeakEntries = limitOpt('maxPeakEntries', opts.maxPeakEntries) ?? this.maxEntries;
     this.memLimit = limitOpt('memLimit', opts.memLimit) ?? Infinity;
@@ -330,7 +347,7 @@ export class Biosphere {
     if (!this.sp) {
       let copy = 0; if (fields) for (const k in fields) copy += fields[k].data.byteLength;
       const est = capBytes(n, this.cap, false) + copy;
-      if (est > this.memLimit) throw new CapacityExhausted('memory', this.memLimit);
+      if (est > this.memLimit) throw new CapacityExhausted('memory', this.memLimit, 'dense', est);
     }
     this.ensureScratch(this.cap);
     this.slot = new Int32Array(this.cap).fill(-1);
@@ -341,7 +358,7 @@ export class Biosphere {
     // cellStep などの 1 セルの計算の間だけ、そのセルの値を集めて使う（密な格納の計算と同じ式を同じ順番で使うため）
     if (this.sp) {
       // 資源の上限は、3 層の量・増える速さ・適応の 9 つの格納の項目の領域の合計（共有の予算）。行の領域を広げる前に確かめる
-      const lim = (): never => { throw new CapacityExhausted('memory', this.maxEntries); };
+      const lim = (need: number, budget: 'steady' | 'peak'): never => { throw new CapacityExhausted('memory', budget === 'peak' ? this.maxPeakEntries : this.maxEntries, budget, need); };
       const mkS = (f32: boolean) => new SparseRows(n, f32, this.spPool, lim);
       this.spPool.max = this.maxEntries; this.spPool.peakMax = this.maxPeakEntries;
       this.sB = [mkS(false), mkS(false), mkS(false)]; this.sG = [mkS(true), mkS(true), mkS(true)]; this.sF = [mkS(true), mkS(true), mkS(true)];
@@ -390,7 +407,7 @@ export class Biosphere {
   sB: SparseRows[] = []; sG: SparseRows[] = []; sF: SparseRows[] = [];
   /** 疎な格納の 1 セル分の作業の行（ふだんは全部 0） */
   private rowB = new Float64Array(0); private rowG = new Float32Array(0); private rowF = new Float32Array(0);
-  /** 疎な格納の量の項目の上限（3 層の合計）・密な格納の拡張の前の見積もりの上限（バイト） */
+  /** 疎な格納の項目の領域の定常・一時の上限（9 つの格納＝3 層 ×（量・増える速さ・適応）の共有の予算）・密な格納の確保の前の見積もりの上限（バイト） */
   readonly maxEntries: number; readonly maxPeakEntries: number; readonly memLimit: number;
   /** 1 セルの計算の、作業の行の中のそのセルの先頭（密：c·cap、疎：0） */
   private curO = 0;
@@ -577,6 +594,13 @@ export class Biosphere {
   private grow(nc: number) {
     const oc = this.cap, n = this.n;
     if (!(nc > oc)) return;
+    // 判定は何も確保・置換しない前に行う（S12.10、チャッピーの S12.9 レビュー項目1：拒否したときに系統ごとの配列だけ新しい大きさになり、cap が旧いままになるのを防ぐ）。
+    // 確保の前の見積もりの判定で、実際の確保の失敗（JavaScript の致命的なメモリ不足）を捕まえられる保証ではない
+    if (!this.sp) {
+      // 容量に比例する配列の見積もりを上限と比べる（S12.8。S12.9：拡張の間は旧い配列が生きたまま新しい配列を確保するので、旧＋新の同時の大きさで保守的に判定する）
+      const est = capBytes(n, oc, false) + capBytes(n, nc, false);
+      if (est > this.memLimit) throw new CapacityExhausted('memory', this.memLimit, 'dense', est);
+    }
     const ext = <A extends Int32Array | Float32Array | Uint8Array>(a: A, per: number, fillv = 0): A => { const b = new (a.constructor as new (k: number) => A)(nc * per); if (fillv) b.fill(fillv); b.set(a); return b; };
     this.slot = ext(this.slot, 1, -1); this.traits = ext(this.traits, NT); this.gcp = ext(this.gcp, G); this.gq = ext(this.gq, G); this.mode = ext(this.mode, 1); this.lastCause = ext(this.lastCause, 1);
     if (this.sp) {
@@ -584,8 +608,6 @@ export class Biosphere {
       this.rowB = new Float64Array(nc); this.rowG = new Float32Array(nc); this.rowF = new Float32Array(nc);
       for (const L of this.layers) { L.bio = this.rowB; L.growth = this.rowG; L.fit = this.rowF; }
     } else {
-      // 確保の前に、容量に比例する配列の見積もりを上限と比べる（S12.8。S12.9：拡張の間は旧い配列が生きたまま新しい配列を確保するので、旧＋新の同時の大きさで保守的に判定する）
-      if (capBytes(n, oc, false) + capBytes(n, nc, false) > this.memLimit) throw new CapacityExhausted('memory', this.memLimit);
       const lay = <A extends Float64Array | Float32Array>(a: A): A => { const b = new (a.constructor as new (k: number) => A)(n * nc); for (let c = 0; c < n; c++) b.set(a.subarray(c * oc, c * oc + oc), c * nc); return b; };
       for (const L of this.layers) { L.bio = lay(L.bio); L.growth = lay(L.growth); L.fit = lay(L.fit); }
     }

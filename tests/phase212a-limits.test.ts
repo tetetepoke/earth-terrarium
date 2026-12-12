@@ -98,3 +98,75 @@ describe('S12.9：密な格納の初期化・拡張・読み込みの確保の�
     expect(ok.spPool.peakTransient).toBeLessThanOrEqual(10_000_000);
   }, 120000);
 });
+
+// S12.10（チャッピーの S12.9 中間レビュー項目1・2）
+describe('S12.10：容量の拡張の拒否は何も変えない', () => {
+  type Inner = { grow(k: number): void; slot: Int32Array; traits: Float32Array; gcp: Uint8Array; gq: Float32Array; mode: Uint8Array; lastCause: Uint8Array; grows: number; layers: { bio: Float64Array; growth: Float32Array; fit: Float32Array }[] };
+  const snap = (b: Biosphere) => {
+    const x = b as unknown as Inner;
+    const arrs = { slot: x.slot, traits: x.traits, gcp: x.gcp, gq: x.gq, mode: x.mode, lastCause: x.lastCause };
+    const lay = x.layers.map((L) => ({ bio: L.bio, growth: L.growth, fit: L.fit }));
+    return { cap: b.cap, grows: x.grows, arrs, copies: Object.fromEntries(Object.entries(arrs).map(([k, a]) => [k, Array.from(a)])), lay, layCopies: lay.map((L) => ({ bio: Array.from(L.bio), growth: Array.from(L.growth), fit: Array.from(L.fit) })) };
+  };
+  it('密な格納：memLimit で拒否されたとき、系統ごとの配列・層の配列の参照・長さ・中身、cap・grows が変わらない', () => {
+    const oc = 2, nc = 4, both = capBytes(4, oc, false) + capBytes(4, nc, false);
+    const b = new Biosphere(4, area, undefined, oc, { reference: true, memLimit: both - 1 });
+    const x = b as unknown as Inner;
+    // 中身が 0 だけだと写し間違いを見逃すので、印の値を入れる
+    x.slot[0] = 7; x.traits[3] = 0.25; x.gcp[1] = 2; x.gq[2] = 0.5; x.mode[1] = 3; x.lastCause[0] = 4; x.layers[1].bio[5] = 1e-9; x.layers[2].growth[1] = 0.125; x.layers[0].fit[6] = 0.75;
+    const before = snap(b);
+    let err: unknown = null; try { x.grow(nc); } catch (e) { err = e; }
+    expect(err).toBeInstanceOf(CapacityExhausted);
+    expect((err as CapacityExhausted).budget).toBe('dense');
+    expect((err as CapacityExhausted).need).toBe(both);
+    const after = snap(b);
+    expect(after.cap).toBe(before.cap); expect(after.grows).toBe(before.grows);
+    for (const k of Object.keys(before.arrs) as (keyof typeof before.arrs)[]) {
+      expect(after.arrs[k], `${k} の参照`).toBe(before.arrs[k]);
+      expect(after.arrs[k].length, `${k} の長さ`).toBe(before.arrs[k].length);
+      expect(Array.from(after.arrs[k]), `${k} の中身`).toEqual(before.copies[k]);
+    }
+    for (let l = 0; l < 3; l++) for (const k of ['bio', 'growth', 'fit'] as const) {
+      expect(after.lay[l][k], `層 ${l} ${k} の参照`).toBe(before.lay[l][k]);
+      expect(Array.from(after.lay[l][k]), `層 ${l} ${k} の中身`).toEqual(before.layCopies[l][k]);
+    }
+    expect(b.bio).toBe(x.layers[0].bio); // useLayer の参照も旧いまま
+  });
+});
+
+describe('S12.10：どの予算に抵触したかの診断', () => {
+  it('疎な格納：一時（旧新同時）の予算の超過は peak・maxPeakEntries、定常の超過は steady・maxEntries として報告する', () => {
+    const P: SparsePool = { allocated: 0, max: 100, peakMax: 6, peak: 0, peakTransient: 0 };
+    const seen: [number, string][] = [];
+    const A = new SparseRows(2, false, P, (need, budget) => { seen.push([need, budget]); throw new CapacityExhausted('memory', budget === 'peak' ? P.peakMax : P.max, budget, need); });
+    for (let j = 0; j < 4; j++) A.set(0, j, 1); A.set(1, 0, 1);
+    let err: unknown = null; try { A.set(1, 1, 1); } catch (e) { err = e; }
+    expect(seen).toEqual([[7, 'peak']]);
+    expect((err as CapacityExhausted).message).toMatch(/maxPeakEntries/);
+    expect((err as CapacityExhausted).message).toMatch(/上限 6/);
+    const Q: SparsePool = { allocated: 0, max: 5, peakMax: 100, peak: 0, peakTransient: 0 };
+    const B = new SparseRows(2, false, Q, (need, budget) => { seen.push([need, budget]); throw new Error(budget); });
+    for (let j = 0; j < 4; j++) B.set(0, j, 1); B.set(1, 0, 1);
+    expect(() => B.set(1, 1, 1)).toThrow('steady');
+    expect(seen[1]).toEqual([6, 'steady']);
+  });
+  it('生物圏から投げる CapacityExhausted に予算の種類と上限が入る', () => {
+    const b = new Biosphere(4, area, undefined, 2, { sparse: true, maxEntries: 100, maxPeakEntries: 5 });
+    const S = b.sB[0];
+    for (let j = 0; j < 2; j++) S.set(0, j, 1); // 4 の領域（一時 4）
+    let err: unknown = null; try { S.set(1, 0, 1); S.set(1, 1, 1); } catch (e) { err = e; }
+    expect(err).toBeInstanceOf(CapacityExhausted);
+    expect((err as CapacityExhausted).budget).toBe('peak');
+    expect((err as CapacityExhausted).limit).toBe(5);
+    expect(() => new Biosphere(4, area, undefined, 2, { memLimit: 10 })).toThrow(/memLimit/);
+  });
+});
+
+describe('S12.10：疎な格納の上限を密な格納で黙って無視しない', () => {
+  it('sparse でないのに maxEntries・maxPeakEntries を指定すると Error', () => {
+    expect(() => new Biosphere(4, area, undefined, 2, { maxEntries: 10 })).toThrow(/sparse: true/);
+    expect(() => new Biosphere(4, area, undefined, 2, { maxPeakEntries: 10 })).toThrow(/sparse: true/);
+    expect(() => LongRun.create(cfg({ sparseMaxEntries: 10 }), 'test')).toThrow(/sparse: true/);
+    expect(() => LongRun.create(cfg({ sparse: false, sparseMaxPeakEntries: 10 }), 'test')).toThrow(/sparse: true/);
+  });
+});

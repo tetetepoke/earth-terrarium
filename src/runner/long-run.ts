@@ -198,6 +198,8 @@ const KNOWN_SCIENCE: Record<string, string> = { '1.23.0@dd6fd79': 'S11.1', '1.23
 
 /** 保存ファイルの形の移行（形だけの変更。科学計算の値は変えない）。いまは版1だけ */
 function bioOptions(c: RunConfig) {
+  // S12.10：疎な格納の上限は sparse のときだけ意味がある。sparse でないのに指定されたら黙って無視せず Error
+  if (!c.sparse && (c.sparseMaxEntries !== undefined || c.sparseMaxPeakEntries !== undefined)) throw new Error('資源の上限 sparseMaxEntries・sparseMaxPeakEntries は疎な格納（sparse: true）のときだけ指定できます');
   if (!c.reference && !c.sparse && c.denseMemLimit === undefined) return undefined;
   return { ...(c.reference ? { reference: true, capLimit: c.refCapLimit, regLimit: c.refRegLimit } : {}), ...(c.sparse ? { sparse: true, maxEntries: c.sparseMaxEntries, maxPeakEntries: c.sparseMaxPeakEntries } : {}), ...(c.denseMemLimit !== undefined ? { memLimit: c.denseMemLimit } : {}) };
 }
