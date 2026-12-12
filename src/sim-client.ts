@@ -54,8 +54,11 @@ type LifeReply = { info?: import('./life/engine').PointChem | null; rows?: numbe
 export class SimClient {
   private worker: Worker;
   private reqId = 0;
-  private waiting = new Map<number, (s: SimSnapshot) => void>();
+  private waiting = new Map<number, (s: SimSnapshot | null) => void>();
   last: SimState | null = null;
+  /** 画面が最後に Worker に渡した地球の世代（S12.16）。これと違う世代の知らせ（前の地球の状態・応答）は捨てる */
+  private epoch = 0;
+  private ready: { epoch: number; resolve: () => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout> } | null = null;
   onState: (s: SimState) => void = () => {};
   onTerrain: (t: TerrainUpdate) => void = () => {};
   /** ワーカーの中のエラー（where：'init' 地球の復元、'life' 生命エンジン） */
@@ -64,10 +67,16 @@ export class SimClient {
 
   constructor() {
     this.worker = new Worker(new URL('./workers/sim.worker.ts', import.meta.url), { type: 'module' });
-    this.worker.onerror = e => this.onError('worker', e.message || 'ワーカーが止まりました');
+    this.worker.onerror = e => { this.settleReady(new Error(e.message || 'ワーカーが止まりました')); this.onError('worker', e.message || 'ワーカーが止まりました'); };
     this.worker.onmessage = e => {
       const m = e.data;
-      if (m.type === 'state') { this.last = m; this.onState(m); }
+      if (m.epoch !== this.epoch) {                       // 前の地球の知らせ：使わない（待っている応答には「無し」を返す）
+        if (m.type === 'snapshot') { this.waiting.get(m.reqId)?.(null); this.waiting.delete(m.reqId); }
+        else if (m.type === 'lifePoint' || m.type === 'lifeHistory' || m.type === 'lifeTree') { this.lifeWaiting.get(m.reqId)?.(null); this.lifeWaiting.delete(m.reqId); }
+        return;
+      }
+      if (m.type === 'state') { this.settleReady(null); this.last = m; this.onState(m); }
+      else if (m.type === 'error' && m.where === 'init') { this.settleReady(new Error(String(m.message).split('\n')[0])); this.onError(m.where, m.message); }
       else if (m.type === 'terrain') this.onTerrain(m);
       else if (m.type === 'error') this.onError(m.where, m.message);
       else if (m.type === 'lifeField') this.onLifeField(m.field);
@@ -77,16 +86,32 @@ export class SimClient {
   }
   private send(m: SimRequest, transfer: Transferable[] = []) { this.worker.postMessage(m, transfer); }
   setTurbo(on: boolean) { this.send({ type: 'turbo', on }); }
-  start(record: WorldlineRecord, fields: Record<string, { type: string; data: Uint8Array }>, life?: Record<string, { type: string; data: Uint8Array }>) {
+  /**
+   * 地球を Worker に渡して計算を始める。返す Promise は、Worker がこの地球を復元して最初の状態を送ったら解決し、
+   * 復元に失敗したら（または timeoutMs 以内に返事が無ければ）失敗する（S12.16）。前の start の待ちは失敗にする。
+   */
+  start(record: WorldlineRecord, fields: Record<string, { type: string; data: Uint8Array }>, life?: Record<string, { type: string; data: Uint8Array }>, timeoutMs = 120_000): Promise<void> {
     this.last = null;
-    this.send({ type: 'init', record, fields, life });
+    this.settleReady(new Error('別の地球の計算が始まりました'));
+    const epoch = ++this.epoch;
+    const p = new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => this.settleReady(new Error(`計算の準備が ${Math.round(timeoutMs / 1000)} 秒以内に終わりませんでした`)), timeoutMs);
+      this.ready = { epoch, resolve, reject, timer };
+    });
+    this.send({ type: 'init', epoch, record, fields, life });
+    return p;
   }
-  private lifeWaiting = new Map<number, (m: LifeReply) => void>();
+  private settleReady(err: Error | null) {
+    const r = this.ready; if (!r) return;
+    this.ready = null; clearTimeout(r.timer);
+    if (err) r.reject(err); else r.resolve();
+  }
+  private lifeWaiting = new Map<number, (m: LifeReply | null) => void>();
   private lifeAsk<T>(msg: (id: number) => SimRequest, pick: (m: LifeReply) => T): Promise<T | null> {
     const id = ++this.reqId;
     return new Promise(resolve => {
       const timer = setTimeout(() => { this.lifeWaiting.delete(id); resolve(null); }, 5000);
-      this.lifeWaiting.set(id, m => { clearTimeout(timer); resolve(pick(m)); });
+      this.lifeWaiting.set(id, m => { clearTimeout(timer); resolve(m ? pick(m) : null); });
       this.send(msg(id));
     });
   }

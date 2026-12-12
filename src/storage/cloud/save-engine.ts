@@ -3,7 +3,7 @@ import { CloudError, type CloudBackend, type EntryMeta } from './backend';
 import { canonicalJSON, decodeChunk, encodeChunk, planChunks, sha256Hex, type ChunkRef, type FieldManifest } from './chunks';
 import {
   BACKUP_ROOT, CLOUD_SCHEMA_VERSION, GC_EVERY_SAVES, GC_GRACE_MS, LEASE_MS, RETENTION, ROOT,
-  chunkFile, chunksDir, commitPath, headPath, newWorldId, worldBase,
+  chunkFile, chunksDir, commitPath, headPath, leaseToken, newWorldId, worldBase,
   type Commit, type CommitEntry, type CommitKind, type Lease, type WorldHead, type WorldPayload, type WorldSummary
 } from './format';
 import { abortableSleep, defaultSleep, mapLimit, withRetry, type RetryOptions } from './retry';
@@ -113,6 +113,11 @@ export class CloudSaveEngine {
   private openOp: LoadOp | null = null;
   /** open の要求の番号。印の書き込みを待っている間に新しい open が来たら、待っていた古い要求は始めずに中止する（最後の要求だけ有効） */
   private openReq = 0;
+  /**
+   * 保存の保留（S12.16）。1 つでもあれば自動保存の予約・実行も、手動の保存もしない（CloudError 'held'）。
+   * 画面への反映（Worker の復元）が終わるまで・反映に失敗した後に、古い画面の状態を新しい保存先へ書かないために使う
+   */
+  private holds = new Map<symbol, { reason: string; show: boolean }>();
   /** 最後の読み込みのチャンクの数と同時の数の上限（最初と、429 で下げた後の最後）。計測・テスト用 */
   lastLoad: { chunks: number; maxLimit: number; finalLimit: number; ceiling: number } | null = null;
   private st: SaveStatus = {
@@ -140,6 +145,18 @@ export class CloudSaveEngine {
     if (b) this.schedule();
   }
   setProvider(fn: () => Promise<WorldPayload>) { this.provider = fn; }
+  /** 保存を保留する。返した印を releaseSaves に渡すまで保存しない（S12.16） */
+  holdSaves(reason: string, show = false): symbol { const k = Symbol(reason); this.holds.set(k, { reason, show }); this.cancelTimer(); if (show) this.set({ message: reason }); return k; }
+  releaseSaves(k: symbol | null | undefined) {
+    const h = k ? this.holds.get(k) : undefined;
+    if (!k || !h) return;
+    this.holds.delete(k);
+    if (this.st.message === h.reason) this.set({ message: this.heldMessage() });
+    this.schedule();
+  }
+  /** 画面に出す保留の理由（show をつけた保留だけ） */
+  private heldMessage(): string | null { for (const h of this.holds.values()) if (h.show) return h.reason; return null; }
+  get savesHeld(): string | null { for (const h of this.holds.values()) return h.reason; return null; }
   setAutoSave(enabled: boolean, intervalMs = this.st.autoSaveIntervalMs) {
     this.set({ autoSave: enabled, autoSaveIntervalMs: intervalMs });
     this.cancelTimer();
@@ -161,7 +178,7 @@ export class CloudSaveEngine {
   // ───────── 自動保存 ─────────
   private cancelTimer() { if (this.timer) clearTimeout(this.timer); this.timer = null; this.set({ nextRetryAt: null }); }
   private schedule(forceDelay?: number) {
-    if (!this.st.autoSave || !this.backend || !this.provider || this.timer) return;
+    if (!this.st.autoSave || !this.backend || !this.provider || this.timer || this.holds.size) return;
     if (!this.status.dirty || this.st.phase === 'conflict' || this.st.phase === 'locked') return;
     const delay = forceDelay ?? Math.max(this.o.debounceMs ?? 8000, this.lastSaveEnd + this.st.autoSaveIntervalMs - this.now());
     this.timer = setTimeout(() => this.fireAuto(), delay);
@@ -169,7 +186,7 @@ export class CloudSaveEngine {
   private fireAuto() {
     this.timer = null;
     this.set({ nextRetryAt: null });
-    if (!this.status.dirty || this.st.phase === 'conflict' || this.st.phase === 'locked') return;
+    if (!this.status.dirty || this.st.phase === 'conflict' || this.st.phase === 'locked' || this.holds.size) return;
     if (this.o.isOnline && !this.o.isOnline()) { this.set({ phase: 'offline', message: 'オフラインです。最新の変更は未保存です' }); return; }
     this.save('auto').catch(() => { /* 状態に反映済み */ });
   }
@@ -242,6 +259,8 @@ export class CloudSaveEngine {
    */
   async save(kind: Exclude<CommitKind, 'initial'>, label?: string): Promise<void> {
     if (this.saving) { await this.saving.catch(() => {}); if (!this.status.dirty && kind === 'auto') return; }
+    const held = this.savesHeld;
+    if (held) throw new CloudError(`保存を止めています：${held}`, 'held');
     const run = this.doSave(kind, label);
     this.saving = run;
     try { await run; } finally { this.saving = null; this.lastSaveEnd = this.now(); this.schedule(); }
@@ -329,7 +348,7 @@ export class CloudSaveEngine {
     });
   }
 
-  private me(): Lease { return { deviceId: this.o.deviceId, deviceLabel: this.o.deviceLabel, until: new Date(this.now() + LEASE_MS).toISOString() }; }
+  private me(): Lease { return { deviceId: this.o.deviceId, deviceLabel: this.o.deviceLabel, until: new Date(this.now() + LEASE_MS).toISOString(), token: leaseToken() }; }
 
   private async createWorld(b: CloudBackend, payload: WorldPayload, kind: CommitKind, label?: string) {
     const worldId = newWorldId();
@@ -586,7 +605,7 @@ export class CloudSaveEngine {
           catch (e) {
             if ((e as CloudError).code !== 'conflict') throw e;
             // 競合：応答だけが失われた自分の印の書き込みなら成功として扱う。そうでなければ使用中の印（所有権）は無いので、保存できない状態で開く（S12.15）
-            const own = await this.ownLeaseAfterConflict(b, worldId, head, op);
+            const own = await this.ownLeaseAfterConflict(b, worldId, leased, op);
             if (own) { head = own.head; newRev = own.rev; }
             else { owned = false; skipped.push('読み込み中に別の端末がこの地球の見出しを書き換えたため、使用中の印をつけられませんでした（このままでは保存できません）。もう一度開くと最新になります'); }
           }
@@ -617,13 +636,16 @@ export class CloudSaveEngine {
     }
   }
 
-  /** 印の書き込みが競合したとき、Dropbox の見出しが自分の印の書き込みそのもの（応答だけが失われた）かを確かめる */
-  private async ownLeaseAfterConflict(b: CloudBackend, worldId: string, head: WorldHead, op: LoadOp): Promise<{ head: WorldHead; rev: string } | null> {
+  /**
+   * 印の書き込みが競合したとき、Dropbox の見出しが今回の自分の印の書き込みそのもの（応答だけが失われた）かを確かめる。
+   * 比べるのは書こうとした見出しの全体（整合性の値＝内容のハッシュ。印の token は書き込みごとに新しいので、同じ端末の別のタブ・
+   * 以前の自分の印・同じ保存位置の別の書き込みを、今回の書き込みと取り違えない。S12.16）
+   */
+  private async ownLeaseAfterConflict(b: CloudBackend, worldId: string, leased: WorldHead, op: LoadOp): Promise<{ head: WorldHead; rev: string } | null> {
     try {
       const r = await this.opRetry(op, () => b.download(headPath(worldId)));
       const remote = parse<WorldHead>(r.data);
-      const same = remote.lease?.deviceId === this.o.deviceId && remote.latestSeq === head.latestSeq && remote.saveCount === head.saveCount
-        && JSON.stringify(remote.heads) === JSON.stringify(head.heads) && (await verifyIntegrity(remote));
+      const same = !!leased.lease?.token && remote.lease?.token === leased.lease.token && remote.integrity === leased.integrity && (await verifyIntegrity(remote));
       return same && r.meta.rev ? { head: remote, rev: r.meta.rev } : null;
     } catch { return null; }
   }
@@ -836,7 +858,7 @@ export class CloudSaveEngine {
     const cur = this.cur;
     this.cancelTimer();
     this.cur = null; this.commitCache.clear();
-    this.set({ worldId: null, worldName: null, lastSavedAt: null, lastSavedSeq: null, lastSavedKind: null, phase: 'idle', message: null, otherDevice: null });
+    this.set({ worldId: null, worldName: null, lastSavedAt: null, lastSavedSeq: null, lastSavedKind: null, phase: 'idle', message: this.heldMessage(), otherDevice: null });
     if (cur) await this.releaseLease(cur);
   }
 

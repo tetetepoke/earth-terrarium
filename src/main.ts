@@ -23,6 +23,7 @@ import { Hud } from './ui/hud';
 import { openSetup } from './ui/setup';
 import { deleteLegacyDatabase, fromFileJSON, loadLegacy, packFields, toFileJSON, unpackFields, type SaveData } from './storage/save-store';
 import { CloudSaveEngine } from './storage/cloud/save-engine';
+import { LoadQueue, type LoadCtx, type LoadKind } from './storage/cloud/load-queue';
 import { CHUNK_BYTES, decodeChunk, encodeChunk, planChunks } from './storage/cloud/chunks';
 import { DropboxAuth, beginLogin, buildAppKey, getAppKey, redirectUri, setAppKey } from './storage/cloud/dropbox-auth';
 import { DropboxBackend } from './storage/cloud/dropbox-client';
@@ -301,9 +302,13 @@ async function showWorld(w: WorldState, r: WorldlineRecord, savedView?: unknown,
   world = w; record = r;
   view.setPlanet(makeRenderSource(w), display, w.derived.surfacePressure);
   view.setMode(mode);
-  sim.start(r, encodeFields(w), lifeFields);
+  // Worker がこの地球を復元し終えるまで計算を進めない（前の地球の速さのまま始めない）。復元に失敗したら投げる（呼び出し側の reflect が保存を止める。S12.16）
+  sim.setSpeed(null);
+  const ready = sim.start(r, encodeFields(w), lifeFields);
   if (mode === 'normal') selectLifeChannel(BIOMASS_CHANNEL); else view.setLifeTint(false);
   knownReplicators = -1; lastLineages = -1;
+  await ready;
+  if (world !== w) return; // 待っている間に別の地球になった
   setSpeed(speed);
   const v = savedView as { camera?: Parameters<typeof view.cam.fromJSON>[0]; display?: DisplaySettings; presetId?: string } | undefined;
   if (v?.camera) view.cam.fromJSON(v.camera);
@@ -317,23 +322,28 @@ async function createPlanet(canCancel: boolean) {
   const res = await openSetup(uiRoot, { presetId, seed: record?.seed, params: canCancel && world ? world.params : undefined }, canCancel, hud.expert, v => { hud.expert = v; hud.setExpert(v); });
   if (!res) return;
   presetId = res.presetId;
-  hud.setLoading('惑星が生まれています…');
+  // 読み込みの順番に並ぶ（進行中の読み込みを中止し、その反映が終わってから作る。古い読み込みが新しい惑星を上書きしない。S12.16）
+  await runLoad('create', '惑星が生まれています…', async ({ current }) => {
   await nextFrame();
+  if (!current()) return;
   try {
     startupMark('generate-start');
     const w = generateWorld(res.seed, res.params);
     startupMark('generate-end');
     const r = newRecord(w);
-    await cloud.close();
-    leaveObserve();
-    await showWorld(w, r);
-    cloud.detachWorld(worldName());
+    await reflect(async () => {
+      await cloud.close();
+      leaveObserve();
+      await showWorld(w, r);
+      cloud.detachWorld(worldName());
+    });
     const msg = hud.expert ? `生成しました（${w.grid.cellCount.toLocaleString()} セル・${Math.round(w.stats.generationMs)} ms）` : '惑星が生まれました 🌍';
     hud.toast(cloud.status.connected ? msg : `${msg}（Dropbox 未接続のため保存されていません）`, cloud.status.connected ? 2600 : 5000);
   } catch (e) {
     console.error(e);
     hud.toast(hud.expert ? '生成に失敗しました：' + (e as Error).message : '惑星をつくれませんでした。もう一度お試しください', 5000);
-  } finally { hud.setLoading(null); }
+  }
+  }, undefined);
 }
 
 /** RAM（Worker が持つ倍精度の最新状態）から、保存する物理量と記録を取り出す */
@@ -406,7 +416,7 @@ async function loadRaw(rec: WorldlineRecord, fields: Record<string, { type: stri
     const ok = physicsHash(w) === rec.snapshots[rec.snapshots.length - 1]?.hash;
     const mismatch = !(regeneratedMatches && ok);
     hud.toast(`${label}${mismatch && hud.expert && !archive ? '（注意：エンジンの版が異なるため初期状態が一致しません）' : ''}`, mismatch && hud.expert && !archive ? 6000 : 2200);
-  } finally { hud.setLoading(cloudLoadingBase); } // 次の Dropbox の読み込みが待っていれば、その表示に戻す（S12.15）
+  } finally { hud.setLoading(queue.base); } // 次の Dropbox の読み込みが待っていれば、その表示に戻す（S12.15）
 }
 
 /** Dropbox から読み込んだデータを RAM に展開する */
@@ -580,13 +590,18 @@ function leaveArchive() {
 }
 
 async function importFile(f: File) {
+  await runLoad('file', null, async ({ current }) => {
   try {
     const data = fromFileJSON(await f.text());
-    await cloud.close();
-    leaveObserve();
-    await load(data, '保存ファイルを読み込みました（Dropbox にはまだ保存されていません）');
-    cloud.detachWorld(worldName());
-  } catch (e) { hud.toast('読み込めませんでした：' + (e as Error).message, 5000); }
+    if (!current()) return;
+    await reflect(async () => {
+      await cloud.close();
+      leaveObserve();
+      await load(data, '保存ファイルを読み込みました（Dropbox にはまだ保存されていません）');
+      cloud.detachWorld(worldName());
+    });
+  } catch (e) { if (current()) hud.toast('読み込めませんでした：' + (e as Error).message, 5000); }
+  }, undefined);
 }
 
 function nextFrame() { return new Promise<void>(r => requestAnimationFrame(() => setTimeout(r, 0))); }
@@ -677,40 +692,32 @@ function deviceInfo() {
 const auth = new DropboxAuth();
 const cloud = new CloudSaveEngine({ ...deviceInfo(), isOnline: () => navigator.onLine });
 cloud.setProvider(cloudPayload);
-/** Dropbox から開いている間の読み込みの表示の 1 行目（null なら読み込みの表示を進み具合で書き換えない） */
-let cloudLoadingBase: string | null = null;
+/**
+ * 画面の読み込み（開く・観察・別の世界線・観察の更新・新しく作る・ファイルから読む）を 1 つずつ、世代つきで行う（S12.15、S12.16 で
+ * src/storage/cloud/load-queue.ts に切り出し）。queue.base は読み込みの表示の 1 行目（null なら保存エンジンの進み具合で表示を書き換えない）
+ */
+const queue = new LoadQueue(hud);
+function runLoad<T>(kind: LoadKind, base: string | null, fn: (c: LoadCtx) => Promise<T>, fallback: T) { return queue.run(kind, base, fn, fallback); }
 
 /**
- * Dropbox からの読み込み（開く・観察・別の世界線・観察の更新）を 1 つずつ行う（S12.15）。
- * - 新しい読み込みを始めると、前の読み込みを中止し、前の読み込みが終わる（反映まで含めて）のを待ってから始める。
- *   これで、古い読み込みの finally が新しい読み込みの表示を消す・古い結果や知らせが新しい操作に混ざる・worker への反映の順が入れ替わることが無い。
- * - current() は、この読み込みが最後に始めた読み込みか。置き換えられた読み込みは、結果を反映せず知らせも出さない
- *   （例外：使用中の印をつけ終えた open。Dropbox とこの端末の「開いている地球」が変わっているので、画面もそれに合わせる）。
- * - base が null の読み込み（観察の更新）は、読み込みの表示を変えない。
+ * 画面への反映（惑星の復元と Worker の準備）の間は保存しない。失敗したら、保存を止めたままにする（S12.16）。
+ * 反映に失敗すると、画面には前の地球が残る（または新しい地球の計算が始まらない）。そのまま保存すると、画面の状態を
+ * 違う保存先へ書いてしまうので、次に反映が成功する（開き直す・新しく作る・ファイルから読む）まで、自動でも手動でも保存しない。
+ * verify は反映の後の確かめ（保存先と表示の一致）。問題があれば理由を返す。
  */
-interface LoadCtx { g: number; signal: AbortSignal; current: () => boolean }
-let loadSlot: { g: number; kind: 'open' | 'observe' | 'branch' | 'poll'; ac: AbortController; done: Promise<void> } | null = null;
-let loadGen = 0;
-async function runLoad<T>(kind: 'open' | 'observe' | 'branch' | 'poll', base: string | null, fn: (c: LoadCtx) => Promise<T>, fallback: T): Promise<T> {
-  const prev = loadSlot;
-  prev?.ac.abort();
-  const ac = new AbortController();
-  const g = ++loadGen;
-  let release!: () => void;
-  const done = new Promise<void>(r => { release = r; });
-  loadSlot = { g, kind, ac, done };
-  if (base !== null) { cloudLoadingBase = base; hud.setLoading(base); }
+let failHold: symbol | null = null;
+async function reflect(apply: () => Promise<void>, verify?: () => string | null) {
+  const hold = cloud.holdSaves('地球を画面に反映しています');
   try {
-    if (prev) await prev.done;
-    if (g !== loadGen || ac.signal.aborted) return fallback; // 待っている間に、さらに新しい読み込みが始まった
-    return await fn({ g, signal: ac.signal, current: () => g === loadGen });
-  } finally {
-    release();
-    if (loadSlot?.g === g) {
-      loadSlot = null;
-      if (base !== null) { cloudLoadingBase = null; hud.setLoading(null); }
-    }
-  }
+    await apply();
+    const bad = verify?.();
+    if (bad) throw new Error(bad);
+  } catch (e) {
+    cloud.releaseSaves(failHold);
+    failHold = cloud.holdSaves('地球を画面に反映できなかったため、保存を止めています（地球を開き直すか、新しく作ってください）', true);
+    throw e;
+  } finally { cloud.releaseSaves(hold); }
+  cloud.releaseSaves(failHold); failHold = null;
 }
 
 // ───────── 3つのモード（👀 観察・🌍 ふつう・🚀 高速計算）と 📜 地球の歴史 ─────────
@@ -730,18 +737,19 @@ const timelinePanel = new TimelinePanel(uiRoot, {
 /** 観察モード：Dropbox の地球を読むだけで開く。past = 過去の保存地点（新しい保存を追いかけない） */
 async function startObserve(id: string, seq?: number) {
   if (!observing && !confirmDiscard()) return false;
-  return runLoad('observe', 'Dropbox から読み込んでいます（見るだけ）…', async ({ signal, current }) => {
+  return runLoad('observe', 'Dropbox から読み込んでいます（見るだけ）…', async c => {
+  const { signal, current } = c;
   try {
     const r = await cloud.openReadOnly(id, { seq, signal });
     if (!current()) return false; // 置き換えられた：結果を使わない
-    cloudLoadingBase = null;
+    queue.endFetch(c);
     if (!observing) await cloud.close();
     if (observing) clearInterval(observing.timer);
     cloud.setAutoSave(false);
     setTurbo(false);
     observing = { id, seq: r.seq, past: seq !== undefined, timer: 0 };
     appMode = 'observe';
-    await applyPayload(r.payload, seq !== undefined ? `👀 保存 #${r.seq} の地球を見ています` : '👀 観察モード');
+    await reflect(() => applyPayload(r.payload, seq !== undefined ? `👀 保存 #${r.seq} の地球を見ています` : '👀 観察モード'));
     setSpeed(null);
     observeBanner(r.payload.name, r.payload.simTime);
     if (!observing.past) observing.timer = window.setInterval(() => void pollObserve(), 60000);
@@ -760,7 +768,7 @@ function observeBanner(name: string, simTime: number) {
       : [['🔄 最新にする', () => void pollObserve(true)], ['💻 この端末で計算する', () => void stopObserve(false)]]);
 }
 async function pollObserve(force = false) {
-  if (!observing || observing.past || loadSlot) return; // 利用者の読み込みの最中は確かめない
+  if (!observing || observing.past || queue.busy) return; // 利用者の読み込みの最中は確かめない
   const id = observing.id;
   await runLoad('poll', null, async ({ signal, current }) => {
   const still = () => current() && observing?.id === id && !observing.past;
@@ -801,19 +809,23 @@ async function stopObserve(backToNow: boolean) {
 }
 /** 保存地点から別の世界線として続ける（もとの世界線は Dropbox にそのまま残る） */
 async function branchFrom(id: string, seq: number) {
-  await runLoad('branch', '別の世界線をつくっています…', async ({ signal, current }) => {
+  await runLoad('branch', '別の世界線をつくっています…', async c => {
+  const { signal, current } = c;
   try {
     const r = await cloud.openReadOnly(id, { seq, signal });
     if (!current()) return;
-    cloudLoadingBase = null;
+    queue.endFetch(c);
     const rec = branch(r.payload.record as WorldlineRecord, r.payload.simTime);
-    if (observing) { clearInterval(observing.timer); observing = null; }
-    if (cloud.currentWorldId) await cloud.close();
-    appMode = 'normal';
-    hud.setModeBanner(null);
-    cloud.setAutoSave(true);
-    await applyPayload({ ...r.payload, record: rec }, '🌿 別の世界線として続けます（保存すると新しい地球になります）');
-    cloud.detachWorld(`${r.payload.name}（別の世界線）`);
+    // 閉じてから反映が終わるまで保存しない（閉じた後の自動保存が、画面に残る前の地球を新しい地球として保存しないように。S12.16）
+    await reflect(async () => {
+      if (observing) { clearInterval(observing.timer); observing = null; }
+      if (cloud.currentWorldId) await cloud.close();
+      appMode = 'normal';
+      hud.setModeBanner(null);
+      cloud.setAutoSave(true);
+      await applyPayload({ ...r.payload, record: rec }, '🌿 別の世界線として続けます（保存すると新しい地球になります）');
+      cloud.detachWorld(`${r.payload.name}（別の世界線）`);
+    }, () => cloud.currentWorldId === null ? null : '別の世界線の保存先が、ほかの地球のままです');
   } catch (e) { if (current()) hud.toast('つくれませんでした：' + (e as Error).message, 6000); }
   }, undefined);
 }
@@ -919,32 +931,48 @@ function confirmDiscard() {
 
 async function openCloudWorld(id: string, opt: { takeOver?: boolean; seq?: number; force?: boolean } = {}) {
   if (!opt.force && !confirmDiscard()) return false;
-  return runLoad('open', 'Dropbox から読み込んでいます…', async ({ signal, current }) => {
+  return runLoad('open', 'Dropbox から読み込んでいます…', async c => {
+  const { signal, current } = c;
+  // 開き始めてから反映が終わるまで保存しない：open が使用中の印をつけた（保存先がこの地球になった）後、画面にはまだ前の地球が
+  // 残っているので、その間に自動保存が走ると前の地球の状態をこの地球へ書いてしまう（S12.16）
+  const pre = cloud.holdSaves('地球を開いています');
   try {
-    const r = await cloud.open(id, { takeOver: opt.takeOver, seq: opt.seq, signal });
+    let r: Awaited<ReturnType<typeof cloud.open>>;
+    try { r = await cloud.open(id, { takeOver: opt.takeOver, seq: opt.seq, signal }); }
+    catch (e) {
+      if (!current()) return false; // 置き換えられた読み込みの失敗は知らせない
+      const code = (e as { code?: string }).code;
+      if (code === 'locked') { cloudPanel.rememberLocked(id); cloudPanel.open(); }
+      else if (code === 'aborted') hud.toast((e as Error).message, 3000); // 中止：いまの地球はそのまま
+      else hud.toast('読み込めませんでした：' + (e as Error).message, 6000);
+      return false;
+    }
     // open が成功した＝使用中の印をつけ終えた（中止できない段階の後）。置き換えられていても、Dropbox とこの端末の
     // 「開いている地球」はこの地球になったので、画面もそれに合わせる（次の読み込みは、この反映が終わってから始まる）
-    if (current()) cloudLoadingBase = null;
-    leaveObserve();
-    await applyPayload(r.payload, r.skipped.length ? `読み込みました（注意：${r.skipped[0]}）` : opt.seq ? `保存 #${r.seq} を読み込みました` : 'おかえりなさい 🌍');
+    queue.endFetch(c);
+    try {
+      await reflect(async () => {
+        leaveObserve();
+        await applyPayload(r.payload, r.skipped.length ? `読み込みました（注意：${r.skipped[0]}）` : opt.seq ? `保存 #${r.seq} を読み込みました` : 'おかえりなさい 🌍');
+      }, () => cloud.currentWorldId === id ? null : '保存先と表示中の地球が一致しません');
+    } catch (e) {
+      // 反映に失敗：画面はこの地球になっていない。この地球の印を外し、保存は止めたまま（reflect）。前の地球の状態をこの地球へ書かない
+      await cloud.close().catch(() => {});
+      hud.toast('開いた地球を画面に反映できませんでした（保存を止めています）：' + (e as Error).message, 8000);
+      return false;
+    }
     local?.setItem(LAST_WORLD_KEY, id);
     if (cloudPanel.isOpen) void cloudPanel.refresh();
     return true;
-  } catch (e) {
-    if (!current()) return false; // 置き換えられた読み込みの失敗は知らせない
-    const code = (e as { code?: string }).code;
-    if (code === 'locked') { cloudPanel.rememberLocked(id); cloudPanel.open(); }
-    else if (code === 'aborted') hud.toast((e as Error).message, 3000); // 中止：いまの地球はそのまま
-    else hud.toast('読み込めませんでした：' + (e as Error).message, 6000);
-    return false;
-  }
+  } finally { cloud.releaseSaves(pre); }
   }, false);
 }
 
 cloud.onStatus(s => {
-  if (cloudLoadingBase) {
+  const base = queue.base;
+  if (base) {
     const p = loadingProgressText(s.progress);
-    hud.setLoading(p ? `${cloudLoadingBase} ${p}` : cloudLoadingBase);
+    hud.setLoading(p ? `${base} ${p}` : base);
     // 中止できる段階（見出し・目録・データ）だけボタンを出す。使用中の印の段階は中止できない（S12.14）
     hud.setLoadingCancel(s.progress?.stage && s.progress.cancellable ? () => { cloud.cancelLoad(); } : null);
   }

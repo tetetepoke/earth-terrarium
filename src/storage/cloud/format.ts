@@ -37,7 +37,8 @@ export interface WorldPayload {
 
 export interface CommitEntry { seq: number; kind: CommitKind; label?: string; createdAt: string; simTime: number; worldlineId: string }
 
-export interface Lease { deviceId: string; deviceLabel: string; until: string }
+/** token：印を書き込むたびに新しく作る識別子（S12.16）。競合の後に「Dropbox の印が今回の自分の書き込みそのものか」を確かめる。古い保存には無い */
+export interface Lease { deviceId: string; deviceLabel: string; until: string; token?: string }
 
 export interface WorldHead {
   format: 'earth-terrarium/cloud-world';
@@ -115,3 +116,8 @@ export function newWorldId() {
 }
 
 export type { ChunkRef, FieldManifest };
+
+/** 使用中の印の書き込みごとの識別子（S12.16） */
+export function leaseToken() {
+  return Array.from(crypto.getRandomValues(new Uint8Array(12)), b => b.toString(16).padStart(2, '0')).join('');
+}

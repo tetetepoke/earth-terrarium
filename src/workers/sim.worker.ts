@@ -15,7 +15,7 @@ import { interiorAt } from '../sim/interior';
  * - 約8回/秒、表示用の状態（地表温度・海氷・日射量・太陽と月の向き・統計）を送る
  */
 export type SimRequest =
-  | { type: 'init'; record: WorldlineRecord; fields: Record<string, { type: string; data: Uint8Array }>; life?: Record<string, { type: string; data: Uint8Array }> }
+  | { type: 'init'; epoch: number; record: WorldlineRecord; fields: Record<string, { type: string; data: Uint8Array }>; life?: Record<string, { type: string; data: Uint8Array }> }
   | { type: 'lifeSelect'; s: number }
   | { type: 'lifePoint'; reqId: number; cell: number }
   | { type: 'lifeHistory'; reqId: number }
@@ -58,12 +58,17 @@ let turbo = false;
 let pendingEvents: unknown[] = [];
 let stateCount = 0;
 
-const post = (msg: unknown, transfer: Transferable[] = []) => (self as unknown as Worker).postMessage(msg, transfer);
+/** いま計算している地球の世代（init ごとに画面が決める番号）。送るすべての知らせにつけ、画面は古い世代の知らせを捨てる（S12.16） */
+let epoch = 0;
+const post = (msg: object, transfer: Transferable[] = []) => (self as unknown as Worker).postMessage({ ...msg, epoch }, transfer);
 
 self.onmessage = (e: MessageEvent<SimRequest>) => {
   const m = e.data;
   if (m.type === 'init') {
     let world;
+    epoch = m.epoch;
+    // 復元に失敗したら、前の地球の計算も止める（新しい地球を表示した画面に、前の地球の状態を送らない・保存させない。S12.16）
+    sim = null; life = null; lifeAcc = 0;
     try { ({ world } = restore(m.record, m.fields)); sim = new Simulation(world); }
     catch (e) { const err = e as Error; post({ type: 'error', where: 'init', message: `${err?.message ?? String(e)}\n${(err?.stack ?? '').split('\n').slice(0, 4).join('\n')}` }); return; }
     lifeBroken = false;
