@@ -36,6 +36,8 @@ export interface RunConfig {
    */
   reference?: boolean;
   refCapLimit?: number;
+  /** 参照計算の系統の記録の行の上限（省略 = 2¹⁸。S12.5：記録の上限による停止を小さい上限で検証する） */
+  refRegLimit?: number;
 }
 
 /** 参照計算が容量・記録の上限で止まった。checkpoint は止まった刻みの直前の状態（そこから容量の上限を上げて続けられる） */
@@ -102,18 +104,26 @@ export class LongRun {
 
   /** 1刻み：環境（地質の速さ）→ 生命 → 生命から環境への交換（scripts/gyr-run.mts と同じ順） */
   step() {
-    if (this.stopped) throw new Error('参照計算は上限で止まりました。ReferenceStop のチェックポイントから続けてください');
-    if (!this.config.reference) { this.stepInner(); return; }
+    this.assertUsable('続きを計算できません');
     // 参照計算：刻みの前の状態を取っておき、刻みの途中で上限に達したらそこへ戻す（途中の状態を続きに使わない：乱数・環境交換・台帳・親の量の二重消費を防ぐ）
-    const before = this.checkpoint();
+    const before = this.config.reference ? this.checkpoint() : null;
     try { this.stepInner(); }
     catch (err) {
-      if (err instanceof CapacityExhausted) { this.stopped = true; throw new ReferenceStop(err, before, this.steps); }
+      // S12.5（レビュー項目2）：刻みの途中で例外が出たら、この LongRun の状態は刻みの途中で壊れている。CapacityExhausted（参照計算の上限）は
+      // 刻みの前のチェックポイントを ReferenceStop で渡す。それ以外の例外（配列の確保の失敗・数値の異常など）も同じく、以後の step・checkpoint を拒否する
+      if (before && err instanceof CapacityExhausted) { this.stopped = true; throw new ReferenceStop(err, before, this.steps); }
+      this.broken = err instanceof Error ? err.message : String(err);
       throw err;
     }
   }
-  /** 参照計算が上限で止まった（この LongRun の状態は刻みの途中なので使わない） */
+  /** 参照計算が上限で止まった（この LongRun の状態は刻みの途中なので使わない。続きは ReferenceStop.checkpoint から） */
   stopped = false;
+  /** 刻みの途中の例外で状態が壊れた（理由）。以後の step・checkpoint を拒否する（S12.5） */
+  broken: string | null = null;
+  private assertUsable(what: string) {
+    if (this.stopped) throw new Error(`参照計算は上限で止まりました。${what}（ReferenceStop のチェックポイントから続けてください）`);
+    if (this.broken !== null) throw new Error(`刻みの途中で計算が止まり、状態が壊れています。${what}（最後の正常な保存から続けてください）：${this.broken}`);
+  }
   private stepInner() {
     const dt = this.config.dtYears * YEAR_S;
     this.sim.bioBurial = this.life.alive;
@@ -148,6 +158,8 @@ export class LongRun {
   }
 
   checkpoint(eras?: EraState): Checkpoint {
+    // 止まった・壊れた状態（刻みの途中）は保存しない。再開できるのは ReferenceStop.checkpoint（刻みの前の状態）だけ（S12.5、レビュー項目2）
+    this.assertUsable('保存できません');
     const w = this.world;
     // 世界の乱数の状態・初期条件は参照ではなく写しにする（S12.4：参照のままだと、取っておいたチェックポイントがその後の計算で変わり、参照計算の巻き戻しで乱数を二重に使う）
     const record = structuredClone(newRecord(w)); record.simTime = w.simTime;
@@ -168,7 +180,7 @@ export class LongRun {
 const KNOWN_SCIENCE: Record<string, string> = { '1.23.0@dd6fd79': 'S11.1', '1.23.0@f1d87d2': 'S11.1' };
 
 /** 保存ファイルの形の移行（形だけの変更。科学計算の値は変えない）。いまは版1だけ */
-function bioOptions(c: RunConfig) { return c.reference ? { reference: true, capLimit: c.refCapLimit } : undefined; }
+function bioOptions(c: RunConfig) { return c.reference ? { reference: true, capLimit: c.refCapLimit, regLimit: c.refRegLimit } : undefined; }
 
 export function migrateCheckpoint(ck: Checkpoint): Checkpoint {
   if ((ck.version as number) > 1) throw new Error(`新しい版の PC 計算エンジンで保存されたデータです（形式 ${ck.version}）。PC 計算エンジンを更新してください`);

@@ -21,17 +21,35 @@ function makeEnv(n: number): BioEnv {
 }
 function seedL(b: Biosphere, e: BioEnv) { const j = b.found(0, 0, 2, 3, true, e); b.traits[j * NT + T.heat] = 0.3; b.syncGenomeFromTraits(j); return j; }
 
-/** 容量によらない形の、生物圏の全部の状態（系統の枠 j は同じ番号。セル×系統は (層, セル, 枠) → 量）。容量より後ろの枠は空であることも確かめる */
+/**
+ * 容量によらない形の、生物圏の状態（系統の枠 j は同じ番号。セル×系統は (層, セル, 枠) → 量）。容量より後ろの枠は空であることも確かめる。
+ * S12.5（レビュー項目3）：状態を2つに分ける。
+ * - persistent：保存する（encode に入る）・刻みをまたいで続く状態。系統の枠・型・形質・部品・直近の死亡の原因・層ごとの在庫（生物・死骸・DOC・酢酸・硫酸・O₂・硝酸・鉄・深層と堆積物の化学）・
+ *   埋没の累計（buriedC・bif）・出来事・歴史・記録・台帳（乱数の状態を含む）
+ * - transient：保存しない（毎刻み計算し直す・刻みの終わりに空にする）状態。層ごとの正味の増える速さ・適応（growth・fit：表示用。S12.5 から刻みごとに 0 から計算する）・その場の H₂（h2loc：刻みの終わりに大気へ）・
+ *   直近の速さ（rates）・代謝ごとの生物量（modeBio）・環境へ返す量（pending：drainExchange で 0）
+ * 保存→再開の一致は、persistent のバイトの一致（ckBytes）と、再開後の刻みで transient も含めて一致することで確かめる（未保存の状態に頼っていない）
+ */
 function bioState(b: Biosphere, upTo: number) {
   for (let j = upTo; j < b.cap; j++) expect(b.slot[j]).toBe(-1);
-  const lay = b.layers.map(L => {
+  const cut = (a: ArrayLike<number>, c: number) => Array.from((a as Float64Array).subarray(c * b.cap, c * b.cap + upTo));
+  const per = b.layers.map(L => {
     const x: number[][] = [];
-    for (let c = 0; c < b.n; c++) { x.push(Array.from(L.bio.subarray(c * b.cap, c * b.cap + upTo)), Array.from(L.growth.subarray(c * b.cap, c * b.cap + upTo)), Array.from(L.fit.subarray(c * b.cap, c * b.cap + upTo))); for (let j = upTo; j < b.cap; j++) expect(L.bio[c * b.cap + j]).toBe(0); }
-    return { x, necro: Array.from(L.necro), doc: Array.from(L.doc), ace: Array.from(L.ace), so4: Array.from(L.so4), o2: Array.from(L.o2), no3: Array.from(L.no3), fe2: Array.from(L.fe2), fe3: Array.from(L.fe3), h2: Array.from(L.h2loc), amt: L.amt ? Array.from(L.amt) : null };
+    for (let c = 0; c < b.n; c++) { x.push(cut(L.bio, c)); for (let j = upTo; j < b.cap; j++) expect(L.bio[c * b.cap + j]).toBe(0); }
+    return { x, necro: Array.from(L.necro), doc: Array.from(L.doc), ace: Array.from(L.ace), so4: Array.from(L.so4), o2: Array.from(L.o2), no3: Array.from(L.no3), fe2: Array.from(L.fe2), fe3: Array.from(L.fe3), bif: Array.from(L.bif), amt: L.amt ? Array.from(L.amt) : null };
+  });
+  const tra = b.layers.map(L => {
+    const g: number[][] = [];
+    for (let c = 0; c < b.n; c++) g.push(cut(L.growth, c), cut(L.fit, c));
+    return { g, h2: Array.from(L.h2loc) };
   });
   return {
-    slot: Array.from(b.slot.subarray(0, upTo)), mode: Array.from(b.mode.subarray(0, upTo)), traits: Array.from(b.traits.subarray(0, upTo * NT)), gcp: Array.from(b.gcp.subarray(0, upTo * b.gcp.length / b.cap)), gq: Array.from(b.gq.subarray(0, upTo * b.gq.length / b.cap)),
-    reg: Array.from(b.reg.subarray(0, b.regCount * RK)), ledger: Array.from(b.ledger), rng: b.rngState(), inv: b.inventory(), lay
+    persistent: {
+      slot: Array.from(b.slot.subarray(0, upTo)), mode: Array.from(b.mode.subarray(0, upTo)), traits: Array.from(b.traits.subarray(0, upTo * NT)), gcp: Array.from(b.gcp.subarray(0, upTo * b.gcp.length / b.cap)), gq: Array.from(b.gq.subarray(0, upTo * b.gq.length / b.cap)),
+      lastCause: Array.from(b.lastCause.subarray(0, upTo)), buriedC: Array.from(b.buriedC), events: Array.from(b.events), hist: Array.from(b.hist),
+      reg: Array.from(b.reg.subarray(0, b.regCount * RK)), ledger: Array.from(b.ledger), rng: b.rngState(), inv: b.inventory(), lay: per
+    },
+    transient: { lay: tra, rates: { ...b.rates }, modeBio: Array.from(b.modeBio), pending: JSON.parse(JSON.stringify({ ...b.pending, bury: Array.from(b.pending.bury), crust: Array.from(b.pending.crust) })) }
   };
 }
 /** 長期計算の全部の状態（環境の全フィールド・生命エンジン・乱数）。同じ容量どうしで比べる */
@@ -130,5 +148,150 @@ describe('S12.4：保存の容量の検証（黙って切り捨てない）・�
   it('参照計算の上限より大きい保存の容量はエラー（黙って小さくしない）', () => {
     const e = makeEnv(1); const b = new Biosphere(1, e.area, undefined, 16);
     expect(() => new Biosphere(1, b.area, b.encode(), undefined, { reference: true, capLimit: 8 })).toThrow(/参照計算の上限/);
+  });
+});
+
+// ───────── S12.5：チャッピーの動的容量参照計算レビュー（対象 661373b）項目2・3・4 ─────────
+describe('S12.5：止まった・壊れた計算の保存の拒否（項目2）', () => {
+  it('参照計算が容量の上限で止まった後は、通常の checkpoint も step も拒否し、ReferenceStop.checkpoint だけを再開に使える。止まる直前の保存は後の操作で変わらない', () => {
+    const lo = LongRun.create(cfg({ refCapLimit: 64 }), 'test');
+    let stop: ReferenceStop | null = null;
+    for (let k = 0; k < 12 && !stop; k++) { try { lo.step(); } catch (err) { if (err instanceof ReferenceStop) stop = err; else throw err; } }
+    expect(stop).not.toBeNull();
+    expect(stop!.cause.what).toBe('lineage');
+    const frozen = ckBytes(stop!.checkpoint);
+    expect(() => lo.checkpoint()).toThrow(/保存できません/);
+    expect(() => lo.step()).toThrow(/続きを計算できません/);
+    const ck = structuredClone(stop!.checkpoint); ck.meta.config.refCapLimit = 256;
+    const re = LongRun.restore(ck, 'test'); re.step();
+    expect(ckBytes(stop!.checkpoint)).toEqual(frozen); // 再開・続きの計算をしても、取っておいた保存は変わらない
+  }, 600000);
+
+  it('CapacityExhausted 以外の刻みの途中の例外でも、壊れた状態を保存・継続に使わない', () => {
+    for (const reference of [false, true]) {
+      const r = LongRun.create(cfg({ reference }), 'test');
+      r.step();
+      const good = ckBytes(r.checkpoint());
+      const orig = r.life.step.bind(r.life);
+      r.life.step = () => { throw new Error('模擬の失敗（配列の確保など）'); };
+      expect(() => r.step()).toThrow(/模擬の失敗/);
+      r.life.step = orig;
+      expect(r.broken).toMatch(/模擬の失敗/);
+      expect(() => r.checkpoint()).toThrow(/状態が壊れています/);
+      expect(() => r.step()).toThrow(/状態が壊れています/);
+      expect(good.steps).toBe(1);
+    }
+  }, 600000);
+
+  it('記録の上限による停止（小さい上限で検証）：直前の刻みの保存から上限を上げて続けた計算は、最初から上限の高い計算と全部一致', () => {
+    const lo = LongRun.create(cfg({ seed: 'ref-reg', refRegLimit: 12 }), 'test');
+    let stop: ReferenceStop | null = null;
+    for (let k = 0; k < 12 && !stop; k++) { try { lo.step(); } catch (err) { if (err instanceof ReferenceStop) stop = err; else throw err; } }
+    expect(stop).not.toBeNull();
+    expect(stop!.cause.what).toBe('registry');
+    expect(() => lo.checkpoint()).toThrow();
+    const k0 = stop!.checkpoint.meta.steps;
+    const hi = LongRun.create(cfg({ seed: 'ref-reg' }), 'test');
+    for (let k = 0; k < k0; k++) hi.step();
+    expect(ckBytes(stop!.checkpoint)).toEqual(ckBytes(hi.checkpoint()));
+    const ck = structuredClone(stop!.checkpoint); ck.meta.config.refRegLimit = undefined;
+    const re = LongRun.restore(ck, 'test');
+    for (let k = 0; k < 2; k++) { re.step(); hi.step(); }
+    expect(re.life.bio.regCount).toBeGreaterThan(12);
+    expect(ckBytes(re.checkpoint())).toEqual(ckBytes(hi.checkpoint()));
+    expect(bioState(re.life.bio, re.life.bio.cap)).toEqual(bioState(hi.life.bio, re.life.bio.cap));
+  }, 600000);
+});
+
+describe('S12.5：永続の状態と一時の状態の比較・複数のシード（項目3）', () => {
+  it('2つ目のシードでも、容量 32 から倍にする計算と容量 256 の計算の永続・一時の状態がすべて一致', () => {
+    const a = LongRun.create(cfg({ seed: 'cap-b' }), 'test'), b = LongRun.create(cfg({ seed: 'cap-b', lineageCap: 256 }), 'test');
+    for (let k = 0; k < 6; k++) {
+      a.step(); b.step();
+      expect(bioState(a.life.bio, a.life.bio.cap)).toEqual(bioState(b.life.bio, a.life.bio.cap));
+      expect(Array.from(a.life.amounts)).toEqual(Array.from(b.life.amounts));
+      expect(a.checkpoint().meta.hash).toBe(b.checkpoint().meta.hash);
+    }
+  }, 600000);
+
+  it('保存→再開の後の刻みで、一時の状態も含めて一致する（未保存の状態に頼っていない）。2つのシードで、止まる直前の保存も同じ', () => {
+    for (const seed of ['cap-a', 'cap-c']) {
+      const lo = LongRun.create(cfg({ seed, refCapLimit: 64 }), 'test');
+      let stop: ReferenceStop | null = null;
+      for (let k = 0; k < 14 && !stop; k++) { try { lo.step(); } catch (err) { if (err instanceof ReferenceStop) stop = err; else throw err; } }
+      const hi = LongRun.create(cfg({ seed, refCapLimit: 256 }), 'test');
+      const k0 = stop ? stop.checkpoint.meta.steps : 3;
+      for (let k = 0; k < k0; k++) hi.step();
+      const ck = structuredClone(stop ? stop.checkpoint : hi.checkpoint()); ck.meta.config.refCapLimit = 256;
+      if (stop) expect(ckBytes(stop.checkpoint)).toEqual(ckBytes(hi.checkpoint()));
+      const re = LongRun.restore(ck, 'test');
+      re.step(); hi.step();
+      expect(bioState(re.life.bio, re.life.bio.cap)).toEqual(bioState(hi.life.bio, re.life.bio.cap));
+      expect(ckBytes(re.checkpoint())).toEqual(ckBytes(hi.checkpoint()));
+    }
+  }, 600000);
+});
+
+describe('S12.5：現行の形式の保存の検証（項目4）', () => {
+  const make = () => { const e = makeEnv(2); const b = new Biosphere(2, e.area, undefined, 4); for (let x = 0; x < 3; x++) seedL(b, e); b.necro[1] = 0.5; return b; };
+  const f64 = (...v: number[]) => ({ type: 'Float64Array', data: new Uint8Array(Float64Array.from(v).buffer) });
+  const f32 = (a: Float32Array) => ({ type: 'Float32Array', data: new Uint8Array(a.buffer.slice(0)) });
+  const read = (enc: Record<string, { type: string; data: Uint8Array }>, k: string) => new Float64Array(enc[k].data.buffer.slice(enc[k].data.byteOffset, enc[k].data.byteOffset + enc[k].data.byteLength));
+  it('正常な現行の保存は読める', () => { const b = make(); expect(() => new Biosphere(2, b.area, b.encode())).not.toThrow(); });
+  it('必須の項目の欠落はエラー（旧形式の欠落の許容とは別）', () => {
+    const b = make(), enc = b.encode();
+    for (const k of ['bioGenCp', 'bioCause', 'bioLedger', 'bioReg', 'necroIdx', 'L1bioVal', 'L2amtIdx', 'bioLayers', 'bioHist']) {
+      const x = { ...enc }; delete (x as Record<string, unknown>)[k];
+      expect(() => new Biosphere(2, b.area, x), k).toThrow(/必須の項目が無い/);
+    }
+  });
+  it('疎な格納の番号の重複・数値でない量・負の在庫はエラー', () => {
+    const b = make(), enc = b.encode();
+    const bi = read(enc, 'bioIdx'), bv = read(enc, 'bioVal');
+    expect(bi.length).toBeGreaterThan(1);
+    expect(() => new Biosphere(2, b.area, { ...enc, bioIdx: f64(bi[0], ...Array.from(bi.subarray(0, bi.length - 1))) })).toThrow(/重複/);
+    expect(() => new Biosphere(2, b.area, { ...enc, bioVal: f64(NaN, ...Array.from(bv.subarray(1))) })).toThrow(/数値でない/);
+    expect(() => new Biosphere(2, b.area, { ...enc, bioVal: f64(Infinity, ...Array.from(bv.subarray(1))) })).toThrow(/数値でない/);
+    expect(() => new Biosphere(2, b.area, { ...enc, necroVal: f64(-0.5) })).toThrow(/負/);
+    const t0 = new Float32Array(enc.bioTraits.data.buffer.slice(enc.bioTraits.data.byteOffset, enc.bioTraits.data.byteOffset + enc.bioTraits.data.byteLength)); t0[3] = NaN;
+    expect(() => new Biosphere(2, b.area, { ...enc, bioTraits: f32(t0) })).toThrow(/数値でない/);
+  });
+  it('不正な部品のコピー数・質、代謝の型、層の形の不一致はエラー', () => {
+    const b = make(), enc = b.encode();
+    const cp = read(enc, 'bioGenCp');
+    expect(() => new Biosphere(2, b.area, { ...enc, bioGenCp: f64(5, ...Array.from(cp.subarray(1))) })).toThrow(/コピー数/);
+    expect(() => new Biosphere(2, b.area, { ...enc, bioGenCp: f64(1.5, ...Array.from(cp.subarray(1))) })).toThrow(/コピー数/);
+    const q = new Float32Array(enc.bioGenQ.data.buffer.slice(enc.bioGenQ.data.byteOffset, enc.bioGenQ.data.byteOffset + enc.bioGenQ.data.byteLength)); q[0] = 1.2;
+    expect(() => new Biosphere(2, b.area, { ...enc, bioGenQ: f32(q) })).toThrow(/質/);
+    const md = read(enc, 'bioMode');
+    expect(() => new Biosphere(2, b.area, { ...enc, bioMode: f64(99, ...Array.from(md.subarray(1))) })).toThrow(/代謝の型/);
+    expect(() => new Biosphere(2, b.area, { ...enc, bioLayers: f64(2, S_COUNT) })).toThrow(/層の形/);
+    expect(() => new Biosphere(2, b.area, { ...enc, bioLayers: f64(3, S_COUNT - 1) })).toThrow(/層の形/);
+  });
+  /** 旧形式（遺伝の部品の無い保存）に直す：記録の行から部品・相手・種類の列を除く */
+  const toOld = (enc: Record<string, { type: string; data: Uint8Array }>) => {
+    const rg = read(enc, 'bioReg'), rows = rg.length / RK, k0 = NT + 12, out: number[] = [];
+    for (let i = 0; i < rows; i++) out.push(...Array.from(rg.subarray(i * RK, i * RK + k0)));
+    const o: Record<string, { type: string; data: Uint8Array }> = { ...enc, bioNT: f64(NT, 48), bioReg: f64(...out) };
+    delete o.bioGenCp; delete o.bioGenQ;
+    return o;
+  };
+  it('旧形式（遺伝の部品の無い保存）は、無い項目を補って読める（現行の形式の検証と分ける）', () => {
+    const b = make(), enc = b.encode();
+    const old = toOld(enc);
+    for (const k of ['bioCause', 'bioHist', 'L1amtIdx', 'L1amtVal']) delete old[k];
+    const o = new Biosphere(2, b.area, old);
+    expect(o.alive).toBe(3);
+  });
+  it('自然の絶滅の数の完全性は別のフラグ：新しい計算は完全、台帳が古い版・累計 0 なのに絶滅の記録がある保存は不完全', () => {
+    const b = make(), enc = b.encode();
+    expect(new Biosphere(2, b.area, enc).summary(false).extinctNaturalComplete).toBe(true);
+    const lg = read(enc, 'bioLedger');
+    const oldLg = { ...toOld(enc), bioLedger: f64(...Array.from(lg.subarray(0, 74))) };
+    expect(new Biosphere(2, b.area, oldLg).summary(false).extinctNaturalComplete).toBe(false);
+    // 累計 0 で EXT_BASE も 0 だが、記録に絶滅した系統がある（旧版の自然の絶滅を数えていない）
+    const rg = read(enc, 'bioReg'); rg[RC.EXT] = 5;
+    const withExt = { ...enc, bioReg: f64(...Array.from(rg)) };
+    expect(new Biosphere(2, b.area, withExt).summary(false).extinctNaturalComplete).toBe(false);
   });
 });

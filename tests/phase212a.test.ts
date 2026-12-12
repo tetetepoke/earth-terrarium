@@ -132,7 +132,15 @@ describe('Phase 2-12A：古い保存を「読める」ことと「同じ科学�
     // 読める：部品の列を消した（古い形の）生物圏を復元すると、形質から部品を作って続きを計算できる
     const bio = (r.life as unknown as { bio: InstanceType<typeof import('../src/life/biosphere').Biosphere> }).bio;
     const enc = bio.encode() as Record<string, { type: string; data: Uint8Array }>; delete enc.bioGenCp; delete enc.bioGenQ;
-    const { Biosphere } = await import('../src/life/biosphere');
+    const { Biosphere, NT, RK } = await import('../src/life/biosphere');
+    // S12.5：現行の形式（bioNT に部品の数がある）のまま部品だけ無い保存は壊れた保存としてエラー。旧形式は bioNT に部品の数が無く、記録の行に部品の列が無い
+    expect(() => new Biosphere(bio.n, bio.area, enc)).toThrow(/必須の項目が無い/);
+    const f64 = (a: Float64Array) => new Float64Array(a.buffer.slice(a.byteOffset, a.byteOffset + a.byteLength));
+    const rg = f64(new Float64Array(enc.bioReg.data.buffer.slice(enc.bioReg.data.byteOffset, enc.bioReg.data.byteOffset + enc.bioReg.data.byteLength)));
+    const k0 = NT + 12, rows = rg.length / RK, old = new Float64Array(rows * k0);
+    for (let i = 0; i < rows; i++) old.set(rg.subarray(i * RK, i * RK + k0), i * k0);
+    enc.bioReg = { type: 'Float64Array', data: new Uint8Array(old.buffer) };
+    enc.bioNT = { type: 'Float64Array', data: new Uint8Array(Float64Array.of(NT, 48).buffer) };
     const b = new Biosphere(bio.n, bio.area, enc);
     expect(b.alive).toBe(bio.alive);
     expect(b.totals().reduce((x, y) => x + y, 0)).toBeCloseTo(bio.totals().reduce((x, y) => x + y, 0), 6);
