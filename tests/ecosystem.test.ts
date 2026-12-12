@@ -201,6 +201,8 @@ describe('Phase 2-4：元素の収支・共生・埋没', () => {
     const pack = (a: Float64Array | Float32Array) => ({ type: a instanceof Float32Array ? 'Float32Array' : 'Float64Array', data: new Uint8Array(a.buffer.slice(0)) });
     const old = { ...f, bioTraits: pack(tr3), bioReg: pack(reg3), bioHist: pack(h3) } as Record<string, { type: string; data: Uint8Array }>;
     delete old.bioNT; delete old.bioGenCp; delete old.bioGenQ; // Phase 2-12A より前の保存には遺伝の部品が無い
+    // 版3（Phase 2-3）の保存には層（bioLayers・深層・堆積物、Phase 2-6 から）も無い（S12.7：層があって bioNT が無い保存は矛盾としてエラー）
+    for (const k of Object.keys(old)) if (k === 'bioLayers' || /^L[12]/.test(k)) delete old[k];
     const r = new Biosphere(1, e.area, old);
     expect(r.traits[j * NT + T.heat]).toBeCloseTo(0.7, 5);
     expect(r.traits[j * NT + T.nfix]).toBe(0);
