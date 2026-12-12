@@ -8,11 +8,25 @@
  * - 値が 0（+0・−0）になった項目は行から除く（読むと +0）。密な配列は −0 を持ちうるが、生物圏の計算では −0 は生じない
  *   （tests/phase212a-sparse.test.ts で密な参照とバイト単位で比べる）
  * - 負・非数の値もそのまま持つ（密な配列と同じ。検証は保存の読み込みで行う）
- * - 資源の上限：行の領域を広げる前に、共有の予算（pool：同じ生物圏の全部の SparseRows の項目の領域の合計）が max を超えないかを確かめ、
- *   超えるなら onLimit() を呼ぶ（生物圏は CapacityExhausted('memory') を投げる）。確保に失敗してから止めるのではない
- *   （JavaScript の致命的なメモリ不足は catch できる前提にしない）
+ * - 資源の上限（S12.9、チャッピーの S12.8 レビュー項目1）：行の領域を広げる前に、共有の予算（pool：同じ生物圏の 9 つの SparseRows
+ *   ＝ 3 層 ×（量・増える速さ・適応）の項目の領域の合計）について 2 つを確かめ、超えるなら onLimit() を呼ぶ（生物圏は CapacityExhausted('memory') を投げる）：
+ *   - 定常：広げた後の合計（allocated − 旧 + 新）≦ max
+ *   - 一時（旧新同時）：広げる間は旧い行の配列が生きたまま新しい配列を確保するので、allocated ＋ 新 ≦ peakMax（保守的：旧い行の配列がすぐ回収されないとみなす）
+ *   確保に失敗してから止めるのではない（JavaScript の致命的なメモリ不足は catch できる前提にしない）。
+ *   これは「セル×系統の格納」の予算で、メモリ不足（OOM）を防ぐ保証ではない：記録・チェックポイント・作業領域・V8 のヒープと GC の遅れは含まない
  */
-export interface SparsePool { allocated: number; max: number; peak: number }
+export interface SparsePool {
+  /** 9 つの格納の項目の領域の合計（定常） */
+  allocated: number;
+  /** 定常の上限 */
+  max: number;
+  /** 一時（旧新同時）の上限 */
+  peakMax: number;
+  /** 定常の合計の最大（計測用） */
+  peak: number;
+  /** 一時（旧新同時）の合計の最大（計測用） */
+  peakTransient: number;
+}
 export class SparseRows {
   /** 行ごとの系統の枠の番号（j の昇順、長さは cap[c] 以上） */
   idx: Int32Array[];
@@ -70,19 +84,23 @@ export class SparseRows {
     this.len[c] = k + 1;
     if (++this.entries > this.peakEntries) this.peakEntries = this.entries;
   }
+  /** 広げた行の領域が nc のとき、定常・一時（旧新同時）の両方の上限の中に収まるか */
+  private fits(old: number, nc: number) { const P = this.pool; return P.allocated - old + nc <= P.max && P.allocated + nc <= P.peakMax; }
   /** 行 c の領域を need 以上に広げる（確保の前に資源の上限を確かめる） */
   private growRow(c: number, need: number) {
     const old = this.idx[c].length;
     const nc = Math.max(4, need, old * 2), P = this.pool;
-    if (P.allocated - old + nc > P.max) {
+    if (!this.fits(old, nc)) {
       // 倍にできなくても、ちょうど必要な分なら上限の中に収まるか
-      if (P.allocated - old + need > P.max) this.onLimit(P.allocated - old + need);
+      if (!this.fits(old, need)) this.onLimit(Math.max(P.allocated - old + need, P.allocated + need));
       return this.resize(c, need);
     }
     this.resize(c, nc);
   }
   private resize(c: number, nc: number) {
     const old = this.idx[c].length;
+    // 一時（旧新同時）の合計を記録してから確保する
+    if (this.pool.allocated + nc > this.pool.peakTransient) this.pool.peakTransient = this.pool.allocated + nc;
     const ix = new Int32Array(nc), vl = new Float64Array(nc);
     ix.set(this.idx[c].subarray(0, this.len[c])); vl.set(this.val[c].subarray(0, this.len[c]));
     this.idx[c] = ix; this.val[c] = vl;

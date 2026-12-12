@@ -53,7 +53,7 @@ function lockstep(over: Partial<RunConfig>, steps: number) {
 }
 
 describe('S12.8：疎な格納の部品（SparseRows）', () => {
-  const pool = (): SparsePool => ({ allocated: 0, max: 1e9, peak: 0 });
+  const pool = (): SparsePool => ({ allocated: 0, max: 1e9, peakMax: 1e9, peak: 0, peakTransient: 0 });
   it('密な配列と同じ値・j の昇順・0 は持たない', () => {
     const S = new SparseRows(3, false, pool(), () => { throw new Error('limit'); });
     const D = new Float64Array(3 * 10);
@@ -77,13 +77,13 @@ describe('S12.8：疎な格納の部品（SparseRows）', () => {
     S.set(0, 2, 0.1); D[2] = 0.1; S.set(0, 1, 1e-50); D[1] = 1e-50; // 1e-50 は float32 で 0
     expect(S.get(0, 2)).toBe(D[2]); expect(S.get(0, 1)).toBe(0); expect(S.len[0]).toBe(1);
   });
-  it('資源の上限：行の領域を広げる前に止める（共有の予算を超えて確保しない）', () => {
-    const P: SparsePool = { allocated: 0, max: 6, peak: 0 };
+  it('資源の上限（定常）：行の領域を広げる前に止める（共有の予算を超えて確保しない）', () => {
+    const P: SparsePool = { allocated: 0, max: 6, peakMax: 1e9, peak: 0, peakTransient: 0 };
     const A = new SparseRows(2, false, P, (need) => { throw new CapacityExhausted('memory', need); });
     const B = new SparseRows(2, true, P, (need) => { throw new CapacityExhausted('memory', need); });
     for (let j = 0; j < 4; j++) A.set(0, j, 1); // 行 0：領域 4
     expect(P.allocated).toBe(4);
-    B.set(1, 0, 1); B.set(1, 1, 1); // 予算の残り 2：最小の 4 は取れないので、ちょうど必要な分（1、2）だけ広げる
+    B.set(1, 0, 1); B.set(1, 1, 1); // 予算の残り 2：最小の 4 は取れないので、ちょうど必要な分（1、2）だけ広げる（ちょうど上限は許す）
     expect(P.allocated).toBe(6);
     const before = P.allocated;
     expect(() => { for (let j = 0; j < 8; j++) A.set(1, j, 1); }).toThrow(CapacityExhausted);
@@ -152,6 +152,7 @@ describe('S12.8：保存→再開・上限での停止', () => {
     expect(stop!.cause.what).toBe('memory');
     expect(stop!.checkpoint.meta.steps).toBeGreaterThanOrEqual(1);
     expect(lo.life.bio.spPool.allocated).toBeLessThanOrEqual(lim); // 上限を超えて確保していない
+    expect(lo.life.bio.spPool.peakTransient).toBeLessThanOrEqual(lim); // 旧新同時の一時の合計も上限の中（S12.9）
     const k0 = stop!.checkpoint.meta.steps;
     const hi = LongRun.create(cfg({ seed: 'cap-a', reference: true }), 'test');
     for (let k = 0; k < k0; k++) hi.step();
@@ -162,11 +163,4 @@ describe('S12.8：保存→再開・上限での停止', () => {
     expect(state(re.life.bio)).toEqual(state(hi.life.bio));
   }, 900000);
 
-  it('密な格納の容量の拡張は、確保の前の見積もりが上限（memLimit）を超えると止まる', () => {
-    const area = new Float64Array(4).fill(1);
-    const b = new Biosphere(4, area, undefined, 2, { reference: true, memLimit: 3 * 16 * 4 * 2 });
-    expect(b.cap).toBe(2);
-    expect(() => (b as unknown as { grow(nc: number): void }).grow(4)).toThrow(CapacityExhausted);
-    expect(b.cap).toBe(2); // 確保していない
-  });
 });

@@ -40,11 +40,16 @@ export interface RunConfig {
   refRegLimit?: number;
   /**
    * 疎なセル×系統の格納（Phase 2-12A S12.8、(B)）。密な格納と同じ結果（演算の順番・乱数・ID・保存のバイト）で、メモリと計算を占有した（層・セル・系統）の数に比例させる。
-   * 保存の形式は同じなので、どちらの格納の保存からも続けられる。sparseMaxEntries：疎な格納の項目の領域の上限（超える前に止める。参照計算なら ReferenceStop）
+   * 保存の形式は同じなので、どちらの格納の保存からも続けられる。sparseMaxEntries：疎な格納の 9 つの格納（3 層 ×（量・速さ・適応））の共有の項目の領域の定常の上限、
+   * sparseMaxPeakEntries：行を広げる間の旧新同時の一時の上限（省略 = sparseMaxEntries。S12.9）。超える前に止める（参照計算なら ReferenceStop、固定の計算は例外で止まり状態を壊れた扱いにする）
    */
   sparse?: boolean;
   sparseMaxEntries?: number;
-  /** 密な格納の容量の拡張の前の見積もりの上限（バイト。超えるなら確保せずに止める。参照計算なら ReferenceStop） */
+  sparseMaxPeakEntries?: number;
+  /**
+   * 密な格納の容量に比例する配列の見積もりの上限（バイト）。初期化・読み込み・容量の拡張（旧新同時）の確保の前に判定し、超えるなら確保せずに止める（参照計算の拡張なら ReferenceStop）。
+   * 格納の予算であって OOM を防ぐ保証ではない（記録・チェックポイント・GC は含まない。S12.9）
+   */
   denseMemLimit?: number;
 }
 
@@ -194,7 +199,7 @@ const KNOWN_SCIENCE: Record<string, string> = { '1.23.0@dd6fd79': 'S11.1', '1.23
 /** 保存ファイルの形の移行（形だけの変更。科学計算の値は変えない）。いまは版1だけ */
 function bioOptions(c: RunConfig) {
   if (!c.reference && !c.sparse && c.denseMemLimit === undefined) return undefined;
-  return { ...(c.reference ? { reference: true, capLimit: c.refCapLimit, regLimit: c.refRegLimit } : {}), ...(c.sparse ? { sparse: true, maxEntries: c.sparseMaxEntries } : {}), ...(c.denseMemLimit !== undefined ? { memLimit: c.denseMemLimit } : {}) };
+  return { ...(c.reference ? { reference: true, capLimit: c.refCapLimit, regLimit: c.refRegLimit } : {}), ...(c.sparse ? { sparse: true, maxEntries: c.sparseMaxEntries, maxPeakEntries: c.sparseMaxPeakEntries } : {}), ...(c.denseMemLimit !== undefined ? { memLimit: c.denseMemLimit } : {}) };
 }
 
 export function migrateCheckpoint(ck: Checkpoint): Checkpoint {
