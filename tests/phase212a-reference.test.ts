@@ -171,7 +171,7 @@ describe('S12.5：止まった・壊れた計算の保存の拒否（項目2）'
     for (const reference of [false, true]) {
       const r = LongRun.create(cfg({ reference }), 'test');
       r.step();
-      const good = ckBytes(r.checkpoint());
+      const goodCk = r.checkpoint(), good = ckBytes(goodCk);
       const orig = r.life.step.bind(r.life);
       r.life.step = () => { throw new Error('模擬の失敗（配列の確保など）'); };
       expect(() => r.step()).toThrow(/模擬の失敗/);
@@ -180,6 +180,15 @@ describe('S12.5：止まった・壊れた計算の保存の拒否（項目2）'
       expect(() => r.checkpoint()).toThrow(/状態が壊れています/);
       expect(() => r.step()).toThrow(/状態が壊れています/);
       expect(good.steps).toBe(1);
+      // S12.6（項目4）：印は外から解除できない（読み取りだけ。代入は TypeError）
+      expect(() => { (r as unknown as { broken: string | null }).broken = null; }).toThrow(TypeError);
+      expect(() => { (r as unknown as { stopped: boolean }).stopped = false; }).toThrow(TypeError);
+      expect(r.broken).toMatch(/模擬の失敗/);
+      // 最後の正常な保存から再開した計算は、例外の無い計算と一致する（保存→再開→1刻み、永続・一時の状態の全部）
+      const re = LongRun.restore(structuredClone(goodCk), 'test'); re.step();
+      const ref = LongRun.create(cfg({ reference }), 'test'); ref.step(); ref.step();
+      expect(bioState(re.life.bio, re.life.bio.cap)).toEqual(bioState(ref.life.bio, re.life.bio.cap));
+      expect(ckBytes(re.checkpoint())).toEqual(ckBytes(ref.checkpoint()));
     }
   }, 600000);
 
@@ -293,5 +302,59 @@ describe('S12.5：現行の形式の保存の検証（項目4）', () => {
     const rg = read(enc, 'bioReg'); rg[RC.EXT] = 5;
     const withExt = { ...enc, bioReg: f64(...Array.from(rg)) };
     expect(new Biosphere(2, b.area, withExt).summary(false).extinctNaturalComplete).toBe(false);
+  });
+});
+
+describe('S12.6：破損した保存の回帰テスト（S12.5 中間レビュー項目2）', () => {
+  const make = () => { const e = makeEnv(2); const b = new Biosphere(2, e.area, undefined, 4); for (let x = 0; x < 3; x++) seedL(b, e); return b; };
+  const f64 = (...v: number[]) => ({ type: 'Float64Array', data: new Uint8Array(Float64Array.from(v).buffer) });
+  const read = (enc: Record<string, { type: string; data: Uint8Array }>, k: string) => new Float64Array(enc[k].data.buffer.slice(enc[k].data.byteOffset, enc[k].data.byteOffset + enc[k].data.byteLength));
+  const load = (x: Record<string, { type: string; data: Uint8Array }>) => () => new Biosphere(2, make().area, x);
+  it('bioNT の欠落・部品の数 0・負・長さ違いで旧形式へ落ちない（部品があればエラー）', () => {
+    const enc = make().encode(), nt = read(enc, 'bioNT');
+    const noNT = { ...enc }; delete (noNT as Record<string, unknown>).bioNT;
+    expect(load(noNT)).toThrow(/bioNT に部品の数が無い/);
+    expect(load({ ...enc, bioNT: f64(nt[0], nt[1], 0) })).toThrow(/形式の大きさ/);
+    expect(load({ ...enc, bioNT: f64(nt[0], nt[1], -3) })).toThrow(/形式の大きさ/);
+    expect(load({ ...enc, bioNT: f64(nt[0], nt[1]) })).toThrow(/bioNT に部品の数が無い/);
+    expect(load({ ...enc, bioNT: f64(nt[0], nt[1], nt[2], 1) })).toThrow(/bioNT の長さ/);
+    const onlyQ = { ...enc, bioNT: f64(nt[0], nt[1]) }; delete (onlyQ as Record<string, unknown>).bioGenCp;
+    expect(load(onlyQ)).toThrow(/bioNT に部品の数が無い/);
+  });
+  it('同じ記録の行を指す2つの枠・空きの枠の正の生物量はエラー', () => {
+    const enc = make().encode(), sl = read(enc, 'bioSlot');
+    expect(sl[0]).toBeGreaterThanOrEqual(0); expect(sl[3]).toBe(-1);
+    expect(load({ ...enc, bioSlot: f64(sl[0], sl[0], sl[2], -1) })).toThrow(/重複/);
+    // 枠 3（空き）・セル 0 に正の生物量（番号 c·c0 + j = 3）
+    const bi = read(enc, 'bioIdx'), bv = read(enc, 'bioVal');
+    const ix = [...Array.from(bi), 3].sort((a, b) => a - b), vals = ix.map(x => x === 3 ? 0.1 : bv[Array.from(bi).indexOf(x)]);
+    expect(load({ ...enc, bioIdx: f64(...ix), bioVal: f64(...vals) })).toThrow(/空きの枠/);
+  });
+  it('記録の ID の重複・範囲外、台帳のカウンタ・乱数の状態・フラグの範囲外はエラー', () => {
+    const b = make(); const enc = b.encode();
+    const rg = read(enc, 'bioReg'), lg = read(enc, 'bioLedger');
+    const rg2 = Float64Array.from(rg); rg2[RK] = rg2[0];
+    expect(load({ ...enc, bioReg: f64(...Array.from(rg2)) })).toThrow(/ID 1 が重複/);
+    const rg3 = Float64Array.from(rg); rg3[0] = 0;
+    expect(load({ ...enc, bioReg: f64(...Array.from(rg3)) })).toThrow(/ID 0 が範囲外/);
+    const rg4 = Float64Array.from(rg); rg4[0] = 1e6;
+    expect(load({ ...enc, bioReg: f64(...Array.from(rg4)) })).toThrow(/範囲外/);
+    const L = (k: number, v: number, init = false) => { const x = Float64Array.from(lg); if (init) x[29] = 1; x[k] = v; return { ...enc, bioLedger: f64(...Array.from(x)) }; };
+    expect(load(L(31, 2.5))).toThrow(/NEXT_ID/); // NEXT_ID
+    expect(load(L(40, -1))).toThrow(/MERGES/);
+    expect(load(L(79, 0.5))).toThrow(/EXT_UNKNOWN/);
+    expect(load(L(29, 2))).toThrow(/RNG_INIT/);
+    expect(load(L(25, 2 ** 32, true))).toThrow(/乱数の状態/); // 乱数を使い始めた（RNG_INIT = 1）保存の状態
+    expect(load(L(26, -1, true))).toThrow(/乱数の状態/);
+    expect(load(L(26, 7, true))).not.toThrow();
+    expect(load(L(78, 1e6))).toThrow(/EXT_BASE/);
+  });
+  it('台帳の無い旧形式は、自然の絶滅の数を完全と表示しない', () => {
+    const enc = make().encode();
+    const rg = read(enc, 'bioReg'), rows = rg.length / RK, k0 = NT + 12, out: number[] = [];
+    for (let i = 0; i < rows; i++) out.push(...Array.from(rg.subarray(i * RK, i * RK + k0)));
+    const old: Record<string, { type: string; data: Uint8Array }> = { ...enc, bioNT: f64(NT, 48), bioReg: f64(...out) };
+    delete old.bioGenCp; delete old.bioGenQ; delete old.bioLedger;
+    expect(new Biosphere(2, make().area, old).summary(false).extinctNaturalComplete).toBe(false);
   });
 });

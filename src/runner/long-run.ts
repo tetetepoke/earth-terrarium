@@ -111,15 +111,19 @@ export class LongRun {
     catch (err) {
       // S12.5（レビュー項目2）：刻みの途中で例外が出たら、この LongRun の状態は刻みの途中で壊れている。CapacityExhausted（参照計算の上限）は
       // 刻みの前のチェックポイントを ReferenceStop で渡す。それ以外の例外（配列の確保の失敗・数値の異常など）も同じく、以後の step・checkpoint を拒否する
-      if (before && err instanceof CapacityExhausted) { this.stopped = true; throw new ReferenceStop(err, before, this.steps); }
-      this.broken = err instanceof Error ? err.message : String(err);
+      if (before && err instanceof CapacityExhausted) { this.#stopped = true; throw new ReferenceStop(err, before, this.steps); }
+      this.#broken = err instanceof Error ? err.message : String(err);
       throw err;
     }
   }
   /** 参照計算が上限で止まった（この LongRun の状態は刻みの途中なので使わない。続きは ReferenceStop.checkpoint から） */
-  stopped = false;
+  get stopped() { return this.#stopped; }
   /** 刻みの途中の例外で状態が壊れた（理由）。以後の step・checkpoint を拒否する（S12.5） */
-  broken: string | null = null;
+  get broken() { return this.#broken; }
+  // S12.6（レビュー項目4）：停止・破損の印は外から解除できない（JavaScript の private フィールドで、読み取りだけの getter。代入は TypeError）。
+  // 続けるには、ReferenceStop.checkpoint か最後の正常な保存から LongRun.restore で新しい LongRun を作る
+  #stopped = false;
+  #broken: string | null = null;
   private assertUsable(what: string) {
     if (this.stopped) throw new Error(`参照計算は上限で止まりました。${what}（ReferenceStop のチェックポイントから続けてください）`);
     if (this.broken !== null) throw new Error(`刻みの途中で計算が止まり、状態が壊れています。${what}（最後の正常な保存から続けてください）：${this.broken}`);

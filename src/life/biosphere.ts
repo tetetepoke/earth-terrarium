@@ -2145,7 +2145,11 @@ export class Biosphere {
     const dims = f64('bioNT'), nt0 = dims ? dims[0] : 12, bk0 = dims ? dims[1] : 5, g0 = dims && dims.length > 2 ? dims[2] : 0, rk0 = nt0 + 12 + (g0 > 0 ? 2 * g0 + 2 : 0);
     // S12.5（レビュー項目4）：現行の形式（遺伝の部品のある Phase 2-12A 以降の保存）は、必須の項目の欠落・形の不一致をエラーにする。
     // 旧形式（遺伝の部品の無い保存）は、無い項目を初期値で補う従来の扱いのまま（形式で分ける）
-    const current = g0 > 0;
+    // S12.6（レビュー項目2）：形式の判定を g0 > 0 だけにしない。bioNT の長さは 2（Phase 2-12A より前）か 3（現行）だけ。長さ 3 なら部品の数は
+    // いまの G に限り、0・負・別の数は旧形式へ落とさずエラー。遺伝の部品（bioGenCp・bioGenQ）がある保存は現行の形式に限る（bioNT の欠落・長さ 2 と矛盾）
+    if (dims && dims.length !== 2 && dims.length !== 3) bad(`bioNT の長さ ${dims.length} が 2（旧形式）・3（現行の形式）でない`);
+    const current = !!dims && dims.length === 3;
+    if (!current && (fields['bioGenCp'] || fields['bioGenQ'])) bad('遺伝の部品があるのに bioNT に部品の数が無い（現行の形式の bioNT の欠落・旧形式との矛盾）');
     if (current) {
       if (g0 !== G || nt0 !== NT || bk0 !== BH_K) bad(`形式の大きさ（形質 ${nt0}・歴史の列 ${bk0}・部品 ${g0}）が いまの形式（${NT}・${BH_K}・${G}）と違う`);
       const miss = CURRENT_REQUIRED.filter(k => !fields[k]);
@@ -2167,6 +2171,8 @@ export class Biosphere {
     if (this.reference && rows > this.regLimit) bad(`記録の行の数 ${rows} が参照計算の記録の上限 ${this.regLimit} を超える`);
     if (rows > this.regMax) this.growReg(rows);
     for (let j = 0; j < c0; j++) { const v = slot[j]; if (!(Number.isInteger(v) && v >= -1 && v < rows)) bad(`系統の枠 ${j} の記録の番号 ${v} が範囲外`); }
+    // 同じ記録の行を2つの枠が指す保存はエラー（S12.6）
+    { const seen = new Set<number>(); for (let j = 0; j < c0; j++) { const v = slot[j]; if (v < 0) continue; if (seen.has(v)) bad(`系統の枠 ${j} の記録の番号 ${v} が別の枠と重複`); seen.add(v); } }
     for (let j = 0; j < this.cap; j++) this.slot[j] = j < c0 ? slot[j] : -1;
     const tr = f32('bioTraits');
     if (tr && tr.length !== c0 * nt0) bad(`形質の長さ ${tr.length} ≠ ${c0}×${nt0}`);
@@ -2191,7 +2197,7 @@ export class Biosphere {
     const dup = (ik: string, i: Float64Array) => { const o = Float64Array.from(i).sort(); for (let q = 1; q < o.length; q++) if (o[q] === o[q - 1]) bad(`${ik} の番号 ${o[q]} が重複`); };
     const fill = (arr: Float64Array, ik: string, vk: string) => { const p = pair(ik, vk); if (!p) return; const [i, v] = p; for (let q = 0; q < i.length; q++) { const x = i[q]; if (!(Number.isInteger(x) && x >= 0 && x < arr.length)) bad(`${ik} の番号 ${x} が範囲外（0〜${arr.length - 1}）`); checkVal(vk, x, v[q]); } dup(ik, i); for (let q = 0; q < i.length; q++) arr[i[q]] = v[q]; };
     // セル × 系統の量：保存の並び（c·c0 + j）を いまの容量の並び（c·cap + j）に直す
-    const fillBio = (arr: Float64Array, ik: string, vk: string) => { const p = pair(ik, vk); if (!p) return; const [i, v] = p; for (let q = 0; q < i.length; q++) { const x = i[q]; if (!(Number.isInteger(x) && x >= 0 && x < this.n * c0)) bad(`${ik} の番号 ${x} が範囲外（セル ${this.n}×容量 ${c0}）`); checkVal(vk, x, v[q]); } dup(ik, i); for (let q = 0; q < i.length; q++) { const x = i[q], c = Math.floor(x / c0), j = x - c * c0; arr[c * this.cap + j] = v[q]; } };
+    const fillBio = (arr: Float64Array, ik: string, vk: string) => { const p = pair(ik, vk); if (!p) return; const [i, v] = p; for (let q = 0; q < i.length; q++) { const x = i[q]; if (!(Number.isInteger(x) && x >= 0 && x < this.n * c0)) bad(`${ik} の番号 ${x} が範囲外（セル ${this.n}×容量 ${c0}）`); checkVal(vk, x, v[q]); } dup(ik, i); for (let q = 0; q < i.length; q++) { const x = i[q], c = Math.floor(x / c0), j = x - c * c0; if (this.slot[j] < 0 && v[q] > 0) bad(`${vk} の空きの枠 ${j}（セル ${c}）に正の生物量 ${v[q]}`); arr[c * this.cap + j] = v[q]; } };
     const L0 = this.layers[0];
     fillBio(L0.bio, 'bioIdx', 'bioVal'); fill(L0.doc, 'docIdx', 'docVal'); fill(L0.necro, 'necroIdx', 'necroVal'); fill(L0.ace, 'aceIdx', 'aceVal'); fill(L0.so4, 'so4Idx', 'so4Val'); fill(L0.fe2, 'fe2Idx', 'fe2Val'); fill(L0.fe3, 'fe3Idx', 'fe3Val'); fill(L0.o2, 'o2Idx', 'o2Val');
     fill(L0.no3, 'no3Idx', 'no3Val');
@@ -2220,12 +2226,31 @@ export class Biosphere {
         }
       }
     }
-    const lg = f64('bioLedger'); if (lg) this.ledger.set(lg.subarray(0, Math.min(lg.length, this.ledger.length)));
+    const lg = f64('bioLedger');
+    if (lg) {
+      // 台帳の整数のカウンタ・乱数の状態・フラグの範囲（S12.6、レビュー項目2。どの形式でも）
+      const at = (k: number) => k < lg.length ? lg[k] : 0;
+      for (const [name, k] of [['REG_COUNT', LG.REG_COUNT], ['NEXT_ID', LG.NEXT_ID], ['HCOUNT', LG.HCOUNT], ['MERGES', LG.MERGES], ['CAPDROPS', LG.CAPDROPS], ['CAPFULL', LG.CAPFULL], ['EVN', LG.EVN], ['PRESENT', LG.PRESENT], ['EXT_TOTAL', LG.EXT_TOTAL], ['EXT_BASE', LG.EXT_BASE]] as const) {
+        const v = at(k); if (!(Number.isInteger(v) && v >= 0)) bad(`台帳の ${name}（${k} 番）${v} が 0 以上の整数でない`);
+      }
+      for (const [name, k] of [['RNG_INIT', LG.RNG_INIT], ['EXT_UNKNOWN', LG.EXT_UNKNOWN]] as const) { const v = at(k); if (v !== 0 && v !== 1) bad(`台帳の ${name}（${k} 番）${v} が 0・1 でない`); }
+      if (at(LG.RNG_INIT) === 1) for (let i = 0; i < 4; i++) { const v = at(LG.RNG + i); if (!(Number.isInteger(v) && v >= 0 && v <= 0xffffffff)) bad(`乱数の状態（${LG.RNG + i} 番）${v} が 32 ビットの符号なし整数でない`); }
+      if (at(LG.REG_COUNT) > at(LG.NEXT_ID)) bad(`記録の数 ${at(LG.REG_COUNT)} が配った ID の数 ${at(LG.NEXT_ID)} より多い`);
+      if (at(LG.EXT_BASE) > at(LG.MERGES) + at(LG.CAPDROPS)) bad(`EXT_BASE ${at(LG.EXT_BASE)} がまとめた＋除いた回数より多い`);
+      this.ledger.set(lg.subarray(0, Math.min(lg.length, this.ledger.length)));
+    }
+    // 記録の ID：1 以上の整数・重複なし・台帳の配った ID の数以下（S12.6）
+    if (rg) {
+      const ids = new Set<number>(), maxId = lg && lg.length > LG.NEXT_ID ? lg[LG.NEXT_ID] : Infinity;
+      for (let i = 0; i < rows; i++) { const id = rg[i * rk0]; if (!(Number.isInteger(id) && id >= 1 && id <= maxId)) bad(`記録 ${i} 行目の ID ${id} が範囲外（1〜${maxId}）`); if (ids.has(id)) bad(`記録の ID ${id} が重複`); ids.add(id); }
+    }
     // 旧版（Phase 2-6 より前）の保存は記録を閉じた系統の累計 EXT_TOTAL が無く、まとめた・除いた回数だけがある。読み込んだ時点の
     // まとめた＋除いた回数を EXT_BASE に置き、自然の絶滅 = EXT_TOTAL −（まとめた＋除いた − EXT_BASE）とする（以前の自然の絶滅は数えられないので不完全と表示。S12.4、レビュー項目4）
     if (this.ledger[LG.EXT_TOTAL] === 0 && this.ledger[LG.EXT_BASE] === 0 && this.ledger[LG.MERGES] + this.ledger[LG.CAPDROPS] > 0) this.ledger[LG.EXT_BASE] = this.ledger[LG.MERGES] + this.ledger[LG.CAPDROPS];
     // 自然の絶滅の数の完全性は別のフラグ（EXT_UNKNOWN）で表す（S12.5、レビュー項目4：EXT_BASE が 0 でも、旧版の自然の絶滅の数が分からない場合がある）。
     // 台帳が EXT_TOTAL より前の版、EXT_BASE を置いた保存、累計が 0 なのに絶滅した記録がある保存は、それ以前の自然の絶滅を数えていない
+    // 台帳の無い保存は、自然の絶滅の数が分からない（完全と表示しない。S12.6）
+    if (!lg) this.ledger[LG.EXT_UNKNOWN] = 1;
     if (lg) {
       let extRows = false;
       for (let i = 0; i < Math.min(rows, this.regCount) && !extRows; i++) if (this.reg[i * RK + RC.EXT] >= 0) extRows = true;
