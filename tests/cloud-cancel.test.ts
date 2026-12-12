@@ -178,14 +178,14 @@ describe('429 と枠の取得の競合（項目1）', () => {
     b.chunkGets = 0;
     let release!: () => void;
     // 1 本目の 429 で上限を 2 に下げ、待ちの後は取得を止めておく（枠の空きを待つ取得ができる）
-    b.plan = n => n === 1 ? { error: new CloudError('too many', 'rate_limit', 100) } : undefined;
+    // 止めるのは 2 本目の取得から（時刻に頼らず、決まった取得で止める。以前は 20 ms 後に止めていたため、まれに全部の取得が先に終わっていた）
+    b.plan = n => { if (n === 2) b.hold = new Promise<void>(r => { release = r; }); return n === 1 ? { error: new CloudError('too many', 'rate_limit', 100) } : undefined; };
     const seen: SaveStatus[] = [];
     e.onStatus(s => seen.push(s));
     const ac = new AbortController();
     const p = e.open(z, { takeOver: true, signal: ac.signal });
-    await tick(20);
-    b.hold = new Promise<void>(r => { release = r; });
-    await tick(20);
+    await tick(40);
+    expect(b.inflight).toBeGreaterThan(0);
     b.aborted = true; ac.abort();
     let settled = false;
     p.catch(() => {}).finally(() => { settled = true; });

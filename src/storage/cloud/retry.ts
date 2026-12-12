@@ -37,15 +37,19 @@ export async function withRetry<T>(fn: () => Promise<T>, o: RetryOptions = {}): 
   const reason = o.abortReason ?? (() => o.signal?.reason ?? new Error('中止しました'));
   for (let attempt = 1; ; attempt++) {
     if (o.signal?.aborted) throw reason();
+    let r: T;
     try {
-      return await fn();
+      r = await fn();
     } catch (e) {
       if (o.signal?.aborted) throw reason(); // 中止の後の失敗は再試行しない（再試行の知らせも出さない）
       if (attempt >= attempts || !isRetryable(e)) throw e;
       const wait = backoffMs(attempt, o.baseMs, o.maxMs, o.random, e instanceof CloudError ? e.retryAfterMs : undefined);
       o.onRetry?.(attempt, wait, e);
       await abortableSleep(wait, o.sleep, o.signal, reason);
+      continue;
     }
+    if (o.signal?.aborted) throw reason(); // 成功しても、中止の後に届いた結果は使わない（S12.15）
+    return r;
   }
 }
 
@@ -69,5 +73,7 @@ export async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T, in
   });
   await Promise.all(workers);
   if (failed) throw (failed as { e: unknown }).e;
+  // 最後の項目が終わる間に中止された場合も、成功で返さない（S12.15）
+  if (opt.signal?.aborted) throw opt.signal.reason ?? new Error('中止しました');
   return out;
 }

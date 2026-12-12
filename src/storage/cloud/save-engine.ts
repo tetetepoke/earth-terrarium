@@ -82,6 +82,12 @@ async function verifyIntegrity(o: { integrity?: string }) {
 /** 読み込みの 1 回の操作（open・openReadOnly）。中止・置き換えはこの単位で、理由は ac.signal.reason（CloudError('aborted')） */
 interface LoadOp {
   id: number; kind: 'open' | 'readOnly'; ac: AbortController;
+  /** 裏の読み込み（観察の自動更新など）。利用者の読み込みがあれば、表示と中止の対象にならない */
+  background: boolean;
+  /** 外の signal の listener を外す（endOp で呼ぶ） */
+  detach: () => void;
+  /** open の終わり（成功・失敗）。settled は終わった後に true */
+  settled: boolean;
   /** 使用中の印の書き込みを始めた（ここから先は中止しない） */
   uncancellable: boolean;
   why: 'user' | 'superseded' | null;
@@ -105,6 +111,8 @@ export class CloudSaveEngine {
   private displayOp = 0;
   private ops = new Map<number, LoadOp>();
   private openOp: LoadOp | null = null;
+  /** open の要求の番号。印の書き込みを待っている間に新しい open が来たら、待っていた古い要求は始めずに中止する（最後の要求だけ有効） */
+  private openReq = 0;
   /** 最後の読み込みのチャンクの数と同時の数の上限（最初と、429 で下げた後の最後）。計測・テスト用 */
   lastLoad: { chunks: number; maxLimit: number; finalLimit: number; ceiling: number } | null = null;
   private st: SaveStatus = {
@@ -460,9 +468,9 @@ export class CloudSaveEngine {
    * 他の端末（PC 計算など）が計算中でも読める。中止（opt.signal・cancelLoad）は aborted で失敗し、壊れた保存とは扱わない
    * （過去の保存へ切り替えずにそのまま失敗する）。開いている地球・保存の状態は変えない
    */
-  async openReadOnly(worldId: string, opt: { seq?: number; signal?: AbortSignal } = {}): Promise<OpenResult> {
+  async openReadOnly(worldId: string, opt: { seq?: number; signal?: AbortSignal; background?: boolean } = {}): Promise<OpenResult> {
     const b = this.need();
-    const op = this.startOp('readOnly', opt.signal);
+    const op = this.startOp('readOnly', opt.signal, !!opt.background);
     try { return await this.openReadOnlyInner(b, worldId, opt, op); }
     finally { this.endOp(op); } // 読み込みの進み具合を残さない（以前は終わった後も表示に残っていた）
   }
@@ -501,8 +509,8 @@ export class CloudSaveEngine {
   }
   /** 中止できる読み込みが進行中か（画面のボタンの表示に使う） */
   get loadCancellable() { const op = this.cancelTarget(); return !!op && !op.uncancellable && !op.ac.signal.aborted; }
-  /** 中止の対象：open が進行中ならそれ（観察の自動更新の読むだけの読み込みを誤って止めない）、無ければ表示中の読み込み */
-  private cancelTarget() { return this.openOp ?? this.ops.get(this.displayOp) ?? null; }
+  /** 中止の対象は表示中の読み込みと同じ（画面の進み具合と中止ボタンの対象を一致させる。裏の読み込みは利用者の読み込みの表示を奪わない） */
+  private cancelTarget() { return this.ops.get(this.displayOp) ?? null; }
 
   /**
    * opt.signal：中止すると、まだ始めていない取得を始めず、待ち・再試行も止め、始めていた取得が終わるのを待ってから
@@ -512,12 +520,21 @@ export class CloudSaveEngine {
    */
   async open(worldId: string, opt: { takeOver?: boolean; seq?: number; domains?: string[]; signal?: AbortSignal } = {}): Promise<OpenResult> {
     const b = this.need();
-    const prev = this.openOp;
-    if (prev) { if (prev.uncancellable) await prev.done?.catch(() => {}); else prev.cancel('superseded'); }
+    const req = ++this.openReq;
+    // 前の open が印の書き込み中（中止できない）なら終わるのを待つ。待っている間に新しい open が来たら、この要求は始めない。
+    // 待った後は所有者をもう一度確かめる（同じ前の open を待っていた複数の要求が、互いを中止せずに印へ進まないように。S12.15）
+    for (;;) {
+      if (opt.signal?.aborted) throw new CloudError('読み込みを中止しました', 'aborted');
+      const prev = this.openOp;
+      if (!prev || prev.settled) break;
+      if (!prev.uncancellable) { prev.cancel('superseded'); break; }
+      await prev.done?.catch(() => {});
+      if (req !== this.openReq) throw new CloudError('別の読み込みが始まったため中止しました', 'aborted');
+    }
     const op = this.startOp('open', opt.signal);
     this.openOp = op;
     const done = this.openInner(b, worldId, opt, op);
-    op.done = done;
+    op.done = done.then(() => { op.settled = true; }, () => { op.settled = true; });
     try { return await done; }
     finally { if (this.openOp === op) this.openOp = null; this.endOp(op); }
   }
@@ -564,14 +581,22 @@ export class CloudSaveEngine {
           // 使用中の印をつける（同時に、見出しが他の端末に変えられていないかを確かめる）
           const { integrity: _i, ...rest } = head; void _i;
           const leased = await withIntegrity<WorldHead>({ ...rest, lease: this.me() });
-          let newRev = rev;
+          let newRev = rev, owned = true;
           try { newRev = (await this.opRetry(op, () => b.upload(headPath(worldId), json(leased), { kind: 'update', rev }))).rev!; head = leased; }
-          catch (e) { if ((e as CloudError).code !== 'conflict') throw e; skipped.push('読み込み中に別の端末が保存しました。もう一度開くと最新になります'); }
+          catch (e) {
+            if ((e as CloudError).code !== 'conflict') throw e;
+            // 競合：応答だけが失われた自分の印の書き込みなら成功として扱う。そうでなければ使用中の印（所有権）は無いので、保存できない状態で開く（S12.15）
+            const own = await this.ownLeaseAfterConflict(b, worldId, head, op);
+            if (own) { head = own.head; newRev = own.rev; }
+            else { owned = false; skipped.push('読み込み中に別の端末がこの地球の見出しを書き換えたため、使用中の印をつけられませんでした（このままでは保存できません）。もう一度開くと最新になります'); }
+          }
           const prevCur = this.cur;
           this.adopt(worldId, head, newRev, commit);
           if (prevCur && prevCur.worldId !== worldId) void this.releaseLease(prevCur);
           this.savedGen = this.changeGen;
-          this.opSet(op, { phase: 'idle', progress: null, message: skipped.length ? skipped.join(' / ') : null });
+          this.opSet(op, owned
+            ? { phase: 'idle', progress: null, message: skipped.length ? skipped.join(' / ') : null }
+            : { phase: 'conflict', progress: null, otherDevice: '別の端末', message: skipped.join(' / ') });
           return { payload, seq, kind: commit.kind, createdAt: commit.createdAt, skipped };
         } catch (e) {
           const c = (e as CloudError).code;
@@ -592,31 +617,57 @@ export class CloudSaveEngine {
     }
   }
 
+  /** 印の書き込みが競合したとき、Dropbox の見出しが自分の印の書き込みそのもの（応答だけが失われた）かを確かめる */
+  private async ownLeaseAfterConflict(b: CloudBackend, worldId: string, head: WorldHead, op: LoadOp): Promise<{ head: WorldHead; rev: string } | null> {
+    try {
+      const r = await this.opRetry(op, () => b.download(headPath(worldId)));
+      const remote = parse<WorldHead>(r.data);
+      const same = remote.lease?.deviceId === this.o.deviceId && remote.latestSeq === head.latestSeq && remote.saveCount === head.saveCount
+        && JSON.stringify(remote.heads) === JSON.stringify(head.heads) && (await verifyIntegrity(remote));
+      return same && r.meta.rev ? { head: remote, rev: r.meta.rev } : null;
+    } catch { return null; }
+  }
+
   // ───────── 読み込みの操作（世代）─────────
   /** 読み込みの操作を始める。表示（進み具合・知らせ）は最後に始めた操作のもの。外の signal はこの操作の中止に結びつける */
-  private startOp(kind: LoadOp['kind'], ext?: AbortSignal): LoadOp {
+  private startOp(kind: LoadOp['kind'], ext?: AbortSignal, background = false): LoadOp {
     const ac = new AbortController();
     const op: LoadOp = {
-      id: ++this.opSeq, kind, ac, uncancellable: false, why: null,
+      id: ++this.opSeq, kind, ac, background, detach: () => {}, settled: false, uncancellable: false, why: null,
       cancel: why => {
         if (op.uncancellable || ac.signal.aborted) return;
         op.why = why;
         ac.abort(new CloudError(why === 'superseded' ? '別の読み込みが始まったため中止しました' : '読み込みを中止しました', 'aborted'));
+        // 中止を受け付けたことを表示する（始めていた通信は、終わるか時間切れになるまで待つ。S12.15）
+        if (why === 'user' && this.displayOp === op.id && this.ops.has(op.id)) {
+          const stage = this.st.progress?.stage;
+          this.set({ progress: { label: '中止しています（始めていた通信が終わるのを待っています）', done: 0, total: 1, bytesDone: 0, bytesTotal: 0, stage, cancellable: false } });
+        }
       }
     };
-    if (ext) { if (ext.aborted) op.cancel('user'); else ext.addEventListener('abort', () => op.cancel('user'), { once: true }); }
+    if (ext) {
+      if (ext.aborted) op.cancel('user');
+      else { const on = () => op.cancel('user'); ext.addEventListener('abort', on, { once: true }); op.detach = () => ext.removeEventListener('abort', on); }
+    }
     this.ops.set(op.id, op);
-    this.displayOp = op.id;
-    this.set({ progress: null }); // 前の操作の進み具合を、新しい操作の表示に残さない
+    // 表示は最後に始めた利用者の読み込み。裏の読み込みは、利用者の読み込みが無いときだけ表示する
+    const shownOp = this.ops.get(this.displayOp);
+    if (!background || !shownOp || shownOp.background) {
+      this.displayOp = op.id;
+      this.set({ progress: null }); // 前の操作の進み具合を、新しい操作の表示に残さない
+    }
     return op;
   }
   private endOp(op: LoadOp) {
+    op.detach();
     this.ops.delete(op.id);
     if (this.displayOp !== op.id) return;
     this.set({ progress: null });
-    // まだ続いている読み込み（観察の更新の間に始めた open など）があれば、その表示に戻す
+    // まだ続いている読み込みがあれば、その表示に戻す（利用者の読み込みを先に）
     const rest = [...this.ops.values()];
-    this.displayOp = rest.length ? rest[rest.length - 1].id : 0;
+    const fg = rest.filter(o => !o.background);
+    const next = (fg.length ? fg : rest).at(-1);
+    this.displayOp = next ? next.id : 0;
   }
   /** 操作の状態の更新：進み具合・知らせは表示中の操作だけ、phase などは今の open だけが変える。中止・置き換えの後は何も変えない */
   private opSet(op: LoadOp, p: Partial<SaveStatus>) {
@@ -625,7 +676,8 @@ export class CloudSaveEngine {
     const owner = op.kind === 'open' && this.openOp === op;
     const { progress, message, ...rest } = p;
     const out: Partial<SaveStatus> = {};
-    if ('progress' in p && shown) out.progress = progress ?? null;
+    // 中止の後は進み具合を進めない（「中止しています」の表示を残す。消すのは終わりの null だけ）
+    if ('progress' in p && shown && !(progress && op.ac.signal.aborted)) out.progress = progress ?? null;
     if ('message' in p && (shown || owner)) out.message = message ?? null;
     if (op.kind === 'open' && owner) Object.assign(out, rest);
     if (Object.keys(out).length) this.set(out);
@@ -729,6 +781,7 @@ export class CloudSaveEngine {
       if (signal.aborted) throw reason(); // 中止の後に届いたデータは使わない（進み具合も変えない）
       if (limit < ceiling && ++okRun >= limit) { limit++; okRun = 0; waiters.shift()?.(); }
       const bytes = await decodeChunk(data, u.ref);
+      if (signal.aborted) throw reason(); // 展開の間に中止された場合も、書き込み・進み具合を変えない（S12.15）
       for (const o of u.outs) o.out.set(bytes, o.offset);
       done++; bytesDone += u.ref.storedSize;
       progress();
