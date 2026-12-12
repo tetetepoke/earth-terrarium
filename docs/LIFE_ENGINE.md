@@ -922,10 +922,15 @@ src/query/world-query.ts（docs/DATA_SCHEMA.md §9）。地質・鉱物・水・
 - **完走と部分検証**：容量の停止（CapacityExhausted・ReferenceStop）で止まると status = 'partial'（止まるまでの刻みの検証。科学的な結果ではない。CLI の終了コード 3）。1 刻みも進まずに止まると status = 'none' で失敗（終了コード 1）。最後まで進むと 'complete'。
 - **判定の範囲（出力の judged に明記）**：失敗にする＝P・Fe の全体の相対残差の許容値超過・非有限値・負の在庫・初期の全体の不正・0 刻み。記録だけ＝環境の台帳の閉じ方（合計 − 基準）・窒素の台帳と大気化学の差・C・H・N・O・S の各量。
 - **整数**：刻みの数・格子は安全な整数で、実用上の上限（刻み ≦ 100000、N ≦ 128、dt ≦ 1e9 年）。
-- **訂正**：2⁻⁵² × 合計は厳密な ulp ではなく分解能の近似の尺度（本当の ulp は合計の 2 進の指数で決まり、この値の 1〜2 倍）。出力の名前を ulpEnvTotalMol → approxResolutionMol、worst の ulpMol → approxResolutionMol に変えた（S12.12 の生データは古い名前のまま）。上の §49.1n の表の「ulp」もこの近似の尺度の意味。
+- **訂正**：2⁻⁵² × 合計は厳密な ulp ではなく分解能の近似の尺度。本当の ulp は合計の 2 進の指数で決まる：通常の正規化数 x（2^e ≦ |x| < 2^(e+1)）の ulp は 2^(e−52) で、2⁻⁵²×|x| の約 1/2〜1 倍（**S12.14 で再訂正**。S12.13 では「1〜2 倍」と誤って書いた）。出力の名前を ulpEnvTotalMol → approxResolutionMol、worst の ulpMol → approxResolutionMol に変えた（S12.12 の生データは古い名前のまま）。上の §49.1n の表の「ulp」もこの近似の尺度の意味。
 - **P・Fe の閉じ方の意味（訂正）**：取り込みと埋没で台帳と生命の間を移すという**モデルの交換の経路**に依存する検査で、独立した科学的な証明ではない。
 - **既知量の欠損の注入（検出の能力と限界）**：海水の P を全体の 1e-6 だけ（基準を動かさずに）取り除くと許容値超過で失敗。生命の P の在庫（全体の約 1e-13）と同じ量を取り除いても、全体の相対残差は 1e-9 に届かず**検出されない**（生命の在庫に対する残差 relToLife には 1 に近い値で現れる）。P の生命スケールの誤りを見分ける独立した照合（交換の累計・補償和など）は S12.12 ②として別に設計する（未実装）。
 - **S12.12 の 4 本の再実行は不要と判断**：判定する計算は変えておらず、保存済みの生データ（docs/data/global-budget-S12.12-*.json）の全部の行（初期行を含む）を新しい checkRow で検査して失敗 0。ref sv-e は 60 刻み中 37 刻みで容量の停止なので、新しい分類では部分検証（status partial）、ほかの 3 本は完走。
+
+### 49.1p チャッピーの S12.13 レビュー項目3：行の検査の網羅（S12.14。科学計算の結果は変えない）
+- **記述と実装の一致**：S12.13 の checkRow は診断が欠落した行を許し、sysP・modeBio・mineralsError（初期化済みのとき）・approxResolutionMol・刻み・年を検査していなかった。いまは、診断の欠落・数の診断 8 項目（atmNkgLedger・atmN2kgChemistry・nMismatchKg・sysP・o2MixingRatio・oxyphotoBiomass・bioO2PoolMol・biomass）・modeBio の代謝ごとの値・mineralsInitialized（真偽値）・初期化済みのときの mineralsError（有限）／未初期化のときは null・元素ごとの approxResolutionMol・刻み（0 以上の安全な整数）・年（有限）を検査し、欠落・非有限を失敗にする。注入のテスト（tests/phase212a-budget.test.ts）で各項目を確かめた。
+- **保存済みの生データ**：S12.12 の 4 本（docs/data/global-budget-S12.12-*.json）の全部の行を新しい checkRow で検査して失敗 0（古い名前 ulpEnvTotalMol を approxResolutionMol として読む）。
+- **変わらない限界**：P の生命スケールの欠損は全体の相対残差では検出できない。Fe の閉じ方も交換経路に依存する。C・H・N・O・S の全体は未検証のまま。独立した交換の照合と N の初期差の調査は継続（未実装）。
 
 ### 49.2 検証した現象（結果を強制しない小さな環境）
 | 現象 | 結果 |

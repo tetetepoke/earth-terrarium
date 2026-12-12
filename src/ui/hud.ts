@@ -162,7 +162,7 @@ export class Hud {
         <button id="mPerf" class="expert-only">📈 処理速度を表示</button>
       </div>
       <div class="toast hidden" id="toast"></div>
-      <div class="loading hidden" id="loading"><div class="spinner"></div><p id="loadingText">惑星が生まれています…</p></div>`;
+      <div class="loading hidden" id="loading"><div class="spinner"></div><p id="loadingText">惑星が生まれています…</p><button class="loading-cancel hidden" id="loadingCancel">読み込みを中止</button></div>`;
     const $ = (id: string) => root.querySelector('#' + id) as HTMLElement;
     $('build').textContent = __BUILD__;
     this.globalPanel = $('global'); this.pointPanel = $('point'); this.perf = $('perf'); this.displayPanel = $('displayPanel');
@@ -559,6 +559,15 @@ export class Hud {
   setLoading(text: string | null) {
     this.loading.classList.toggle('hidden', text === null);
     if (text) (this.loading.querySelector('#loadingText') as HTMLElement).textContent = text;
+    if (text === null) this.setLoadingCancel(null);
+  }
+  /** 読み込みの中止ボタン。onCancel が null なら隠す（中止できない段階・読み込み以外） */
+  setLoadingCancel(onCancel: (() => void) | null) {
+    const btn = this.loading.querySelector('#loadingCancel') as HTMLButtonElement | null;
+    if (!btn) return;
+    btn.classList.toggle('hidden', !onCancel);
+    btn.onclick = onCancel ? () => { btn.disabled = true; onCancel(); } : null;
+    if (onCancel) btn.disabled = false;
   }
   /** 保存状態の表示。保存が完了していないときに「保存済み」と出さないよう、文言は statusText が決める */
   setSaveState(text: string, tone: 'ok' | 'warn' | 'busy' | 'muted') {

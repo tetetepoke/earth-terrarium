@@ -713,7 +713,7 @@ async function startObserve(id: string, seq?: number) {
     observeBanner(r.payload.name, r.payload.simTime);
     if (!observing.past) observing.timer = window.setInterval(() => void pollObserve(), 60000);
     return true;
-  } catch (e) { hud.toast('読み込めませんでした：' + (e as Error).message, 6000); return false; }
+  } catch (e) { hud.toast((e as { code?: string }).code === 'aborted' ? (e as Error).message : '読み込めませんでした：' + (e as Error).message, 6000); return false; }
   finally { cloudLoadingBase = null; hud.setLoading(null); }
 }
 function observeBanner(name: string, simTime: number) {
@@ -886,14 +886,21 @@ async function openCloudWorld(id: string, opt: { takeOver?: boolean; seq?: numbe
     if (cloudPanel.isOpen) void cloudPanel.refresh();
     return true;
   } catch (e) {
-    if ((e as { code?: string }).code === 'locked') { cloudPanel.rememberLocked(id); cloudPanel.open(); }
+    const code = (e as { code?: string }).code;
+    if (code === 'locked') { cloudPanel.rememberLocked(id); cloudPanel.open(); }
+    else if (code === 'aborted') hud.toast((e as Error).message, 3000); // 中止：いまの地球はそのまま
     else hud.toast('読み込めませんでした：' + (e as Error).message, 6000);
     return false;
   } finally { cloudLoadingBase = null; hud.setLoading(null); }
 }
 
 cloud.onStatus(s => {
-  if (cloudLoadingBase) { const p = loadingProgressText(s.progress); hud.setLoading(p ? `${cloudLoadingBase} ${p}` : cloudLoadingBase); }
+  if (cloudLoadingBase) {
+    const p = loadingProgressText(s.progress);
+    hud.setLoading(p ? `${cloudLoadingBase} ${p}` : cloudLoadingBase);
+    // 中止できる段階（見出し・目録・データ）だけボタンを出す。使用中の印の段階は中止できない（S12.14）
+    hud.setLoadingCancel(s.progress?.stage && s.progress.cancellable ? () => { cloud.cancelLoad(); } : null);
+  }
   const t = statusText(s, cloud.isSaved);
   hud.setSaveState(t.text, t.tone);
   if (s.worldId) local?.setItem(LAST_WORLD_KEY, s.worldId);

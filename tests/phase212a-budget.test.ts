@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { checkRow, parseCli, runBudget, LIMITS, type BudgetOptions, type ElRow } from '../scripts/lib/global-budget';
+import { checkRow, parseCli, runBudget, DIAG_NUMBERS, LIMITS, type BudgetOptions, type ElRow } from '../scripts/lib/global-budget';
+import { METABOLISMS } from '../src/life/biosphere';
 import { EL, ELEMENTS, RES, RES_COUNT } from '../src/sim/elements';
 import type { LongRun } from '../src/runner/long-run';
 
@@ -41,6 +42,40 @@ describe('S12.13：世界全体の元素の収支の検査', () => {
     expect(r.failures.some(f => f.startsWith('負の在庫：N の 大気'))).toBe(true);
     expect(r.failures.some(f => f.startsWith('負の在庫：S の生命エンジン'))).toBe(true);
     expect(checkRow({ step: 5, ...Object.fromEntries(['C', 'H', 'N', 'O', 'P', 'S'].map(s => [s, undefined])) }).some(f => f.startsWith('行の欠落'))).toBe(true);
+  }, 300000);
+  it('S12.14：診断の欠落・全部の数の診断（sysP・modeBio・初期化済みの mineralsError）・分解能の尺度・刻み・年の非有限値を失敗にする', () => {
+    const r = runBudget(base({ steps: 1 }));
+    const good = r.rows[1];
+    expect(checkRow(good)).toEqual([]);
+    const clone = () => structuredClone(good) as Record<string, unknown>;
+    const diag = (row: Record<string, unknown>) => row.diag as Record<string, unknown>;
+    const cases: [string, (row: Record<string, unknown>) => void, string][] = [
+      ['診断の欠落', row => { delete row.diag; }, '行の欠落：診断（'],
+      ...DIAG_NUMBERS.map(key => [`診断 ${key} の NaN`, (row: Record<string, unknown>) => { diag(row)[key] = NaN; }, `非有限値：診断 ${key}（`] as [string, (row: Record<string, unknown>) => void, string]),
+      ['診断 sysP の欠落', row => { delete diag(row).sysP; }, '非有限値：診断 sysP（'],
+      ['modeBio の欠落', row => { delete diag(row).modeBio; }, '行の欠落：診断 modeBio'],
+      [`modeBio.${METABOLISMS[0].key} の Infinity`, row => { (diag(row).modeBio as Record<string, number>)[METABOLISMS[0].key] = Infinity; }, `非有限値：診断 modeBio.${METABOLISMS[0].key}`],
+      [`modeBio.${METABOLISMS[METABOLISMS.length - 1].key} の欠落`, row => { delete (diag(row).modeBio as Record<string, number>)[METABOLISMS[METABOLISMS.length - 1].key]; }, `非有限値：診断 modeBio.${METABOLISMS[METABOLISMS.length - 1].key}`],
+      ['初期化済みの mineralsError の NaN', row => { diag(row).mineralsInitialized = true; diag(row).mineralsError = NaN; }, '非有限値：診断 mineralsError（初期化済み）'],
+      ['初期化済みの mineralsError の欠落（null）', row => { diag(row).mineralsInitialized = true; diag(row).mineralsError = null; }, '非有限値：診断 mineralsError（初期化済み）'],
+      ['未初期化の mineralsError が数', row => { diag(row).mineralsInitialized = false; diag(row).mineralsError = 0.1; }, '診断 mineralsError は未初期化のとき null'],
+      ['mineralsInitialized の欠落', row => { delete diag(row).mineralsInitialized; }, '行の欠落：診断 mineralsInitialized'],
+      ['分解能の尺度の NaN', row => { (row.O as ElRow).approxResolutionMol = NaN; }, '非有限値：O の分解能の尺度'],
+      ['刻みが負', row => { row.step = -1; }, '刻みの番号が 0 以上の整数ではない'],
+      ['刻みが小数', row => { row.step = 1.5; }, '刻みの番号が 0 以上の整数ではない'],
+      ['年の Infinity', row => { row.years = Infinity; }, '非有限値：年'],
+      ['年の欠落', row => { delete row.years; }, '非有限値：年'],
+    ];
+    for (const [name, mutate, want] of cases) {
+      const row = clone(); mutate(row);
+      const f = checkRow(row);
+      expect(f.some(x => x.startsWith(want)), `${name}：${f.join(' / ')}`).toBe(true);
+    }
+    // runBudget の経路でも失敗になる（初期行の sysP・初期化済みの mineralsError）
+    const viaRun = runBudget(base({ steps: 1, injectRow: (k, row) => { if (k === 0) diag(row).sysP = NaN; if (k === 1) { diag(row).mineralsInitialized = true; diag(row).mineralsError = Infinity; } } }));
+    expect(viaRun.ok).toBe(false);
+    expect(viaRun.failures.some(f => f.startsWith('非有限値：診断 sysP（刻み 0'))).toBe(true);
+    expect(viaRun.failures.some(f => f.startsWith('非有限値：診断 mineralsError（初期化済み）（刻み 1'))).toBe(true);
   }, 300000);
   it('既知量の欠損の注入：全体の 1e-6 は検出、生命の在庫と同じ量は 1e-9 の相対許容値では検出できない（検出の限界）', () => {
     const ref = runBudget(base({ steps: 1 }));

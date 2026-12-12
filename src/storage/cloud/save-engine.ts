@@ -6,7 +6,7 @@ import {
   chunkFile, chunksDir, commitPath, headPath, newWorldId, worldBase,
   type Commit, type CommitEntry, type CommitKind, type Lease, type WorldHead, type WorldPayload, type WorldSummary
 } from './format';
-import { defaultSleep, mapLimit, withRetry, type RetryOptions } from './retry';
+import { abortableSleep, defaultSleep, mapLimit, withRetry, type RetryOptions } from './retry';
 
 /**
  * クラウド保存エンジン。
@@ -19,7 +19,7 @@ export type Phase = 'idle' | 'saving' | 'loading' | 'offline' | 'error' | 'confl
 
 /** 読み込みの段階（見出し → コミット → データ → 使用中の印）。保存のときは無し */
 export type LoadStage = 'head' | 'commit' | 'chunks' | 'lease';
-export interface SaveProgress { label: string; done: number; total: number; bytesDone: number; bytesTotal: number; stage?: LoadStage }
+export interface SaveProgress { label: string; done: number; total: number; bytesDone: number; bytesTotal: number; stage?: LoadStage; /** 読み込みを中止できる段階か（使用中の印の段階は false） */ cancellable?: boolean }
 /**
  * 読み込み（チャンクの取得）の同時の数の既定値。scripts/startup-bench.mts の模擬の計測（4・8・12・16 の比較、1 回の往復の遅延と
  * 同時の数の制限による 429 を仮定）から決めた。本物の Dropbox の値は未計測（docs/STARTUP_PERFORMANCE.md）。
@@ -79,10 +79,14 @@ async function verifyIntegrity(o: { integrity?: string }) {
   return (await sha256Hex(canonicalJSON({ ...o, integrity: undefined }))) === o.integrity;
 }
 
-const abortError = (_s: AbortSignal) => new CloudError('読み込みを中止しました', 'aborted');
-/** mapLimit が投げる理由を CloudError('aborted') にそろえるための見かけの signal */
-function abortSignalAs(s: AbortSignal): AbortSignal {
-  return { get aborted() { return s.aborted; }, get reason() { return abortError(s); } } as AbortSignal;
+/** 読み込みの 1 回の操作（open・openReadOnly）。中止・置き換えはこの単位で、理由は ac.signal.reason（CloudError('aborted')） */
+interface LoadOp {
+  id: number; kind: 'open' | 'readOnly'; ac: AbortController;
+  /** 使用中の印の書き込みを始めた（ここから先は中止しない） */
+  uncancellable: boolean;
+  why: 'user' | 'superseded' | null;
+  cancel: (why: 'user' | 'superseded') => void;
+  done?: Promise<unknown>;
 }
 
 export class CloudSaveEngine {
@@ -96,6 +100,11 @@ export class CloudSaveEngine {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private lastSaveEnd = 0;
   private commitCache = new Map<number, Commit>();
+  /** 読み込みの操作（世代）：進行中の操作・表示中の操作・今の open */
+  private opSeq = 0;
+  private displayOp = 0;
+  private ops = new Map<number, LoadOp>();
+  private openOp: LoadOp | null = null;
   /** 最後の読み込みのチャンクの数と同時の数の上限（最初と、429 で下げた後の最後）。計測・テスト用 */
   lastLoad: { chunks: number; maxLimit: number; finalLimit: number; ceiling: number } | null = null;
   private st: SaveStatus = {
@@ -448,29 +457,32 @@ export class CloudSaveEngine {
 
   /**
    * 観察モード：使用中の印をつけずに読み込む（読むだけ。保存はできない）。
-   * 他の端末（PC 計算など）が計算中でも読める
+   * 他の端末（PC 計算など）が計算中でも読める。中止（opt.signal・cancelLoad）は aborted で失敗し、壊れた保存とは扱わない
+   * （過去の保存へ切り替えずにそのまま失敗する）。開いている地球・保存の状態は変えない
    */
   async openReadOnly(worldId: string, opt: { seq?: number; signal?: AbortSignal } = {}): Promise<OpenResult> {
-    try { return await this.openReadOnlyInner(worldId, opt); }
-    finally { this.set({ progress: null }); } // 読み込みの進み具合を残さない（以前は終わった後も表示に残っていた）
-  }
-  private async openReadOnlyInner(worldId: string, opt: { seq?: number; signal?: AbortSignal }): Promise<OpenResult> {
     const b = this.need();
-    this.set({ progress: { label: '地球の見出しを読み込んでいます', done: 0, total: 1, bytesDone: 0, bytesTotal: 0, stage: 'head' } });
-    const r = await this.retry(() => b.download(headPath(worldId)));
+    const op = this.startOp('readOnly', opt.signal);
+    try { return await this.openReadOnlyInner(b, worldId, opt, op); }
+    finally { this.endOp(op); } // 読み込みの進み具合を残さない（以前は終わった後も表示に残っていた）
+  }
+  private async openReadOnlyInner(b: CloudBackend, worldId: string, opt: { seq?: number }, op: LoadOp): Promise<OpenResult> {
+    this.opSet(op, { progress: { label: '地球の見出しを読み込んでいます', done: 0, total: 1, bytesDone: 0, bytesTotal: 0, stage: 'head', cancellable: true } });
+    const r = await this.opRetry(op, () => b.download(headPath(worldId)));
     let head = parse<WorldHead>(r.data);
-    if (!(await verifyIntegrity(head))) head = await this.reconstructHead(b, worldId, head);
+    if (!(await verifyIntegrity(head))) head = await this.reconstructHead(b, worldId, head, op);
     const order = opt.seq !== undefined ? [opt.seq] : [head.heads[head.activeWorldline], ...[...head.recent, ...head.pinned].map(e => e.seq).sort((a, z) => z - a)];
     const skipped: string[] = [];
     for (const seq of [...new Set(order.filter(s => Number.isFinite(s)))]) {
       try {
-        const commit = await this.loadCommit(b, worldId, seq);
-        const payload = await this.loadPayload(b, worldId, commit, undefined, opt.signal);
+        const commit = await this.loadCommit(b, worldId, seq, op);
+        const payload = await this.loadPayload(b, worldId, commit, undefined, op);
+        this.throwIfAborted(op);
         payload.name = head.name;
         return { payload, seq, kind: commit.kind, createdAt: commit.createdAt, skipped };
       } catch (e) {
         const c = (e as CloudError).code;
-        if (c !== 'corrupt' && c !== 'not_found' && !(e instanceof SyntaxError)) throw e;
+        if (c !== 'corrupt' && c !== 'not_found' && !(e instanceof SyntaxError)) throw e; // aborted もここで投げ直す（破損と扱わない）
         skipped.push(`コミット #${seq} を読めません：${(e as Error).message}`);
       }
     }
@@ -478,57 +490,88 @@ export class CloudSaveEngine {
   }
 
   /**
-   * opt.signal：中止すると、まだ始めていない取得を始めずに CloudError('aborted') で失敗する。失敗・中止のとき、開いていた地球（cur）・
-   * 保存の状態は変えない（使用中の印も付けない。印はデータを全部読めた後に付ける）。
+   * 読み込みを中止する（画面の「読み込みを中止」）。表示中の読み込みが中止できる段階（見出し・目録・データ）なら中止して true。
+   * 使用中の印を書き込む段階（lease）は中止できない（書き込みを途中で止めると、印が付いたか分からなくなるため）。
+   */
+  cancelLoad(): boolean {
+    const op = this.cancelTarget();
+    if (!op || op.uncancellable || op.ac.signal.aborted) return false;
+    op.cancel('user');
+    return true;
+  }
+  /** 中止できる読み込みが進行中か（画面のボタンの表示に使う） */
+  get loadCancellable() { const op = this.cancelTarget(); return !!op && !op.uncancellable && !op.ac.signal.aborted; }
+  /** 中止の対象：open が進行中ならそれ（観察の自動更新の読むだけの読み込みを誤って止めない）、無ければ表示中の読み込み */
+  private cancelTarget() { return this.openOp ?? this.ops.get(this.displayOp) ?? null; }
+
+  /**
+   * opt.signal：中止すると、まだ始めていない取得を始めず、待ち・再試行も止め、始めていた取得が終わるのを待ってから
+   * CloudError('aborted') で失敗する。失敗・中止のとき、開いていた地球（cur）・保存の状態は変えない（使用中の印も付けない。
+   * 印はデータを全部読めた後に付け、印の書き込みを始めた後は中止できない）。
+   * 読み込み中に別の open が始まると、前の open は中止される（印の書き込み中なら、それが終わるのを待ってから次を始める）。
    */
   async open(worldId: string, opt: { takeOver?: boolean; seq?: number; domains?: string[]; signal?: AbortSignal } = {}): Promise<OpenResult> {
     const b = this.need();
+    const prev = this.openOp;
+    if (prev) { if (prev.uncancellable) await prev.done?.catch(() => {}); else prev.cancel('superseded'); }
+    const op = this.startOp('open', opt.signal);
+    this.openOp = op;
+    const done = this.openInner(b, worldId, opt, op);
+    op.done = done;
+    try { return await done; }
+    finally { if (this.openOp === op) this.openOp = null; this.endOp(op); }
+  }
+  private async openInner(b: CloudBackend, worldId: string, opt: { takeOver?: boolean; seq?: number; domains?: string[] }, op: LoadOp): Promise<OpenResult> {
     if (this.saving) await this.saving.catch(() => {});
     this.cancelTimer();
-    this.set({ phase: 'loading', message: null, progress: { label: '地球の見出しを読み込んでいます', done: 0, total: 1, bytesDone: 0, bytesTotal: 0, stage: 'head' } });
+    this.opSet(op, { phase: 'loading', message: null, progress: { label: '地球の見出しを読み込んでいます', done: 0, total: 1, bytesDone: 0, bytesTotal: 0, stage: 'head', cancellable: true } });
     try {
+      this.throwIfAborted(op);
       const skipped: string[] = [];
       let head: WorldHead, rev: string;
       try {
-        const r = await this.retry(() => b.download(headPath(worldId)));
+        const r = await this.opRetry(op, () => b.download(headPath(worldId)));
         head = parse<WorldHead>(r.data); rev = r.meta.rev!;
         if (head.schemaVersion > CLOUD_SCHEMA_VERSION) throw new CloudError('新しい版のアプリで保存された地球です。アプリを更新してください', 'bad_request');
-        if (!(await verifyIntegrity(head))) { skipped.push('見出し（world.json）の整合性が一致しないため、コミットから復旧しました'); head = await this.reconstructHead(b, worldId, head); }
+        if (!(await verifyIntegrity(head))) { skipped.push('見出し（world.json）の整合性が一致しないため、コミットから復旧しました'); head = await this.reconstructHead(b, worldId, head, op); }
       } catch (e) {
         const c = (e as CloudError).code;
         if (c !== 'corrupt' && !(e instanceof SyntaxError)) throw e;
-        const r = await this.retry(() => b.metadata(headPath(worldId)));
+        const r = await this.opRetry(op, () => b.metadata(headPath(worldId)));
         if (!r) throw e;
         skipped.push('見出し（world.json）が壊れているため、コミットから復旧しました');
-        head = await this.reconstructHead(b, worldId, null); rev = r.rev!;
+        head = await this.reconstructHead(b, worldId, null, op); rev = r.rev!;
       }
+      this.throwIfAborted(op);
       const other = this.leaseByOther(head.lease);
       if (other && !opt.takeOver) {
         const msg = `${other.deviceLabel}で使用中です（${new Date(other.until).toLocaleTimeString()}まで）`;
         // 別の地球を表示中なら、その地球の保存は止めない
-        this.set(this.cur && this.cur.worldId !== worldId ? { phase: 'idle', progress: null, message: msg } : { phase: 'locked', progress: null, otherDevice: other.deviceLabel, message: msg });
+        this.opSet(op, this.cur && this.cur.worldId !== worldId ? { phase: 'idle', progress: null, message: msg } : { phase: 'locked', progress: null, otherDevice: other.deviceLabel, message: msg });
         throw new CloudError(`${other.deviceLabel}で使用中です`, 'locked');
       }
       const order = opt.seq !== undefined ? [opt.seq] : [head.heads[head.activeWorldline], ...[...head.recent, ...head.pinned].map(e => e.seq).sort((a, z) => z - a)];
       const candidates = [...new Set(order.filter(s => Number.isFinite(s)))];
       for (const seq of candidates) {
         try {
-          const commit = await this.loadCommit(b, worldId, seq);
-          const payload = await this.loadPayload(b, worldId, commit, opt.domains, opt.signal);
+          const commit = await this.loadCommit(b, worldId, seq, op);
+          const payload = await this.loadPayload(b, worldId, commit, opt.domains, op);
           payload.name = head.name;
-          if (opt.signal?.aborted) throw abortError(opt.signal);
-          this.set({ progress: { label: '使用中の印をつけています', done: 0, total: 1, bytesDone: 0, bytesTotal: 0, stage: 'lease' } });
+          // ここから先（使用中の印の書き込み）は中止できない段階。確かめてから、間に await を挟まずに印の段階へ移る
+          this.throwIfAborted(op);
+          op.uncancellable = true;
+          this.opSet(op, { progress: { label: '使用中の印をつけています（この段階は中止できません）', done: 0, total: 1, bytesDone: 0, bytesTotal: 0, stage: 'lease', cancellable: false } });
           // 使用中の印をつける（同時に、見出しが他の端末に変えられていないかを確かめる）
           const { integrity: _i, ...rest } = head; void _i;
           const leased = await withIntegrity<WorldHead>({ ...rest, lease: this.me() });
           let newRev = rev;
-          try { newRev = (await this.retry(() => b.upload(headPath(worldId), json(leased), { kind: 'update', rev }))).rev!; head = leased; }
+          try { newRev = (await this.opRetry(op, () => b.upload(headPath(worldId), json(leased), { kind: 'update', rev }))).rev!; head = leased; }
           catch (e) { if ((e as CloudError).code !== 'conflict') throw e; skipped.push('読み込み中に別の端末が保存しました。もう一度開くと最新になります'); }
-          const prev = this.cur;
+          const prevCur = this.cur;
           this.adopt(worldId, head, newRev, commit);
-          if (prev && prev.worldId !== worldId) void this.releaseLease(prev);
+          if (prevCur && prevCur.worldId !== worldId) void this.releaseLease(prevCur);
           this.savedGen = this.changeGen;
-          this.set({ phase: 'idle', progress: null, message: skipped.length ? skipped.join(' / ') : null });
+          this.opSet(op, { phase: 'idle', progress: null, message: skipped.length ? skipped.join(' / ') : null });
           return { payload, seq, kind: commit.kind, createdAt: commit.createdAt, skipped };
         } catch (e) {
           const c = (e as CloudError).code;
@@ -539,18 +582,69 @@ export class CloudSaveEngine {
       throw new CloudError(`読み込める保存がありません（${skipped.join(' / ')}）`, 'corrupt');
     } catch (e) {
       const code = (e as CloudError).code;
-      if (code === 'aborted') this.set({ phase: 'idle', progress: null, message: '読み込みを中止しました' });
-      else if (code !== 'locked') this.set({ phase: this.cur && this.cur.worldId !== worldId ? 'idle' : 'error', progress: null, message: `読み込めませんでした：${(e as Error).message}` });
-      this.schedule();
+      // 別の open に置き換えられたときは、状態の表示は新しい open に任せる（古い open の失敗を新しい読み込みに混ぜない）
+      if (op.why !== 'superseded') {
+        if (code === 'aborted') this.opSet(op, { phase: 'idle', progress: null, message: '読み込みを中止しました' });
+        else if (code !== 'locked') this.opSet(op, { phase: this.cur && this.cur.worldId !== worldId ? 'idle' : 'error', progress: null, message: `読み込めませんでした：${(e as Error).message}` });
+        this.schedule();
+      }
       throw e;
     }
   }
 
-  private async loadCommit(b: CloudBackend, worldId: string, seq: number): Promise<Commit> {
+  // ───────── 読み込みの操作（世代）─────────
+  /** 読み込みの操作を始める。表示（進み具合・知らせ）は最後に始めた操作のもの。外の signal はこの操作の中止に結びつける */
+  private startOp(kind: LoadOp['kind'], ext?: AbortSignal): LoadOp {
+    const ac = new AbortController();
+    const op: LoadOp = {
+      id: ++this.opSeq, kind, ac, uncancellable: false, why: null,
+      cancel: why => {
+        if (op.uncancellable || ac.signal.aborted) return;
+        op.why = why;
+        ac.abort(new CloudError(why === 'superseded' ? '別の読み込みが始まったため中止しました' : '読み込みを中止しました', 'aborted'));
+      }
+    };
+    if (ext) { if (ext.aborted) op.cancel('user'); else ext.addEventListener('abort', () => op.cancel('user'), { once: true }); }
+    this.ops.set(op.id, op);
+    this.displayOp = op.id;
+    this.set({ progress: null }); // 前の操作の進み具合を、新しい操作の表示に残さない
+    return op;
+  }
+  private endOp(op: LoadOp) {
+    this.ops.delete(op.id);
+    if (this.displayOp !== op.id) return;
+    this.set({ progress: null });
+    // まだ続いている読み込み（観察の更新の間に始めた open など）があれば、その表示に戻す
+    const rest = [...this.ops.values()];
+    this.displayOp = rest.length ? rest[rest.length - 1].id : 0;
+  }
+  /** 操作の状態の更新：進み具合・知らせは表示中の操作だけ、phase などは今の open だけが変える。中止・置き換えの後は何も変えない */
+  private opSet(op: LoadOp, p: Partial<SaveStatus>) {
+    if (op.why === 'superseded' || !this.ops.has(op.id)) return;
+    const shown = op.id === this.displayOp;
+    const owner = op.kind === 'open' && this.openOp === op;
+    const { progress, message, ...rest } = p;
+    const out: Partial<SaveStatus> = {};
+    if ('progress' in p && shown) out.progress = progress ?? null;
+    if ('message' in p && (shown || owner)) out.message = message ?? null;
+    if (op.kind === 'open' && owner) Object.assign(out, rest);
+    if (Object.keys(out).length) this.set(out);
+  }
+  private throwIfAborted(op: LoadOp) { if (op.ac.signal.aborted) throw op.ac.signal.reason; }
+  /** 操作の中の再試行：中止で待ち・再試行を止め、再試行の知らせは表示中の操作のときだけ出す */
+  private opRetry<T>(op: LoadOp, fn: () => Promise<T>, onRetry?: (n: number, wait: number, e: unknown) => void) {
+    const signal = op.uncancellable ? undefined : op.ac.signal;
+    return withRetry(fn, {
+      ...this.o.retry, signal, abortReason: () => op.ac.signal.reason,
+      onRetry: (n, wait, e) => { onRetry?.(n, wait, e); this.opSet(op, { message: `通信エラーのため再試行しています（${n}回目・${Math.ceil(wait / 1000)}秒後）：${(e as Error).message}` }); this.o.retry?.onRetry?.(n, wait, e); }
+    });
+  }
+
+  private async loadCommit(b: CloudBackend, worldId: string, seq: number, op?: LoadOp): Promise<Commit> {
     const cached = this.commitCache.get(seq);
     if (cached && cached.worldId === worldId) return cached;
-    this.set({ progress: { label: `保存 #${seq} の目録を読み込んでいます`, done: 0, total: 1, bytesDone: 0, bytesTotal: 0, stage: 'commit' } });
-    const { data } = await this.retry(() => b.download(commitPath(worldId, seq)));
+    if (op) this.opSet(op, { progress: { label: `保存 #${seq} の目録を読み込んでいます`, done: 0, total: 1, bytesDone: 0, bytesTotal: 0, stage: 'commit', cancellable: true } });
+    const { data } = await (op ? this.opRetry(op, () => b.download(commitPath(worldId, seq))) : this.retry(() => b.download(commitPath(worldId, seq))));
     const c = parse<Commit>(data);
     if (c.schemaVersion > CLOUD_SCHEMA_VERSION) throw new CloudError('新しい版のアプリで保存されたコミットです', 'bad_request');
     if (!(await verifyIntegrity(c)) || c.seq !== seq || c.worldId !== worldId) throw new CloudError(`コミット #${seq} の整合性が一致しません（破損）`, 'corrupt');
@@ -562,9 +656,12 @@ export class CloudSaveEngine {
    * コミットの全部のチャンクを取得して組み立てる。
    * - 同じ内容のチャンクは 1 回だけ取得し、届いたらすぐ出力の配列に書き込む（全部のチャンクを別に持たないので、メモリの山は出力＋取得中の分）
    * - 同時の数は readConcurrency。1 つが 429（rate_limit）で待つと、ほかの取得も次の通信をその時刻まで待つ（同時に待ちを使い切らない）
-   * - 1 つが（再試行の上限の後に）失敗したら、まだ始めていない取得は始めない。signal の中止も同じ
+   * - 1 つが（再試行の上限の後に）失敗したら、まだ始めていない取得は始めない。中止も同じで、待ち（Retry-After・枠の空き待ち）も止める。
+   *   どちらも、始めていた取得が終わるのを待ってから失敗で返す（返った後に進み具合が書き換わらない）
    */
-  private async loadPayload(b: CloudBackend, worldId: string, commit: Commit, onlyDomains?: string[], signal?: AbortSignal): Promise<WorldPayload> {
+  private async loadPayload(b: CloudBackend, worldId: string, commit: Commit, onlyDomains: string[] | undefined, op: LoadOp): Promise<WorldPayload> {
+    const signal = op.ac.signal;
+    const reason = () => signal.reason;
     const byHash = new Map<string, { ref: ChunkRef; outs: { out: Uint8Array; offset: number }[] }>();
     const domains: WorldPayload['domains'] = {};
     for (const [dname, d] of Object.entries(commit.domains)) {
@@ -583,39 +680,59 @@ export class CloudSaveEngine {
     const bytesTotal = unique.reduce((s, u) => s + u.ref.storedSize, 0);
     let done = 0, bytesDone = 0, pauseUntil = 0;
     const sleep = this.o.retry?.sleep ?? defaultSleep;
-    const progress = () => this.set({ progress: { label: `データを受信中（${done}/${unique.length} チャンク）`, done, total: unique.length, bytesDone, bytesTotal, stage: 'chunks' } });
+    const progress = () => this.opSet(op, { progress: { label: `データを受信中（${done}/${unique.length} チャンク）`, done, total: unique.length, bytesDone, bytesTotal, stage: 'chunks', cancellable: true } });
     progress();
     // 429 への対応：同時の数の上限を半分にし（最低 1）、成功が上限の数だけ続くと 1 つ戻す（ただし 429 の出た数より 1 小さい数まで）。待っている間は枠を返すので、
     // 再試行がそろって同じ時刻に飛び出しても、上限を超えて通信しない。Retry-After の時刻まではほかの取得も始めない。
     const maxLimit = Math.max(1, Math.floor(this.readConcurrency) || 1);
     let limit = maxLimit, ceiling = maxLimit, inflight = 0, okRun = 0;
     const waiters: (() => void)[] = [];
-    const acquire = async () => { while (inflight >= limit) await new Promise<void>(r => waiters.push(r)); inflight++; };
+    /** 枠を取る。空くまで待ち、待っている間の中止では待ちの列から外れて失敗する */
+    const acquire = () => new Promise<void>((resolve, reject) => {
+      const take = () => { if (inflight < limit) { inflight++; return true; } return false; };
+      if (take()) { resolve(); return; }
+      const onAbort = () => { const i = waiters.indexOf(waiter); if (i >= 0) waiters.splice(i, 1); reject(reason()); };
+      const waiter = () => { if (take()) { signal.removeEventListener('abort', onAbort); resolve(); } else waiters.push(waiter); };
+      waiters.push(waiter);
+      signal.addEventListener('abort', onAbort, { once: true });
+    });
     const release = () => { inflight--; if (inflight < limit) waiters.shift()?.(); };
-    const onRetry = (_n: number, wait: number, e: unknown) => {
-      if ((e as CloudError).code !== 'rate_limit') return;
+    /** 429 を受けたら、枠を返す前に（release で起こされた待機者が古い期限で通信を始めないように）期限と上限を更新する */
+    const noteRateLimit = (e: unknown) => {
+      if ((e as CloudError)?.code !== 'rate_limit') return;
       const t = this.now();
       // 同じ待ちの間に届いた 429（同時に出ていた取得の分）では 1 回だけ下げる。上げるのは 429 の出た数より 1 小さい数まで（この読み込みの間）
       if (t >= pauseUntil) { ceiling = Math.max(1, Math.min(ceiling, limit - 1)); limit = Math.max(1, Math.floor(limit / 2)); okRun = 0; }
-      pauseUntil = Math.max(pauseUntil, t + wait);
+      // Retry-After が無いときは、再試行の待ちの最小（指数バックオフの 1 回目の下限 = baseMs/2）まで止める。実際の待ちは onRetry で延ばす
+      const minWait = (e as CloudError).retryAfterMs ?? (this.o.retry?.baseMs ?? 800) / 2;
+      pauseUntil = Math.max(pauseUntil, t + minWait);
+    };
+    const onRetry = (_n: number, wait: number, e: unknown) => {
+      if ((e as CloudError).code === 'rate_limit') pauseUntil = Math.max(pauseUntil, this.now() + wait); // 複数の Retry-After は遅い方まで
     };
     const fetchOne = async (hash: string) => {
-      const w = pauseUntil - this.now();
-      if (w > 0) await sleep(w);
-      if (signal?.aborted) throw abortError(signal);
-      await acquire();
-      try { return await b.download(chunkFile(worldId, hash)); }
-      finally { release(); }
+      for (;;) {
+        let w: number;
+        while ((w = pauseUntil - this.now()) > 0) await abortableSleep(w, sleep, signal, reason);
+        if (signal.aborted) throw reason();
+        await acquire();
+        // 枠を取った後に、中止と待ちの期限をもう一度確かめる（枠を待っている間に 429 で期限が延びた・中止された場合は、枠を返して待ち直す）
+        if (signal.aborted) { release(); throw reason(); }
+        if (pauseUntil > this.now()) { release(); continue; }
+        try { return await b.download(chunkFile(worldId, hash)); }
+        catch (e) { noteRateLimit(e); throw e; }   // catch は finally より先に動く
+        finally { release(); }
+      }
     };
     await mapLimit(unique, maxLimit, async u => {
-      if (signal?.aborted) throw abortError(signal);
-      const { data } = await this.retry(() => fetchOne(u.ref.hash), onRetry);
+      const { data } = await this.opRetry(op, () => fetchOne(u.ref.hash), onRetry);
+      if (signal.aborted) throw reason(); // 中止の後に届いたデータは使わない（進み具合も変えない）
       if (limit < ceiling && ++okRun >= limit) { limit++; okRun = 0; waiters.shift()?.(); }
       const bytes = await decodeChunk(data, u.ref);
       for (const o of u.outs) o.out.set(bytes, o.offset);
       done++; bytesDone += u.ref.storedSize;
       progress();
-    }, { signal: signal ? abortSignalAs(signal) : undefined });
+    }, { signal });
     this.lastLoad = { chunks: unique.length, maxLimit, finalLimit: limit, ceiling };
     return { name: '', worldlineId: commit.worldlineId, simTime: commit.simTime, record: commit.record, view: commit.view, domains };
   }
@@ -641,14 +758,15 @@ export class CloudSaveEngine {
   }
 
   /** 見出しが壊れているとき、残っているコミットから作り直す */
-  private async reconstructHead(b: CloudBackend, worldId: string, broken: WorldHead | null): Promise<WorldHead> {
-    const files = (await this.retry(() => b.list(`${worldBase(worldId)}/commits`))).filter(e => !e.folder && /^\d+\.json$/.test(e.name));
+  private async reconstructHead(b: CloudBackend, worldId: string, broken: WorldHead | null, op?: LoadOp): Promise<WorldHead> {
+    const list = () => b.list(`${worldBase(worldId)}/commits`);
+    const files = (await (op ? this.opRetry(op, list) : this.retry(list))).filter(e => !e.folder && /^\d+\.json$/.test(e.name));
     const seqs = files.map(f => parseInt(f.name, 10)).sort((a, z) => z - a).slice(0, 20);
     const entries: CommitEntry[] = [];
     let latest: Commit | null = null;
     for (const s of seqs) {
-      try { const c = await this.loadCommit(b, worldId, s); latest ??= c; entries.push({ seq: s, kind: c.kind, label: c.label, createdAt: c.createdAt, simTime: c.simTime, worldlineId: c.worldlineId }); }
-      catch { /* 壊れたコミットは飛ばす */ }
+      try { const c = await this.loadCommit(b, worldId, s, op); latest ??= c; entries.push({ seq: s, kind: c.kind, label: c.label, createdAt: c.createdAt, simTime: c.simTime, worldlineId: c.worldlineId }); }
+      catch (e) { if ((e as CloudError).code === 'aborted') throw e; /* 壊れたコミットは飛ばす（中止は飛ばさずに失敗する） */ }
     }
     if (!latest) throw new CloudError('復旧に使えるコミットがありません', 'corrupt');
     const pinned = entries.filter(e => e.kind === 'initial' || e.kind === 'snapshot' || e.kind === 'backup');

@@ -25,7 +25,10 @@
  * 完走と部分検証：容量の停止（CapacityExhausted・ReferenceStop）で止まったら status = 'partial'（止まるまでの刻みだけの検証で、科学的な結果ではない）。
  * 1 刻みも進まずに止まったら status = 'none' で失敗。最後まで進んだら 'complete'。
  *
- * 2⁻⁵² × 合計 は浮動小数点の分解能の**近似の尺度**（厳密な ulp ではない。合計の 2 進の指数で決まる本当の ulp はこの値の 1〜2 倍）。
+ * 2⁻⁵² × 合計 は浮動小数点の分解能の**近似の尺度**（厳密な ulp ではない）。通常の正規化数 x（2^e ≦ |x| < 2^(e+1)）の本当の ulp は 2^(e−52) なので、
+ * 2⁻⁵²×|x| に対して約 1/2〜1 倍（S12.14 で訂正。S12.13 までは「1〜2 倍」と誤って書いていた）。
+ * 行の検査（checkRow）：S12.14 で、診断の欠落・全部の数の診断（sysP・modeBio の各値・初期化済みのときの mineralsError を含む）・
+ * 元素ごとの approxResolutionMol・刻み（0 以上の安全な整数）・年（有限）も検査するようにした（記述の「全部の診断の有限性」と実装を一致させる）。
  */
 import { LongRun, diagSample, type RunConfig } from '../../src/runner/long-run';
 import { ELEMENTS, EL, RES_COUNT, RESERVOIRS } from '../../src/sim/elements';
@@ -100,21 +103,34 @@ export function sample(run: LongRun, k: number, dtYears: number): Record<string,
   return out;
 }
 
+/** 診断の数の項目（全部の行で有限であることを検査する。modeBio は代謝ごとの値、mineralsError は初期化済みのときだけ数） */
+export const DIAG_NUMBERS = ['atmNkgLedger', 'atmN2kgChemistry', 'nMismatchKg', 'sysP', 'o2MixingRatio', 'oxyphotoBiomass', 'bioO2PoolMol', 'biomass'] as const;
+
 /** 1 行の有限性・非負の検査（初期行にも使う）。失敗の文を返す */
 export function checkRow(row: Record<string, unknown>): string[] {
   const k = row.step as number, f: string[] = [];
   const fin = (v: unknown, what: string) => { if (typeof v !== 'number' || !Number.isFinite(v)) { f.push(`非有限値：${what}（刻み ${k}、値 ${String(v)}）`); return false; } return true; };
+  if (typeof row.step !== 'number' || !Number.isSafeInteger(row.step) || row.step < 0) f.push(`刻みの番号が 0 以上の整数ではない（${String(row.step)}）`);
+  fin(row.years, '年');
   for (const sym of ELS) {
     const x = row[sym] as ElRow | undefined;
-    if (!x) { f.push(`行の欠落：${sym}（刻み ${k}）`); continue; }
+    if (!x || typeof x !== 'object' || !x.env) { f.push(`行の欠落：${sym}（刻み ${k}）`); continue; }
     for (const r of RESERVOIRS) if (fin(x.env[r], `${sym} の ${r}`) && x.env[r] < 0) f.push(`負の在庫：${sym} の ${r} ${x.env[r].toExponential(3)} mol（刻み ${k}）`);
     fin(x.envTotal, `${sym} の台帳の合計`); fin(x.envBase, `${sym} の台帳の基準`); fin(x.envClosureAbs, `${sym} の台帳の閉じ方`);
+    fin(x.approxResolutionMol, `${sym} の分解能の尺度`);
     if (fin(x.lifeEngine, `${sym} の生命エンジン`) && x.lifeEngine < 0) f.push(`負の在庫：${sym} の生命エンジン ${x.lifeEngine.toExponential(3)} mol（刻み ${k}）`);
     if (fin(x.biosphere, `${sym} の生物圏`) && x.biosphere < 0) f.push(`負の在庫：${sym} の生物圏 ${x.biosphere.toExponential(3)} mol（刻み ${k}）`);
     if (CLOSED.has(sym)) fin(x.total, `${sym} の全体`);
   }
   const g = row.diag as Record<string, unknown> | undefined;
-  if (g) for (const key of ['atmNkgLedger', 'atmN2kgChemistry', 'nMismatchKg', 'o2MixingRatio', 'oxyphotoBiomass', 'bioO2PoolMol', 'biomass']) fin(g[key], `診断 ${key}`);
+  if (!g || typeof g !== 'object') { f.push(`行の欠落：診断（刻み ${k}）`); return f; }
+  for (const key of DIAG_NUMBERS) fin(g[key], `診断 ${key}`);
+  const mb = g.modeBio as Record<string, unknown> | undefined;
+  if (!mb || typeof mb !== 'object') f.push(`行の欠落：診断 modeBio（刻み ${k}）`);
+  else for (const mt of METABOLISMS) fin(mb[mt.key], `診断 modeBio.${mt.key}`);
+  if (typeof g.mineralsInitialized !== 'boolean') f.push(`行の欠落：診断 mineralsInitialized（刻み ${k}、値 ${String(g.mineralsInitialized)}）`);
+  else if (g.mineralsInitialized) fin(g.mineralsError, '診断 mineralsError（初期化済み）');
+  else if (g.mineralsError !== null) f.push(`診断 mineralsError は未初期化のとき null のはず（刻み ${k}、値 ${String(g.mineralsError)}）`);
   return f;
 }
 
