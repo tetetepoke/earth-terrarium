@@ -1,5 +1,5 @@
 import type { CommitEntry, WorldSummary } from '../storage/cloud/format';
-import type { CloudSaveEngine, SaveStatus } from '../storage/cloud/save-engine';
+import type { CloudSaveEngine, LoadStage, SaveProgress, SaveStatus } from '../storage/cloud/save-engine';
 import { escapeHtml, num } from './format';
 
 /**
@@ -23,6 +23,17 @@ export interface CloudPanelActions {
 const KIND_LABEL: Record<string, string> = { initial: '最初の保存', auto: '自動保存', manual: '手動保存', snapshot: 'スナップショット', backup: 'バックアップ' };
 const fmtBytes = (b: number) => b < 1024 ? `${b} B` : b < 1048576 ? `${(b / 1024).toFixed(1)} KB` : b < 1073741824 ? `${(b / 1048576).toFixed(1)} MB` : `${(b / 1073741824).toFixed(2)} GB`;
 const fmtTime = (iso: string | null) => iso ? new Date(iso).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—';
+
+const STAGES: LoadStage[] = ['head', 'commit', 'chunks', 'lease'];
+const STAGE_LABEL: Record<LoadStage, string> = { head: '見出し', commit: '目録', chunks: 'データ', lease: '使用中の印' };
+/** 読み込みの進み具合の 1 行（段階 n/4・取得済み/総数・バイト）。読み込みの段階が無い（保存の）進み具合は null */
+export function loadingProgressText(p: SaveProgress | null): string | null {
+  if (!p?.stage) return null;
+  const n = STAGES.indexOf(p.stage) + 1;
+  const mb = (b: number) => (b / 1048576).toFixed(1);
+  const detail = p.stage === 'chunks' ? `${p.done}/${p.total} チャンク・${mb(p.bytesDone)}/${mb(p.bytesTotal)} MB` : p.label;
+  return `${STAGE_LABEL[p.stage]}（段階 ${n}/${STAGES.length}）：${detail}`;
+}
 
 export function statusText(s: SaveStatus, saved: boolean): { text: string; tone: 'ok' | 'warn' | 'busy' | 'muted' } {
   const pct = s.progress && s.progress.bytesTotal > 0 ? ` ${Math.round(s.progress.bytesDone / s.progress.bytesTotal * 100)}%` : '';

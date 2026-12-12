@@ -28,7 +28,7 @@ import { DropboxAuth, beginLogin, buildAppKey, getAppKey, redirectUri, setAppKey
 import { DropboxBackend } from './storage/cloud/dropbox-client';
 import type { WorldPayload } from './storage/cloud/format';
 import { pauseDecision, readMemory } from './storage/cloud/memory-guard';
-import { CloudPanel, statusText } from './ui/cloud-panel';
+import { CloudPanel, loadingProgressText, statusText } from './ui/cloud-panel';
 import { TimelinePanel } from './ui/timeline-panel';
 import { generateRegion } from './sim/regional';
 import { LIFE_DOMAIN_VERSION } from './life/engine';
@@ -677,6 +677,8 @@ function deviceInfo() {
 const auth = new DropboxAuth();
 const cloud = new CloudSaveEngine({ ...deviceInfo(), isOnline: () => navigator.onLine });
 cloud.setProvider(cloudPayload);
+/** Dropbox から開いている間の読み込みの表示の 1 行目（null なら読み込みの表示を進み具合で書き換えない） */
+let cloudLoadingBase: string | null = null;
 
 // ───────── 3つのモード（👀 観察・🌍 ふつう・🚀 高速計算）と 📜 地球の歴史 ─────────
 let appMode: 'normal' | 'observe' | 'turbo' = 'normal';
@@ -695,9 +697,11 @@ const timelinePanel = new TimelinePanel(uiRoot, {
 /** 観察モード：Dropbox の地球を読むだけで開く。past = 過去の保存地点（新しい保存を追いかけない） */
 async function startObserve(id: string, seq?: number) {
   if (!observing && !confirmDiscard()) return false;
-  hud.setLoading('Dropbox から読み込んでいます（見るだけ）…');
+  cloudLoadingBase = 'Dropbox から読み込んでいます（見るだけ）…';
+  hud.setLoading(cloudLoadingBase);
   try {
     const r = await cloud.openReadOnly(id, { seq });
+    cloudLoadingBase = null;
     if (!observing) await cloud.close();
     if (observing) clearInterval(observing.timer);
     cloud.setAutoSave(false);
@@ -710,7 +714,7 @@ async function startObserve(id: string, seq?: number) {
     if (!observing.past) observing.timer = window.setInterval(() => void pollObserve(), 60000);
     return true;
   } catch (e) { hud.toast('読み込めませんでした：' + (e as Error).message, 6000); return false; }
-  finally { hud.setLoading(null); }
+  finally { cloudLoadingBase = null; hud.setLoading(null); }
 }
 function observeBanner(name: string, simTime: number) {
   if (!observing) return;
@@ -871,9 +875,11 @@ function confirmDiscard() {
 
 async function openCloudWorld(id: string, opt: { takeOver?: boolean; seq?: number; force?: boolean } = {}) {
   if (!opt.force && !confirmDiscard()) return;
-  hud.setLoading('Dropbox から読み込んでいます…');
+  cloudLoadingBase = 'Dropbox から読み込んでいます…';
+  hud.setLoading(cloudLoadingBase);
   try {
     const r = await cloud.open(id, { takeOver: opt.takeOver, seq: opt.seq });
+    cloudLoadingBase = null;
     leaveObserve();
     await applyPayload(r.payload, r.skipped.length ? `読み込みました（注意：${r.skipped[0]}）` : opt.seq ? `保存 #${r.seq} を読み込みました` : 'おかえりなさい 🌍');
     local?.setItem(LAST_WORLD_KEY, id);
@@ -883,10 +889,11 @@ async function openCloudWorld(id: string, opt: { takeOver?: boolean; seq?: numbe
     if ((e as { code?: string }).code === 'locked') { cloudPanel.rememberLocked(id); cloudPanel.open(); }
     else hud.toast('読み込めませんでした：' + (e as Error).message, 6000);
     return false;
-  } finally { hud.setLoading(null); }
+  } finally { cloudLoadingBase = null; hud.setLoading(null); }
 }
 
 cloud.onStatus(s => {
+  if (cloudLoadingBase) { const p = loadingProgressText(s.progress); hud.setLoading(p ? `${cloudLoadingBase} ${p}` : cloudLoadingBase); }
   const t = statusText(s, cloud.isSaved);
   hud.setSaveState(t.text, t.tone);
   if (s.worldId) local?.setItem(LAST_WORLD_KEY, s.worldId);

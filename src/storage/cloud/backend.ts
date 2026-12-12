@@ -33,7 +33,7 @@ export interface CloudBackend {
 export class CloudError extends Error {
   constructor(
     message: string,
-    readonly code: 'conflict' | 'not_found' | 'auth' | 'offline' | 'rate_limit' | 'server' | 'insufficient_space' | 'corrupt' | 'bad_request' | 'locked',
+    readonly code: 'conflict' | 'not_found' | 'auth' | 'offline' | 'rate_limit' | 'server' | 'insufficient_space' | 'corrupt' | 'bad_request' | 'locked' | 'aborted',
     readonly retryAfterMs?: number
   ) { super(message); this.name = 'CloudError'; }
 }

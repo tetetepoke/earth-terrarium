@@ -6,7 +6,7 @@ import {
   chunkFile, chunksDir, commitPath, headPath, newWorldId, worldBase,
   type Commit, type CommitEntry, type CommitKind, type Lease, type WorldHead, type WorldPayload, type WorldSummary
 } from './format';
-import { mapLimit, withRetry, type RetryOptions } from './retry';
+import { defaultSleep, mapLimit, withRetry, type RetryOptions } from './retry';
 
 /**
  * クラウド保存エンジン。
@@ -17,7 +17,14 @@ import { mapLimit, withRetry, type RetryOptions } from './retry';
  */
 export type Phase = 'idle' | 'saving' | 'loading' | 'offline' | 'error' | 'conflict' | 'locked';
 
-export interface SaveProgress { label: string; done: number; total: number; bytesDone: number; bytesTotal: number }
+/** 読み込みの段階（見出し → コミット → データ → 使用中の印）。保存のときは無し */
+export type LoadStage = 'head' | 'commit' | 'chunks' | 'lease';
+export interface SaveProgress { label: string; done: number; total: number; bytesDone: number; bytesTotal: number; stage?: LoadStage }
+/**
+ * 読み込み（チャンクの取得）の同時の数の既定値。scripts/startup-bench.mts の模擬の計測（4・8・12・16 の比較、1 回の往復の遅延と
+ * 同時の数の制限による 429 を仮定）から決めた。本物の Dropbox の値は未計測（docs/STARTUP_PERFORMANCE.md）。
+ */
+export const DEFAULT_READ_CONCURRENCY = 8;
 
 export interface SaveStatus {
   connected: boolean;
@@ -44,7 +51,10 @@ export interface EngineOptions {
   deviceLabel: string;
   now?: () => number;
   retry?: RetryOptions;
+  /** 保存（アップロード）の同時の数（既定 3）。readConcurrency が無いときは読み込みにも使う（以前の動き） */
   concurrency?: number;
+  /** 読み込み（チャンクの取得）の同時の数（既定 DEFAULT_READ_CONCURRENCY） */
+  readConcurrency?: number;
   isOnline?: () => boolean;
   /** 自動保存：変更から最初の保存までの待ち時間 */
   debounceMs?: number;
@@ -69,6 +79,12 @@ async function verifyIntegrity(o: { integrity?: string }) {
   return (await sha256Hex(canonicalJSON({ ...o, integrity: undefined }))) === o.integrity;
 }
 
+const abortError = (_s: AbortSignal) => new CloudError('読み込みを中止しました', 'aborted');
+/** mapLimit が投げる理由を CloudError('aborted') にそろえるための見かけの signal */
+function abortSignalAs(s: AbortSignal): AbortSignal {
+  return { get aborted() { return s.aborted; }, get reason() { return abortError(s); } } as AbortSignal;
+}
+
 export class CloudSaveEngine {
   private backend: CloudBackend | null = null;
   private cur: Current | null = null;
@@ -80,6 +96,8 @@ export class CloudSaveEngine {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private lastSaveEnd = 0;
   private commitCache = new Map<number, Commit>();
+  /** 最後の読み込みのチャンクの数と同時の数の上限（最初と、429 で下げた後の最後）。計測・テスト用 */
+  lastLoad: { chunks: number; maxLimit: number; finalLimit: number; ceiling: number } | null = null;
   private st: SaveStatus = {
     connected: false, phase: 'idle', dirty: false, worldId: null, worldName: null, lastSavedAt: null, lastSavedSeq: null, lastSavedKind: null,
     progress: null, message: null, autoSave: true, autoSaveIntervalMs: 60_000, nextRetryAt: null, lastUpload: null, otherDevice: null
@@ -141,12 +159,13 @@ export class CloudSaveEngine {
 
   // ───────── 一覧・容量 ─────────
   private need() { if (!this.backend) throw new CloudError('Dropbox に接続していません', 'auth'); return this.backend; }
-  private retry<T>(fn: () => Promise<T>) {
+  private retry<T>(fn: () => Promise<T>, onRetry?: (n: number, wait: number, e: unknown) => void) {
     return withRetry(fn, {
       ...this.o.retry,
-      onRetry: (n, wait, e) => { this.set({ message: `通信エラーのため再試行しています（${n}回目・${Math.ceil(wait / 1000)}秒後）：${(e as Error).message}` }); this.o.retry?.onRetry?.(n, wait, e); }
+      onRetry: (n, wait, e) => { onRetry?.(n, wait, e); this.set({ message: `通信エラーのため再試行しています（${n}回目・${Math.ceil(wait / 1000)}秒後）：${(e as Error).message}` }); this.o.retry?.onRetry?.(n, wait, e); }
     });
   }
+  private get readConcurrency() { return this.o.readConcurrency ?? this.o.concurrency ?? DEFAULT_READ_CONCURRENCY; }
 
   async listWorlds(): Promise<WorldSummary[]> {
     const b = this.need();
@@ -431,8 +450,13 @@ export class CloudSaveEngine {
    * 観察モード：使用中の印をつけずに読み込む（読むだけ。保存はできない）。
    * 他の端末（PC 計算など）が計算中でも読める
    */
-  async openReadOnly(worldId: string, opt: { seq?: number } = {}): Promise<OpenResult> {
+  async openReadOnly(worldId: string, opt: { seq?: number; signal?: AbortSignal } = {}): Promise<OpenResult> {
+    try { return await this.openReadOnlyInner(worldId, opt); }
+    finally { this.set({ progress: null }); } // 読み込みの進み具合を残さない（以前は終わった後も表示に残っていた）
+  }
+  private async openReadOnlyInner(worldId: string, opt: { seq?: number; signal?: AbortSignal }): Promise<OpenResult> {
     const b = this.need();
+    this.set({ progress: { label: '地球の見出しを読み込んでいます', done: 0, total: 1, bytesDone: 0, bytesTotal: 0, stage: 'head' } });
     const r = await this.retry(() => b.download(headPath(worldId)));
     let head = parse<WorldHead>(r.data);
     if (!(await verifyIntegrity(head))) head = await this.reconstructHead(b, worldId, head);
@@ -441,7 +465,7 @@ export class CloudSaveEngine {
     for (const seq of [...new Set(order.filter(s => Number.isFinite(s)))]) {
       try {
         const commit = await this.loadCommit(b, worldId, seq);
-        const payload = await this.loadPayload(b, worldId, commit);
+        const payload = await this.loadPayload(b, worldId, commit, undefined, opt.signal);
         payload.name = head.name;
         return { payload, seq, kind: commit.kind, createdAt: commit.createdAt, skipped };
       } catch (e) {
@@ -453,11 +477,15 @@ export class CloudSaveEngine {
     throw new CloudError(`読み込める保存がありません（${skipped.join(' / ')}）`, 'corrupt');
   }
 
-  async open(worldId: string, opt: { takeOver?: boolean; seq?: number; domains?: string[] } = {}): Promise<OpenResult> {
+  /**
+   * opt.signal：中止すると、まだ始めていない取得を始めずに CloudError('aborted') で失敗する。失敗・中止のとき、開いていた地球（cur）・
+   * 保存の状態は変えない（使用中の印も付けない。印はデータを全部読めた後に付ける）。
+   */
+  async open(worldId: string, opt: { takeOver?: boolean; seq?: number; domains?: string[]; signal?: AbortSignal } = {}): Promise<OpenResult> {
     const b = this.need();
     if (this.saving) await this.saving.catch(() => {});
     this.cancelTimer();
-    this.set({ phase: 'loading', message: null, progress: { label: '地球の見出しを読み込んでいます', done: 0, total: 1, bytesDone: 0, bytesTotal: 0 } });
+    this.set({ phase: 'loading', message: null, progress: { label: '地球の見出しを読み込んでいます', done: 0, total: 1, bytesDone: 0, bytesTotal: 0, stage: 'head' } });
     try {
       const skipped: string[] = [];
       let head: WorldHead, rev: string;
@@ -486,8 +514,10 @@ export class CloudSaveEngine {
       for (const seq of candidates) {
         try {
           const commit = await this.loadCommit(b, worldId, seq);
-          const payload = await this.loadPayload(b, worldId, commit, opt.domains);
+          const payload = await this.loadPayload(b, worldId, commit, opt.domains, opt.signal);
           payload.name = head.name;
+          if (opt.signal?.aborted) throw abortError(opt.signal);
+          this.set({ progress: { label: '使用中の印をつけています', done: 0, total: 1, bytesDone: 0, bytesTotal: 0, stage: 'lease' } });
           // 使用中の印をつける（同時に、見出しが他の端末に変えられていないかを確かめる）
           const { integrity: _i, ...rest } = head; void _i;
           const leased = await withIntegrity<WorldHead>({ ...rest, lease: this.me() });
@@ -508,7 +538,9 @@ export class CloudSaveEngine {
       }
       throw new CloudError(`読み込める保存がありません（${skipped.join(' / ')}）`, 'corrupt');
     } catch (e) {
-      if ((e as CloudError).code !== 'locked') this.set({ phase: this.cur && this.cur.worldId !== worldId ? 'idle' : 'error', progress: null, message: `読み込めませんでした：${(e as Error).message}` });
+      const code = (e as CloudError).code;
+      if (code === 'aborted') this.set({ phase: 'idle', progress: null, message: '読み込みを中止しました' });
+      else if (code !== 'locked') this.set({ phase: this.cur && this.cur.worldId !== worldId ? 'idle' : 'error', progress: null, message: `読み込めませんでした：${(e as Error).message}` });
       this.schedule();
       throw e;
     }
@@ -517,6 +549,7 @@ export class CloudSaveEngine {
   private async loadCommit(b: CloudBackend, worldId: string, seq: number): Promise<Commit> {
     const cached = this.commitCache.get(seq);
     if (cached && cached.worldId === worldId) return cached;
+    this.set({ progress: { label: `保存 #${seq} の目録を読み込んでいます`, done: 0, total: 1, bytesDone: 0, bytesTotal: 0, stage: 'commit' } });
     const { data } = await this.retry(() => b.download(commitPath(worldId, seq)));
     const c = parse<Commit>(data);
     if (c.schemaVersion > CLOUD_SCHEMA_VERSION) throw new CloudError('新しい版のアプリで保存されたコミットです', 'bad_request');
@@ -525,8 +558,14 @@ export class CloudSaveEngine {
     return c;
   }
 
-  private async loadPayload(b: CloudBackend, worldId: string, commit: Commit, onlyDomains?: string[]): Promise<WorldPayload> {
-    const jobs: { d: string; f: string; ref: ChunkRef; out: Uint8Array }[] = [];
+  /**
+   * コミットの全部のチャンクを取得して組み立てる。
+   * - 同じ内容のチャンクは 1 回だけ取得し、届いたらすぐ出力の配列に書き込む（全部のチャンクを別に持たないので、メモリの山は出力＋取得中の分）
+   * - 同時の数は readConcurrency。1 つが 429（rate_limit）で待つと、ほかの取得も次の通信をその時刻まで待つ（同時に待ちを使い切らない）
+   * - 1 つが（再試行の上限の後に）失敗したら、まだ始めていない取得は始めない。signal の中止も同じ
+   */
+  private async loadPayload(b: CloudBackend, worldId: string, commit: Commit, onlyDomains?: string[], signal?: AbortSignal): Promise<WorldPayload> {
+    const byHash = new Map<string, { ref: ChunkRef; outs: { out: Uint8Array; offset: number }[] }>();
     const domains: WorldPayload['domains'] = {};
     for (const [dname, d] of Object.entries(commit.domains)) {
       if (onlyDomains && !onlyDomains.includes(dname)) continue;
@@ -534,22 +573,50 @@ export class CloudSaveEngine {
       for (const [fname, f] of Object.entries(d.fields)) {
         const out = new Uint8Array(f.byteLength);
         domains[dname].fields[fname] = { type: f.type, data: out };
-        for (const ref of f.chunks) jobs.push({ d: dname, f: fname, ref, out });
+        for (const ref of f.chunks) {
+          const u = byHash.get(ref.hash);
+          if (u) u.outs.push({ out, offset: ref.offset }); else byHash.set(ref.hash, { ref, outs: [{ out, offset: ref.offset }] });
+        }
       }
     }
-    // 同じ内容のチャンクは1回だけ取得する
-    const unique = [...new Map(jobs.map(j => [j.ref.hash, j.ref])).values()];
-    const bytesTotal = unique.reduce((s, r) => s + r.storedSize, 0);
-    let done = 0, bytesDone = 0;
-    const got = new Map<string, Uint8Array>();
-    this.set({ progress: { label: `データを受信中（0/${unique.length} チャンク）`, done, total: unique.length, bytesDone, bytesTotal } });
-    await mapLimit(unique, this.o.concurrency ?? 4, async ref => {
-      const { data } = await this.retry(() => b.download(chunkFile(worldId, ref.hash)));
-      got.set(ref.hash, await decodeChunk(data, ref));
-      done++; bytesDone += ref.storedSize;
-      this.set({ progress: { label: `データを受信中（${done}/${unique.length} チャンク）`, done, total: unique.length, bytesDone, bytesTotal } });
-    });
-    for (const j of jobs) j.out.set(got.get(j.ref.hash)!, j.ref.offset);
+    const unique = [...byHash.values()];
+    const bytesTotal = unique.reduce((s, u) => s + u.ref.storedSize, 0);
+    let done = 0, bytesDone = 0, pauseUntil = 0;
+    const sleep = this.o.retry?.sleep ?? defaultSleep;
+    const progress = () => this.set({ progress: { label: `データを受信中（${done}/${unique.length} チャンク）`, done, total: unique.length, bytesDone, bytesTotal, stage: 'chunks' } });
+    progress();
+    // 429 への対応：同時の数の上限を半分にし（最低 1）、成功が上限の数だけ続くと 1 つ戻す（ただし 429 の出た数より 1 小さい数まで）。待っている間は枠を返すので、
+    // 再試行がそろって同じ時刻に飛び出しても、上限を超えて通信しない。Retry-After の時刻まではほかの取得も始めない。
+    const maxLimit = Math.max(1, Math.floor(this.readConcurrency) || 1);
+    let limit = maxLimit, ceiling = maxLimit, inflight = 0, okRun = 0;
+    const waiters: (() => void)[] = [];
+    const acquire = async () => { while (inflight >= limit) await new Promise<void>(r => waiters.push(r)); inflight++; };
+    const release = () => { inflight--; if (inflight < limit) waiters.shift()?.(); };
+    const onRetry = (_n: number, wait: number, e: unknown) => {
+      if ((e as CloudError).code !== 'rate_limit') return;
+      const t = this.now();
+      // 同じ待ちの間に届いた 429（同時に出ていた取得の分）では 1 回だけ下げる。上げるのは 429 の出た数より 1 小さい数まで（この読み込みの間）
+      if (t >= pauseUntil) { ceiling = Math.max(1, Math.min(ceiling, limit - 1)); limit = Math.max(1, Math.floor(limit / 2)); okRun = 0; }
+      pauseUntil = Math.max(pauseUntil, t + wait);
+    };
+    const fetchOne = async (hash: string) => {
+      const w = pauseUntil - this.now();
+      if (w > 0) await sleep(w);
+      if (signal?.aborted) throw abortError(signal);
+      await acquire();
+      try { return await b.download(chunkFile(worldId, hash)); }
+      finally { release(); }
+    };
+    await mapLimit(unique, maxLimit, async u => {
+      if (signal?.aborted) throw abortError(signal);
+      const { data } = await this.retry(() => fetchOne(u.ref.hash), onRetry);
+      if (limit < ceiling && ++okRun >= limit) { limit++; okRun = 0; waiters.shift()?.(); }
+      const bytes = await decodeChunk(data, u.ref);
+      for (const o of u.outs) o.out.set(bytes, o.offset);
+      done++; bytesDone += u.ref.storedSize;
+      progress();
+    }, { signal: signal ? abortSignalAs(signal) : undefined });
+    this.lastLoad = { chunks: unique.length, maxLimit, finalLimit: limit, ceiling };
     return { name: '', worldlineId: commit.worldlineId, simTime: commit.simTime, record: commit.record, view: commit.view, domains };
   }
 
