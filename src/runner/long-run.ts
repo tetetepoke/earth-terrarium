@@ -38,6 +38,14 @@ export interface RunConfig {
   refCapLimit?: number;
   /** 参照計算の系統の記録の行の上限（省略 = 2¹⁸。S12.5：記録の上限による停止を小さい上限で検証する） */
   refRegLimit?: number;
+  /**
+   * 疎なセル×系統の格納（Phase 2-12A S12.8、(B)）。密な格納と同じ結果（演算の順番・乱数・ID・保存のバイト）で、メモリと計算を占有した（層・セル・系統）の数に比例させる。
+   * 保存の形式は同じなので、どちらの格納の保存からも続けられる。sparseMaxEntries：疎な格納の項目の領域の上限（超える前に止める。参照計算なら ReferenceStop）
+   */
+  sparse?: boolean;
+  sparseMaxEntries?: number;
+  /** 密な格納の容量の拡張の前の見積もりの上限（バイト。超えるなら確保せずに止める。参照計算なら ReferenceStop） */
+  denseMemLimit?: number;
 }
 
 /** 参照計算が容量・記録の上限で止まった。checkpoint は止まった刻みの直前の状態（そこから容量の上限を上げて続けられる） */
@@ -184,7 +192,10 @@ export class LongRun {
 const KNOWN_SCIENCE: Record<string, string> = { '1.23.0@dd6fd79': 'S11.1', '1.23.0@f1d87d2': 'S11.1' };
 
 /** 保存ファイルの形の移行（形だけの変更。科学計算の値は変えない）。いまは版1だけ */
-function bioOptions(c: RunConfig) { return c.reference ? { reference: true, capLimit: c.refCapLimit, regLimit: c.refRegLimit } : undefined; }
+function bioOptions(c: RunConfig) {
+  if (!c.reference && !c.sparse && c.denseMemLimit === undefined) return undefined;
+  return { ...(c.reference ? { reference: true, capLimit: c.refCapLimit, regLimit: c.refRegLimit } : {}), ...(c.sparse ? { sparse: true, maxEntries: c.sparseMaxEntries } : {}), ...(c.denseMemLimit !== undefined ? { memLimit: c.denseMemLimit } : {}) };
+}
 
 export function migrateCheckpoint(ck: Checkpoint): Checkpoint {
   if ((ck.version as number) > 1) throw new Error(`新しい版の PC 計算エンジンで保存されたデータです（形式 ${ck.version}）。PC 計算エンジンを更新してください`);
