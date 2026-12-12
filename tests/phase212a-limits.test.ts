@@ -170,3 +170,36 @@ describe('S12.10：疎な格納の上限を密な格納で黙って無視しな�
     expect(() => LongRun.create(cfg({ sparse: false, sparseMaxPeakEntries: 10 }), 'test')).toThrow(/sparse: true/);
   });
 });
+
+describe('S12.10：−0 と移動の相殺（疎な格納の 0 の扱い）', () => {
+  const pool = (): SparsePool => ({ allocated: 0, max: 1e9, peakMax: 1e9, peak: 0, peakTransient: 0 });
+  it('float32 の負の微小値は −0 に丸められ、疎な格納は項目を持たず +0 を返す（密な Float32Array は −0 を持つ。違いは −0 が生じたときだけ）', () => {
+    const S = new SparseRows(1, true, pool(), () => { throw new Error('limit'); });
+    const D = new Float32Array(4);
+    S.set(0, 1, -1e-50); D[1] = -1e-50;
+    expect(Object.is(D[1], -0)).toBe(true); // 密：−0
+    expect(S.len[0]).toBe(0); expect(Object.is(S.get(0, 1), 0)).toBe(true); // 疎：項目なし、+0
+    // 既存の項目を −0 に丸める値で上書きしても、項目を除いて +0
+    S.set(0, 2, 0.5); S.set(0, 2, -1e-50);
+    expect(S.len[0]).toBe(0); expect(Object.is(S.get(0, 2), 0)).toBe(true);
+  });
+  it('移動の相殺（出と入りがちょうど打ち消す）：x + (−x) は +0 なので、密・疎とも +0（疎は項目を除く）', () => {
+    const S = new SparseRows(1, false, pool(), () => { throw new Error('limit'); });
+    const D = new Float64Array(2);
+    const x = 0.1 + 0.2;
+    S.set(0, 0, x); D[0] = x;
+    S.set(0, 0, S.get(0, 0) - x); D[0] = D[0] - x;
+    expect(Object.is(D[0], 0)).toBe(true);
+    expect(S.len[0]).toBe(0); expect(Object.is(S.get(0, 0), 0)).toBe(true);
+    // −0 になるのは (−0) + (−0)・負の数との積・符号の反転だけ（IEEE 754 の丸め：最近接）。
+    expect(Object.is(-0 + -0, -0)).toBe(true); expect(Object.is(0 * -1, -0)).toBe(true); expect(Object.is(-x + x, 0)).toBe(true);
+  });
+  it('生物圏の計算で −0 が生じない根拠の一部：表示用の増える速さは、減るとき −(死亡の速さ) で、死亡の速さは基礎の死亡（正）を含む', () => {
+    // 生物圏の量・速さ・適応の −0 の数は scripts/sparse-verify.mts で密な格納を毎刻み数えて記録する（docs/data/sparse-verify-S12.10-*.json）。
+    // 疎・密の毎刻みのバイト単位の比較（tests/phase212a-sparse.test.ts）でも、密に −0 が生じれば不一致として検出される
+    // 基礎の死亡 D0·(1 − 0.8·耐久)·(1 − 0.5·膜) は形質が 0〜1 の範囲で D0·0.1 以上（biosphere.ts の kineticsOf）。その符号の反転の float32 は −0 にならない
+    const minDeath = 0.2 * (1 - 0.8) * (1 - 0.5);
+    expect(Object.is(Math.fround(-minDeath), -0)).toBe(false);
+    expect(Math.fround(-minDeath)).toBeLessThan(0);
+  });
+});
