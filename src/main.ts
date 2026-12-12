@@ -1,3 +1,5 @@
+import { startupMark } from './startup-timing';
+import { installPreview, IS_PREVIEW } from './preview';
 import { parseEraArchive, mergeEraArchives, eraFromFileName, type EraArchive } from './storage/era-archive';
 import { METABOLISMS } from './life/biosphere';
 import { resourceField } from './sim/resources';
@@ -21,6 +23,7 @@ import { Hud } from './ui/hud';
 import { openSetup } from './ui/setup';
 import { deleteLegacyDatabase, fromFileJSON, loadLegacy, packFields, toFileJSON, unpackFields, type SaveData } from './storage/save-store';
 import { CloudSaveEngine } from './storage/cloud/save-engine';
+import { CHUNK_BYTES, decodeChunk, encodeChunk, planChunks } from './storage/cloud/chunks';
 import { DropboxAuth, beginLogin, buildAppKey, getAppKey, redirectUri, setAppKey } from './storage/cloud/dropbox-auth';
 import { DropboxBackend } from './storage/cloud/dropbox-client';
 import type { WorldPayload } from './storage/cloud/format';
@@ -43,6 +46,7 @@ import { ROCK_NAMES } from './sim/tectonics';
  * 物理の計算はここでは行わない。
  * シミュレーションの状態は RAM（WorldState）にだけ置き、永続保存は Dropbox（storage/cloud/）に限る。
  */
+startupMark('main-start');
 const canvas = document.getElementById('planet') as HTMLCanvasElement;
 const uiRoot = document.getElementById('ui') as HTMLElement;
 makeStars(document.getElementById('stars') as HTMLElement);
@@ -59,6 +63,7 @@ let simulationPause: string | null = null;  // メモリ不足で一時停止中
 const sim = new SimClient();
 
 const view = new PlanetView(canvas);
+startupMark('three-init');
 const hud = new Hud(uiRoot, {
   history() { if (record && world) { record.simTime = world.simTime; timelinePanel.open(record, cloud.listCommits()); void sim.lifeHistory().then(h => timelinePanel.setLife(h?.rows ?? null, h?.bio ?? null)); } },
   observe() { cloudPanel.open(); hud.toast(cloud.status.connected ? '見たい地球の「👀 見る」を押してください' : 'Dropbox に接続すると、保存された地球を見られます', 4000); },
@@ -166,6 +171,7 @@ let deposits = new Float32Array(0);
 let lastLifeField: Float32Array | null = null;
 let lastLifeStats: SimState['lifeStats'] | null = null;
 sim.onState = (s: SimState) => {
+  startupMark('worker-first-state');
   if (!world || !record) return;
   for (let c = 0; c < world.grid.cellCount; c++) { world.surfaceTemperature[c] = s.temp[c]; world.seaIce[c] = s.ice[c]; }
   if (s.simTime !== world.simTime && performance.now() - lastDirty > 5000) { lastDirty = performance.now(); cloud.markDirty(); }
@@ -288,7 +294,7 @@ view.onPick = dir => {
   refreshPoint(true);
 };
 let perfTimer = 0;
-view.onFrame = () => { const now = performance.now(); if (now - perfTimer > 500) { perfTimer = now; hud.updatePerf(view.stats); } };
+view.onFrame = () => { if (world) startupMark('interactive'); const now = performance.now(); if (now - perfTimer > 500) { perfTimer = now; hud.updatePerf(view.stats); } };
 view.start();
 
 async function showWorld(w: WorldState, r: WorldlineRecord, savedView?: unknown, lifeFields?: Record<string, { type: string; data: Uint8Array }>) {
@@ -303,16 +309,20 @@ async function showWorld(w: WorldState, r: WorldlineRecord, savedView?: unknown,
   if (v?.camera) view.cam.fromJSON(v.camera);
   hud.updateGlobal(w, r);
   hud.hidePoint();
+  startupMark('world-shown');
 }
 
 async function createPlanet(canCancel: boolean) {
+  startupMark('setup-shown');
   const res = await openSetup(uiRoot, { presetId, seed: record?.seed, params: canCancel && world ? world.params : undefined }, canCancel, hud.expert, v => { hud.expert = v; hud.setExpert(v); });
   if (!res) return;
   presetId = res.presetId;
   hud.setLoading('惑星が生まれています…');
   await nextFrame();
   try {
+    startupMark('generate-start');
     const w = generateWorld(res.seed, res.params);
+    startupMark('generate-end');
     const r = newRecord(w);
     await cloud.close();
     leaveObserve();
@@ -385,7 +395,9 @@ async function loadRaw(rec: WorldlineRecord, fields: Record<string, { type: stri
   await nextFrame();
   try {
     rec.params = normalizeParams(rec.params);
+    startupMark('restore-start');
     const { world: w, regeneratedMatches } = restore(rec, fields);
+    startupMark('restore-end');
     const v = savedView as { display?: DisplaySettings; presetId?: string; speed?: string | null } | undefined;
     if (v && 'speed' in v) speed = v.speed ?? null;
     if (v?.display) { display = { ...DEFAULT_DISPLAY, ...v.display }; hud.setDisplay(display); }
@@ -627,6 +639,22 @@ function makeStars(el: HTMLElement) {
     view.flyToStage(stage, best >= 0 ? new THREE.Vector3(g[best * 3], g[best * 3 + 1], g[best * 3 + 2]) : undefined);
   },
   stage: () => view.stage,
+  /** 起動の計測用：保存するデータの大きさ（64 KB のチャンクの数）と、復元（restore）にかかる時間。今の状態は変えない */
+  async saveSizes() {
+    const t0 = performance.now(); const c = await captureState(); const tCapture = performance.now() - t0;
+    const size = (f: Record<string, { data: Uint8Array }> | undefined) => Object.values(f ?? {}).reduce((s, x) => s + x.data.byteLength, 0);
+    const chunks = (f: Record<string, { data: Uint8Array }> | undefined) => Object.values(f ?? {}).reduce((s, x) => s + Math.ceil(x.data.byteLength / CHUNK_BYTES), 0);
+    const t1 = performance.now(); restore(structuredClone(c.record), c.fields); const tRestore = performance.now() - t1;
+    // 読み込みで取得する数：同じ内容のチャンクは1回だけ取得する（save-engine の loadPayload と同じ数え方）。圧縮後の大きさも数える
+    const uniq = new Map<string, number>(); let tEncode = 0, tDecode = 0;
+    for (const f of [...Object.values(c.fields), ...Object.values(c.life ?? {})]) for (const part of await planChunks(f.data)) {
+      if (uniq.has(part.hash)) continue;
+      const t = performance.now(); const enc = await encodeChunk(part.bytes); tEncode += performance.now() - t;
+      uniq.set(part.hash, enc.data.byteLength);
+      const t2 = performance.now(); await decodeChunk(enc.data, { hash: part.hash, offset: 0, rawSize: part.bytes.byteLength, storedSize: enc.data.byteLength, encoding: enc.encoding }); tDecode += performance.now() - t2;
+    }
+    return { simTime: c.record.simTime, envBytes: size(c.fields), envChunks: chunks(c.fields), lifeBytes: size(c.life), lifeChunks: chunks(c.life), uniqueChunks: uniq.size, storedBytes: [...uniq.values()].reduce((s, x) => s + x, 0), encodeMs: Math.round(tEncode), decodeMs: Math.round(tDecode), captureMs: Math.round(tCapture), restoreMs: Math.round(tRestore) };
+  },
   lifePointAt: async () => { const c = focusCell(); const t0 = performance.now(); const i = await sim.lifePoint(c); return { c, ms: Math.round(performance.now() - t0), ok: !!i, lin: i?.life?.lineages.length ?? -1, water: i?.conditions?.['水'] }; },
   /** 生命誕生の係数 Λ（画面の設定と同じ操作） */
   setLambda(x: number) { for (let h = 0; h < H_COUNT; h++) sim.lifeLambda(h, Math.pow(10, x)); },
@@ -810,7 +838,7 @@ const cloudPanel = new CloudPanel(uiRoot, cloud, {
   appKeyFromBuild: () => !!buildAppKey(),
   redirectUri,
   setAppKey,
-  connect(remember) { beginLogin(remember).catch(e => hud.toast((e as Error).message, 5000)); },
+  connect(remember) { if (IS_PREVIEW) { hud.toast('開発版プレビューでは Dropbox に接続しません（本番の保存と分けるため）', 5000); return; } beginLogin(remember).catch(e => hud.toast((e as Error).message, 5000)); },
   async disconnect() {
     await cloud.close();
     await auth.disconnect();
@@ -899,6 +927,8 @@ document.addEventListener('visibilitychange', () => {
 
 // 起動：Dropbox から戻ってきた認証を処理 → 旧ブラウザ保存があれば移行 → 最後に開いた地球 → なければ初期設定画面
 (async () => {
+  startupMark('ui-ready');
+  if (IS_PREVIEW) { installPreview(uiRoot); await createPlanet(false); return; }  // 開発版：Dropbox・旧ブラウザ保存に触れない
   const r = await auth.handleRedirect().catch(e => ({ error: (e as Error).message }));
   if (r === 'connected') hud.toast('Dropbox に接続しました ☁️');
   else if (typeof r === 'object') hud.toast(r.error, 6000);
