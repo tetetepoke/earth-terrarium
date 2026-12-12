@@ -80,7 +80,10 @@ export function bioResidual(b: Biosphere) {
     out[el] = Math.abs(I[e] - flow) / scale;
   });
   const fe = b.feBalance(), take = L[55];
+  // Biosphere.conservationError は鉄の取り込みの累計が 0 なら鉄の残差を 0 とする。その場合の在庫と正味の流れの差は FeTake0Abs として別に返し、
+  // 比較の側で 0 でなければ失敗にする（隠さない。S12.11 レビュー）
   out.Fe = take > 0 ? Math.abs(fe.inventory - fe.flow) / Math.max(1e-30, take) : 0;
+  out.FeTake0Abs = take > 0 ? 0 : Math.abs(fe.inventory - fe.flow);
   out.FeNetAbs = Math.abs(fe.inventory - fe.flow);
   out.FeNetDenom = Math.max(Math.abs(fe.flow), fe.inventory);
   out.FeNet = out.FeNetDenom > 0 ? out.FeNetAbs / out.FeNetDenom : 0;
@@ -90,6 +93,13 @@ const STANDARD = ['C', 'H', 'N', 'O', 'P', 'S', 'Fe'];
 type Eng = { conservationError(): number };
 const engResidual = (r: LongRun) => (r.life as unknown as Eng).conservationError();
 
+/**
+ * 検査する状態（非有限値・負の値）：全層の量（負も）・速さ・適応、死骸と化学の量・縞状鉄鉱（負も）、深層・堆積物の化学の量 amt（負も）、
+ * 形質 traits・部品の質 gq・記録の使用中の行 reg・履歴 hist・出来事 events・台帳（非有限）、埋没 buriedC・代謝ごとの量 modeBio・
+ * 埋没と地殻への一時の量（非有限）、在庫・生命エンジンの分子（負も）。
+ * 検査しないもの（明記）：整数の配列（slot・mode・gcp・lastCause：非有限値になり得ない。値の範囲は見ない）、速さ・一時の量のスカラー（rates・pending）、乱数の状態。
+ * これらもハッシュの比較の対象には入っている。
+ */
 const POOLS = ['necro', 'doc', 'ace', 'so4', 'o2', 'no3', 'fe2', 'fe3', 'h2loc'] as const;
 /** 非有限値・負の値の検査（量・速さ・適応・資源・在庫・分子）。見つかったものを文字列で返す */
 export function scan(r: LongRun) {
@@ -119,7 +129,12 @@ export function scan(r: LongRun) {
     const L = b.layers[l];
     for (const p of POOLS) chk(`${p}[${l}]`, L[p], true);
     chk(`bif[${l}]`, L.bif, true);
+    if (L.amt) chk(`amt[${l}]`, L.amt, true);
   }
+  chk('traits', b.traits, false); chk('gq', b.gq, false); chk('reg', b.reg.subarray(0, b.regCount * RK), false);
+  chk('hist', b.hist, false); chk('events', b.events, false);
+  chk('buriedC', b.buriedC, true); chk('modeBio', b.modeBio, true);
+  chk('pending.bury', b.pending.bury, false); chk('pending.crust', b.pending.crust, false);
   chk('inventory', b.inventory(), true);
   chk('ledger', (b as Bx).ledger, false);
   chk('amounts', r.life.amounts, true);
@@ -150,7 +165,34 @@ export interface CompareOptions {
 }
 export interface StopInfo { step: number; what: string; limit: number; budget: string | null; need: number | null; ck: string }
 
+/** 設定の検証：刻みの数・比べる間隔・格子・復元の刻みは有限の適切な整数、dt は有限の正の値、許容値は有限の非負の値。違えば RangeError */
+export function validateOptions(o: CompareOptions) {
+  const int = (name: string, v: unknown, min: number) => { if (typeof v !== 'number' || !Number.isInteger(v) || v < min) throw new RangeError(`${name} は ${min} 以上の整数（${String(v)}）`); };
+  int('steps', o.steps, 1); int('N', o.N, 2); int('every', o.every ?? 1, 1); int('restoreAt', o.restoreAt ?? 0, 0);
+  if (!(typeof o.dtYears === 'number' && Number.isFinite(o.dtYears) && o.dtYears > 0)) throw new RangeError(`dtYears は有限の正の値（${String(o.dtYears)}）`);
+  const tol = o.tolerance ?? 1e-9;
+  if (!(typeof tol === 'number' && Number.isFinite(tol) && tol >= 0)) throw new RangeError(`tolerance は有限の非負の値（${String(tol)}）`);
+  if (!o.seed) throw new RangeError('seed が空');
+}
+/** CLI の引数を読む（数は有限の整数・正の値だけ。Infinity・NaN・小数・空を受け付けない）。誤りは RangeError */
+export function parseCli(args: string[]): CompareOptions {
+  const a = [...args];
+  const num = (s: string | undefined, name: string) => { if (s === undefined || s.trim() === '' || !/^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i.test(s.trim())) throw new RangeError(`${name} が数ではない（${String(s)}）`); return Number(s); };
+  const opt = (k: string): number | undefined => { const i = a.indexOf(k); if (i < 0) return undefined; const v = num(a[i + 1], k); a.splice(i, 2); return v; };
+  const every = opt('--every'), restoreAt = opt('--restoreAt'), refCapLimit = opt('--refCapLimit');
+  if (a.some(x => x.startsWith('--'))) throw new RangeError(`知らないオプション：${a.filter(x => x.startsWith('--')).join(' ')}`);
+  const [label, seed, kind, stepsS, NS = '16', dtS = '250000', ...rest] = a;
+  if (rest.length) throw new RangeError(`余分な引数：${rest.join(' ')}`);
+  if (!label || !seed) throw new RangeError('label・seed が必要');
+  if (kind !== 'ref' && kind !== 'fixed') throw new RangeError(`種類は ref か fixed（${String(kind)}）`);
+  if (refCapLimit !== undefined && !(Number.isInteger(refCapLimit) && refCapLimit >= 1)) throw new RangeError(`--refCapLimit は 1 以上の整数（${refCapLimit}）`);
+  const o: CompareOptions = { label, seed, reference: kind === 'ref', steps: num(stepsS, 'steps'), N: num(NS, 'N'), dtYears: num(dtS, 'dtYears'), every: every ?? 1, restoreAt: restoreAt ?? 0, over: refCapLimit ? { refCapLimit } : undefined };
+  validateOptions(o);
+  return o;
+}
+
 export function compareRun(o: CompareOptions) {
+  validateOptions(o);
   const every = o.every ?? 1, restoreAt = o.restoreAt ?? 0, tol = o.tolerance ?? 1e-9;
   const cfg: RunConfig = { preset: 'prebiotic', seed: o.seed, dtYears: o.dtYears, N: o.N, lambda: 1e-14, ...(o.reference ? { reference: true } : {}), ...o.over };
   const d = LongRun.create(cfg, 'verify'), s = LongRun.create({ ...cfg, sparse: true, ...o.overSparse }, 'verify');
@@ -209,8 +251,10 @@ export function compareRun(o: CompareOptions) {
       else if (v > tol) fail(`許容値超過：生命エンジンの台帳の残差 = ${v.toExponential(2)} > ${tol}（${who}、刻み ${k}）`);
       worst.engResidual = Math.max(worst.engResidual, v);
     }
+    for (const [who, rb] of [['密', rbD], ['疎', rbS]] as const) if (rb.FeTake0Abs > 0) fail(`鉄：取り込みの累計が 0 なのに在庫と正味の流れが ${rb.FeTake0Abs.toExponential(2)} mol 違う（${who}、刻み ${k}）`);
     if (rbD.FeNet > worst.bioResidualFeNet) { worst.bioResidualFeNet = rbD.FeNet; worst.bioResidualFeNetAbs = rbD.FeNetAbs; worst.bioResidualFeNetDenom = rbD.FeNetDenom; }
     const cErr = D.conservationError(), mine = Math.max(...STANDARD.map(el => rbD[el]));
+    for (const [who, bb] of [['密', D], ['疎', S]] as const) { const v = bb.conservationError(); if (!Number.isFinite(v)) fail(`非有限値：Biosphere.conservationError（${who}、刻み ${k}）`); }
     if (Number.isFinite(cErr) && Math.abs(cErr - mine) > 1e-6 * Math.max(mine, 1e-300)) fail(`残差の式が Biosphere.conservationError と合いません（刻み ${k}）`);
     const zD = scan(d), zS = scan(s);
     for (const [who, z] of [['密', zD], ['疎', zS]] as const) for (const m of z.bad) fail(`${m}（${who}、刻み ${k}）`);
@@ -272,6 +316,8 @@ export function compareRun(o: CompareOptions) {
     o.log?.(`${o.label} ${k} ok=${ok} alive=${D.alive} cap=${D.cap} bio=${glob.toExponential(2)} resB=${worst.bioResidual.toExponential(1)} resE=${worst.engResidual.toExponential(1)} -0=${zD.negZero} fail=${failures.length} ${sec}s`);
     if (mismatch) break;
   }
+  if (rows.length === 0 && !truncated) fail('空の実行（比べた刻みが無い）');
+  if (compared === 0 && !truncated) fail('比べた刻みが 0');
   if (restoreAt > 0) {
     const c = crosses[0] as { completed?: boolean } | undefined;
     if (!c) fail(`保存→復元の比較が未完了（刻み ${restoreAt} に届かなかった）`);

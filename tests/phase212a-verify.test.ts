@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canon, ckHash, compareRun, type CompareOptions } from '../scripts/lib/sparse-compare';
+import { canon, ckHash, compareRun, parseCli, type CompareOptions } from '../scripts/lib/sparse-compare';
 import { LongRun } from '../src/runner/long-run';
 
 // Phase 2-12A S12.11（チャッピーの S12.10 レビュー項目1・2）：疎・密の厳密比較のスクリプトが失敗を検出できることの短い回帰テスト。
@@ -55,13 +55,29 @@ describe('S12.11：比較のスクリプトの失敗の検出', () => {
     expect(neg.failures.some(f => f.startsWith('負の値 so4[1]'))).toBe(true);
   }, 600000);
   it('元素の残差の許容値超過・保存→復元の比較の未完了は失敗', () => {
-    const tol = compareRun(base({ steps: 1, tolerance: -1 }));
-    expect(tol.failures.some(f => f.startsWith('許容値超過'))).toBe(true);
+    // 実際の残差を注入する：両方の生物圏の台帳の炭素の取り込みの累計を 1% ずらす（比較は一致するが、残差が許容値を超える）
+    const bump = (r: LongRun) => { const L = (r.life.bio as unknown as { ledger: Float64Array }).ledger; L[0] *= 1.01; };
+    const tol = compareRun(base({ steps: 1, inject: (_k, d, s) => { bump(d); bump(s); } }));
+    expect(tol.mismatch).toBeNull();
+    expect(tol.failures.some(f => f.startsWith('許容値超過：生物圏の台帳の残差 C'))).toBe(true);
+    // 鉄の取り込みの累計を 0 にする：Biosphere.conservationError は鉄の残差を 0 とするが、在庫と正味の流れの差を隠さず失敗にする
+    const fe0 = (r: LongRun) => { const b = r.life.bio, L = (b as unknown as { ledger: Float64Array }).ledger; L[55] = 0; if (!(b.feBalance().inventory > 0)) b.layers[0].fe2[0] += 1; };
+    const fe = compareRun(base({ steps: 1, inject: (_k, d, s) => { fe0(d); fe0(s); } }));
+    expect(fe.failures.some(f => f.startsWith('鉄：取り込みの累計が 0'))).toBe(true);
     const inc = compareRun(base({ steps: 2, restoreAt: 1 }));
     expect(inc.failures.some(f => f.includes('保存→復元の比較が未完了'))).toBe(true);
     const never = compareRun(base({ steps: 1, restoreAt: 5 }));
     expect(never.failures.some(f => f.includes('届かなかった'))).toBe(true);
   }, 600000);
+  it('設定の検証：許容値は有限の非負、刻みの数などは整数、dt は有限の正の値（空の実行・Infinity・NaN を成功にしない）', () => {
+    for (const t of [-1, NaN, Infinity]) expect(() => compareRun(base({ tolerance: t }))).toThrow(RangeError);
+    for (const over of [{ steps: 0 }, { steps: 1.5 }, { steps: Infinity }, { steps: NaN }, { N: 0 }, { every: 0 }, { restoreAt: -1 }, { dtYears: 0 }, { dtYears: Infinity }, { dtYears: NaN }])
+      expect(() => compareRun(base(over as Partial<CompareOptions>))).toThrow(RangeError);
+    expect(parseCli(['a', 'sv-e', 'fixed', '3', '8', '1e6', '--restoreAt', '1'])).toMatchObject({ steps: 3, N: 8, dtYears: 1e6, restoreAt: 1, reference: false });
+    for (const args of [['a', 'sv-e', 'fixed', 'Infinity'], ['a', 'sv-e', 'fixed', 'NaN'], ['a', 'sv-e', 'fixed', ''], ['a', 'sv-e', 'fixed', '2.5'], ['a', 'sv-e', 'fixed'], ['a', 'sv-e', 'x', '3'],
+      ['a', 'sv-e', 'fixed', '3', '8', '-5'], ['a', 'sv-e', 'fixed', '3', '--every', 'x'], ['a', 'sv-e', 'fixed', '3', '--evry', '2'], ['a', 'sv-e', 'fixed', '3', '8', '1e6', 'extra']])
+      expect(() => parseCli(args)).toThrow(RangeError);
+  });
   it('期待された容量の停止（同じ刻み・種類・上限・予算・必要量・保存）は打ち切り、片方だけの停止は失敗', () => {
     const exp = compareRun(base({ reference: true, steps: 12, over: { refCapLimit: 64 } }));
     expect(exp.truncated).not.toBeNull();
