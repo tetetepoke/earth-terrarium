@@ -78,6 +78,22 @@ export function effectiveLineages(bs: ArrayLike<number>) {
   return Math.exp(h);
 }
 export function diversityValue(n1: number) { return n1 > 0 ? 0.05 + 0.95 * Math.min(1, Math.max(0, Math.log2(n1) / 5)) : 0; }
+/**
+ * 生命の表示の診断（S12.22、チャッピーの「S12.21 中間レビュー」項目1。読むだけ）：セルの各層 × 系統の生物量の値を調べ、
+ * 非有限（NaN・±∞）や負の値を「生命なし」と区別して数える。表示（habitatValue・diversityValue）はそれらを 0 として塗るが、
+ * ここでは件数を残す。n1 は表示の上限（32）で飽和させない生の実効の系統数（有効な値だけから）。
+ */
+export function lifeCellDiag(layerValues: ArrayLike<number>[], lineages: number, buf?: Float64Array) {
+  const sums = buf && buf.length >= lineages ? buf : new Float64Array(lineages);
+  let nonFinite = 0, negative = 0, total = 0;
+  for (let j = 0; j < lineages; j++) {
+    let b = 0;
+    for (const L of layerValues) { const x = L[j]; if (!Number.isFinite(x)) nonFinite++; else if (x < 0) negative++; else b += x; }
+    sums[j] = b; total += b;
+  }
+  const state: 'none' | 'alive' | 'invalid' = nonFinite + negative > 0 ? 'invalid' : total > 0 ? 'alive' : 'none';
+  return { state, nonFinite, negative, total, n1: effectiveLineages(sums.subarray(0, lineages)) };
+}
 /** 熱水から出る二価鉄（mol/年、地殻の動きやすさ 1 のとき。現在の高温の熱水 約 10¹¹ mol/年の数倍：Elderfield & Schultz 1996・太古代の推定 Isley 1995 の桁。仮定） */
 export const FE_HYD0 = 3e11;
 /** 自己複製系が保てない温度（K）：知られている生物の上限 122 ℃（Takai et al. 2008）。原始の系の上限は分からない（仮定） */
@@ -562,6 +578,21 @@ export class LifeEngine {
     return habitatValue(b0, b1, b2);
   }
   private divBuf = new Float64Array(0);
+  /**
+   * 生命の表示の診断（S12.22、読むだけ。状態は変えない）：セルごとの生の実効の系統数 N₁（飽和させない）と、
+   * 生命なし・生命あり・不正（非有限・負の値を含む）のセルの数、不正な値の件数
+   */
+  lifeDisplayDiagnostics() {
+    const m = this.bio.slot.length, n1 = new Float64Array(this.n), tmp = new Float64Array(m), lv = [new Float64Array(m), new Float64Array(m), new Float64Array(m)];
+    let none = 0, alive = 0, invalid = 0, nonFinite = 0, negative = 0;
+    for (let c = 0; c < this.n; c++) {
+      for (let j = 0; j < m; j++) for (let l = 0; l < 3; l++) lv[l][j] = this.bio.slot[j] < 0 ? 0 : this.bio.bioAt(l, c, j);
+      const d = lifeCellDiag(lv, m, tmp);
+      n1[c] = d.n1; nonFinite += d.nonFinite; negative += d.negative;
+      if (d.state === 'invalid') invalid++; else if (d.state === 'alive') alive++; else none++;
+    }
+    return { cells: this.n, none, alive, invalid, nonFinite, negative, n1 };
+  }
   /** 系統の多様さの表示の値（S12.21）：系統ごとの3層の生物量の和の実効の系統数 */
   private diversityOf(c: number) {
     const m = this.bio.slot.length;

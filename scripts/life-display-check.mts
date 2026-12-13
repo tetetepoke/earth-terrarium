@@ -1,5 +1,5 @@
 /**
- * S12.21：生命の分布の表示（生息域・系統の多様さ）を実際の計算の値で確かめる（表示の値の分布を出すだけ。計算は変えない）。
+ * S12.21・S12.22：生命の分布の表示（生息域・系統の多様さ）を実際の計算の値で確かめる（表示の値の分布を出すだけ。計算は変えない）。
  * 使い方：npx vite-node scripts/life-display-check.mts -- [seed] [grid] [steps]
  */
 import { generateWorld } from '../src/sim/world';
@@ -28,9 +28,11 @@ let alive = 0; const dom = [0, 0, 0]; const ds: number[] = [];
 for (let c = 0; c < n; c++) {
   const v = hab[c * 4 + 3]; if (!(v > 0)) continue;
   alive++; dom[Math.floor(v * 3)]++;
-  const dv = div[c * 4 + 3]; ds.push(Math.pow(2, (dv - 0.05) / 0.95 * 5));
   if (!(bio[c * 4 + 3] >= 0)) throw new Error('biomass NaN');
 }
+// S12.22：N₁ は表示の値（32 で飽和）から逆算せず、生の値を集計する。非有限・負の値は生命なしと区別して数える
+const diag = l.lifeDisplayDiagnostics();
+for (let c = 0; c < n; c++) if (diag.n1[c] > 0) ds.push(diag.n1[c]);
 ds.sort((a, b) => a - b);
 const sm = l.bio.summary(false);
-console.log(JSON.stringify({ seed, grid, steps, simTime: x.sim.world.simTime, cells: n, aliveCells: alive, dominant: { surface: dom[0], deep: dom[1], sediment: dom[2] }, N1: ds.length ? { min: +ds[0].toFixed(2), median: +ds[ds.length >> 1].toFixed(2), max: +ds[ds.length - 1].toFixed(2) } : null, lineagesAlive: sm.lineages, calcMs: Math.round(tCalc), displayMs3: +tDisp.toFixed(1) }));
+console.log(JSON.stringify({ seed, grid, steps, simTime: x.sim.world.simTime, cells: n, aliveCells: alive, dominant: { surface: dom[0], deep: dom[1], sediment: dom[2] }, N1: ds.length ? { min: +ds[0].toFixed(2), median: +ds[ds.length >> 1].toFixed(2), max: +ds[ds.length - 1].toFixed(2) } : null, lineagesAlive: sm.lineages, diag: { none: diag.none, alive: diag.alive, invalid: diag.invalid, nonFinite: diag.nonFinite, negative: diag.negative }, N1over32: ds.filter(v => v >= 32).length, calcMs: Math.round(tCalc), displayMs3: +tDisp.toFixed(1) }));

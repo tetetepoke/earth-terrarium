@@ -296,8 +296,10 @@ export class Simulation {
   nGeoOcean = 0;
   applyLifeExchange(f: { co2: number; h2: number; p: number; feox?: number; ch4?: number; n2?: number; o2?: number; orgC?: number; pyr?: number; bury?: ArrayLike<number>; crust?: ArrayLike<number>; nchem?: ArrayLike<number> }, dtYears = 1) {
     const w = this.world;
-    const applied = { co2: 0, h2: 0, p: 0, ch4: 0, n2: 0, buryC: 0, o2: 0 };
+    // buryC は実際に堆積物へ動いた炭素（S12.22。以前は要求の bury[0] をそのまま返していた）。buryReqC・buryShortC は要求と未充足（診断用）
+    const applied = { co2: 0, h2: 0, p: 0, ch4: 0, n2: 0, buryC: 0, o2: 0, buryReqC: 0, buryShortC: 0 };
     this.n2Shortfall = 0;
+    const lb = this.lastBury; lb.req.fill(0); lb.moved.fill(0); lb.short.fill(0);
     // CO₂ は交換できる炭素 R（大気＋海）との出入り。大気の量 carbon[0] は R × 大気の割合なので、割合をかけて足す（Phase 2-5 で修正：以前は 1/割合 倍に効いていた）
     if (f.co2) { const sh = this.chemistry.atmosphereShare(), kg = f.co2 * 0.0440095 * sh; const next = Math.max(0, w.carbon[0] + kg); applied.co2 = (next - w.carbon[0]) / 0.0440095 / sh; w.carbon[0] = next; }
     // H₂：大気の量から直接引かず、放出の速さから引く（生物圏が使った H₂ は宇宙へ逃げる前の H₂。大気の H₂ は光化学で新しい平衡へ近づく）
@@ -347,14 +349,16 @@ export class Simulation {
       for (let k = 0; k < Math.min(7, f.bury.length); k++) {
         if (!(f.bury[k] > 0)) continue;
         const kg = f.bury[k] * mm[k];
-        if (els[k] === EL.C) { const got = this.minerals.moveElement(EL.C, RES.OCEAN, RES.SEDIMENT, kg); if (got < kg) this.minerals.moveElement(EL.C, RES.ATMOSPHERE, RES.SEDIMENT, kg - got); }
+        let movedKg = kg;
+        if (els[k] === EL.C) { const got = this.minerals.moveElement(EL.C, RES.OCEAN, RES.SEDIMENT, kg); movedKg = got < kg ? got + this.minerals.moveElement(EL.C, RES.ATMOSPHERE, RES.SEDIMENT, kg - got) : got; }
         // S11.3：リンと鉄は、生物が取り込んだときに元素の台帳から出ている（addOcean・海洋地殻から：総量の基準も動かした）。埋没は「生命 → 堆積物」で、
         // 台帳の海からは引かない（以前は海の溶けたリンを2回引いていた：取り込みと埋没。12〜19億年の海のリンの枯渇と絶滅の引き金）。
         // 窒素・硫黄・炭素・水素・酸素は、台帳の海に生物の分も含めて数えている（窒素は S11.2 で確認）ので、海 → 堆積物
-        else if (els[k] === EL.P || els[k] === EL.Fe) this.minerals.addSediment(els[k], kg);
-        else this.minerals.moveElement(els[k], RES.OCEAN, RES.SEDIMENT, kg);
+        else if (els[k] === EL.P || els[k] === EL.Fe) movedKg = this.minerals.addSediment(els[k], kg);
+        else movedKg = this.minerals.moveElement(els[k], RES.OCEAN, RES.SEDIMENT, kg);
+        lb.req[k] = f.bury[k]; lb.moved[k] = movedKg === kg ? f.bury[k] : movedKg / mm[k]; lb.short[k] = Math.max(0, f.bury[k] - lb.moved[k]); // 全部動いたときは kg ↔ mol の丸めを入れない
       }
-      applied.buryC = f.bury[0];
+      applied.buryReqC = lb.req[0]; applied.buryC = lb.moved[0]; applied.buryShortC = lb.short[0];
     }
     // 熱水が海洋地殻から溶かし出した二価鉄（FeO として Fe・O）
     if (f.crust && this.minerals.initialized) { this.minerals.addReservoir(EL.Fe, RES.OCEANIC, -f.crust[0] * 0.055845); this.minerals.addReservoir(EL.O, RES.OCEANIC, -f.crust[1] * 0.015999); }
@@ -372,6 +376,12 @@ export class Simulation {
     this.chemistry.updateTau(); this.thermal.setOpticalDepth(this.chemistry.tau);
     return applied;
   }
+
+  /**
+   * 直前の生物の交換の埋没（S12.22、診断用。保存しない・物理には使わない）：元素 C,H,N,O,P,S,Fe の順の mol。
+   * req＝生命が求めた量、moved＝台帳で実際に堆積物へ動いた量、short＝台帳の海（炭素は大気も）に足りず動かせなかった量（req − moved）
+   */
+  readonly lastBury = { req: new Float64Array(7), moved: new Float64Array(7), short: new Float64Array(7) };
 
   /** 直前の刻みに鉄の酸化物とともに沈んだリン [mol P/年]（表示用） */
   pScavenged = 0;
