@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { MemoryBackend } from './memory-backend';
 import { CloudError } from '../src/storage/cloud/backend';
 import { headPath, type WorldHead, type WorldPayload } from '../src/storage/cloud/format';
@@ -15,23 +15,58 @@ function payload(seed: number, nChunks = 4): WorldPayload {
   for (let i = 0; i < a.length; i++) a[i] = Math.sin(i * 0.37 + seed) * 1000 + i;
   return { name: `地球${seed}`, worldlineId: `wl-${seed}`, simTime: seed, record: { seed }, view: {}, domains: { environment: { version: 1, fields: { h: { type: 'Float32Array', data: new Uint8Array(a.buffer) } } } } };
 }
-/** 見出しの書き込み（使用中の印）を止めておける模擬の保存先。見出しの書き込みの順を記録する */
+/**
+ * 見出しの書き込み（使用中の印）を止めておける模擬の保存先。見出しの書き込みの順を記録する。
+ * S12.25（「S12.24 中間レビュー」項目1）：以前は「状態の表示が lease になった」ことを、印の書き込みが保存先に届いた印として
+ * 使い、止める仕組みも全体の旗（holdHead）だった。実装は lease の表示の後に整合性の値（SHA-256、非同期）を計算してから
+ * 書き込むので、CI のように遅い環境では、旗を外した後に印の書き込みが届き、別の端末の書き込みと順序が入れ替わっていた。
+ * 今は「指定した端末の印の書き込みが保存先に届いた」ことを promise（entered）で知らせ、その書き込みだけを止める。
+ */
 class HoldBackend extends MemoryBackend {
-  holdHead: Promise<void> | null = null;
   headWrites: string[] = [];
   /** 見出しを書き込んだ後に応答を失わせる（応答だけが失われた自分の書き込みの再現） */
   loseHeadResponse = 0;
+  private holdDevice: string | null = null;
+  private gate: Promise<void> | null = null;
+  private openGate: (() => void) | null = null;
+  private signalEntered: (() => void) | null = null;
+  /** hold で指定した端末の印の書き込みが保存先に届いたら解決する */
+  entered: Promise<void> = Promise.resolve();
+  /** 次に届く deviceId の印の書き込みを、release まで止める */
+  hold(deviceId: string) {
+    this.holdDevice = deviceId;
+    this.gate = new Promise<void>(r => { this.openGate = r; });
+    this.entered = new Promise<void>(r => { this.signalEntered = r; });
+  }
+  release() { this.holdDevice = null; this.openGate?.(); }
+  private waiters: { entry: string; resolve: () => void }[] = [];
+  /** 見出しの書き込み（"<世界>:<端末|none>"）が記録されたら解決する（時間の長さで待たない） */
+  waitHeadWrite(entry: string): Promise<void> {
+    if (this.headWrites.includes(entry)) return Promise.resolve();
+    return new Promise<void>(resolve => { this.waiters.push({ entry, resolve }); });
+  }
   override async upload(path: string, data: Uint8Array, mode: Parameters<MemoryBackend['upload']>[2]) {
     if (path.endsWith('/world.json') && mode.kind === 'update') {
-      if (this.holdHead) await this.holdHead;
       const h = JSON.parse(new TextDecoder().decode(data)) as WorldHead;
+      if (this.holdDevice !== null && h.lease?.deviceId === this.holdDevice && this.gate) {
+        const g = this.gate;
+        this.holdDevice = null;          // 止めるのは 1 回だけ
+        this.signalEntered?.();
+        await g;
+      }
       const r = await super.upload(path, data, mode);
-      this.headWrites.push(`${path.split('/').at(-2)}:${h.lease?.deviceId ?? 'none'}`);
+      const entry = `${path.split('/').at(-2)}:${h.lease?.deviceId ?? 'none'}`;
+      this.headWrites.push(entry);
+      this.waiters = this.waiters.filter(w => (w.entry === entry ? (w.resolve(), false) : true));
       if (this.loseHeadResponse > 0) { this.loseHeadResponse--; throw new CloudError('通信できません', 'offline'); }
       return r;
     }
     return super.upload(path, data, mode);
   }
+}
+/** promise の結果をすぐに受け取る（後で expect するまで reject が「未処理」にならないように） */
+function settle<T>(p: Promise<T>) {
+  return p.then(v => ({ ok: true as const, v }), (e: unknown) => ({ ok: false as const, e }));
 }
 async function saved(b: MemoryBackend, seeds: number[]) {
   const e = new CloudSaveEngine({ deviceId: 'dev-A', deviceLabel: 'dev-A' });
@@ -48,31 +83,40 @@ function engine(b: MemoryBackend) {
 }
 const leaseOf = async (b: MemoryBackend, id: string) => (JSON.parse(new TextDecoder().decode((await b.download(headPath(id))).data)) as WorldHead).lease;
 
+// S12.25：同じ場面を、整合性の値（SHA-256）の計算が遅い環境（CI の負荷の再現）でも確かめる。
+// 印の段階の表示から実際の書き込みまでに非同期の計算が入るので、遅い環境で順序が入れ替わらないことが要点。
+const realDigest = crypto.subtle.digest.bind(crypto.subtle);
+describe.each([0, 30])('整合性の値の計算の遅れ %i ms', delayMs => {
+beforeAll(() => {
+  if (delayMs > 0) vi.spyOn(crypto.subtle, 'digest').mockImplementation(async (a: AlgorithmIdentifier, d: BufferSource) => { await new Promise(r => setTimeout(r, delayMs)); return realDigest(a, d); });
+});
+afterAll(() => { vi.restoreAllMocks(); });
+
 describe('open の直列化（項目1）', () => {
   it('A の印の書き込み中に B・C を求めると、B は始めずに中止され、C だけが A の後に印をつける', async () => {
     const b = new HoldBackend(), [x, y, z] = await saved(b, [1, 2, 3]);
     const e = engine(b);
     b.headWrites = [];
-    let release!: () => void;
-    b.holdHead = new Promise<void>(r => { release = r; });
-    const pa = e.open(x, { takeOver: true });
-    // A が印の段階（中止できない）に入るまで待つ
-    for (let i = 0; i < 100 && e.status.progress?.stage !== 'lease'; i++) await tick(2);
+    b.hold('dev-B');
+    const pa = settle(e.open(x, { takeOver: true }));
+    // A の印の書き込みが保存先に届く（止まる）まで待つ。時間の長さではなく、届いたことそのものを待つ
+    await b.entered;
     expect(e.status.progress?.stage).toBe('lease');
     expect(e.cancelLoad()).toBe(false);                 // 印の段階は中止できない
-    const pb = e.open(y, { takeOver: true }), pc = e.open(z, { takeOver: true });
+    const pb = settle(e.open(y, { takeOver: true })), pc = settle(e.open(z, { takeOver: true }));
     await tick(10);
-    b.holdHead = null; release();
-    await expect(pa).resolves.toMatchObject({ seq: 1 });
-    await expect(pb).rejects.toMatchObject({ code: 'aborted' });
-    await expect(pc).resolves.toBeTruthy();
+    b.release();
+    const [ra, rb, rc] = await Promise.all([pa, pb, pc]);
+    expect(ra).toMatchObject({ ok: true, v: { seq: 1 } });
+    expect(rb).toMatchObject({ ok: false, e: { code: 'aborted' } });
+    expect(rc.ok).toBe(true);
     expect(e.currentWorldId).toBe(z);
     // 見出しの書き込みの順：A の印 → C の印（＋A の印の解除）。B の印は無い
     expect(b.headWrites.filter(w => w.startsWith(y))).toEqual([]);
     expect(b.headWrites[0]).toBe(`${x}:dev-B`);
     expect(b.headWrites).toContain(`${z}:dev-B`);
     expect((await leaseOf(b, y))?.deviceId).not.toBe('dev-B');  // B は印をつけていない
-    await tick(10);
+    await b.waitHeadWrite(`${x}:none`);                 // 前の地球の印の解除（待たずに行う書き込み）が届くのを待つ
     expect(await leaseOf(b, x)).toBeNull();             // 前の地球の印は外れる
     expect((await leaseOf(b, z))?.deviceId).toBe('dev-B');
     expect(e.status.phase).toBe('idle');
@@ -80,19 +124,20 @@ describe('open の直列化（項目1）', () => {
   it('印の書き込みが競合（別の端末が見出しを書き換えた）：所有権が無いので保存できない状態で開く', async () => {
     const b = new HoldBackend(), [x] = await saved(b, [4]);
     const e = engine(b);
-    let release!: () => void;
-    b.holdHead = new Promise<void>(r => { release = r; });
-    const p = e.open(x, { takeOver: true });
-    for (let i = 0; i < 100 && e.status.progress?.stage !== 'lease'; i++) await tick(2);
-    // 印の書き込みの前に、別の端末（dev-C）が保存する
+    b.hold('dev-B');
+    const p = settle(e.open(x, { takeOver: true }));
+    // dev-B の印の書き込みが保存先に届いて止まった後で（見出しの rev は読み込み時のまま）、別の端末（dev-C）が開いて保存する
+    await b.entered;
     const other = new CloudSaveEngine({ deviceId: 'dev-C', deviceLabel: 'dev-C' });
     other.setAutoSave(false);
-    b.holdHead = null;
     other.setBackend(b);
     await other.open(x, { takeOver: true });
+    expect(other.status.phase).toBe('idle');
     const q = payload(5); other.setProvider(async () => q); other.markDirty(); await other.save('manual');
-    release();
-    const r = await p;
+    b.release();
+    const res = await p;
+    if (!res.ok) throw res.e;
+    const r = res.v;
     expect(r.skipped.join()).toContain('使用中の印をつけられませんでした');
     expect(e.status.phase).toBe('conflict');
     e.setProvider(async () => payload(4));
@@ -148,9 +193,12 @@ describe('中止の後の結果・表示と中止の対象（項目2）', () => 
     const dl = b.download.bind(b);
     let gate!: () => void;
     const held = new Promise<void>(r => { gate = r; });
-    b.download = async path => { if (path.includes('/chunks/') && path.includes(x)) await held; return dl(path); };
+    // open がチャンクの受信に入ったこと（止めた受信が保存先に届いたこと）を promise で知る（S12.25：時間の長さで待たない）
+    let signalEntered!: () => void;
+    const entered = new Promise<void>(r => { signalEntered = r; });
+    b.download = async path => { if (path.includes('/chunks/') && path.includes(x)) { signalEntered(); await held; } return dl(path); };
     const po = e.open(x, { takeOver: true });
-    await tick(10);
+    await entered;
     expect(e.status.progress?.stage).toBe('chunks');
     const pr = e.openReadOnly(y, { background: true });
     await tick(1);
@@ -171,4 +219,5 @@ describe('中止の後の結果・表示と中止の対象（項目2）', () => 
     const d = new DropboxBackend({ token: async () => 't' }, never, 20);
     await expect(d.download('/x')).rejects.toMatchObject({ code: 'offline', message: expect.stringContaining('秒以内に終わりませんでした') });
   });
+});
 });

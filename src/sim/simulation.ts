@@ -299,9 +299,13 @@ export class Simulation {
     const w = this.world;
     // S12.24（チャッピー S12.23 項目2）：交換の全体を状態を変える前に検証する。不正なら何も変えずに InvalidLifeExchange を投げる
     // （部分適用をしない。呼び出し側：Worker は生命を止めて保存を拒否、LongRun は broken にして続き・保存を拒否）。診断だけで続けない
-    const reasons = validateLifeExchange(f, dtYears);
-    if (reasons.length) { this.lastBury.rejected = reasons; this.lastBury.invalid = reasons.length; throw new InvalidLifeExchange(reasons); }
-    this.lastBury.rejected = null;
+    // S12.25（チャッピー S12.24 項目2）：診断の値（req・moved・short・carbon）は「反映した交換」のもの。拒否は別の欄（rejected）と
+    // 刻みの番号（seq・appliedSeq・status）で区別し、拒否したときに前の値を 0 で上書きして成功と取り違えさせない
+    const seq = ++this.lastBury.seq;
+    const reasons = validateLifeExchange(f, dtYears, P_FE_KD);
+    if (!reasons.length) reasons.push(...this.lifeExchangeOverflow(f));
+    if (reasons.length) { const lb0 = this.lastBury; lb0.status = 'rejected'; lb0.rejected = reasons; lb0.invalid = reasons.length; throw new InvalidLifeExchange(reasons); }
+    this.lastBury.rejected = null; this.lastBury.status = 'applied'; this.lastBury.appliedSeq = seq;
     // buryC は実際に堆積物へ動いた炭素（S12.22。以前は要求の bury[0] をそのまま返していた）。buryReqC・buryShortC は要求と未充足（診断用）
     const applied = { co2: 0, h2: 0, p: 0, ch4: 0, n2: 0, buryC: 0, o2: 0, buryReqC: 0, buryShortC: 0 };
     this.n2Shortfall = 0;
@@ -403,6 +407,34 @@ export class Simulation {
   }
 
   /**
+   * S12.25（チャッピー S12.24 項目2）：入力は有限でも、状態との和が overflow する交換を、状態を変える前に見つける（理由の一覧、空なら正常）。
+   * 調べるのは applyLifeExchange が状態へ足す和：大気の炭素（w.carbon[0]）、堆積物の有機炭素・黄鉄鉱（chemState[0]・[3]）、
+   * 台帳の海のリン、堆積物の元素（埋没）、海洋地殻の Fe・O、化学進化の窒素の行き先。速さの半分ずつの混合は有限どうしなので overflow しない。
+   * 台帳の移動（moveElement）は元の貯蔵庫の量が上限だが、行き先との和は確かめる（現実の値からは遠い境界で、検出のための検査）
+   */
+  private lifeExchangeOverflow(f: LifeExchangeInput): string[] {
+    const r: string[] = [], w = this.world, m = this.minerals, ok = (v: number) => Number.isFinite(v);
+    if (f.co2) { const kg = f.co2 * 0.0440095 * this.chemistry.atmosphereShare(); if (!ok(kg) || !ok(w.carbon[0] + kg)) r.push(`大気の炭素 + co2 が有限でない（${f.co2}）`); }
+    if (f.orgC && f.orgC > 0 && !ok(w.chemState[0] + f.orgC)) r.push(`堆積物の有機炭素 + orgC が有限でない（${f.orgC}）`);
+    if (f.pyr && f.pyr > 0 && !ok(w.chemState[3] + f.pyr)) r.push(`堆積物の黄鉄鉱 + pyr が有限でない（${f.pyr}）`);
+    if (!m.initialized) return r;
+    if (f.p && !ok(m.mass(EL.P, RES.OCEAN) + f.p * 0.030974)) r.push(`台帳の海のリン + p が有限でない（${f.p}）`);
+    if (f.bury) {
+      const els = [EL.C, EL.H, EL.N, EL.O, EL.P, EL.S, EL.Fe], mm = [0.012011, 0.001008, 0.0140067, 0.015999, 0.030974, 0.03206, 0.055845];
+      for (let k = 0; k < 7; k++) { const v = f.bury[k]; if (v > 0 && !ok(m.mass(els[k], RES.SEDIMENT) + v * mm[k])) r.push(`堆積物の元素 ${k} + bury[${k}] が有限でない（${v}）`); }
+    }
+    if (f.crust) {
+      if (!ok(m.mass(EL.Fe, RES.OCEANIC) - f.crust[0] * 0.055845)) r.push(`海洋地殻の Fe − crust[0] が有限でない（${f.crust[0]}）`);
+      if (!ok(m.mass(EL.O, RES.OCEANIC) - f.crust[1] * 0.015999)) r.push(`海洋地殻の O − crust[1] が有限でない（${f.crust[1]}）`);
+    }
+    if (f.nchem) {
+      const dest = [RES.OCEAN, RES.SEDIMENT, RES.ATMOSPHERE, RES.OCEANIC];
+      for (let i = 0; i < 4; i++) { const v = f.nchem[i]; if (v > 0 && !ok(m.mass(EL.N, dest[i]) + v * 0.0140067)) r.push(`窒素の行き先 + nchem[${i}] が有限でない（${v}）`); }
+    }
+    return r;
+  }
+
+  /**
    * 直前の生物の交換の埋没（S12.22、診断用。保存しない・物理には使わない）：元素 C,H,N,O,P,S,Fe の順の mol。
    * req＝生命が求めた量、moved＝台帳で実際に堆積物へ動いた量、short＝台帳の海（炭素は大気も）に足りず動かせなかった量（req − moved）
    */
@@ -410,6 +442,12 @@ export class Simulation {
     req: new Float64Array(7), moved: new Float64Array(7), short: new Float64Array(7),
     /** 物理的に不正な要求の件数（S12.23）。S12.24 から不正な交換は入口で全体を拒否する：反映した交換では 0、拒否したときは理由の数（他の値は前の交換のまま） */
     invalid: 0,
+    /** S12.25：交換の番号（applyLifeExchange を呼ぶたびに 1 増える。拒否も数える） */
+    seq: 0,
+    /** S12.25：req・moved・short・carbon・ledgerReady が表す交換の番号（反映した最後の交換。0 は未反映）。seq と違えば、最新の交換は拒否された */
+    appliedSeq: 0,
+    /** S12.25：最新の交換の結果（none＝まだ無い、applied＝反映、rejected＝拒否して状態を変えていない） */
+    status: 'none' as 'none' | 'applied' | 'rejected',
     /** 直前に拒否した交換の理由（S12.24。拒否したときだけ。反映した交換では null） */
     rejected: null as readonly string[] | null,
     /** 元素の台帳が初期化済みだったか（false なら要求は全部が未充足） */

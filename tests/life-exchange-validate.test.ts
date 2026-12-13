@@ -6,6 +6,7 @@ import { physicsHash } from '../src/sim/history';
 import { InvalidLifeExchange, validateLifeExchange } from '../src/sim/life-exchange';
 import { coupledStep } from '../src/runner/coupled-step';
 import { LongRun, type RunConfig } from '../src/runner/long-run';
+import { EL, RES, RES_COUNT } from '../src/sim/elements';
 
 // S12.24（チャッピーの「S12.23 中間レビュー」項目2）：生命 → 環境の交換は入口で全体を検証し、不正なら状態を 1 つも変えずに拒否する。
 // - 部分適用（長さ不正の bury の正の要素だけ動く・orgC の検査が移動の後・無条件の addSedimentOrganic）が起きないこと
@@ -67,6 +68,15 @@ const INVALID: [string, unknown, number?][] = [
   ['dtYears が NaN', { ...base, bury: ok7() }, NaN],
   ['dtYears が負', { ...base, bury: ok7() }, -1],
   ['交換が null', null],
+  // S12.25（チャッピー S12.24 項目2）
+  ['orgC が bury[0] を相対 1e-13 超える（以前の許容 1e-12 では通り、超過分が大気化学の埋没有機炭素へ入った）', { ...base, orgC: 1e9 * (1 + 1e-13), bury: ok7() }],
+  ['C = 0 なのに orgC > 0（以前は 1e-300 の加算で通った）', { ...base, orgC: 1e-301, bury: [0, 0, 0, 0, 0, 0, 0] }],
+  ['bury[0] が MAX_VALUE 付近で orgC > bury[0]（以前は bury[0]×(1+1e-12) が Infinity になり何でも通った）', { ...base, orgC: Number.MAX_VALUE, bury: [Number.MAX_VALUE * (1 - 1e-14), 0, 0, 0, 0, 0, 0] }],
+  ['dtYears = 0 で h2 が 0 でない（速さに換算できず失われていた）', { ...base, h2: -1e8 }, 0],
+  ['dtYears = 0 で ch4 が 0 でない', { ...base, ch4: 1e8 }, 0],
+  ['dtYears = 0 で o2 が 0 でない', { ...base, o2: 1e7 }, 0],
+  ['極端に小さい dtYears で h2 / dtYears が overflow', { ...base, h2: -1e10 }, 1e-310],
+  ['feox × P_FE_KD が overflow', { ...base, feox: 1e305 }],
   ['正常な部分と不正な部分の混在（正常な co2・bury も反映しない）', { co2: -1e12, h2: -1e9, p: 1e6, ch4: 1e9, n2: -1e10, o2: 1e9, orgC: 5e8, pyr: 1e6, feox: 1e7, bury: ok7(), crust: [1e6, 1e6], nchem: [1, 1, 1, NaN] }],
 ];
 
@@ -75,7 +85,9 @@ describe('S12.24：交換の入口での全体の事前検証', () => {
     expect(validateLifeExchange({ ...base, bury: ok7() }, 1)).toEqual([]);
     expect(validateLifeExchange({ ...base, orgC: 1e9, bury: Float64Array.from(ok7()), crust: new Float64Array(2), nchem: [0, 0, 0, 0] }, 1)).toEqual([]);
     expect(validateLifeExchange({ ...base, bury: [-0, 0, 0, 0, 0, 0, 0] }, 0)).toEqual([]); // −0 と 0 は要求 0
-    expect(validateLifeExchange({ ...base, orgC: 1e9 * (1 + 1e-13), bury: ok7() }, 1)).toEqual([]); // 丸めの差は許す
+    expect(validateLifeExchange({ ...base, orgC: 1e9, bury: ok7() }, 1)).toEqual([]); // orgC = bury[0] はちょうど通る
+    expect(validateLifeExchange({ ...base, orgC: 1e9 * (1 + 1e-13), bury: ok7() }, 1).length).toBe(1); // S12.25：丸めの許容は無い
+    expect(validateLifeExchange({ ...base, h2: 0, ch4: 0, o2: 0, bury: ok7() }, 0)).toEqual([]); // dtYears = 0 でも速さの量が 0 なら通る
     expect(validateLifeExchange({ ...base, orgC: 0 }, 1)).toEqual([]); // orgC 0 なら bury は要らない
   });
 
@@ -130,6 +142,48 @@ describe('S12.24：交換の入口での全体の事前検証', () => {
     expect(caught[0]).toBeInstanceOf(InvalidLifeExchange);
     expect(run.sim.lastBury.rejected?.some(r => r.includes('bury の長さ'))).toBe(true);
   }, 240000);
+});
+
+
+describe('S12.25：状態との和の overflow・診断の区別（チャッピー S12.24 項目2）', () => {
+  const COLS = RES_COUNT + 1;
+  const STATE: [string, (sim: Simulation) => void, Record<string, unknown>][] = [
+    ['大気の炭素が MAX_VALUE 付近 + 正の co2', sim => { sim.world.carbon[0] = Number.MAX_VALUE; }, { ...base, co2: 1e300 }],
+    ['堆積物の有機炭素が MAX_VALUE 付近 + orgC', sim => { sim.world.chemState[0] = Number.MAX_VALUE; }, { ...base, orgC: 1e300, bury: [1e300, 0, 0, 0, 0, 0, 0] }],
+    ['堆積物の黄鉄鉱が MAX_VALUE 付近 + pyr', sim => { sim.world.chemState[3] = Number.MAX_VALUE; }, { ...base, pyr: 1e300 }],
+    ['台帳の堆積物の P が MAX_VALUE 付近 + bury[4]', sim => { sim.world.elements[EL.P * COLS + RES.SEDIMENT] = Number.MAX_VALUE; }, { ...base, bury: [0, 0, 0, 0, 1e305, 0, 0] }],
+  ];
+  for (const [name, prep, f] of STATE) {
+    it(`有限の入力でも状態との和が有限でない：${name} → 例外、状態は変わらない`, () => {
+      const { sim } = setup('xval-ovf');
+      prep(sim);
+      const before = snapshot(sim);
+      expect(() => sim.applyLifeExchange(f as never, 1)).toThrow(/有限でない/);
+      expect(snapshot(sim)).toEqual(before);
+    }, 120000);
+  }
+
+  it('拒否したとき、診断の値は直前に反映した交換のまま（0 で上書きしない）で、番号と状態で拒否と区別できる', () => {
+    const { sim } = setup('xval-diag');
+    const lb = sim.lastBury;
+    expect(lb.status).toBe('applied');
+    const okSeq = lb.seq;
+    expect(lb.appliedSeq).toBe(okSeq);
+    const req = Array.from(lb.req), moved = Array.from(lb.moved), carbon = { ...lb.carbon };
+    expect(req[0]).toBeGreaterThan(0);
+    expect(() => sim.applyLifeExchange({ ...base, orgC: 2e9, bury: ok7() }, 1)).toThrow(InvalidLifeExchange);
+    expect(lb.status).toBe('rejected');
+    expect(lb.seq).toBe(okSeq + 1);
+    expect(lb.appliedSeq).toBe(okSeq);                 // 値は番号 okSeq の交換のもの
+    expect(lb.rejected?.length).toBeGreaterThan(0);
+    expect(Array.from(lb.req)).toEqual(req);           // 0 で上書きしていない
+    expect(Array.from(lb.moved)).toEqual(moved);
+    expect({ ...lb.carbon }).toEqual(carbon);
+    sim.applyLifeExchange({ ...base }, 1);
+    expect(lb.status).toBe('applied');
+    expect(lb.appliedSeq).toBe(okSeq + 2);
+    expect(lb.rejected).toBeNull();
+  }, 120000);
 });
 
 function cfg(seed: string): RunConfig { return { preset: 'prebiotic', seed, dtYears: 1e6, N: 8, lambda: 1e-14 }; }

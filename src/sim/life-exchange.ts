@@ -17,10 +17,19 @@
  *  - ch4・n2・o2：任意。あれば有限の数（符号は自由）
  *  - feox・orgC・pyr：任意。あれば有限で 0 以上（沈む・埋まる量）
  *  - bury：任意。あれば配列か型付き配列で、長さちょうど 7（元素 C,H,N,O,P,S,Fe）、穴（疎配列）無し、各要素は有限で 0 以上
- *  - orgC > 0 なら bury が必要で、orgC ≤ bury[0]（bury[0] は有機炭素＋菱鉄鉱の炭素。丸めの差 1e-12 相対は許す）
+ *  - orgC > 0 なら bury が必要で、orgC ≤ bury[0]（bury[0] は有機炭素＋菱鉄鉱の炭素）。S12.25 から許容なしの厳密な比較
+ *    （正常な生成で厳密に成り立つ理由：Biosphere は同じ x を pending.orgC と bury[0] に同じ順で足し、bury[0] には
+ *    さらに菱鉄鉱の mol > 0 だけを足す。IEEE 754 の丸めは単調なので a ≤ b なら fl(a+x) ≤ fl(b+x)、fl(b+m) ≥ b（m ≥ 0）。
+ *    帰納法で毎回 orgC ≤ bury[0]。以前の相対 1e-12 と 1e-300 の加算は不要で、C = 0 なのに orgC > 0（1e-300 以下）や
+ *    bury[0] が大きいときの乗算の overflow（Infinity と比べて何でも通る）を見逃していた）
  *  - crust：任意。あれば長さちょうど 2（Fe・O の mol）、有限で 0 以上
  *  - nchem：任意。あれば長さちょうど 4（mol N）、有限で 0 以上
- *  - dtYears：有限で 0 以上
+ *  - dtYears：有限で 0 以上。h2・ch4・o2 は年あたりの速さ（量 / dtYears）に換算して大気化学へ渡すので、
+ *    dtYears = 0 でそれらが 0 でない交換は反映できず失われる（S12.25 から拒否）。dtYears > 0 でも、換算した速さが
+ *    有限でない（極端に小さい dtYears での overflow）なら拒否する
+ *  - feox：P_FE_KD 倍した値が有限であること（吸着の計算の overflow。S12.25）
+ * 状態に依存する後続の和（大気の炭素・堆積物の有機炭素/黄鉄鉱・台帳の貯蔵庫）の overflow は、Simulation 側が状態を
+ * 変える前に確かめる（lifeExchangeOverflow）。
  */
 export interface LifeExchangeInput {
   co2: number; h2: number; p: number; feox?: number; ch4?: number; n2?: number; o2?: number; orgC?: number; pyr?: number;
@@ -41,8 +50,6 @@ const SIGNED_REQUIRED = ['co2', 'h2', 'p'] as const;
 const SIGNED_OPTIONAL = ['ch4', 'n2', 'o2'] as const;
 const NONNEG_OPTIONAL = ['feox', 'orgC', 'pyr'] as const;
 const ARRAYS = [['bury', 7], ['crust', 2], ['nchem', 4]] as const;
-/** orgC ≤ bury[0] の丸めの許し（S12.23 と同じ） */
-export const ORGC_REL_TOL = 1e-12;
 
 const fmt = (v: unknown) => (typeof v === 'number' ? String(v) : typeof v);
 function isArrayLike(b: unknown): b is ArrayLike<unknown> {
@@ -50,7 +57,7 @@ function isArrayLike(b: unknown): b is ArrayLike<unknown> {
 }
 
 /** 交換の全体を検証し、不正の理由の一覧を返す（空なら正常）。何も変えない */
-export function validateLifeExchange(f: unknown, dtYears: unknown): string[] {
+export function validateLifeExchange(f: unknown, dtYears: unknown, feKd = 1e5): string[] {
   const r: string[] = [];
   if (typeof dtYears !== 'number' || !Number.isFinite(dtYears) || dtYears < 0) r.push(`dtYears が有限の 0 以上の数ではない：${fmt(dtYears)}`);
   if (f === null || typeof f !== 'object') { r.push(`交換がオブジェクトではない：${f === null ? 'null' : typeof f}`); return r; }
@@ -84,8 +91,19 @@ export function validateLifeExchange(f: unknown, dtYears: unknown): string[] {
     const b = o.bury;
     if (b === undefined) r.push(`orgC（${orgC}）があるのに bury が無い`);
     else if (isArrayLike(b) && b.length >= 1 && typeof b[0] === 'number' && Number.isFinite(b[0]) && b[0] >= 0) {
-      if (orgC > (b[0] as number) * (1 + ORGC_REL_TOL) + 1e-300) r.push(`orgC（${orgC}）が bury[0]（${b[0]}）を超える`);
+      if (orgC > (b[0] as number)) r.push(`orgC（${orgC}）が bury[0]（${b[0]}）を超える`);
     }
   }
+  // 速さへの換算（S12.25）：dtYears = 0 では換算できず失われる。dtYears > 0 でも換算の overflow を拒否する
+  if (typeof dtYears === 'number' && Number.isFinite(dtYears) && dtYears >= 0) {
+    for (const k of ['h2', 'ch4', 'o2'] as const) {
+      const v = o[k];
+      if (typeof v !== 'number' || !Number.isFinite(v) || v === 0) continue;
+      if (dtYears === 0) r.push(`dtYears = 0 なのに ${k}（${v}）が 0 でない（年あたりの速さに換算できず、反映されずに失われる）`);
+      else if (!Number.isFinite(v / dtYears)) r.push(`${k} / dtYears が有限でない（${v} / ${dtYears}）`);
+    }
+  }
+  const feox = o.feox;
+  if (typeof feox === 'number' && Number.isFinite(feox) && feox > 0 && !Number.isFinite(feox * feKd)) r.push(`feox × P_FE_KD が有限でない（${feox}）`);
   return r;
 }
