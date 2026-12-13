@@ -134,6 +134,30 @@ export class LifeEngine {
   private take(atoms: Partial<Record<Element, number>>, mol: number) { for (let e = 0; e < 6; e++) { const a = atoms[ELEMS[e]]; if (a) this.ledger[L.TAKEN + e] += a * mol; } }
   private give(atoms: Partial<Record<Element, number>>, mol: number) { for (let e = 0; e < 6; e++) { const a = atoms[ELEMS[e]]; if (a) this.ledger[L.RELEASED + e] += a * mol; } }
 
+  /**
+   * 復元の直後に、表示と地点の情報に使う条件だけを計算する（状態は進めない。S12.17）。
+   * 以前は Worker の復元のたびに step(1)（1 秒ぶん）を進めていたため、保存→復元を挟むと続きの計算が挟まない計算とずれた
+   */
+  prime(inp: LifeInputs) {
+    const w = inp.world;
+    for (let c = 0; c < this.n; c++) this.soil[c] = w.soilWater[c];
+    if (!w.derived.molten) this.cond = computeConditions(inp, this.cond ?? undefined);
+  }
+
+  /**
+   * 保存された生命のデータが、この格子の生命の状態として読めるか（S12.17）。読めなければ理由を返す。
+   * decode は長さの合わない量を黙って読み飛ばす（版の違いの補い）ため、在庫（amounts）と台帳（ledger）が無い・長さが違うデータを
+   * 「生命が最初から」として始めると、次の保存で保存済みの生命を消してしまう。復元ではこれで先に確かめる
+   */
+  static checkFields(n: number, fields: Record<string, { type: string; data: Uint8Array }>): string | null {
+    const a = fields.amounts, l = fields.ledger;
+    if (!a) return '生命の在庫（amounts）がありません';
+    if (a.data.byteLength !== n * S_COUNT * 8) return `生命の在庫の大きさが格子と合いません（${a.data.byteLength} バイト、期待 ${n * S_COUNT * 8}）`;
+    if (!l) return '生命の台帳（ledger）がありません';
+    if (l.data.byteLength % 8 !== 0 || l.data.byteLength === 0 || l.data.byteLength > L.LEN * 8) return `生命の台帳の大きさが不正です（${l.data.byteLength} バイト）`;
+    return null;
+  }
+
   step(dtSeconds: number, inp: LifeInputs) {
     const w = inp.world, n = this.n, years = dtSeconds / YEAR_S;
     for (let c = 0; c < n; c++) this.soil[c] = w.soilWater[c];

@@ -156,6 +156,11 @@ export class CloudSaveEngine {
   }
   /** 画面に出す保留の理由（show をつけた保留だけ） */
   private heldMessage(): string | null { for (const h of this.holds.values()) if (h.show) return h.reason; return null; }
+  /**
+   * 始まっている保存が終わるのを待つ（成功・失敗を問わない。S12.17）。保留（holdSaves）は始まった保存を止めないので、
+   * 保存先や画面の地球を変える前に、保留をかけてからこれを待つ（src/storage/cloud/reflect.ts）
+   */
+  async waitSaves(): Promise<void> { while (this.saving) await this.saving.catch(() => {}); }
   get savesHeld(): string | null { for (const h of this.holds.values()) return h.reason; return null; }
   setAutoSave(enabled: boolean, intervalMs = this.st.autoSaveIntervalMs) {
     this.set({ autoSave: enabled, autoSaveIntervalMs: intervalMs });
@@ -855,6 +860,7 @@ export class CloudSaveEngine {
 
   /** 地球を閉じる（使用中の印を外す）。失敗しても期限で自然に外れる */
   async close() {
+    await this.waitSaves();   // 始まっている保存が、閉じた後の状態へ書き込まない・新しい保存先として採用されないように（S12.17）
     const cur = this.cur;
     this.cancelTimer();
     this.cur = null; this.commitCache.clear();
@@ -893,6 +899,7 @@ export class CloudSaveEngine {
   /** バックアップファイルから RAM に復元する（復元後は未保存の状態になる） */
   async restoreBackup(worldId: string, path: string): Promise<WorldPayload> {
     const b = this.need();
+    await this.waitSaves();   // 始まっている保存を、復元した地球の保存先へ書かない（S12.17）
     this.set({ phase: 'loading', progress: { label: 'バックアップを読み込んでいます', done: 0, total: 1, bytesDone: 0, bytesTotal: 0 }, message: null });
     try {
       const { data } = await this.retry(() => b.download(path));

@@ -26,6 +26,16 @@ export function stampRecord(record: WorldlineRecord, simTime: number, rng: World
   return record;
 }
 
+/**
+ * Worker の最新の状態から記録を押す（S12.17）。大気の組成・乾燥大気の質量は world.params の中で計算とともに変わるが、
+ * 画面側の記録の params は読み込んだ時（作った時）のままなので、Worker の params で置き換える。以前はこれをしていなかったため、
+ * 保存→読み込みのたびに大気の組成が前に読み込んだ時の値へ戻り、続きの計算が保存しなかった計算とずれていた（tests/reflect.test.ts）
+ */
+export function stampRecordFromWorker(record: WorldlineRecord, snap: { simTime: number; rng: WorldlineRecord['rng']; params: WorldlineRecord['params']; fields: Record<string, { type: string; data: Uint8Array }> }) {
+  record.params = structuredClone(snap.params);
+  return stampRecord(record, snap.simTime, snap.rng, snap.fields);
+}
+
 /** 歴史の時系列に今の地球の1点（と大陸の地図）を加える */
 export function recordTimeline(record: WorldlineRecord, sim: Simulation, newEvents: WorldlineRecord['events'] = []) {
   const w = sim.world;

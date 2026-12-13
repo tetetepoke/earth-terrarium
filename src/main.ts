@@ -3,7 +3,7 @@ import { installPreview, IS_PREVIEW } from './preview';
 import { parseEraArchive, mergeEraArchives, eraFromFileName, type EraArchive } from './storage/era-archive';
 import { METABOLISMS } from './life/biosphere';
 import { resourceField } from './sim/resources';
-import { ENV_DOMAIN_VERSION, stampRecord } from './storage/world-payload';
+import { ENV_DOMAIN_VERSION, stampRecordFromWorker } from './storage/world-payload';
 import { addEvents, addMap, addPoint, emptyTimeline } from './sim/timeline';
 import { DEPOSIT_TYPES } from './sim/minerals';
 import type { DepositAtPoint } from './ui/hud';
@@ -24,6 +24,7 @@ import { openSetup } from './ui/setup';
 import { deleteLegacyDatabase, fromFileJSON, loadLegacy, packFields, toFileJSON, unpackFields, type SaveData } from './storage/save-store';
 import { CloudSaveEngine } from './storage/cloud/save-engine';
 import { LoadQueue, type LoadCtx, type LoadKind } from './storage/cloud/load-queue';
+import { Reflector } from './storage/cloud/reflect';
 import { CHUNK_BYTES, decodeChunk, encodeChunk, planChunks } from './storage/cloud/chunks';
 import { DropboxAuth, beginLogin, buildAppKey, getAppKey, redirectUri, setAppKey } from './storage/cloud/dropbox-auth';
 import { DropboxBackend } from './storage/cloud/dropbox-client';
@@ -155,6 +156,8 @@ function selectLifeChannel(s: number) {
 function setSpeed(id: string | null) {
   if (observing && id !== null && recomputeTarget === null) { hud.toast('👀 観察モードでは計算しません（「この端末で計算する」で切り替え）', 3500); hud.setSpeed(null); return; }
   if (archive && id !== null) { hud.toast('🗂️ 時代アーカイブは観察専用です（計算しません）', 3500); hud.setSpeed(null); return; }
+  // 地球の準備（Worker の復元）の最中は速さを変えない。準備が終わると showWorld が保存されていた速さで始める（S12.17）
+  if (sim.preparing && id !== null) { hud.toast('⏳ 地球の準備中です。準備が終わってから速さを選んでください', 3000); hud.setSpeed(null); return; }
   speed = id;
   sim.setSpeed(simulationPause ? null : id);  // メモリ不足で一時停止中は進めない
   if (world && record) record.events.push({ time: world.simTime, kind: 'speed', cause: 'ユーザーの操作', detail: { speed: id } });
@@ -336,7 +339,7 @@ async function createPlanet(canCancel: boolean) {
       leaveObserve();
       await showWorld(w, r);
       cloud.detachWorld(worldName());
-    });
+    }, { worldId: null, worldlineId: () => r.worldlineId });
     const msg = hud.expert ? `生成しました（${w.grid.cellCount.toLocaleString()} セル・${Math.round(w.stats.generationMs)} ms）` : '惑星が生まれました 🌍';
     hud.toast(cloud.status.connected ? msg : `${msg}（Dropbox 未接続のため保存されていません）`, cloud.status.connected ? 2600 : 5000);
   } catch (e) {
@@ -350,14 +353,18 @@ async function createPlanet(canCancel: boolean) {
 async function captureState() {
   if (!world || !record) throw new Error('惑星がありません');
   const snap = await sim.snapshot();
-  const fields = snap?.fields ?? encodeFields(world);
-  stampRecord(record, snap?.simTime ?? world.simTime, snap?.rng ?? world.rng, fields);
+  // Worker の最新の状態が届かない（準備の最中・別の地球に替わった・準備の失敗）ときは保存しない。以前は画面側の古い量（encodeFields(world)）で
+  // 代わりに保存していたが、それは計算の進んだ状態ではなく、生命の領域も無いため、保存済みの生命を消してしまう（S12.17）
+  if (!snap) throw new Error('計算の最新の状態を受け取れませんでした（地球の準備中か、計算が止まっています）');
+  if (snap.lifeLost) throw new Error(snap.lifeLost);
+  const fields = snap.fields;
+  stampRecordFromWorker(record, { simTime: snap.simTime, rng: snap.rng, params: snap.params, fields });
   // 歴史の時系列：Worker が送った最新の1点と、今の大陸の地図・この間の出来事
   const tl = record.timeline ?? (record.timeline = emptyTimeline());
   if (sim.last?.tlPoint) addPoint(tl, sim.last.tlPoint);
   addMap(tl, world, Math.max(1e5, world.simTime / 200));
   addEvents(tl, pendingTimelineEvents.splice(0));
-  return { record, fields, life: snap?.life, view: { camera: view.cam.toJSON(), display, presetId, speed } };
+  return { record, fields, life: snap.life, view: { camera: view.cam.toJSON(), display, presetId, speed } };
 }
 
 async function snapshot(): Promise<SaveData> {
@@ -599,7 +606,7 @@ async function importFile(f: File) {
       leaveObserve();
       await load(data, '保存ファイルを読み込みました（Dropbox にはまだ保存されていません）');
       cloud.detachWorld(worldName());
-    });
+    }, { worldId: null, worldlineId: () => data.record.worldlineId });
   } catch (e) { if (current()) hud.toast('読み込めませんでした：' + (e as Error).message, 5000); }
   }, undefined);
 }
@@ -700,24 +707,22 @@ const queue = new LoadQueue(hud);
 function runLoad<T>(kind: LoadKind, base: string | null, fn: (c: LoadCtx) => Promise<T>, fallback: T) { return queue.run(kind, base, fn, fallback); }
 
 /**
- * 画面への反映（惑星の復元と Worker の準備）の間は保存しない。失敗したら、保存を止めたままにする（S12.16）。
- * 反映に失敗すると、画面には前の地球が残る（または新しい地球の計算が始まらない）。そのまま保存すると、画面の状態を
- * 違う保存先へ書いてしまうので、次に反映が成功する（開き直す・新しく作る・ファイルから読む）まで、自動でも手動でも保存しない。
- * verify は反映の後の確かめ（保存先と表示の一致）。問題があれば理由を返す。
+ * 画面への反映（惑星の復元と Worker の準備）の間は保存しない。始まっている保存は終わるのを待ってから反映する。
+ * 失敗したら、次に反映が成功する（開き直す・新しく作る・ファイルから読む）まで、自動でも手動でも保存しない（S12.16・S12.17、src/storage/cloud/reflect.ts）。
+ * expect は反映の後の確かめ：保存先の地球（worldId、undefined なら確かめない）と、画面の世界線（worldlineId）が期待どおりで、
+ * Worker が今の世代の地球の準備を終えているか（ID だけでなく、復元した世界線・世代の一致）。
  */
-let failHold: symbol | null = null;
-async function reflect(apply: () => Promise<void>, verify?: () => string | null) {
-  const hold = cloud.holdSaves('地球を画面に反映しています');
-  try {
-    await apply();
-    const bad = verify?.();
-    if (bad) throw new Error(bad);
-  } catch (e) {
-    cloud.releaseSaves(failHold);
-    failHold = cloud.holdSaves('地球を画面に反映できなかったため、保存を止めています（地球を開き直すか、新しく作ってください）', true);
-    throw e;
-  } finally { cloud.releaseSaves(hold); }
-  cloud.releaseSaves(failHold); failHold = null;
+const reflector = new Reflector(cloud);
+async function reflect(apply: () => Promise<void>, expect?: { worldId?: string | null; worldlineId: () => string }) {
+  await reflector.run(apply, () => shownMismatch(expect));
+}
+function shownMismatch(expect?: { worldId?: string | null; worldlineId: () => string }): string | null {
+  if (!world || !record) return '画面に地球がありません';
+  if (!sim.readyNow) return '計算の準備が今の地球で終わっていません';
+  if (!expect) return null;
+  if (expect.worldId !== undefined && cloud.currentWorldId !== expect.worldId) return '保存先と表示中の地球が一致しません';
+  if (record.worldlineId !== expect.worldlineId()) return '表示中の地球の世界線が、読み込んだ保存と一致しません';
+  return null;
 }
 
 // ───────── 3つのモード（👀 観察・🌍 ふつう・🚀 高速計算）と 📜 地球の歴史 ─────────
@@ -749,7 +754,7 @@ async function startObserve(id: string, seq?: number) {
     setTurbo(false);
     observing = { id, seq: r.seq, past: seq !== undefined, timer: 0 };
     appMode = 'observe';
-    await reflect(() => applyPayload(r.payload, seq !== undefined ? `👀 保存 #${r.seq} の地球を見ています` : '👀 観察モード'));
+    await reflect(() => applyPayload(r.payload, seq !== undefined ? `👀 保存 #${r.seq} の地球を見ています` : '👀 観察モード'), { worldId: null, worldlineId: () => (r.payload.record as WorldlineRecord).worldlineId });
     setSpeed(null);
     observeBanner(r.payload.name, r.payload.simTime);
     if (!observing.past) observing.timer = window.setInterval(() => void pollObserve(), 60000);
@@ -780,7 +785,7 @@ async function pollObserve(force = false) {
       if (!still() || !observing) return; // 観察をやめた・別の読み込みが始まった後の結果は使わない
       observing.seq = r.seq;
       const cam = view.cam.toJSON();
-      await applyPayload({ ...r.payload, view: { ...(r.payload.view as object ?? {}), camera: cam } }, `🔄 新しい保存（${fmtYears(r.payload.simTime)}）を読み込みました`);
+      await reflect(() => applyPayload({ ...r.payload, view: { ...(r.payload.view as object ?? {}), camera: cam } }, `🔄 新しい保存（${fmtYears(r.payload.simTime)}）を読み込みました`), { worldId: null, worldlineId: () => (r.payload.record as WorldlineRecord).worldlineId });
       setSpeed(null);
       observeBanner(r.payload.name, r.payload.simTime);
     }
@@ -825,7 +830,7 @@ async function branchFrom(id: string, seq: number) {
       cloud.setAutoSave(true);
       await applyPayload({ ...r.payload, record: rec }, '🌿 別の世界線として続けます（保存すると新しい地球になります）');
       cloud.detachWorld(`${r.payload.name}（別の世界線）`);
-    }, () => cloud.currentWorldId === null ? null : '別の世界線の保存先が、ほかの地球のままです');
+    }, { worldId: null, worldlineId: () => rec.worldlineId });
   } catch (e) { if (current()) hud.toast('つくれませんでした：' + (e as Error).message, 6000); }
   }, undefined);
 }
@@ -911,8 +916,21 @@ const cloudPanel = new CloudPanel(uiRoot, cloud, {
   watchWorld(id) { void startObserve(id); },
   async restoreBackup(id, path) {
     if (!confirmDiscard()) return;
-    try { await applyPayload(await cloud.restoreBackup(id, path), 'バックアップから復元しました（まだ保存されていません）'); }
-    catch (e) { hud.toast('復元できませんでした：' + (e as Error).message, 6000); }
+    // ほかの読み込みと同じ順番に並び、復元の開始から反映の完了まで保存しない（始まっている保存は終わるのを待つ）。
+    // 反映に失敗したら、保存先はこの地球のまま保存を止める（途中まで復元した状態で保存先を上書きしない。S12.17）
+    await runLoad('file', 'バックアップを読み込んでいます…', async ({ current }) => {
+      const pre = cloud.holdSaves('バックアップから復元しています');
+      try {
+        await cloud.waitSaves();
+        const p = await cloud.restoreBackup(id, path);
+        if (!current()) { await cloud.close().catch(() => {}); return; }
+        await reflect(async () => {
+          leaveObserve();
+          await applyPayload(p, 'バックアップから復元しました（まだ保存されていません）');
+        }, { worldId: id, worldlineId: () => (p.record as WorldlineRecord).worldlineId });
+      } catch (e) { if (current()) hud.toast('復元できませんでした：' + (e as Error).message, 6000); }
+      finally { cloud.releaseSaves(pre); }
+    }, undefined);
   },
   async resolveConflict(how) {
     try {
@@ -954,7 +972,7 @@ async function openCloudWorld(id: string, opt: { takeOver?: boolean; seq?: numbe
       await reflect(async () => {
         leaveObserve();
         await applyPayload(r.payload, r.skipped.length ? `読み込みました（注意：${r.skipped[0]}）` : opt.seq ? `保存 #${r.seq} を読み込みました` : 'おかえりなさい 🌍');
-      }, () => cloud.currentWorldId === id ? null : '保存先と表示中の地球が一致しません');
+      }, { worldId: id, worldlineId: () => r.payload.worldlineId });
     } catch (e) {
       // 反映に失敗：画面はこの地球になっていない。この地球の印を外し、保存は止めたまま（reflect）。前の地球の状態をこの地球へ書かない
       await cloud.close().catch(() => {});

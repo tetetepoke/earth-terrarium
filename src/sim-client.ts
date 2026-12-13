@@ -47,7 +47,7 @@ export interface TerrainUpdate {
   tectonics?: import('./query/tectonics-query').TectonicsFields;
   tectonicsGlobal?: import('./query/tectonics-query').TectonicsGlobal;
 }
-export interface SimSnapshot { fields: Record<string, { type: string; data: Uint8Array }>; life?: Record<string, { type: string; data: Uint8Array }>; simTime: number; rng: RngState }
+export interface SimSnapshot { fields: Record<string, { type: string; data: Uint8Array }>; life?: Record<string, { type: string; data: Uint8Array }>; simTime: number; rng: RngState; /** 計算とともに変わる大気の組成などを含む、Worker の今の初期条件（S12.17） */ params: import('./sim/planet').PlanetParams; /** 生命エンジンが止まって生命の状態を出せない理由（このときは保存しない。S12.17） */ lifeLost?: string }
 
 type LifeReply = { info?: import('./life/engine').PointChem | null; rows?: number[][]; bio?: number[][]; tree?: import('./life/biosphere').LineageRecord[] };
 
@@ -59,6 +59,8 @@ export class SimClient {
   /** 画面が最後に Worker に渡した地球の世代（S12.16）。これと違う世代の知らせ（前の地球の状態・応答）は捨てる */
   private epoch = 0;
   private ready: { epoch: number; resolve: () => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout> } | null = null;
+  /** 最後に準備完了した世代（S12.17）。今の世代と同じなら、Worker は画面に出している地球を計算している */
+  private readyEpoch = -1;
   onState: (s: SimState) => void = () => {};
   onTerrain: (t: TerrainUpdate) => void = () => {};
   /** ワーカーの中のエラー（where：'init' 地球の復元、'life' 生命エンジン） */
@@ -67,7 +69,7 @@ export class SimClient {
 
   constructor() {
     this.worker = new Worker(new URL('./workers/sim.worker.ts', import.meta.url), { type: 'module' });
-    this.worker.onerror = e => { this.settleReady(new Error(e.message || 'ワーカーが止まりました')); this.onError('worker', e.message || 'ワーカーが止まりました'); };
+    this.worker.onerror = e => { this.settleReady(new Error(e.message || 'ワーカーが止まりました'), true); this.onError('worker', e.message || 'ワーカーが止まりました'); };
     this.worker.onmessage = e => {
       const m = e.data;
       if (m.epoch !== this.epoch) {                       // 前の地球の知らせ：使わない（待っている応答には「無し」を返す）
@@ -76,7 +78,7 @@ export class SimClient {
         return;
       }
       if (m.type === 'state') { this.settleReady(null); this.last = m; this.onState(m); }
-      else if (m.type === 'error' && m.where === 'init') { this.settleReady(new Error(String(m.message).split('\n')[0])); this.onError(m.where, m.message); }
+      else if (m.type === 'error' && m.where === 'init') { this.settleReady(new Error(String(m.message).split('\n')[0]), true); this.onError(m.where, m.message); }
       else if (m.type === 'terrain') this.onTerrain(m);
       else if (m.type === 'error') this.onError(m.where, m.message);
       else if (m.type === 'lifeField') this.onLifeField(m.field);
@@ -95,17 +97,30 @@ export class SimClient {
     this.settleReady(new Error('別の地球の計算が始まりました'));
     const epoch = ++this.epoch;
     const p = new Promise<void>((resolve, reject) => {
-      const timer = setTimeout(() => this.settleReady(new Error(`計算の準備が ${Math.round(timeoutMs / 1000)} 秒以内に終わりませんでした`)), timeoutMs);
+      const timer = setTimeout(() => this.settleReady(new Error(`計算の準備が ${Math.round(timeoutMs / 1000)} 秒以内に終わりませんでした`), true), timeoutMs);
       this.ready = { epoch, resolve, reject, timer };
     });
     this.send({ type: 'init', epoch, record, fields, life });
     return p;
   }
-  private settleReady(err: Error | null) {
+  /**
+   * 準備の待ちを終える。invalidate（復元の失敗・期限切れ・Worker の停止）なら、その世代を無効にする（S12.17）：
+   * 世代の番号を進めて Worker に計算をやめさせ（halt）、失敗した世代の遅れて届いた状態・応答は捨てる。回復は次の start（再初期化）で行う
+   */
+  private settleReady(err: Error | null, invalidate = false) {
     const r = this.ready; if (!r) return;
     this.ready = null; clearTimeout(r.timer);
-    if (err) r.reject(err); else r.resolve();
+    if (err) {
+      if (invalidate && r.epoch === this.epoch) { this.last = null; const e = ++this.epoch; this.send({ type: 'halt', epoch: e }); }
+      r.reject(err);
+    } else { this.readyEpoch = r.epoch; r.resolve(); }
   }
+  /** 地球の準備（Worker の復元）を待っている最中か。この間は速さを変えない（S12.17） */
+  get preparing() { return !!this.ready; }
+  /** 今の世代の地球が準備完了している（Worker が画面の地球を計算している）か（S12.17） */
+  get readyNow() { return !this.ready && this.readyEpoch === this.epoch; }
+  /** 今の世代の番号（検査用） */
+  get generation() { return this.epoch; }
   private lifeWaiting = new Map<number, (m: LifeReply | null) => void>();
   private lifeAsk<T>(msg: (id: number) => SimRequest, pick: (m: LifeReply) => T): Promise<T | null> {
     const id = ++this.reqId;
@@ -120,7 +135,15 @@ export class SimClient {
   lifeTree() { return this.lifeAsk(id => ({ type: 'lifeTree', reqId: id }), m => m.tree ?? []); }
   lifeSelect(s: number) { this.send({ type: 'lifeSelect', s }); }
   lifeLambda(h: number, value: number) { this.send({ type: 'lifeLambda', h, value }); }
-  setSpeed(id: string | null) { this.send({ type: 'speed', id }); }
+  /**
+   * 速さを変える。準備の最中は止める（null）以外を受けつけず false を返す（S12.17）。準備が終わったら画面が送り直す。
+   * 世代の番号つきで送り、Worker は今の地球の世代と違う速さの指示を使わない
+   */
+  setSpeed(id: string | null): boolean {
+    if (id !== null && this.ready) return false;
+    this.send({ type: 'speed', epoch: this.epoch, id });
+    return true;
+  }
   /** Worker が持つ最新の物理状態（倍精度）を受け取る。届かなければ null */
   snapshot(timeoutMs = 1500): Promise<SimSnapshot | null> {
     const id = ++this.reqId;
