@@ -111,11 +111,11 @@ export async function runJob(job: Job, cfg: PcConfig, auth: TokenSource | CloudB
   const st: JobStatus = { name: job.name, worldId: job.worldId, simTime: 0, target: job.targetYears, rate: 0, etaSec: null, state: 'starting', message: '準備しています', lastSavedAt: null, rssMB: 0, checks: '' };
   const emit = (p: Partial<JobStatus>) => { Object.assign(st, p); st.rssMB = Math.round(process.memoryUsage().rss / 1048576); onStatus({ ...st }); };
 
-  let world: WorldState, record: WorldlineRecord, lifeFields: Record<string, { type: string; data: Uint8Array }> | undefined;
+  let world: WorldState, record: WorldlineRecord, lifeFields: Record<string, { type: string; data: Uint8Array }> | undefined, lifeVersion: number | undefined;
   if (job.worldId) {
     emit({ message: 'Dropbox から地球を読み込んでいます' });
     const r = await engine.open(job.worldId, { takeOver: true });
-    ({ world, record, lifeFields } = worldFromPayload(r.payload));
+    ({ world, record, lifeFields, lifeVersion } = worldFromPayload(r.payload));
     log(`開いた：${job.name} ${job.worldId} #${r.seq} ${world.simTime} 年`);
   } else {
     const preset = presetById(job.preset) ?? PRESETS[0];
@@ -124,6 +124,8 @@ export async function runJob(job: Job, cfg: PcConfig, auth: TokenSource | CloudB
   }
   const sim = new Simulation(world);
   // 生命エンジン（Phase 2-1）：環境を読むだけの独立した計算。保存も別の領域（domains.life）
+  // S12.20：保存の生命の領域の版を検証してから作る（以前は版を渡さず、Worker と違って checkFields を通していなかった）
+  if (lifeFields) { const bad = LifeEngine.checkFields(world.grid.cellCount, lifeFields, lifeVersion); if (bad) throw new Error(`保存された生命のデータを復元できません：${bad}`); }
   const life = new LifeEngine(world.grid.cellCount, world.area, lifeFields);
   const events: HistoryEvent[] = [];
   engine.setProvider(async () => {

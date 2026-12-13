@@ -11,7 +11,7 @@ import type { HistoryEvent } from './sim/history';
 import './style.css';
 import * as THREE from 'three';
 import { generateWorld, type WorldState } from './sim/world';
-import { newRecord, restore, encodeFields, physicsHash, branch, reproWarning, SNAPSHOT_FIELDS, type WorldlineRecord } from './sim/history';
+import { newRecord, restore, encodeFields, physicsHash, branch, reproWarning, reproVersionError, SNAPSHOT_FIELDS, type WorldlineRecord } from './sim/history';
 import { normalizeParams, presetById } from './sim/planet';
 import { celestialAt, equilibriumTide } from './sim/celestial';
 import { SimClient, type SimState, type TerrainUpdate } from './sim-client';
@@ -412,6 +412,9 @@ async function loadRaw(rec: WorldlineRecord, fields: Record<string, { type: stri
   hud.setLoading('惑星を復元しています…');
   await nextFrame();
   try {
+    // S12.20：扱えない再現性の版・来歴（未知の将来版・不正な値・矛盾）の記録は開かない（計算も上書きもしない。元の記録を残す）
+    const badRepro = reproVersionError(rec);
+    if (badRepro) throw new Error(badRepro);
     rec.params = normalizeParams(rec.params);
     startupMark('restore-start');
     const { world: w, regeneratedMatches } = restore(rec, fields);
