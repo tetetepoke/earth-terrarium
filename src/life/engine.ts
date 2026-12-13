@@ -50,6 +50,34 @@ export const BIOMASS_CHANNEL = 101;
 export const O2_CHANNEL = 102, IRON_CHANNEL = 103, BIF_CHANNEL = 104, UV_CHANNEL = 105, AEROBE_CHANNEL = 106;
 /** Phase 2-6：深層の O₂・海の硝酸 */
 export const DEEP_O2_CHANNEL = 107, NO3_CHANNEL = 108, O2FLUX_CHANNEL = 109, PHOTO_CHANNEL = 110;
+/** S12.21（表示だけ）：生息域（表層・深層・堆積物のどこに多いか）・系統の多様さ（実効の系統数） */
+export const HABITAT_CHANNEL = 111, DIVERSITY_CHANNEL = 112;
+
+/**
+ * 生息域の表示の値（S12.21、表示だけ。計算の状態は読むだけ）。
+ * 生命がいなければ 0。いれば、いちばん多い層 d（0 表層・1 深層・2 堆積物）とその層の割合 s（1/3〜1）を
+ * v = (d + 0.05 + 0.9 × (s − 1/3)/(2/3)) / 3 にまとめる（シェーダーで d = floor(3v)、濃さ = fract(3v)）。
+ * 同じ量の層は番号の小さい層を選ぶ（決定論的）。非有限・負の量は「無し」として数えない。
+ */
+export function habitatValue(b0: number, b1: number, b2: number) {
+  const a = [b0, b1, b2].map(x => Number.isFinite(x) && x > 0 ? x : 0), t = a[0] + a[1] + a[2];
+  if (!(t > 0)) return 0;
+  let d = 0; for (let l = 1; l < 3; l++) if (a[l] > a[d]) d = l;
+  const s = a[d] / t;
+  return (d + 0.05 + 0.9 * Math.min(1, Math.max(0, (s - 1 / 3) / (2 / 3)))) / 3;
+}
+
+/**
+ * 系統の多様さ（S12.21、表示だけ）：セルの系統ごとの生物量（3層の和）から実効の系統数 N₁ = exp(H)（H はシャノン指数、
+ * Hill 1973 の次数1の多様度）。生命がいなければ 0、いれば 0.05 + 0.95 × min(1, log₂N₁ / 5)（N₁ = 1 → 0.05、32 以上 → 1）。
+ */
+export function effectiveLineages(bs: ArrayLike<number>) {
+  let t = 0; for (let i = 0; i < bs.length; i++) { const x = bs[i]; if (Number.isFinite(x) && x > 0) t += x; }
+  if (!(t > 0)) return 0;
+  let h = 0; for (let i = 0; i < bs.length; i++) { const x = bs[i]; if (Number.isFinite(x) && x > 0) { const p = x / t; h -= p * Math.log(p); } }
+  return Math.exp(h);
+}
+export function diversityValue(n1: number) { return n1 > 0 ? 0.05 + 0.95 * Math.min(1, Math.max(0, Math.log2(n1) / 5)) : 0; }
 /** 熱水から出る二価鉄（mol/年、地殻の動きやすさ 1 のとき。現在の高温の熱水 約 10¹¹ mol/年の数倍：Elderfield & Schultz 1996・太古代の推定 Isley 1995 の桁。仮定） */
 export const FE_HYD0 = 3e11;
 /** 自己複製系が保てない温度（K）：知られている生物の上限 122 ℃（Takai et al. 2008）。原始の系の上限は分からない（仮定） */
@@ -503,6 +531,7 @@ export class LifeEngine {
         : selected === NO3_CHANNEL ? map((this.bio.layers[0].no3[c] + this.bio.layers[1].no3[c]) / (Math.max(1e-3, dep) * 1000), -10, -4)
         : selected === O2FLUX_CHANNEL ? this.o2FluxValue(c) : selected === PHOTO_CHANNEL ? this.photoValue(c)
         : selected === UV_CHANNEL ? Math.min(1, (this.cond?.uv[c] ?? 0) / 15) : selected === AEROBE_CHANNEL ? this.aerobeShare(c)
+        : selected === HABITAT_CHANNEL ? this.habitatOf(c) : selected === DIVERSITY_CHANNEL ? this.diversityOf(c)
         : map(this.conc(c, selected), -14, -2);
     }
     return f;
@@ -525,6 +554,20 @@ export class LifeEngine {
     if (!(t > 1e-6)) return 0;
     const amt = Math.min(15, Math.max(0, Math.round((Math.log10(t) + 6) / 6 * 15)));
     return (amt + Math.min(0.999, ox / t)) / 16;
+  }
+  /** 生息域の表示の値（S12.21）：層ごとの生物量の和から */
+  private habitatOf(c: number) {
+    let b0 = 0, b1 = 0, b2 = 0;
+    for (let j = 0; j < this.bio.slot.length; j++) { if (this.bio.slot[j] < 0) continue; b0 += this.bio.bioAt(0, c, j); b1 += this.bio.bioAt(1, c, j); b2 += this.bio.bioAt(2, c, j); }
+    return habitatValue(b0, b1, b2);
+  }
+  private divBuf = new Float64Array(0);
+  /** 系統の多様さの表示の値（S12.21）：系統ごとの3層の生物量の和の実効の系統数 */
+  private diversityOf(c: number) {
+    const m = this.bio.slot.length;
+    if (this.divBuf.length !== m) this.divBuf = new Float64Array(m);
+    for (let j = 0; j < m; j++) this.divBuf[j] = this.bio.slot[j] < 0 ? 0 : this.bio.bioAt(0, c, j) + this.bio.bioAt(1, c, j) + this.bio.bioAt(2, c, j);
+    return diversityValue(effectiveLineages(this.divBuf));
   }
   /** 好気性の生物の割合（生命がいなければ 0、いれば 0.05 + 0.95 × 割合） */
   private aerobeShare(c: number) {

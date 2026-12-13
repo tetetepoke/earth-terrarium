@@ -25,6 +25,7 @@ import { LIFE_DOMAIN_VERSION, type LifeEngine } from '../src/life/engine';
 import { coupledStep, YEAR_SECONDS } from '../src/runner/coupled-step';
 import { restoreWorkerWorld } from '../src/workers/world-init';
 import { stampRecordFromWorker } from '../src/storage/world-payload';
+import { exchangeRequest, appliedValues } from './lib/exchange-request';
 
 const out = process.argv[2] ?? 'docs/data/coupling-convergence-S12.20.json';
 const MUT0 = BIO_PARAMS.MUT_MAX;
@@ -51,18 +52,21 @@ type LogRow = { call: number; dtYears: number; req: Ex; applied: Ex; clip: Ex; b
 function blend(sim: Simulation): Ex { const c = sim.chemistry; return { h2Sink: c.bioH2Sink, ch4Src: c.bioCH4Source, o2Src: c.bioO2Source }; }
 
 /** 生命を dt 進めて交換を返す（mode：'apply' 環境へ返す、'drop' 捨てる）。log があれば交換ごとに記録 */
+const missing: Record<string, number> = {};
+
 function lifeStep(sim: Simulation, life: LifeEngine, dt: number, inp: ReturnType<typeof lifeInputs>, mode: 'apply' | 'drop', acc: Ex, log?: LogRow[]) {
   const years = dt / YEAR_SECONDS;
   life.step(dt, inp);
   const b = life.bio as unknown as { co2Start: number; co2Left: number; pStart: number; pLeft: number; co2Diag: { starved: number; nsub: number } };
   const budget: Ex = { co2Start: b.co2Start, co2End: b.co2Left, pStart: b.pStart, pEnd: b.pLeft, h2Cap: inp.h2Outgas + inp.atmH2Mol / Math.max(years, 3e4), h2CapStockPart: inp.atmH2Mol / Math.max(years, 3e4), co2Starved: b.co2Diag.starved, nsub: b.co2Diag.nsub, atmO2Avail: 0.5 * (inp.atmMol ?? 0) * (inp.composition.O2 ?? 0) };
   const ex = life.drainExchange() as unknown as Record<string, unknown>;
-  const req: Ex = { co2: Number(ex.co2) || 0, h2: Number(ex.h2) || 0, p: Number(ex.p) || 0, ch4: Number(ex.ch4) || 0, o2: Number(ex.o2) || 0, n2: Number(ex.n2) || 0, buryC: (ex.bury as ArrayLike<number> | undefined)?.[0] ?? 0 };
+  const req = exchangeRequest(ex, missing);
   if (mode === 'drop') { for (const k of KEYS) acc[k] += req[k]; return; }
   const bb = blend(sim);
   const a = sim.applyLifeExchange(ex as Parameters<Simulation['applyLifeExchange']>[0], years) as Ex;
   const applied: Ex = {}, clip: Ex = {};
-  for (const k of KEYS) { applied[k] = a[k] ?? 0; clip[k] = req[k] - applied[k]; acc[k] += applied[k]; acc['clip_' + k] = (acc['clip_' + k] ?? 0) + Math.abs(clip[k]); }
+  Object.assign(applied, appliedValues(a, KEYS));
+  for (const k of KEYS) { clip[k] = req[k] - applied[k]; acc[k] += applied[k]; acc['clip_' + k] = (acc['clip_' + k] ?? 0) + Math.abs(clip[k]); }
   log?.push({ call: log.length, dtYears: years, req, applied, clip, blendBefore: bb, blendAfter: blend(sim), budget });
 }
 
@@ -120,6 +124,7 @@ const logs = [1, 4].map(m => { const r = runCase(starts[0], 'myr', 2, 'C', m, tr
 fs.mkdirSync('docs/data', { recursive: true });
 fs.writeFileSync(out, JSON.stringify({
   note: 'S12.20 結合の刻みの収束の切り分け（探索的。N=8・prebiotic・Λ=1e-14。A 固定環境・交換なし／B 固定環境・交換あり／C 環境を先に1刻み／D 環境も細分。biomassRatio = 細かい方 / 粗い方、dX = 対称の相対差 |a−b|/max(|a|,|b|)）',
+  missingKeys: missing, // 交換に無かったキーの回数（0 として数えた。S12.21）
   starts: starts.map(S => ({ seed: S.seed, steps: S.steps, simTime: S.simTime, biomass: S.biomass, lineages: S.lineages })), rows, adjacent: adj, exchangeLog: logs
 }, null, 1));
 console.log('書き出し：', out);

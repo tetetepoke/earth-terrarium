@@ -2,7 +2,7 @@
  * 表示モードごとの配色（ポップなローポリ用、写真風の色は使わない）。
  * 色はすべて物理量から決める。物理量が無いものは色で表現しない。
  */
-export type MapMode = 'normal' | 'elevation' | 'crust' | 'thickness' | 'depth' | 'slope' | 'chunks' | 'temperature' | 'insolation' | 'plates' | 'geology' | 'crustAge' | 'rock' | 'rain' | 'pressure' | 'wind' | 'water' | 'current' | 'salinity' | 'erosion' | 'resources' | 'disasters' | 'organics' | 'reactions' | 'origin' | 'molecules' | 'protocells' | 'biomass' | 'oxygen' | 'iron' | 'bif' | 'uv' | 'aerobe' | 'deepO2' | 'nitrate' | 'tectonics' | 'o2flux' | 'photo' | 'landform';
+export type MapMode = 'normal' | 'elevation' | 'crust' | 'thickness' | 'depth' | 'slope' | 'chunks' | 'temperature' | 'insolation' | 'plates' | 'geology' | 'crustAge' | 'rock' | 'rain' | 'pressure' | 'wind' | 'water' | 'current' | 'salinity' | 'erosion' | 'resources' | 'disasters' | 'organics' | 'reactions' | 'origin' | 'molecules' | 'protocells' | 'biomass' | 'oxygen' | 'iron' | 'bif' | 'uv' | 'aerobe' | 'deepO2' | 'nitrate' | 'tectonics' | 'o2flux' | 'photo' | 'landform' | 'habitat' | 'diversity';
 
 export const MAP_MODES: { id: MapMode; label: string; legend: string }[] = [
   { id: 'normal', label: 'ふつう', legend: '岩石の種類と標高から着色（生命誕生前のため植生は無し）' },
@@ -103,6 +103,8 @@ export function surfaceColor(mode: MapMode, a: SurfaceAttrs): RGB {
     case 'o2flux':
     case 'photo':
     case 'landform':
+    case 'habitat':
+    case 'diversity':
       return surfaceColor('normal', a); // 動く量はシェーダーで塗る（surface-material.ts）
     case 'chunks': {
       const base = a.chunkParity ? hex(0xf7c6d9) : hex(0xbfe3f7);

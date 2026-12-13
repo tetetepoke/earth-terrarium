@@ -4,7 +4,7 @@ import type { CellSample, Quantity } from '../sim/api';
 import type { HistoryEvent, WorldlineRecord } from '../sim/history';
 import type { WorldState } from '../sim/world';
 import { lifeCardEasy, lifeCardExpert, lifePointHtml, LIFE_SPECIES } from './life-ui';
-import { PROTOCELL_CHANNEL, BIOMASS_CHANNEL, O2_CHANNEL, IRON_CHANNEL, BIF_CHANNEL, UV_CHANNEL, AEROBE_CHANNEL, DEEP_O2_CHANNEL, NO3_CHANNEL, O2FLUX_CHANNEL, PHOTO_CHANNEL, type PointChem } from '../life/engine';
+import { PROTOCELL_CHANNEL, BIOMASS_CHANNEL, O2_CHANNEL, IRON_CHANNEL, BIF_CHANNEL, UV_CHANNEL, AEROBE_CHANNEL, DEEP_O2_CHANNEL, NO3_CHANNEL, O2FLUX_CHANNEL, PHOTO_CHANNEL, HABITAT_CHANNEL, DIVERSITY_CHANNEL, type PointChem } from '../life/engine';
 import { openMicro, openTree } from './life-observe';
 import type { MapMode } from '../render/palette';
 import type { PerfStats } from '../render/planet-view';
@@ -66,6 +66,8 @@ const MODES: { id: MapMode; label: string; help: string; expertOnly?: boolean; l
   { id: 'origin', label: '🌱 生命誕生の候補', help: 'origin', legend: 'ピンクほど、生命の起源の仮説の条件がそろっている（仮説の目安で、確率ではありません）', expertLegend: '7つの仮説のそろい具合の最大（0 → 1）' },
   { id: 'molecules', label: '🔬 分子の分布', help: 'molecules', expertOnly: true, legend: '白いほど、選んだ分子が濃い', expertLegend: '選んだ分子の濃さ 10⁻¹⁴ → 10⁻² mol/L（対数）。分子は「分子の分布」の説明から選べます' },
   { id: 'biomass', label: '🦠 生命の分布', help: 'biosphere', legend: '緑が濃いほど、生命（自己複製系・原始細胞）が多い　地点をタップすると、そこにいる生命を観察できます', expertLegend: 'バイオマスの炭素 10⁻¹⁴ → 1 mol C/m²（対数）' },
+  { id: 'habitat', label: '🪨 生息域', help: 'biosphere', legend: '生命がいちばん多い場所　黄緑＝表層の水（光の届く浅い水・陸の水）　青＝深い海　茶＝海の底の泥（堆積物）　色が濃いほど、その場所に集中している　灰色＝生命がいない', expertLegend: '3層（表層 0〜200 m・深層・堆積物）のバイオマスのうち最大の層、濃さ＝その層の割合 1/3 → 1（計算結果そのもの）' },
+  { id: 'diversity', label: '🌈 系統の多様さ', help: 'biosphere', legend: '黄色いほど、いろいろな系統（なかまのまとまり）が同じくらいずつ住んでいる　紫＝少ない系統が大部分　灰色＝生命がいない', expertLegend: '実効の系統数 N₁ = exp(シャノン指数)（Hill 1973）、セルの3層のバイオマスの和から 1 → 32 以上（log₂）' },
   { id: 'aerobe', label: '🫁 酸素を使う生命', help: 'oxygen', legend: '水色＝酸素を使う・酸素に耐える生命が多い　紫＝酸素を嫌う（嫌気性の）生命が多い　灰色＝生命がいない', expertLegend: 'バイオマスのうち好気性（好気呼吸・酸素への耐性 0.5 以上）の割合 0 → 1' },
   { id: 'o2flux', label: '⚖️ 酸素の生成と消費', help: 'oxygen', legend: '緑＝光合成で酸素が多くつくられている所　紫＝呼吸・鉄の酸化などで酸素が多く使われている所　灰色＝どちらも少ない', expertLegend: 'セルごとの（生成 − 消費）mol O₂/m²/年。色の濃さは |生成 − 消費| 10⁻⁶ → 1（対数）、白に近いほど釣り合っている' },
   { id: 'photo', label: '🌿 光合成の生物', help: 'oxygen', legend: '緑が濃いほど光合成の生物が多い。黄緑＝酸素を出す光合成、深緑＝酸素を出さない光合成が多い', expertLegend: '表層の光合成の生物のバイオマス 10⁻⁶ → 1 mol C/m²（対数）、色は酸素発生型の割合' },
@@ -175,7 +177,7 @@ export class Hud {
       this.updateLegend();
       h.mode(this.mode);
       // 生命の表示の4番目の量：原始細胞のモードでは原始細胞、それ以外は選んだ分子
-      const ch: Partial<Record<MapMode, number>> = { normal: BIOMASS_CHANNEL, protocells: PROTOCELL_CHANNEL, biomass: BIOMASS_CHANNEL, oxygen: O2_CHANNEL, iron: IRON_CHANNEL, bif: BIF_CHANNEL, uv: UV_CHANNEL, aerobe: AEROBE_CHANNEL, deepO2: DEEP_O2_CHANNEL, nitrate: NO3_CHANNEL, o2flux: O2FLUX_CHANNEL, photo: PHOTO_CHANNEL };
+      const ch: Partial<Record<MapMode, number>> = { normal: BIOMASS_CHANNEL, protocells: PROTOCELL_CHANNEL, biomass: BIOMASS_CHANNEL, oxygen: O2_CHANNEL, iron: IRON_CHANNEL, bif: BIF_CHANNEL, uv: UV_CHANNEL, aerobe: AEROBE_CHANNEL, deepO2: DEEP_O2_CHANNEL, nitrate: NO3_CHANNEL, o2flux: O2FLUX_CHANNEL, photo: PHOTO_CHANNEL, habitat: HABITAT_CHANNEL, diversity: DIVERSITY_CHANNEL };
       h.lifeSpecies(ch[this.mode] ?? this.lifeSel);
     });
     $('modeHelp').onclick = e => { e.stopPropagation(); import('./help').then(m => m.showHelp(MODES.find(x => x.id === this.mode)!.help, this.expert)); };

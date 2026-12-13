@@ -45,6 +45,7 @@ function saveAndRestore(x: WorkerWorld, rec: WorldlineRecord) {
 function readOnly(x: WorkerWorld) {
   const l = x.life!;
   for (let s = 0; s < 8; s++) l.displayField(s);
+  for (let s = 100; s <= 112; s++) l.displayField(s); // 生命の表示の全チャンネル（S12.21 の生息域・系統の多様さを含む）
   l.stats(); l.pointInfo(3); l.bio.tree(); l.historyRows(); l.bio.historyRows(); l.encode();
   oxygenBudget(x.sim, l);
   x.sim.chemistry.stats(); x.sim.minerals.stats(); x.sim.thermal.stats(); x.sim.atmosphere.stats();
