@@ -9,9 +9,9 @@ import { presetById } from '../sim/planet';
 import { Simulation } from '../sim/simulation';
 import { newRecord, encodeFields, restore, physicsHash, SAVE_REPRO_VERSION, type WorldlineRecord } from '../sim/history';
 import { LifeEngine } from '../life/engine';
-import { lifeInputs } from '../life/adapter';
 import { HYPOTHESES } from '../life/hypotheses';
 import { METABOLISMS, CapacityExhausted } from '../life/biosphere';
+import { coupledStep } from './coupled-step';
 import { ENGINE_VERSION, SCIENCE_VERSION, scienceChanges } from '../sim/version';
 import { EL, RES_COUNT as RES_COUNT_ } from '../sim/elements';
 import { SPECIES } from '../life/species';
@@ -143,10 +143,7 @@ export class LongRun {
   }
   private stepInner() {
     const dt = this.config.dtYears * YEAR_S;
-    this.sim.bioBurial = this.life.alive;
-    this.sim.stepGeo(dt);
-    this.life.step(dt, lifeInputs(this.sim));
-    this.sim.applyLifeExchange(this.life.drainExchange(), this.config.dtYears);
+    coupledStep(this.sim, this.life, dt, true, undefined, this.config.dtYears); // アプリの Worker・PC 計算エンジンと同じ結合の 1 刻み（S12.19）
     this.steps++;
   }
 

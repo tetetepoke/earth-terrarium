@@ -46,14 +46,37 @@ export interface WorldlineRecord {
   saveRepro?: number;
   /** 保存の由来（S12.18）：'app' アプリ・'pc-longrun' PC 計算エンジン。無ければ不明 */
   origin?: 'app' | 'pc-longrun';
+  /**
+   * この世界線がこれまでに通った保存の再現性の版のうち、いちばん古いもの（S12.19。永続的な来歴）。版の古い保存を読み込んで保存し直しても
+   * 下がったまま残り、その区間を計算した版の注意を消さない。無ければ saveRepro（それも無く計算が進んでいれば 0 = 不明）
+   */
+  reproLowest?: number;
 }
-/** いまの実行・保存の再現性の版（S12.18） */
-export const SAVE_REPRO_VERSION = 1;
-/** 保存の由来と再現性の版から、読み込んだ時の注意を返す（無ければ null）。不明な由来は安全側（注意する）。欠けた量は推測で補わない（S12.18） */
-export function reproWarning(r: Pick<WorldlineRecord, 'saveRepro' | 'origin' | 'simTime'>): string | null {
-  if ((r.saveRepro ?? 0) >= SAVE_REPRO_VERSION) return null;
+/**
+ * いまの実行・保存の再現性の版。1（S12.18）：保存に計算中の params を書く。2（S12.19）：環境と生命を環境の 1 刻みごとに同じ関数で結合する
+ * （1 までのアプリ・PC 計算エンジンは生命を実時間・保存の時にまとめて進めたので、保存の頻度・端末の速さで結果が変わった）
+ */
+export const SAVE_REPRO_VERSION = 2;
+/** 保存の時に再現性の版・由来・来歴を記録する（記録の simTime を更新する前に呼ぶ）。来歴（reproLowest）は下がる向きにだけ変わる */
+export function stampRepro(r: WorldlineRecord, origin: 'app' | 'pc-longrun') {
+  const prev = r.saveRepro ?? (r.simTime > 0 ? 0 : SAVE_REPRO_VERSION);
+  r.reproLowest = Math.min(r.reproLowest ?? prev, prev, SAVE_REPRO_VERSION);
+  r.saveRepro = SAVE_REPRO_VERSION; r.origin = origin;
+}
+/**
+ * 保存の由来と再現性の版から、読み込んだ時の注意を返す（無ければ null）。不明な由来は安全側（注意する）。欠けた量は推測で補わない（S12.18）。
+ * S12.19：来歴（reproLowest）を見る（保存し直しても古い区間の注意を消さない）。いまより新しい版・不正な版の保存も注意する（以前は >= で黙って通していた）
+ */
+export function reproWarning(r: Pick<WorldlineRecord, 'saveRepro' | 'origin' | 'simTime' | 'reproLowest'>): string | null {
+  const cur = r.saveRepro ?? 0;
+  if (!Number.isInteger(cur) || cur < 0 || cur > SAVE_REPRO_VERSION) return `このアプリが知らない再現性の版（${String(r.saveRepro)}）の保存です。新しい版のアプリの保存の場合、この版のアプリでは同じ続きの計算を保証できません`;
   if (!(r.simTime > 0)) return null; // 生成した直後の記録：計算で変わった params はまだ無い
-  return '0.30.18 より前のアプリ、または由来の分からない保存です。大気の組成は保存した時の計算の値でない場合があります（推測で補わず、保存されたまま読みます）';
+  const lowRaw = r.reproLowest ?? cur;
+  const low = Number.isInteger(lowRaw) && lowRaw >= 0 ? Math.min(lowRaw, cur) : 0;
+  if (low >= SAVE_REPRO_VERSION) return null;
+  const life = '生命の計算の区切りが実時間と保存の時期で決まっていた版（アプリ 0.30.19 以前・PC 計算エンジン 1.28.1 以前）で計算した区間を含みます。その区間の結果は保存の頻度・端末の速さに依存し、再現できません';
+  if (low === 0) return `0.30.18 より前のアプリ、または由来の分からない保存（の区間）を含みます。大気の組成は保存した時の計算の値でない場合があります（推測で補わず、保存されたまま読みます）。また、${life}`;
+  return life;
 }
 
 /** スナップショットに含める物理量（すべて TypedArray） */

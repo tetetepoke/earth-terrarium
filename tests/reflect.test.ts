@@ -11,6 +11,7 @@ import { SPEEDS } from '../src/sim/simulation';
 import { lifeInputs } from '../src/life/adapter';
 import { stampRecord, stampRecordFromWorker } from '../src/storage/world-payload';
 import { restoreWorkerWorld, type WorkerWorld } from '../src/workers/world-init';
+import { coupledStep } from '../src/runner/coupled-step';
 
 // S12.17（チャッピーの「S12.16 中間レビュー」の追加の安全確認）：
 // 反映の前に始まっている保存の終わりを待つ（開く・新しく作る・ファイル・別の世界線・観察・バックアップの復元）・反映の失敗後の保存の停止・
@@ -313,13 +314,10 @@ describe('Worker：準備完了まで計算しない・前の世代の速さを�
 });
 
 // ───────── 保存→復元の前後の状態の一致（再現性） ─────────
-/** Worker の 1 回の計算と同じ順：環境を進め、生命を同じ時間だけ進めて、生命の交換を環境へ返す（flushLife） */
+/** Worker と同じ結合の 1 刻み（S12.19：src/runner/coupled-step.ts。環境の 1 刻みごとに生命を結合する）を chunks 回 */
 function advance(x: WorkerWorld, tierId: string, chunks: number) {
   const tier = SPEEDS.find(s => s.id === tierId)!;
-  for (let k = 0; k < chunks; k++) {
-    const dt = x.sim.advance(tier.dt, tier.dt, Infinity, tier.geo);
-    if (x.life) { x.life.step(dt, lifeInputs(x.sim)); x.sim.bioBurial = x.life.alive; x.sim.applyLifeExchange(x.life.drainExchange(), dt / 31557600); }
-  }
+  for (let k = 0; k < chunks; k++) coupledStep(x.sim, x.life, tier.dt, !!tier.geo);
 }
 const lifeBytes = (x: WorkerWorld) => Object.entries(x.life!.encode()).map(([k, v]) => `${k}:${Buffer.from(v.data).toString('base64')}`).join('|');
 /**
@@ -358,7 +356,7 @@ describe('保存→復元の前後で、同じ種・同じ刻みの続きが同�
     advance(e, 'myr', 1); advance(f, 'myr', 1);
     expect(physicsHash(e.sim.world)).not.toBe(physicsHash(f.sim.world));
   }, 120000);
-  it('複数の種・連続した保存→復元（3 回）でも、挟まない計算と環境の指紋・生命のバイト列・元素の残差が一致する（S12.18。生命の刻みの区切りは同じにそろえる）', () => {
+  it('複数の種・連続した保存→復元（3 回）でも、挟まない計算と環境の指紋・生命のバイト列・元素の残差が一致する（S12.18。S12.19 から生命の区切りは環境の 1 刻み）', () => {
     for (const seed of ['multi-a', 'multi-b', 'multi-c']) {
       const w = small(seed), rec = newRecord(w), f0 = encodeFields(w);
       const a = restoreWorkerWorld(structuredClone(rec), structuredClone(f0));

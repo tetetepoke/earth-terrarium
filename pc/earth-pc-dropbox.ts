@@ -30,7 +30,7 @@ import type { CloudBackend } from '../src/storage/cloud/backend';
 import { DropboxBackend, type TokenSource } from '../src/storage/cloud/dropbox-client';
 import { payloadFromWorld, recordTimeline, worldFromPayload } from '../src/storage/world-payload';
 import { LifeEngine } from '../src/life/engine';
-import { lifeInputs } from '../src/life/adapter';
+import { coupledStep } from '../src/runner/coupled-step';
 import { ENGINE_VERSION } from '../src/sim/version';
 
 declare const __DROPBOX_APP_KEY__: string;
@@ -125,7 +125,6 @@ export async function runJob(job: Job, cfg: PcConfig, auth: TokenSource | CloudB
   const sim = new Simulation(world);
   // 生命エンジン（Phase 2-1）：環境を読むだけの独立した計算。保存も別の領域（domains.life）
   const life = new LifeEngine(world.grid.cellCount, world.area, lifeFields);
-  let lifeAcc = 0, lifeCost = 0, envSince = 0;
   const events: HistoryEvent[] = [];
   engine.setProvider(async () => {
     recordTimeline(record, sim, events.splice(0));
@@ -133,7 +132,7 @@ export async function runJob(job: Job, cfg: PcConfig, auth: TokenSource | CloudB
   });
   let saves = 0;
   const save = async (kind: 'auto' | 'manual' | 'snapshot', label?: string) => {
-    if (lifeAcc > 0) { life.step(lifeAcc, lifeInputs(sim)); sim.applyLifeExchange(life.drainExchange(), lifeAcc / 31557600); lifeAcc = 0; envSince = 0; }
+    // 保存は刻みの間（環境と生命の結合の区切りの上）でだけ呼ばれる。まとめて進める生命の時間は無い（S12.19）
     const lifeErr = Math.max(life.conservationError(), life.bio.conservationError());
     const bad = healthCheck(sim) ?? (lifeErr > 1e-6 ? `生命エンジンの元素の保存の誤差 ${lifeErr.toExponential(1)}` : null);
     if (bad) throw new Error(`異常な状態なので保存しません：${bad}`);
@@ -164,15 +163,8 @@ export async function runJob(job: Job, cfg: PcConfig, auth: TokenSource | CloudB
     if (paused) { await sleep(400); continue; }
     // 計算（1刻み）と休み（CPU の上限）
     const t0 = performance.now();
-    if (tier.geo) sim.stepGeo(tier.dt); else sim.step(tier.dt);
-    // 生命エンジン：環境の刻みをためて、生命の計算が全体の約2割になる間隔で進める（式は刻みの長さによらない）
-    lifeAcc += tier.dt; envSince += performance.now() - t0;
-    if (envSince >= 4 * lifeCost || world.simTime >= job.targetYears) {
-      const tl = performance.now();
-      life.step(lifeAcc, lifeInputs(sim));
-      sim.applyLifeExchange(life.drainExchange(), lifeAcc / 31557600);
-      lifeCost = performance.now() - tl; lifeAcc = 0; envSince = 0;
-    }
+    // 環境と生命の結合の 1 刻み（アプリの Worker・長期計算と同じ関数。S12.19：生命の区切りは計算の時刻で決まり、実時間・保存の時期によらない）
+    coupledStep(sim, life, tier.dt, !!tier.geo);
     if (tier.geo) events.push(...sim.plates.events);
     events.push(...sim.disasters.drainEvents());
     if (events.length > 20000) events.splice(0, events.length - 20000);
