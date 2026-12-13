@@ -1,0 +1,249 @@
+{
+ "note": "S12.23 埋没の要求・実移動・未充足（炭素の有機炭素/菱鉄鉱の範囲、台帳の大気からの移動、不正な要求、移動量基準の誤差と ulp）。scripts/bury-shortfall-check.mts、prebiotic・N=8・Λ=1e-14・100万年/秒・40刻み。科学計算 S12.3。",
+ "runs": [
+  {
+   "seed": "cap-a",
+   "grid": 8,
+   "steps": 40,
+   "years": 10000000,
+   "calls": 40,
+   "invalidRequests": 0,
+   "callsLedgerNotReady": 0,
+   "rows": [
+    {
+     "element": "C",
+     "requestedMol": 4901972894526826000,
+     "movedMol": 4901972894526826000,
+     "shortMol": 0,
+     "callsWithShort": 0,
+     "moveError": {
+      "maxAbsKg": 82.75,
+      "maxRel": 5.914880940429331e-14,
+      "maxErrUlp": 0.4453125,
+      "minMovedOverUlp": 5455360859420.058,
+      "belowUlp": 0
+     }
+    },
+    {
+     "element": "H",
+     "requestedMol": 19548126545274216,
+     "movedMol": 0,
+     "shortMol": 19548126545274216,
+     "callsWithShort": 38,
+     "moveError": {
+      "maxAbsKg": 0,
+      "maxRel": 0,
+      "maxErrUlp": 0,
+      "minMovedOverUlp": null,
+      "belowUlp": 0
+     }
+    },
+    {
+     "element": "N",
+     "requestedMol": 2172014060586027.5,
+     "movedMol": 2172014060586027.5,
+     "shortMol": 0,
+     "callsWithShort": 0,
+     "moveError": {
+      "maxAbsKg": 2.87109375,
+      "maxRel": 1.0290598760472018e-13,
+      "maxErrUlp": 0.890625,
+      "minMovedOverUlp": 6918579191351.929,
+      "belowUlp": 0
+     }
+    },
+    {
+     "element": "O",
+     "requestedMol": 14678768507823118000,
+     "movedMol": 14678768507823118000,
+     "shortMol": 0,
+     "callsWithShort": 0,
+     "moveError": {
+      "maxAbsKg": 13182,
+      "maxRel": 2.362076856556515e-12,
+      "maxErrUlp": 0.47454833984375,
+      "minMovedOverUlp": 168997121077.37442,
+      "belowUlp": 0
+     }
+    },
+    {
+     "element": "P",
+     "requestedMol": 2715017575732.5293,
+     "movedMol": 2715017575732.5293,
+     "shortMol": 0,
+     "callsWithShort": 0,
+     "moveError": {
+      "maxAbsKg": 14.70743703842163,
+      "maxRel": 1.52512161395465e-08,
+      "maxErrUlp": 0.49359554052352905,
+      "minMovedOverUlp": 10138202.845380077,
+      "belowUlp": 0
+     }
+    },
+    {
+     "element": "S",
+     "requestedMol": 881622897707116700,
+     "movedMol": 881622897707116700,
+     "shortMol": 0,
+     "callsWithShort": 0,
+     "moveError": {
+      "maxAbsKg": 63.375,
+      "maxRel": 8.994801692874176e-11,
+      "maxErrUlp": 0.4951171875,
+      "minMovedOverUlp": 3955561431.644205,
+      "belowUlp": 0
+     }
+    },
+    {
+     "element": "Fe",
+     "requestedMol": 5331897122901838000,
+     "movedMol": 5331897122901838000,
+     "shortMol": 0,
+     "callsWithShort": 0,
+     "moveError": {
+      "maxAbsKg": 1963,
+      "maxRel": 2.610952804612366e-13,
+      "maxErrUlp": 0.4990234375,
+      "minMovedOverUlp": 1835529336372.4792,
+      "belowUlp": 0
+     }
+    }
+   ],
+   "carbonSplitMol": {
+    "orgReq": 10860070302930116,
+    "sidReq": 4891112824223896000,
+    "fromOcean": 4901972894526826000,
+    "fromAtm": 0,
+    "orgShortMin": 0,
+    "orgShortMax": 0,
+    "sidShortMin": 0,
+    "sidShortMax": 0,
+    "orgToChem": 10860070302930116
+   },
+   "orgCAddedToChemistryMol": 10860070302930116,
+   "ledgerCMovedMol": 4901972894526826000
+  },
+  {
+   "seed": "cap-b",
+   "grid": 8,
+   "steps": 40,
+   "years": 10000000,
+   "calls": 40,
+   "invalidRequests": 0,
+   "callsLedgerNotReady": 0,
+   "rows": [
+    {
+     "element": "C",
+     "requestedMol": 4629255378663293000,
+     "movedMol": 4629255378663293000,
+     "shortMol": 0,
+     "callsWithShort": 0,
+     "moveError": {
+      "maxAbsKg": 63.75,
+      "maxRel": 7.360740441164436e-14,
+      "maxErrUlp": 0.498046875,
+      "minMovedOverUlp": 4656779304199.657,
+      "belowUlp": 0
+     }
+    },
+    {
+     "element": "H",
+     "requestedMol": 14256999136309540,
+     "movedMol": 0,
+     "shortMol": 14256999136309540,
+     "callsWithShort": 35,
+     "moveError": {
+      "maxAbsKg": 0,
+      "maxRel": 0,
+      "maxErrUlp": 0,
+      "minMovedOverUlp": null,
+      "belowUlp": 0
+     }
+    },
+    {
+     "element": "N",
+     "requestedMol": 1584111015145505.8,
+     "movedMol": 1584111015145505.8,
+     "shortMol": 0,
+     "callsWithShort": 0,
+     "moveError": {
+      "maxAbsKg": 1.328125,
+      "maxRel": 5.0009269286132534e-14,
+      "maxErrUlp": 0.74609375,
+      "minMovedOverUlp": 13083517170067.39,
+      "belowUlp": 0
+     }
+    },
+    {
+     "element": "O",
+     "requestedMol": 13867964748300583000,
+     "movedMol": 13867964748300583000,
+     "shortMol": 0,
+     "callsWithShort": 0,
+     "moveError": {
+      "maxAbsKg": 8061,
+      "maxRel": 1.839562769395002e-12,
+      "maxErrUlp": 0.49200439453125,
+      "minMovedOverUlp": 144975418762.82233,
+      "belowUlp": 0
+     }
+    },
+    {
+     "element": "P",
+     "requestedMol": 1980138768931.8833,
+     "movedMol": 1980138768931.8833,
+     "shortMol": 0,
+     "callsWithShort": 0,
+     "moveError": {
+      "maxAbsKg": 7.357174396514893,
+      "maxRel": 8.832484131169148e-09,
+      "maxErrUlp": 0.4598233997821808,
+      "minMovedOverUlp": 30188871.73966229,
+      "belowUlp": 0
+     }
+    },
+    {
+     "element": "S",
+     "requestedMol": 1428361687525450500,
+     "movedMol": 1428361687525450500,
+     "shortMol": 0,
+     "callsWithShort": 0,
+     "moveError": {
+      "maxAbsKg": 62.875,
+      "maxRel": 8.575809624837084e-14,
+      "maxErrUlp": 0.4931640625,
+      "minMovedOverUlp": 5576320543601.928,
+      "belowUlp": 0
+     }
+    },
+    {
+     "element": "Fe",
+     "requestedMol": 5335495865962624000,
+     "movedMol": 5335495865962624000,
+     "shortMol": 0,
+     "callsWithShort": 0,
+     "moveError": {
+      "maxAbsKg": 952,
+      "maxRel": 1.2555386400056507e-13,
+      "maxErrUlp": 0.5,
+      "minMovedOverUlp": 3661621582361.8076,
+      "belowUlp": 0
+     }
+    }
+   ],
+   "carbonSplitMol": {
+    "orgReq": 7920555075727535,
+    "sidReq": 4621334823587566000,
+    "fromOcean": 4629255378663293000,
+    "fromAtm": 0,
+    "orgShortMin": 0,
+    "orgShortMax": 0,
+    "sidShortMin": 0,
+    "sidShortMax": 0,
+    "orgToChem": 7920555075727535
+   },
+   "orgCAddedToChemistryMol": 7920555075727535,
+   "ledgerCMovedMol": 4629255378663293000
+  }
+ ]
+}

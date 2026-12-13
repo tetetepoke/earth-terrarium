@@ -95,4 +95,14 @@ describe('生命の表示の診断（S12.22）：非有限・負の値を生命�
     expect(diversityValue(d.n1)).toBe(1);
     expect(diversityValue(32)).toBe(1);
   });
+  it('S12.23：一つ一つは有限でも合計が overflow すれば不正（N₁ は NaN、生命ありにしない）', () => {
+    const big = Number.MAX_VALUE;
+    const d1 = lifeCellDiag([[big, 0], [big, 0], [0, 0]], 2); // 系統 0 の 3 層の合計が overflow
+    expect(d1.state).toBe('invalid'); expect(d1.overflow).toBeGreaterThan(0); expect(d1.nonFinite).toBe(0); expect(Number.isNaN(d1.n1)).toBe(true);
+    const d2 = lifeCellDiag([[big, big], [0, 0], [0, 0]], 2); // 系統ごとは有限、セルの合計が overflow
+    expect(d2.state).toBe('invalid'); expect(d2.overflow).toBe(1);
+    const d3 = lifeCellDiag([[big / 4, big / 4], [0, 0], [0, 0]], 2); // overflow しない大きな値は生命あり
+    expect(d3.state).toBe('alive'); expect(d3.overflow).toBe(0); expect(d3.n1).toBeCloseTo(2, 9);
+  });
 });
+

@@ -91,8 +91,11 @@ export function lifeCellDiag(layerValues: ArrayLike<number>[], lineages: number,
     for (const L of layerValues) { const x = L[j]; if (!Number.isFinite(x)) nonFinite++; else if (x < 0) negative++; else b += x; }
     sums[j] = b; total += b;
   }
-  const state: 'none' | 'alive' | 'invalid' = nonFinite + negative > 0 ? 'invalid' : total > 0 ? 'alive' : 'none';
-  return { state, nonFinite, negative, total, n1: effectiveLineages(sums.subarray(0, lineages)) };
+  // S12.23：一つ一つは有限でも、合計が overflow して非有限になれば不正（N₁ も計算できない）
+  let overflow = 0; for (let j = 0; j < lineages; j++) if (!Number.isFinite(sums[j])) overflow++;
+  if (!Number.isFinite(total)) overflow++;
+  const state: 'none' | 'alive' | 'invalid' = nonFinite + negative + overflow > 0 ? 'invalid' : total > 0 ? 'alive' : 'none';
+  return { state, nonFinite, negative, overflow, total, n1: overflow > 0 ? NaN : effectiveLineages(sums.subarray(0, lineages)) };
 }
 /** 熱水から出る二価鉄（mol/年、地殻の動きやすさ 1 のとき。現在の高温の熱水 約 10¹¹ mol/年の数倍：Elderfield & Schultz 1996・太古代の推定 Isley 1995 の桁。仮定） */
 export const FE_HYD0 = 3e11;
@@ -584,14 +587,14 @@ export class LifeEngine {
    */
   lifeDisplayDiagnostics() {
     const m = this.bio.slot.length, n1 = new Float64Array(this.n), tmp = new Float64Array(m), lv = [new Float64Array(m), new Float64Array(m), new Float64Array(m)];
-    let none = 0, alive = 0, invalid = 0, nonFinite = 0, negative = 0;
+    let none = 0, alive = 0, invalid = 0, nonFinite = 0, negative = 0, overflow = 0;
     for (let c = 0; c < this.n; c++) {
       for (let j = 0; j < m; j++) for (let l = 0; l < 3; l++) lv[l][j] = this.bio.slot[j] < 0 ? 0 : this.bio.bioAt(l, c, j);
       const d = lifeCellDiag(lv, m, tmp);
-      n1[c] = d.n1; nonFinite += d.nonFinite; negative += d.negative;
+      n1[c] = d.n1; nonFinite += d.nonFinite; negative += d.negative; overflow += d.overflow;
       if (d.state === 'invalid') invalid++; else if (d.state === 'alive') alive++; else none++;
     }
-    return { cells: this.n, none, alive, invalid, nonFinite, negative, n1 };
+    return { cells: this.n, none, alive, invalid, nonFinite, negative, overflow, n1 };
   }
   /** 系統の多様さの表示の値（S12.21）：系統ごとの3層の生物量の和の実効の系統数 */
   private diversityOf(c: number) {

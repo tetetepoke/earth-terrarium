@@ -4,7 +4,7 @@
  * S12.22：LifeEngine.drainExchange は co2・h2・p・ch4・n2・o2・bury（7 要素）を必ず返す契約なので、これらは必須キー：
  * 欠落は診断の失敗（例外）。任意キー（呼び出し側が optional で名前を挙げたものだけ）の欠落は、明示的に 0 として回数を記録する。
  * bury は全球の合計（mol、元素 C,H,N,O,P,S,Fe の順のちょうど 7 要素。セルごとではない）。長さが 7 でない・疎（穴あき）・
- * 配列でも型付き配列でもない・要素が有限の数でない、のどれも例外。buryC はその C（bury[0]）＝要求の量。
+ * 配列でも型付き配列でもない・要素が有限の数でない・負（S12.23）、のどれも例外。buryC はその C（bury[0]）＝要求の量。
  * 実際に堆積物へ動いた量は applyLifeExchange の applied.buryC（S12.22 から実移動量。要求は applied.buryReqC、未充足は applied.buryShortC）。
  */
 export type Ex = Record<string, number>;
@@ -34,7 +34,9 @@ export function exchangeRequest(ex: Record<string, unknown>, missing: Record<str
     if (b.length !== BURY_LENGTH) throw new Error(`交換の bury の長さが ${BURY_LENGTH} ではない：${b.length}`);
     for (let i = 0; i < BURY_LENGTH; i++) {
       if (!(i in (b as object))) throw new Error(`交換の bury[${i}] が欠落（疎配列）`);
-      value(`bury[${i}]`, b[i], false, missing);
+      const v = value(`bury[${i}]`, b[i], false, missing);
+      // S12.23：埋没は生命 → 堆積物の一方向なので、負の要求は物理的に不正（applyLifeExchange は動かさずに lastBury.invalid に数える）
+      if (v < 0) throw new Error(`交換の bury[${i}] が負：${v}`);
     }
     req.buryC = b[0] as number;
   }

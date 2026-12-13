@@ -42,4 +42,10 @@ describe('結合の診断の交換の取り出し', () => {
     expect(() => appliedValues({ a: 1 }, ['a', 'b'])).toThrow();
     expect(() => appliedValues({ a: NaN }, ['a'])).toThrow();
   });
+  it('S12.23：負の bury（埋没は生命 → 堆積物の一方向）は例外。−0 と 0 は受け付ける', () => {
+    const base = { co2: 0, h2: 0, p: 0, ch4: 0, o2: 0, n2: 0 };
+    for (let i = 0; i < 7; i++) { const b = [1, 1, 1, 1, 1, 1, 1]; b[i] = -1e-300; expect(() => exchangeRequest({ ...base, bury: b }, {})).toThrow(/負/); }
+    expect(() => exchangeRequest({ ...base, bury: new Float64Array([0, -5, 0, 0, 0, 0, 0]) }, {})).toThrow(/負/);
+    expect(exchangeRequest({ ...base, bury: [-0, 0, 0, 0, 0, 0, 0] }, {}).buryC).toBe(-0);
+  });
 });
