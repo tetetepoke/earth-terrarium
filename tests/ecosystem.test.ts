@@ -237,7 +237,7 @@ describe('Phase 2-4：惑星への反映', () => {
     if (sim.minerals.initialized) {
       const COLS = RES_COUNT + 1;
       const s0 = w.elements[EL.C * COLS + RES.SEDIMENT], o0 = w.elements[EL.C * COLS + RES.OCEAN] + w.elements[EL.C * COLS + RES.ATMOSPHERE], t0 = w.elements[EL.C * COLS + RES_COUNT];
-      sim.applyLifeExchange({ co2: 0, h2: 0, p: 0, bury: [1e12, 1.8e12, 2e11, 5e11, 1e10, 5e9] }, 1);
+      sim.applyLifeExchange({ co2: 0, h2: 0, p: 0, bury: [1e12, 1.8e12, 2e11, 5e11, 1e10, 5e9, 0] }, 1); // S12.24：bury はちょうど 7 要素（以前は 6 要素でも先頭だけ動いた）
       expect((w.elements[EL.C * COLS + RES.SEDIMENT] - s0) / (1e12 * 0.012011)).toBeCloseTo(1, 3); // 堆積物の量（約10¹⁹ kg）に足すので倍精度の丸め
       expect((o0 - w.elements[EL.C * COLS + RES.OCEAN] - w.elements[EL.C * COLS + RES.ATMOSPHERE]) / (1e12 * 0.012011)).toBeCloseTo(1, 3);
       expect(w.elements[EL.C * COLS + RES_COUNT]).toBe(t0);

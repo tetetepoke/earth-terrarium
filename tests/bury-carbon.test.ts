@@ -25,23 +25,19 @@ function setup(seed: string) {
 const tolMove = (movedKg: number, ...inv: number[]) => 4 * Math.max(...inv.map(ulp)) + 1e-14 * Math.abs(movedKg);
 
 describe('S12.23：不正な埋没の要求と未初期化の台帳', () => {
-  it('負・NaN・Infinity の要素は動かさず、件数を lastBury.invalid に数える（台帳は変わらない）', () => {
+  // S12.24：不正な要求（負・非有限・長さ不正・orgC の不整合）は入口で全体を拒否する（tests/life-exchange-validate.test.ts）。
+  // 以前の「件数を数えて続ける」テストは、部分適用を検出できなかったので置き換えた
+  it('不正な要求は例外で拒否し、台帳は変わらない（S12.24）', () => {
     const { w, sim } = setup('bury23a');
     const before = Float64Array.from(w.elements);
-    sim.applyLifeExchange({ co2: 0, h2: 0, p: 0, bury: [-1e12, NaN, Infinity, -0, 0, -5, -Infinity] }, 1);
+    expect(() => sim.applyLifeExchange({ co2: 0, h2: 0, p: 0, bury: [-1e12, NaN, Infinity, -0, 0, -5, -Infinity] }, 1)).toThrow(/交換が不正/);
     expect(sim.lastBury.invalid).toBe(5); // −1e12・NaN・Infinity・−5・−Infinity（−0 と 0 は要求 0 で不正ではない）
-    for (let k = 0; k < 7; k++) { expect(sim.lastBury.req[k]).toBe(0); expect(sim.lastBury.moved[k]).toBe(0); }
+    expect(() => sim.applyLifeExchange({ co2: 0, h2: 0, p: 0, bury: [1, 1, 1] }, 1)).toThrow(/長さが 7 ではない/);
+    expect(() => sim.applyLifeExchange({ co2: 0, h2: 0, p: 0, orgC: 2e9, bury: [1e9, 0, 0, 0, 0, 0, 0] }, 1)).toThrow(/bury\[0\].*を超える/);
     expect(Array.from(w.elements)).toEqual(Array.from(before));
-  }, 120000);
-
-  it('長さが 7 でない・有機炭素が C の要求を超える要求は不正として数える', () => {
-    const { sim } = setup('bury23b');
-    sim.applyLifeExchange({ co2: 0, h2: 0, p: 0, bury: [1, 1, 1] }, 1);
-    expect(sim.lastBury.invalid).toBe(1);
-    sim.applyLifeExchange({ co2: 0, h2: 0, p: 0, orgC: 2e9, bury: [1e9, 0, 0, 0, 0, 0, 0] }, 1);
-    expect(sim.lastBury.invalid).toBe(1);
     sim.applyLifeExchange({ co2: 0, h2: 0, p: 0, orgC: 1e9, bury: [1e9, 0, 0, 0, 0, 0, 0] }, 1);
     expect(sim.lastBury.invalid).toBe(0);
+    expect(sim.lastBury.rejected).toBeNull();
   }, 120000);
 
   it('台帳が未初期化でも要求を記録し、全部を未充足にする（何も動かない）', () => {

@@ -13,6 +13,7 @@ import { Disasters } from './disasters';
 import { Plates } from './tectonics';
 import { ThermalModel } from './thermal';
 import type { WorldState } from './world';
+import { validateLifeExchange, InvalidLifeExchange, type LifeExchangeInput } from './life-exchange';
 
 /**
  * 時間発展のまとめ役。天体（解析解）→ 日射量 → 大気（水蒸気・降水・潜熱）→ 熱収支 の順に進める。
@@ -294,8 +295,13 @@ export class Simulation {
   n2Shortfall = 0;
   /** 直前の地質の刻みで岩石から海に入った窒素 [mol/年]（S11.2。生命エンジンへの入力。保存しない：同じ刻みの中で使う） */
   nGeoOcean = 0;
-  applyLifeExchange(f: { co2: number; h2: number; p: number; feox?: number; ch4?: number; n2?: number; o2?: number; orgC?: number; pyr?: number; bury?: ArrayLike<number>; crust?: ArrayLike<number>; nchem?: ArrayLike<number> }, dtYears = 1) {
+  applyLifeExchange(f: LifeExchangeInput, dtYears = 1) {
     const w = this.world;
+    // S12.24（チャッピー S12.23 項目2）：交換の全体を状態を変える前に検証する。不正なら何も変えずに InvalidLifeExchange を投げる
+    // （部分適用をしない。呼び出し側：Worker は生命を止めて保存を拒否、LongRun は broken にして続き・保存を拒否）。診断だけで続けない
+    const reasons = validateLifeExchange(f, dtYears);
+    if (reasons.length) { this.lastBury.rejected = reasons; this.lastBury.invalid = reasons.length; throw new InvalidLifeExchange(reasons); }
+    this.lastBury.rejected = null;
     // buryC は実際に堆積物へ動いた炭素（S12.22。以前は要求の bury[0] をそのまま返していた）。buryReqC・buryShortC は要求と未充足（診断用）
     const applied = { co2: 0, h2: 0, p: 0, ch4: 0, n2: 0, buryC: 0, o2: 0, buryReqC: 0, buryShortC: 0 };
     this.n2Shortfall = 0;
@@ -345,15 +351,13 @@ export class Simulation {
     }
     // 埋没した有機物（元素 C,H,N,O,P,S の mol）→ 堆積物
     // S12.23：要求は台帳の初期化の前でも記録する（以前は未初期化だと要求 0 に見えた）。未初期化なら何も動かず全部が未充足。
-    // 負・非有限の要求は物理的に不正（埋没は生命 → 堆積物の一方向）なので動かさず、件数を lb.invalid に記録する（診断の取り出しでは例外）
+    // S12.24：長さ・型・有限・非負・orgC との整合は入口で検証済み（不正ならここへ来ない）
     if (f.bury) {
       const els = [EL.C, EL.H, EL.N, EL.O, EL.P, EL.S, EL.Fe], mm = [0.012011, 0.001008, 0.0140067, 0.015999, 0.030974, 0.03206, 0.055845];
       const ready = this.minerals.initialized;
-      if (f.bury.length !== 7) lb.invalid++;
       // Phase 2-11：埋没は海（炭素は大気＋海の CO₂）から堆積物への移動（以前は堆積物に足すだけで、元素がつくられていた）
-      for (let k = 0; k < Math.min(7, f.bury.length); k++) {
+      for (let k = 0; k < 7; k++) {
         const v = f.bury[k];
-        if (!Number.isFinite(v) || v < 0) { lb.invalid++; continue; }
         if (!(v > 0)) continue;
         lb.req[k] = v;
         if (!ready) { lb.short[k] = v; continue; }
@@ -373,7 +377,6 @@ export class Simulation {
       }
       // S12.23：bury[0] は有機炭素（f.orgC）＋菱鉄鉱（FeCO₃）の炭素。台帳は C を 1 つの元素として動かすので、未充足がどちらの分かは決まらない。
       // 比で按分せず（チャッピー S12.22 項目3）、有機炭素・菱鉄鉱それぞれの未充足の取りうる範囲（下限・上限）だけを記録する（診断用）
-      if ((f.orgC ?? 0) > lb.req[0] * (1 + 1e-12) + 1e-300 || (f.orgC ?? 0) < 0) lb.invalid++; // 有機炭素が C の要求を超える・負は不正（丸めの差は許す）
       lc.orgReq = Math.max(0, Math.min(lb.req[0], f.orgC ?? 0)); lc.sidReq = Math.max(0, lb.req[0] - lc.orgReq);
       const sC = lb.short[0];
       lc.orgShortMin = Math.max(0, sC - lc.sidReq); lc.orgShortMax = Math.min(lc.orgReq, sC);
@@ -389,7 +392,8 @@ export class Simulation {
     this.chemistry.bioO2Source = 0.5 * this.chemistry.bioO2Source + 0.5 * o2src;
     applied.o2 = f.o2 ?? 0;
     // 埋没した有機炭素は、酸化的風化で O₂ を使う元として大気化学が数える
-    // （S12.23 の記録：台帳の C の未充足に関係なく要求の f.orgC がそのまま足される。lb.carbon.orgToChem と orgShortMin/Max で差を見る。式は変えていない）
+    // （S12.23 の記録：台帳の C の未充足に関係なく要求の f.orgC がそのまま足される。lb.carbon.orgToChem と orgShortMin/Max で差を見る。式は変えていない。
+    //  S12.24：orgC は入口で 0 ≤ orgC ≤ bury[0] を検証済み。未充足のときの扱いは科学式の問題として未解決（S12.23 項目4、docs/DEVELOPMENT_STATUS.md））
     if (f.orgC) { this.chemistry.addSedimentOrganic(f.orgC); lc.orgToChem = f.orgC; }
     // 埋没した黄鉄鉱は、酸化的風化で O₂ を使う元として大気化学が数える（Phase 2-7）
     if (f.pyr) this.chemistry.addSedimentPyrite(f.pyr);
@@ -404,8 +408,10 @@ export class Simulation {
    */
   readonly lastBury = {
     req: new Float64Array(7), moved: new Float64Array(7), short: new Float64Array(7),
-    /** 物理的に不正な要求（負・非有限の要素、長さが 7 でない）の件数。動かさない（S12.23） */
+    /** 物理的に不正な要求の件数（S12.23）。S12.24 から不正な交換は入口で全体を拒否する：反映した交換では 0、拒否したときは理由の数（他の値は前の交換のまま） */
     invalid: 0,
+    /** 直前に拒否した交換の理由（S12.24。拒否したときだけ。反映した交換では null） */
+    rejected: null as readonly string[] | null,
     /** 元素の台帳が初期化済みだったか（false なら要求は全部が未充足） */
     ledgerReady: false,
     /**

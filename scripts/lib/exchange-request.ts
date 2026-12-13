@@ -35,7 +35,7 @@ export function exchangeRequest(ex: Record<string, unknown>, missing: Record<str
     for (let i = 0; i < BURY_LENGTH; i++) {
       if (!(i in (b as object))) throw new Error(`交換の bury[${i}] が欠落（疎配列）`);
       const v = value(`bury[${i}]`, b[i], false, missing);
-      // S12.23：埋没は生命 → 堆積物の一方向なので、負の要求は物理的に不正（applyLifeExchange は動かさずに lastBury.invalid に数える）
+      // S12.23：埋没は生命 → 堆積物の一方向なので、負の要求は物理的に不正（S12.24 から applyLifeExchange も入口で全体を検証し、不正なら状態を変えずに InvalidLifeExchange を投げる）
       if (v < 0) throw new Error(`交換の bury[${i}] が負：${v}`);
     }
     req.buryC = b[0] as number;

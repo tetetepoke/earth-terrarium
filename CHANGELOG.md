@@ -1,5 +1,15 @@
 # CHANGELOG
 
+## 0.30.25 — 2026-12-13（生命 → 環境の交換の入口での全体の事前検証：不正なら状態を変えずに拒否し、Worker・PC・LongRun へ失敗を伝えて保存させない。環境エンジン 1.29.0・科学計算 S12.3 のまま＝正常な交換の科学計算の式は変えない）
+
+### 安全（チャッピーの「S12.23 中間レビュー」項目2：報告と実装の不一致の修正）
+- 🐛 S12.23 の報告（「不正な要求を動かさない」）と実装が一致していなかった：長さの不正な bury でも Math.min(7, length) の範囲の正の要素を動かし、orgC と bury[0] の整合の検査は移動の後、無条件の addSedimentOrganic が残り、NaN の orgC は比較をすり抜け、Infinity・負の orgC・bury の無い orgC は未検査だった（部分適用）
+- 🛡️ src/sim/life-exchange.ts（新規）：`validateLifeExchange` が交換の全体（型・必須キー・有限・符号・配列の型と長さ（bury 7・crust 2・nchem 4）・疎配列・orgC ≤ bury[0]・orgC があるなら bury が必要・dtYears）を状態を変える前に検証。1 つでも不正なら `InvalidLifeExchange`（理由をすべて持つ）を投げ、環境の状態は 1 ビットも変えない。理由は `lastBury.rejected` に残る
+- 🛡️ 失敗の伝わり方：Worker は生命エンジンだけを止め（lifeTry）、生命の状態を出せないので保存を拒否（lifeLost、S12.17 の仕組み）。LongRun（PC 計算エンジン・scripts）は broken になり、続きの step と checkpoint（保存）を拒否。診断だけで続ける経路は作らない
+- 🧪 tests/life-exchange-validate.test.ts（34 件）：不正な 29 通り（長さ 3/6/8・疎配列・配列でない・負・NaN・Infinity・文字列・orgC の NaN/Infinity/負/超過/bury 無し・スカラーの非有限と欠落・feox/pyr/crust/nchem・dtYears・null・正常と不正の混在）で、元素の台帳・w.carbon・chemState・大気の質量・物理のハッシュ・大気化学の数値の内部状態がすべて変わらないこと。拒否の後の正常な交換が拒否の無い場合と一致、coupledStep・LongRun・Worker 型の guard への伝わり方。検証を外す・検証を移動の後に置くと失敗することを確かめた（部分適用を検出できる）
+- 🧪 tests/bury-carbon.test.ts の「件数を数えて続ける」2 件を「例外で拒否・台帳不変」1 件に置き換え。tests/ecosystem.test.ts の 6 要素の bury を 7 要素に（以前は先頭 6 要素だけ動いていた）
+- ✅ 正常な入力の結果は変わらない：tests/science-fingerprint.test.ts（科学計算 S12.3 の指紋）は一致のまま
+
 ## 0.30.24 — 2026-12-13（埋没の不正な要求の拒否・未初期化の台帳の記録・炭素の有機炭素/菱鉄鉱の範囲の記録・生命の表示の overflow の検出・水素の境界の整理。環境エンジン 1.29.0・科学計算 S12.3 のまま＝科学計算の式は変えない）
 
 ### 診断（チャッピーの「S12.22 中間レビュー」項目1・3）
