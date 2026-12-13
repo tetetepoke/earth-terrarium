@@ -15,11 +15,11 @@ import { Simulation } from '../sim/simulation';
  */
 export interface WorkerWorld { sim: Simulation; life: LifeEngine | null; lifeError: string | null }
 
-export function restoreWorkerWorld(record: WorldlineRecord, fields: Record<string, { type: string; data: Uint8Array }>, lifeFields?: Record<string, { type: string; data: Uint8Array }>): WorkerWorld {
+export function restoreWorkerWorld(record: WorldlineRecord, fields: Record<string, { type: string; data: Uint8Array }>, lifeFields?: Record<string, { type: string; data: Uint8Array }>, lifeVersion?: number): WorkerWorld {
   const { world } = restore(record, fields);
   const sim = new Simulation(world);
   if (lifeFields) {
-    const bad = LifeEngine.checkFields(world.grid.cellCount, lifeFields);
+    const bad = LifeEngine.checkFields(world.grid.cellCount, lifeFields, lifeVersion);
     if (bad) throw new Error(`保存された生命のデータを復元できません：${bad}`);
     let life: LifeEngine;
     try { life = new LifeEngine(world.grid.cellCount, world.area, lifeFields); life.prime(lifeInputs(sim)); }

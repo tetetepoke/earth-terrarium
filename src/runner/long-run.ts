@@ -7,7 +7,7 @@
 import { generateWorld, type WorldState } from '../sim/world';
 import { presetById } from '../sim/planet';
 import { Simulation } from '../sim/simulation';
-import { newRecord, encodeFields, restore, physicsHash, type WorldlineRecord } from '../sim/history';
+import { newRecord, encodeFields, restore, physicsHash, SAVE_REPRO_VERSION, type WorldlineRecord } from '../sim/history';
 import { LifeEngine } from '../life/engine';
 import { lifeInputs } from '../life/adapter';
 import { HYPOTHESES } from '../life/hypotheses';
@@ -179,7 +179,7 @@ export class LongRun {
     this.assertUsable('保存できません');
     const w = this.world;
     // 世界の乱数の状態・初期条件は参照ではなく写しにする（S12.4：参照のままだと、取っておいたチェックポイントがその後の計算で変わり、参照計算の巻き戻しで乱数を二重に使う）
-    const record = structuredClone(newRecord(w)); record.simTime = w.simTime;
+    const record = structuredClone(newRecord(w)); record.simTime = w.simTime; record.saveRepro = SAVE_REPRO_VERSION; record.origin = 'pc-longrun';
     const meta: RunMeta = {
       engineVersion: ENGINE_VERSION, scienceVersion: SCIENCE_VERSION, commit: this.commit, config: { ...this.config }, simTime: w.simTime, steps: this.steps,
       rng: { world: record.rng, plates: (this.sim.plates as unknown as { rng: { state(): number[] } }).rng?.state?.() ?? null, life: this.life.bio.rngState() },

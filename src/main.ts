@@ -11,7 +11,7 @@ import type { HistoryEvent } from './sim/history';
 import './style.css';
 import * as THREE from 'three';
 import { generateWorld, type WorldState } from './sim/world';
-import { newRecord, restore, encodeFields, physicsHash, branch, SNAPSHOT_FIELDS, type WorldlineRecord } from './sim/history';
+import { newRecord, restore, encodeFields, physicsHash, branch, reproWarning, SNAPSHOT_FIELDS, type WorldlineRecord } from './sim/history';
 import { normalizeParams, presetById } from './sim/planet';
 import { celestialAt, equilibriumTide } from './sim/celestial';
 import { SimClient, type SimState, type TerrainUpdate } from './sim-client';
@@ -157,7 +157,8 @@ function setSpeed(id: string | null) {
   if (observing && id !== null && recomputeTarget === null) { hud.toast('👀 観察モードでは計算しません（「この端末で計算する」で切り替え）', 3500); hud.setSpeed(null); return; }
   if (archive && id !== null) { hud.toast('🗂️ 時代アーカイブは観察専用です（計算しません）', 3500); hud.setSpeed(null); return; }
   // 地球の準備（Worker の復元）の最中は速さを変えない。準備が終わると showWorld が保存されていた速さで始める（S12.17）
-  if (sim.preparing && id !== null) { hud.toast('⏳ 地球の準備中です。準備が終わってから速さを選んでください', 3000); hud.setSpeed(null); return; }
+  // 準備の失敗・Worker の失敗の後も、開き直す（再初期化）まで進めない（S12.18）
+  if (!sim.readyNow && id !== null) { if (world) hud.toast(sim.preparing ? '⏳ 地球の準備中です。準備が終わってから速さを選んでください' : '⚠️ 計算が止まっています。地球を開き直してください', 3000); hud.setSpeed(null); return; }
   speed = id;
   sim.setSpeed(simulationPause ? null : id);  // メモリ不足で一時停止中は進めない
   if (world && record) record.events.push({ time: world.simTime, kind: 'speed', cause: 'ユーザーの操作', detail: { speed: id } });
@@ -301,13 +302,13 @@ let perfTimer = 0;
 view.onFrame = () => { if (world) startupMark('interactive'); const now = performance.now(); if (now - perfTimer > 500) { perfTimer = now; hud.updatePerf(view.stats); } };
 view.start();
 
-async function showWorld(w: WorldState, r: WorldlineRecord, savedView?: unknown, lifeFields?: Record<string, { type: string; data: Uint8Array }>) {
+async function showWorld(w: WorldState, r: WorldlineRecord, savedView?: unknown, lifeFields?: Record<string, { type: string; data: Uint8Array }>, lifeVersion?: number) {
   world = w; record = r;
   view.setPlanet(makeRenderSource(w), display, w.derived.surfacePressure);
   view.setMode(mode);
   // Worker がこの地球を復元し終えるまで計算を進めない（前の地球の速さのまま始めない）。復元に失敗したら投げる（呼び出し側の reflect が保存を止める。S12.16）
   sim.setSpeed(null);
-  const ready = sim.start(r, encodeFields(w), lifeFields);
+  const ready = sim.start(r, encodeFields(w), lifeFields, undefined, lifeVersion);
   if (mode === 'normal') selectLifeChannel(BIOMASS_CHANNEL); else view.setLifeTint(false);
   knownReplicators = -1; lastLineages = -1;
   await ready;
@@ -369,7 +370,7 @@ async function captureState() {
 
 async function snapshot(): Promise<SaveData> {
   const c = await captureState();
-  return { record: c.record, fields: await packFields(c.fields), view: c.view, life: c.life ? await packFields(c.life) : undefined };
+  return { record: c.record, fields: await packFields(c.fields), view: c.view, life: c.life ? await packFields(c.life) : undefined, lifeVersion: c.life ? LIFE_DOMAIN_VERSION : undefined };
 }
 
 /** Dropbox に保存する。未接続なら接続画面を開く（ブラウザ内には保存しない） */
@@ -404,10 +405,10 @@ async function cloudPayload(): Promise<WorldPayload> {
 }
 
 async function load(data: SaveData, label: string) {
-  await loadRaw(data.record, await unpackFields(data.fields), data.view, label, data.life ? await unpackFields(data.life) : undefined);
+  await loadRaw(data.record, await unpackFields(data.fields), data.view, label, data.life ? await unpackFields(data.life) : undefined, data.lifeVersion);
 }
 
-async function loadRaw(rec: WorldlineRecord, fields: Record<string, { type: string; data: Uint8Array }>, savedView: unknown, label: string, lifeFields?: Record<string, { type: string; data: Uint8Array }>) {
+async function loadRaw(rec: WorldlineRecord, fields: Record<string, { type: string; data: Uint8Array }>, savedView: unknown, label: string, lifeFields?: Record<string, { type: string; data: Uint8Array }>, lifeVersion?: number) {
   hud.setLoading('惑星を復元しています…');
   await nextFrame();
   try {
@@ -419,10 +420,11 @@ async function loadRaw(rec: WorldlineRecord, fields: Record<string, { type: stri
     if (v && 'speed' in v) speed = v.speed ?? null;
     if (v?.display) { display = { ...DEFAULT_DISPLAY, ...v.display }; hud.setDisplay(display); }
     if (v?.presetId) presetId = v.presetId;
-    await showWorld(w, rec, savedView, lifeFields);
+    await showWorld(w, rec, savedView, lifeFields, lifeVersion);
     const ok = physicsHash(w) === rec.snapshots[rec.snapshots.length - 1]?.hash;
     const mismatch = !(regeneratedMatches && ok);
-    hud.toast(`${label}${mismatch && hud.expert && !archive ? '（注意：エンジンの版が異なるため初期状態が一致しません）' : ''}`, mismatch && hud.expert && !archive ? 6000 : 2200);
+    const repro = reproWarning(rec);  // 旧アプリ・由来の分からない保存は必ず注意する（S12.18）
+    hud.toast(`${label}${mismatch && hud.expert && !archive ? '（注意：エンジンの版が異なるため初期状態が一致しません）' : ''}${repro ? ` ⚠️ ${repro}` : ''}`, repro ? 8000 : mismatch && hud.expert && !archive ? 6000 : 2200);
   } finally { hud.setLoading(queue.base); } // 次の Dropbox の読み込みが待っていれば、その表示に戻す（S12.15）
 }
 
@@ -433,7 +435,7 @@ async function applyPayload(p: WorldPayload, label: string) {
   if (env.version > ENV_DOMAIN_VERSION) throw new Error('新しい版のアプリで保存された地球です。アプリを更新してください');
   const lifeDom = p.domains.life;
   if (lifeDom && lifeDom.version > LIFE_DOMAIN_VERSION) throw new Error('新しい版のアプリで保存された生命のデータです。アプリを更新してください');
-  await loadRaw(p.record as WorldlineRecord, env.fields, p.view, label, lifeDom?.fields);
+  await loadRaw(p.record as WorldlineRecord, env.fields, p.view, label, lifeDom?.fields, lifeDom?.version);
 }
 
 async function exportFile() {

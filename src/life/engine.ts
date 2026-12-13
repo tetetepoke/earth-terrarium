@@ -149,12 +149,70 @@ export class LifeEngine {
    * decode は長さの合わない量を黙って読み飛ばす（版の違いの補い）ため、在庫（amounts）と台帳（ledger）が無い・長さが違うデータを
    * 「生命が最初から」として始めると、次の保存で保存済みの生命を消してしまう。復元ではこれで先に確かめる
    */
-  static checkFields(n: number, fields: Record<string, { type: string; data: Uint8Array }>): string | null {
-    const a = fields.amounts, l = fields.ledger;
-    if (!a) return '生命の在庫（amounts）がありません';
-    if (a.data.byteLength !== n * S_COUNT * 8) return `生命の在庫の大きさが格子と合いません（${a.data.byteLength} バイト、期待 ${n * S_COUNT * 8}）`;
-    if (!l) return '生命の台帳（ledger）がありません';
-    if (l.data.byteLength % 8 !== 0 || l.data.byteLength === 0 || l.data.byteLength > L.LEN * 8) return `生命の台帳の大きさが不正です（${l.data.byteLength} バイト）`;
+  static checkFields(n: number, fields: Record<string, { type: string; data: Uint8Array }>, version?: number): string | null {
+    // S12.18（S12.17 レビュー）：バイト長だけでなく、型・数値の値域・版ごとの必須の項目を確かめる。
+    // 版（保存領域 domains.life.version）が分からない保存（ファイルの書き出しの古いもの）は、データにある項目から版の下限を推定する
+    // （ある項目の版より前の版の補いをしない＝現行の版の欠落を旧版の補いと混同しない）
+    if (version !== undefined && !(Number.isInteger(version) && version >= 1 && version <= LIFE_DOMAIN_VERSION)) return `生命の保存領域の版 ${version} が 1〜${LIFE_DOMAIN_VERSION} でない`;
+    const has = (k: string) => !!fields[k];
+    let lv = version ?? 1;
+    if (has('events') || has('rep')) lv = Math.max(lv, 2);
+    if (has('evFounder') || has('bioSlot')) lv = Math.max(lv, 3);
+    if (has('bioNT')) lv = Math.max(lv, 4);
+    if (has('bioLayers')) lv = Math.max(lv, 6);
+    const KIND: Record<string, 'Float64Array' | 'Float32Array'> = { amounts: 'Float64Array', ledger: 'Float64Array', history: 'Float64Array', events: 'Float64Array', evFounder: 'Float64Array', rep: 'Float32Array' };
+    const read = (k: string): Float64Array | Float32Array | string | null => {
+      const x = fields[k]; if (!x) return null;
+      if (!(x.data instanceof Uint8Array)) return `${k} のデータがバイト列でない`;
+      if (x.type !== KIND[k]) return `${k} の型 ${x.type} が ${KIND[k]} でない`;
+      const w = KIND[k] === 'Float64Array' ? 8 : 4;
+      if (x.data.byteLength % w !== 0) return `${k} の大きさ ${x.data.byteLength} バイトが ${w} の倍数でない`;
+      const bytes = x.data.buffer.slice(x.data.byteOffset, x.data.byteOffset + x.data.byteLength);
+      return w === 8 ? new Float64Array(bytes) : new Float32Array(bytes);
+    };
+    const finite = (k: string, a: ArrayLike<number>) => { for (let i = 0; i < a.length; i++) if (!Number.isFinite(a[i])) return `${k} の ${i} 番目が数値でない（${a[i]}）`; return null; };
+    // 在庫（amounts）：版1から必須。セル × 分子の長さ・有限・負でない
+    const a = read('amounts');
+    if (a === null) return '生命の在庫（amounts）がありません';
+    if (typeof a === 'string') return a;
+    if (a.length !== n * S_COUNT) return `生命の在庫の大きさが格子と合いません（${a.length * 8} バイト、期待 ${n * S_COUNT * 8}）`;
+    { const e = finite('生命の在庫（amounts）', a); if (e) return e; }
+    for (let i = 0; i < a.length; i++) if (a[i] < 0) return `生命の在庫（amounts）の ${i} 番目（セル ${Math.floor(i / S_COUNT)}・分子 ${i % S_COUNT}）が負（${a[i]}）`;
+    // 台帳（ledger）：版1は 32、版2以降は 64（L.LEN）
+    const l = read('ledger');
+    if (l === null) return '生命の台帳（ledger）がありません';
+    if (typeof l === 'string') return l;
+    if (l.length === 0 || l.length > L.LEN) return `生命の台帳の大きさが不正です（${l.length * 8} バイト）`;
+    if (lv >= 2 && l.length !== L.LEN) return `生命の台帳の長さ ${l.length} が版 ${lv} の ${L.LEN} と違う`;
+    { const e = finite('生命の台帳（ledger）', l); if (e) return e; }
+    // 化学進化の歴史（history）：版1から。版3以降は必須で長さも一致（それより前は長さの違いを補いとして読み飛ばす従来の扱い）
+    const h = read('history');
+    if (typeof h === 'string') return h;
+    if (h === null && lv >= 3) return `版 ${lv} の必須の項目 history（化学進化の歴史）がありません`;
+    if (h) { if (lv >= 3 && h.length !== HIST_MAX * HIST_K) return `history の長さ ${h.length} が ${HIST_MAX * HIST_K} と違う`; const e = finite('history', h); if (e) return e; }
+    // 最初の自己複製系の記録（events）とセルの自己複製系（rep）：版2から必須
+    const ev = read('events'), rp = read('rep');
+    if (typeof ev === 'string') return ev;
+    if (typeof rp === 'string') return rp;
+    if (lv >= 2 && !ev) return `版 ${lv} の必須の項目 events（自己複製系の記録）がありません`;
+    if (lv >= 2 && !rp) return `版 ${lv} の必須の項目 rep（セルの自己複製系）がありません`;
+    if (ev) { if (ev.length !== EV_MAX * EV_K) return `events の長さ ${ev.length} が ${EV_MAX * EV_K} と違う`; const e = finite('events', ev); if (e) return e; }
+    if (rp) {
+      if (rp.length !== n) return `rep の長さ ${rp.length} がセルの数 ${n} と違う`;
+      for (let c = 0; c < n; c++) if (!(Number.isInteger(rp[c]) && rp[c] >= 0 && rp[c] <= EV_MAX)) return `rep のセル ${c} の値 ${rp[c]} が 0〜${EV_MAX} の整数でない`;
+    }
+    // 創始の系統（evFounder）・生物圏：版3から必須
+    const fd = read('evFounder');
+    if (typeof fd === 'string') return fd;
+    if (lv >= 3 && !fd) return `版 ${lv} の必須の項目 evFounder（創始の系統）がありません`;
+    if (fd) {
+      if (fd.length !== EV_MAX) return `evFounder の長さ ${fd.length} が ${EV_MAX} と違う`;
+      for (let i = 0; i < fd.length; i++) if (!(Number.isSafeInteger(fd[i]) && fd[i] >= 0)) return `evFounder の ${i} 番目 ${fd[i]} が 0 以上の整数でない`;
+    }
+    const need: [number, string][] = [[3, 'bioSlot'], [3, 'bioLedger'], [4, 'bioNT'], [6, 'bioLayers'], [7, 'buriedCIdx'], [7, 'buriedCVal']];
+    const miss = need.filter(([v, k]) => lv >= v && !has(k)).map(([, k]) => k);
+    if (miss.length) return `版 ${lv} の生物圏の必須の項目がありません：${miss.join('、')}`;
+    // 生物圏の中身（系統・遺伝の部品・在庫の値域・整合）は Biosphere の読み込みが検証する（壊れていれば例外）
     return null;
   }
 

@@ -1,6 +1,6 @@
 import { LIFE_DOMAIN_VERSION } from '../life/engine';
 import { fnv1a } from '../sim/hash';
-import { encodeFields, restore, SNAPSHOT_FIELDS, type WorldlineRecord } from '../sim/history';
+import { encodeFields, restore, SAVE_REPRO_VERSION, SNAPSHOT_FIELDS, type WorldlineRecord } from '../sim/history';
 import { normalizeParams } from '../sim/planet';
 import { addEvents, addMap, addPoint, emptyTimeline, samplePoint } from '../sim/timeline';
 import type { Simulation } from '../sim/simulation';
@@ -33,6 +33,7 @@ export function stampRecord(record: WorldlineRecord, simTime: number, rng: World
  */
 export function stampRecordFromWorker(record: WorldlineRecord, snap: { simTime: number; rng: WorldlineRecord['rng']; params: WorldlineRecord['params']; fields: Record<string, { type: string; data: Uint8Array }> }) {
   record.params = structuredClone(snap.params);
+  record.saveRepro = SAVE_REPRO_VERSION; record.origin = 'app';
   return stampRecord(record, snap.simTime, snap.rng, snap.fields);
 }
 
@@ -57,6 +58,8 @@ export function payloadOf(name: string, record: WorldlineRecord, fields: Fields,
 /** PC など Worker を使わない場所での保存データ（RAM の地球からそのまま作る） */
 export function payloadFromWorld(name: string, record: WorldlineRecord, w: WorldState, view?: unknown, life?: Fields) {
   const fields = encodeFields(w);
+  // 計算中の params（大気の組成など）をそのまま書く（RAM の地球の params。S12.18 で再現性の版と由来を記録）
+  record.params = w.params; record.saveRepro = SAVE_REPRO_VERSION; record.origin = 'pc-longrun';
   stampRecord(record, w.simTime, w.rng, fields);
   return payloadOf(name, record, fields, view, life);
 }

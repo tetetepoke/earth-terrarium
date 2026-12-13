@@ -221,6 +221,51 @@ describe('SimClient：準備の失敗した世代の無効化・準備中の速�
     expect(c.setSpeed('myr')).toBe(true);
     expect(w.sent.at(-1)).toMatchObject({ type: 'speed', id: 'myr', epoch: e });
   }));
+  it('準備完了の後の Worker の失敗（onerror）も世代を無効にする：readyNow・last を捨て、待っている保存用の状態・非 null の速さ・保存を拒否し、再初期化で回復する（S12.18）', withFakeWorker(async () => {
+    const c = new SimClient(), w = FakeWorker.last, states: number[] = [], errors: string[] = [];
+    c.onState = s => { states.push(s.simTime); };
+    c.onError = (where, msg) => { errors.push(`${where}:${msg}`); };
+    const r = c.start(rec, {}); const e = w.sent.at(-1)!.epoch!;
+    w.reply({ type: 'state', epoch: e, simTime: 1 });
+    await r;
+    expect(c.readyNow).toBe(true);
+    expect(c.last).not.toBeNull();
+    const pending = c.snapshot(10_000); const id = w.sent.at(-1)!.reqId!;  // 保存用の状態を待っている最中に失敗する
+    w.onerror!({ message: 'RangeError: 模擬の失敗' });
+    expect(errors).toEqual(['worker:RangeError: 模擬の失敗']);
+    expect(await pending).toBeNull();                                  // 期限（10 秒）を待たずに「無し」
+    const halt = w.sent.at(-1)!;
+    expect(halt.type).toBe('halt');
+    expect(halt.epoch).toBeGreaterThan(e);
+    expect(c.readyNow).toBe(false);
+    expect(c.last).toBeNull();
+    w.reply({ type: 'snapshot', epoch: e, reqId: id, simTime: 1 });   // 遅れて届いた失敗した世代の応答：使わない
+    w.reply({ type: 'state', epoch: e, simTime: 2 });
+    expect(states).toEqual([1]);
+    const sentBefore = w.sent.length;
+    expect(c.setSpeed('myr')).toBe(false);                             // 非 null の速さは拒否
+    expect(await c.snapshot(10_000)).toBeNull();                       // 保存（状態の取り出し）も拒否：Worker に頼まない
+    expect(w.sent.length).toBe(sentBefore);
+    expect(c.setSpeed(null)).toBe(true);                               // 止めるのはいつでもよい
+    const r2 = c.start(rec, {}); const e2 = w.sent.at(-1)!.epoch!;   // 再初期化で回復
+    expect(e2).toBeGreaterThan(halt.epoch!);
+    w.reply({ type: 'state', epoch: e2, simTime: 3 });
+    await r2;
+    expect(c.readyNow).toBe(true);
+    expect(c.setSpeed('myr')).toBe(true);
+    const snap = c.snapshot(1000); const id2 = w.sent.at(-1)!.reqId!;
+    w.reply({ type: 'snapshot', epoch: e2, reqId: id2, simTime: 3 });
+    expect((await snap)?.simTime).toBe(3);
+  }));
+  it('準備の最中の Worker の失敗は準備の待ちを失敗にする（S12.18）', withFakeWorker(async () => {
+    const c = new SimClient(), w = FakeWorker.last;
+    const r = c.start(rec, {});
+    w.onerror!({ message: '' });
+    await expect(r).rejects.toThrow('ワーカーが止まりました');
+    expect(w.sent.at(-1)!.type).toBe('halt');
+    expect(c.readyNow).toBe(false);
+    expect(c.preparing).toBe(false);
+  }));
 });
 
 // ───────── Worker の側（本物の sim.worker.ts を模擬の self で動かす） ─────────
@@ -313,6 +358,23 @@ describe('保存→復元の前後で、同じ種・同じ刻みの続きが同�
     advance(e, 'myr', 1); advance(f, 'myr', 1);
     expect(physicsHash(e.sim.world)).not.toBe(physicsHash(f.sim.world));
   }, 120000);
+  it('複数の種・連続した保存→復元（3 回）でも、挟まない計算と環境の指紋・生命のバイト列・元素の残差が一致する（S12.18。生命の刻みの区切りは同じにそろえる）', () => {
+    for (const seed of ['multi-a', 'multi-b', 'multi-c']) {
+      const w = small(seed), rec = newRecord(w), f0 = encodeFields(w);
+      const a = restoreWorkerWorld(structuredClone(rec), structuredClone(f0));
+      let c = restoreWorkerWorld(structuredClone(rec), structuredClone(f0));
+      for (let k = 0; k < 3; k++) {
+        advance(a, 'myr', 1); advance(c, 'myr', 1);
+        c = saveAndRestore(c, rec);
+        expect(physicsHash(c.sim.world), `${seed} ${k}`).toBe(physicsHash(a.sim.world));
+        expect(lifeBytes(c), `${seed} ${k}`).toBe(lifeBytes(a));
+      }
+      advance(a, 'kyr', 2); advance(c, 'kyr', 2);
+      expect(physicsHash(c.sim.world), seed).toBe(physicsHash(a.sim.world));
+      expect(lifeBytes(c), seed).toBe(lifeBytes(a));
+      expect(c.life!.conservationError()).toEqual(a.life!.conservationError());
+    }
+  }, 300000);
   it('ふつうの速さ（1年/秒）でも同じ', () => {
     const w = small('repro2'), rec = newRecord(w), f0 = encodeFields(w);
     const a = restoreWorkerWorld(structuredClone(rec), structuredClone(f0));

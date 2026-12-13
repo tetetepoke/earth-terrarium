@@ -16,7 +16,7 @@ import { interiorAt } from '../sim/interior';
  * - 約8回/秒、表示用の状態（地表温度・海氷・日射量・太陽と月の向き・統計）を送る
  */
 export type SimRequest =
-  | { type: 'init'; epoch: number; record: WorldlineRecord; fields: Record<string, { type: string; data: Uint8Array }>; life?: Record<string, { type: string; data: Uint8Array }> }
+  | { type: 'init'; epoch: number; record: WorldlineRecord; fields: Record<string, { type: string; data: Uint8Array }>; life?: Record<string, { type: string; data: Uint8Array }>; /** 生命の保存領域の版（分からなければ無し。S12.18） */ lifeVersion?: number }
   | { type: 'lifeSelect'; s: number }
   | { type: 'lifePoint'; reqId: number; cell: number }
   | { type: 'lifeHistory'; reqId: number }
@@ -74,7 +74,7 @@ self.onmessage = (e: MessageEvent<SimRequest>) => {
     // 速さは画面が準備完了を確かめてから、この世代の番号つきで送り直す（それまで計算しない。S12.17）
     sim = null; life = null; lifeAcc = 0; speed = null; lifeExpected = false; lifeBroken = false;
     let r;
-    try { r = restoreWorkerWorld(m.record, m.fields, m.life); }
+    try { r = restoreWorkerWorld(m.record, m.fields, m.life, m.lifeVersion); }
     catch (e) { const err = e as Error; post({ type: 'error', where: 'init', message: `${err?.message ?? String(e)}\n${(err?.stack ?? '').split('\n').slice(0, 4).join('\n')}` }); return; }
     sim = r.sim; life = r.life; lifeExpected = !!r.life;
     if (r.lifeError) { lifeBroken = true; post({ type: 'error', where: 'life', message: r.lifeError }); }

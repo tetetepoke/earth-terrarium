@@ -39,6 +39,21 @@ export interface WorldlineRecord {
   events: HistoryEvent[];
   /** 地球の歴史の時系列（sim/timeline.ts。古い保存には無い） */
   timeline?: import('./timeline').Timeline;
+  /**
+   * 実行・保存の再現性の版（S12.18。科学計算の式の版 SCIENCE_VERSION とは別）。1 = 保存に計算中の params（大気の組成など）を書く手順（アプリ 0.30.18 以降・PC 計算エンジン）。
+   * 無い保存は、0.30.18 より前のアプリの保存か由来が分からない（大気の組成が保存した時の計算の値でない場合がある）。旧アプリとの結果の互換性は保証しない
+   */
+  saveRepro?: number;
+  /** 保存の由来（S12.18）：'app' アプリ・'pc-longrun' PC 計算エンジン。無ければ不明 */
+  origin?: 'app' | 'pc-longrun';
+}
+/** いまの実行・保存の再現性の版（S12.18） */
+export const SAVE_REPRO_VERSION = 1;
+/** 保存の由来と再現性の版から、読み込んだ時の注意を返す（無ければ null）。不明な由来は安全側（注意する）。欠けた量は推測で補わない（S12.18） */
+export function reproWarning(r: Pick<WorldlineRecord, 'saveRepro' | 'origin' | 'simTime'>): string | null {
+  if ((r.saveRepro ?? 0) >= SAVE_REPRO_VERSION) return null;
+  if (!(r.simTime > 0)) return null; // 生成した直後の記録：計算で変わった params はまだ無い
+  return '0.30.18 より前のアプリ、または由来の分からない保存です。大気の組成は保存した時の計算の値でない場合があります（推測で補わず、保存されたまま読みます）';
 }
 
 /** スナップショットに含める物理量（すべて TypedArray） */

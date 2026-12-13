@@ -69,7 +69,7 @@ export class SimClient {
 
   constructor() {
     this.worker = new Worker(new URL('./workers/sim.worker.ts', import.meta.url), { type: 'module' });
-    this.worker.onerror = e => { this.settleReady(new Error(e.message || 'ワーカーが止まりました'), true); this.onError('worker', e.message || 'ワーカーが止まりました'); };
+    this.worker.onerror = e => { this.fail(new Error(e.message || 'ワーカーが止まりました')); this.onError('worker', e.message || 'ワーカーが止まりました'); };
     this.worker.onmessage = e => {
       const m = e.data;
       if (m.epoch !== this.epoch) {                       // 前の地球の知らせ：使わない（待っている応答には「無し」を返す）
@@ -92,7 +92,7 @@ export class SimClient {
    * 地球を Worker に渡して計算を始める。返す Promise は、Worker がこの地球を復元して最初の状態を送ったら解決し、
    * 復元に失敗したら（または timeoutMs 以内に返事が無ければ）失敗する（S12.16）。前の start の待ちは失敗にする。
    */
-  start(record: WorldlineRecord, fields: Record<string, { type: string; data: Uint8Array }>, life?: Record<string, { type: string; data: Uint8Array }>, timeoutMs = 120_000): Promise<void> {
+  start(record: WorldlineRecord, fields: Record<string, { type: string; data: Uint8Array }>, life?: Record<string, { type: string; data: Uint8Array }>, timeoutMs = 120_000, lifeVersion?: number): Promise<void> {
     this.last = null;
     this.settleReady(new Error('別の地球の計算が始まりました'));
     const epoch = ++this.epoch;
@@ -100,7 +100,7 @@ export class SimClient {
       const timer = setTimeout(() => this.settleReady(new Error(`計算の準備が ${Math.round(timeoutMs / 1000)} 秒以内に終わりませんでした`), true), timeoutMs);
       this.ready = { epoch, resolve, reject, timer };
     });
-    this.send({ type: 'init', epoch, record, fields, life });
+    this.send({ type: 'init', epoch, record, fields, life, lifeVersion });
     return p;
   }
   /**
@@ -111,9 +111,25 @@ export class SimClient {
     const r = this.ready; if (!r) return;
     this.ready = null; clearTimeout(r.timer);
     if (err) {
-      if (invalidate && r.epoch === this.epoch) { this.last = null; const e = ++this.epoch; this.send({ type: 'halt', epoch: e }); }
+      if (invalidate && r.epoch === this.epoch) this.invalidate();
       r.reject(err);
     } else { this.readyEpoch = r.epoch; r.resolve(); }
+  }
+  /**
+   * Worker の失敗（onerror）。準備の待ちの有無に関係なく今の世代を無効にする（S12.18）：準備の最中なら待ちを失敗にし、
+   * 準備完了の後でも last・準備完了の印（readyNow）・待っている保存用の状態を捨てる。回復は次の start（再初期化）で行う
+   */
+  private fail(err: Error) {
+    if (this.ready) { this.settleReady(err, true); return; }
+    this.invalidate();
+  }
+  /** 今の世代を無効にする：世代を進めて Worker に止まるよう伝え（halt）、最後の状態と待っている保存用の状態を捨てる（readyNow は false になる） */
+  private invalidate() {
+    this.last = null;
+    const e = ++this.epoch;
+    this.send({ type: 'halt', epoch: e });
+    const pending = [...this.waiting.values()]; this.waiting.clear();
+    for (const done of pending) done(null);
   }
   /** 地球の準備（Worker の復元）を待っている最中か。この間は速さを変えない（S12.17） */
   get preparing() { return !!this.ready; }
@@ -136,16 +152,17 @@ export class SimClient {
   lifeSelect(s: number) { this.send({ type: 'lifeSelect', s }); }
   lifeLambda(h: number, value: number) { this.send({ type: 'lifeLambda', h, value }); }
   /**
-   * 速さを変える。準備の最中は止める（null）以外を受けつけず false を返す（S12.17）。準備が終わったら画面が送り直す。
-   * 世代の番号つきで送り、Worker は今の地球の世代と違う速さの指示を使わない
+   * 速さを変える。今の世代の準備が終わっていない（準備の最中・失敗の後）ときは止める（null）以外を受けつけず false を返す（S12.17・S12.18）。
+   * 準備が終わったら画面が送り直す。世代の番号つきで送り、Worker は今の地球の世代と違う速さの指示を使わない
    */
   setSpeed(id: string | null): boolean {
-    if (id !== null && this.ready) return false;
+    if (id !== null && !this.readyNow) return false;
     this.send({ type: 'speed', epoch: this.epoch, id });
     return true;
   }
-  /** Worker が持つ最新の物理状態（倍精度）を受け取る。届かなければ null */
+  /** Worker が持つ最新の物理状態（倍精度）を受け取る。届かなければ、また今の世代の準備が終わっていなければ（保存の拒否。S12.18）null */
   snapshot(timeoutMs = 1500): Promise<SimSnapshot | null> {
+    if (!this.readyNow) return Promise.resolve(null);
     const id = ++this.reqId;
     return new Promise(resolve => {
       const timer = setTimeout(() => { this.waiting.delete(id); resolve(null); }, timeoutMs);
