@@ -1,0 +1,153 @@
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { encodeFields, newRecord, physicsHash, type WorldlineRecord } from '../src/sim/history';
+import { generateWorld } from '../src/sim/world';
+import { presetById } from '../src/sim/planet';
+import { HYPOTHESES } from '../src/life/hypotheses';
+import { LifeEngine, LIFE_DOMAIN_VERSION } from '../src/life/engine';
+import { stampRecordFromWorker, worldFromPayload } from '../src/storage/world-payload';
+import { CloudSaveEngine } from '../src/storage/cloud/save-engine';
+import { runJob, type Job, type PcConfig, type JobStatus } from '../pc/earth-pc-dropbox';
+import { MemoryBackend } from './memory-backend';
+
+// S12.26（チャッピーの「S12.25 中間レビュー」項目1）：失敗の注入。
+// 生命エンジンの 1 刻み（life.step）で生命の状態が先に進んだ後に、生命 → 環境の交換を不正にして拒否させる（InvalidLifeExchange）。
+// 実際の Worker（src/workers/sim.worker.ts）と実際の PC 計算（pc/earth-pc-dropbox.ts の runJob、保存先は模擬の Dropbox）で、
+//  - 失敗の後の保存（Worker の snapshot：手動保存・自動保存・エクスポートは画面の captureState がこれを使う）・PC の手動保存・最後の保存が、壊れた状態を保存しない
+//  - 再開（Worker の速さの再指示・PC の続きの計算）が壊れた状態を正常として扱わない
+//  - 最後の正常な保存から、同じ種・同じ刻みで復元して続けると、失敗を注入しない対照とバイト単位で同じ
+// を確かめる。正常な対照（注入なし）も同じ手順で走らせる。
+// 注意：画面（main.ts）の DOM の保存操作そのものは実行していない（Worker の snapshot の lifeLost を captureState が例外にする 1 行に頼る）。
+
+/** LifeEngine.drainExchange を包み、arm の後の n 回目の呼び出し（生命の 1 刻みの後）だけ、本物の交換を受け取ってから orgC を NaN にして返す */
+function injectAt(n: number) {
+  const orig = LifeEngine.prototype.drainExchange;
+  let calls = 0, fired = 0;
+  const spy = vi.spyOn(LifeEngine.prototype, 'drainExchange').mockImplementation(function (this: LifeEngine) {
+    const ex = orig.call(this);           // 生命の側の溜めた交換は、ここで取り出されて 0 に戻る（生命の状態は先に進んでいる）
+    if (++calls === n) { fired++; return { ...ex, orgC: NaN }; }
+    return ex;
+  });
+  return { spy, fired: () => fired };
+}
+afterEach(() => { vi.restoreAllMocks(); });
+
+const b64 = (u: Uint8Array) => Buffer.from(u.buffer, u.byteOffset, u.byteLength).toString('base64');
+const fieldsBytes = (f: Record<string, { data: Uint8Array }>) => Object.keys(f).sort().map(k => `${k}:${b64(f[k].data)}`).join('|');
+
+// ───────── 実際の Worker ─────────
+type Msg = { type: string; epoch: number; reqId?: number; simTime?: number; where?: string; message?: string; lifeLost?: string; fields?: Record<string, { type: string; data: Uint8Array }>; life?: Record<string, { type: string; data: Uint8Array }>; rng?: WorldlineRecord['rng']; params?: WorldlineRecord['params'] };
+describe('失敗の注入：実際の Worker（S12.26）', () => {
+  const posted: Msg[] = [];
+  const g = globalThis as unknown as { self?: unknown };
+  const savedSelf = g.self;
+  const fake: { postMessage: (m: never) => void; onmessage: ((e: { data: unknown }) => void) | null } = { postMessage: m => { posted.push(structuredClone(m)); }, onmessage: null };
+  beforeAll(async () => { g.self = fake; await import('../src/workers/sim.worker'); });
+  afterAll(() => { g.self = savedSelf; });
+  const send = (m: object) => fake.onmessage!({ data: m });
+  let epoch = 10, reqId = 100;
+  const LAMBDA = 1e-14;
+  const start = (init: object) => {
+    const e = ++epoch;
+    send({ ...init, type: 'init', epoch: e });
+    for (let h = 0; h < HYPOTHESES.length; h++) send({ type: 'lifeLambda', h, value: LAMBDA });
+    send({ type: 'speed', epoch: e, id: 'myr' });
+    return e;
+  };
+  /** 1 tick（250 ms＝100 万年/秒で 25 万年の 1 刻み）進めて snapshot を取る */
+  const tickSnap = () => { vi.advanceTimersByTime(250); const id = ++reqId; send({ type: 'snapshot', reqId: id }); return posted.find(m => m.type === 'snapshot' && m.reqId === id)!; };
+  const key = (s: Msg) => ({ env: fieldsBytes(s.fields!), life: fieldsBytes(s.life!), rng: JSON.stringify(s.rng) });
+
+  it('生命が先に進んだ後の交換の拒否：以後の snapshot は lifeLost で生命が無い（保存させない）。速さの再指示でも同じ。最後の正常な snapshot から復元すると対照と同じ', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    try {
+      const w = generateWorld('fi-w', { ...presetById('prebiotic')!.params, gridResolution: 8 }), rec = newRecord(w);
+      const init = { record: structuredClone(rec), fields: encodeFields(w) };
+      // 正常な対照 A：注入なし
+      start(structuredClone(init));
+      const A: Msg[] = [];
+      for (let t = 0; t < 8; t++) A.push(tickSnap());
+      expect(A.every(s => !s.lifeLost && s.life)).toBe(true);
+      // B：同じ初期条件で、4 回目の交換（4 刻み目）を不正にする
+      const inj = injectAt(4);
+      const e = start(structuredClone(init));
+      const errBefore = posted.length;
+      const B: Msg[] = [];
+      for (let t = 0; t < 6; t++) B.push(tickSnap());
+      expect(inj.fired()).toBe(1);
+      const k = B.findIndex(s => !!s.lifeLost);
+      expect(k).toBeGreaterThanOrEqual(1);
+      // 失敗の前の保存は対照と同じ（注入は失敗の刻みまで何も変えない）
+      for (let t = 0; t < k; t++) { expect(B[t].simTime).toBe(A[t].simTime); expect(key(B[t])).toEqual(key(A[t])); }
+      // 失敗の知らせ（生命エンジンのエラー：交換の不正）が画面へ届く
+      const errs = posted.slice(errBefore).filter(m => m.type === 'error' && m.where === 'life' && m.epoch === e);
+      expect(errs.length).toBe(1);
+      expect(errs[0].message).toMatch(/交換が不正/);
+      // 失敗の後の snapshot はすべて lifeLost・生命の領域なし（画面の captureState が例外にして、手動保存・自動保存・エクスポートをしない）
+      for (let t = k; t < B.length; t++) { expect(B[t].lifeLost).toMatch(/保存できません/); expect(B[t].life).toBeUndefined(); }
+      // 再開（同じ世代で速さを指示し直す）：生命は止まったまま、保存は拒否のまま
+      send({ type: 'speed', epoch: e, id: 'myr' });
+      for (let t = 0; t < 2; t++) { const s = tickSnap(); expect(s.lifeLost).toBeTruthy(); expect(s.life).toBeUndefined(); }
+      inj.spy.mockRestore();
+      // C：最後の正常な snapshot（B[k-1]）から、画面と同じ手順（記録に押す → 版つきで init）で復元して続ける → 対照 A と同じ
+      const s0 = B[k - 1], r = structuredClone(rec);
+      stampRecordFromWorker(r, { simTime: s0.simTime!, rng: s0.rng!, params: s0.params!, fields: s0.fields! });
+      start({ record: r, fields: s0.fields, life: s0.life, lifeVersion: LIFE_DOMAIN_VERSION });
+      let compared = 0;
+      const byTime = new Map(A.map(s => [s.simTime!, s]));
+      for (let t = 0; t < 8; t++) { const s = tickSnap(); expect(s.lifeLost).toBeUndefined(); const a = byTime.get(s.simTime!); if (a && s.simTime! > s0.simTime!) { expect(key(s), `復元の後 ${s.simTime}`).toEqual(key(a)); compared++; } }
+      expect(compared).toBeGreaterThanOrEqual(3);
+    } finally { send({ type: 'halt', epoch: ++epoch }); vi.useRealTimers(); }
+  }, 600000);
+});
+
+// ───────── 実際の PC 計算（runJob・模擬の Dropbox） ─────────
+describe('失敗の注入：実際の PC 計算（S12.26）', () => {
+  const cfg: PcConfig = { appKey: 'test', deviceId: 'pc-fi', cpuPercent: 100, memoryMB: 8192, autosaveMinutes: 1e9, snapshotEvery: 6, maxUnsavedMinutes: 60, jobs: [] };
+  const T = 2e6; // 25 万年の刻みで 8 刻み
+  /** 2 刻みの後に手動保存、5 刻みの後にも手動保存を指示する操作（失敗が 4 刻み目なら、2 回目の保存は壊れた後になる） */
+  const saves = () => { let it = 0; const at = new Set([2, 5]); return { next: () => { if (at.has(it)) { at.delete(it); return { type: 'save' as const }; } it++; return null; } }; };
+  async function latest(b: MemoryBackend, id: string) {
+    const viewer = new CloudSaveEngine({ deviceId: 'phone', deviceLabel: 'iPhone' });
+    viewer.setBackend(b);
+    const r = await viewer.openReadOnly(id);
+    const p = worldFromPayload(r.payload);
+    return { simTime: p.world.simTime, hash: physicsHash(p.world), life: fieldsBytes(p.lifeFields!), seq: r.seq };
+  }
+
+  it('交換の拒否で保存せずに止まり（手動保存・最後の保存もしない）、印を外す。最後の正常な保存から同じ種・刻みで続けると、注入しない対照と同じ', async () => {
+    const job = (): Job => ({ name: 'fi', worldId: null, preset: 'prebiotic', seed: 'fi-pc', targetYears: T, speed: 'myr' });
+    // 正常な対照：注入なし
+    const bA = new MemoryBackend(); let idA = '';
+    const stA = await runJob(job(), cfg, bA, () => {}, saves(), id => { idA = id; });
+    expect(stA.state).toBe('done');
+    const ctrl = await latest(bA, idA);
+    expect(ctrl.simTime).toBeGreaterThanOrEqual(T);
+    // 注入：4 刻み目の交換を不正にする
+    const bB = new MemoryBackend(); let idB = '';
+    const inj = injectAt(4);
+    const statuses: JobStatus[] = [];
+    const stB = await runJob(job(), cfg, bB, s => statuses.push(s), saves(), id => { idB = id; });
+    expect(inj.fired()).toBe(1);
+    expect(stB.state).toBe('error');
+    expect(stB.message).toMatch(/保存せずに停止/);
+    expect(stB.message).toMatch(/交換が不正/);
+    // 失敗の後の保存（5 刻み後の手動保存・最後の保存）はしていない：保存先の最新は 2 刻み後の正常な保存
+    const last = await latest(bB, idB);
+    expect(last.simTime).toBe(5e5);
+    // 保存の完了の知らせ（同じ知らせが状態とともに続くので、変わり目を数える）は開始時と 2 刻み後の 2 回だけ
+    expect(statuses.filter((s, i) => s.message.startsWith('保存しました') && statuses[i - 1]?.message !== s.message).length).toBe(2);
+    inj.spy.mockRestore();
+    // 印は外れている：別の PC が取り上げ（takeOver）なしで開ける
+    const other = new CloudSaveEngine({ deviceId: 'pc-other', deviceLabel: '別の PC', isOnline: () => true });
+    other.setBackend(bB); other.setAutoSave(false);
+    await expect(other.open(idB)).resolves.toBeTruthy();
+    await other.close();
+    // 再開：最後の正常な保存から、同じ種・刻みで目標まで → 対照と同じ（環境の全項目のハッシュ・生命の保存のバイト）
+    const stC = await runJob({ ...job(), worldId: idB }, cfg, bB, () => {}, { next: () => null }, () => {});
+    expect(stC.state).toBe('done');
+    const res = await latest(bB, idB);
+    expect(res.simTime).toBe(ctrl.simTime);
+    expect(res.hash).toBe(ctrl.hash);
+    expect(res.life).toBe(ctrl.life);
+  }, 600000);
+});

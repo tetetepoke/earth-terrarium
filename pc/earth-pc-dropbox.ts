@@ -119,7 +119,10 @@ export async function runJob(job: Job, cfg: PcConfig, auth: TokenSource | CloudB
     log(`開いた：${job.name} ${job.worldId} #${r.seq} ${world.simTime} 年`);
   } else {
     const preset = presetById(job.preset) ?? PRESETS[0];
-    world = generateWorld(job.seed, preset.params);
+    // S12.26：プリセットの params の写しを渡す（以前は共有のプリセットの物体をそのまま渡し、計算が大気の組成・質量を書き換えると
+    // 同じプロセスで次に作る地球の初期条件まで変わっていた。worker_threads は 1 つの地球につき 1 つなので配布版の計算は影響を受けないが、
+    // 同じプロセスで続けて計算する検査では、対照と注入・再開の初期条件がずれていた）
+    world = generateWorld(job.seed, structuredClone(preset.params));
     record = newRecord(world);
   }
   const sim = new Simulation(world);
@@ -128,13 +131,17 @@ export async function runJob(job: Job, cfg: PcConfig, auth: TokenSource | CloudB
   if (lifeFields) { const bad = LifeEngine.checkFields(world.grid.cellCount, lifeFields, lifeVersion); if (bad) throw new Error(`保存された生命のデータを復元できません：${bad}`); }
   const life = new LifeEngine(world.grid.cellCount, world.area, lifeFields);
   const events: HistoryEvent[] = [];
+  // S12.26（チャッピー S12.25 項目1）：刻みの途中の例外（生命 → 環境の交換の拒否など）で状態が壊れた理由。以後は保存しない（Dropbox には最後の正常な保存が残る）
+  let broken: string | null = null;
   engine.setProvider(async () => {
+    if (broken) throw new Error(`状態が壊れているので保存しません：${broken}`);
     recordTimeline(record, sim, events.splice(0));
     return payloadFromWorld(job.name, record, world, { presetId: job.preset, speed: null, pc: { engine: ENGINE_VERSION, host: os.hostname() } }, life.encode());
   });
   let saves = 0;
   const save = async (kind: 'auto' | 'manual' | 'snapshot', label?: string) => {
     // 保存は刻みの間（環境と生命の結合の区切りの上）でだけ呼ばれる。まとめて進める生命の時間は無い（S12.19）
+    if (broken) throw new Error(`状態が壊れているので保存しません：${broken}`);
     const lifeErr = Math.max(life.conservationError(), life.bio.conservationError());
     const bad = healthCheck(sim) ?? (lifeErr > 1e-6 ? `生命エンジンの元素の保存の誤差 ${lifeErr.toExponential(1)}` : null);
     if (bad) throw new Error(`異常な状態なので保存しません：${bad}`);
@@ -166,7 +173,16 @@ export async function runJob(job: Job, cfg: PcConfig, auth: TokenSource | CloudB
     // 計算（1刻み）と休み（CPU の上限）
     const t0 = performance.now();
     // 環境と生命の結合の 1 刻み（アプリの Worker・長期計算と同じ関数。S12.19：生命の区切りは計算の時刻で決まり、実時間・保存の時期によらない）
-    coupledStep(sim, life, tier.dt, !!tier.geo);
+    // S12.26：刻みの途中で例外が出たら（生命の状態は先に進み、環境への交換は拒否された、など）、この状態は続き・保存に使わない。
+    // 保存せずに保存先の印を外して止める（以前は例外が runJob の外へ抜け、印を外さずに終わっていた）。続きは最後の正常な保存から開く
+    try { coupledStep(sim, life, tier.dt, !!tier.geo); }
+    catch (e) {
+      broken = (e as Error).message ?? String(e);
+      log(`刻みの失敗：${job.name} ${world.simTime} 年 ${broken}`);
+      emit({ state: 'error', message: `計算の途中で失敗したため、保存せずに停止しました（Dropbox の最後の保存は正常な状態です）：${broken}` });
+      await engine.close().catch(() => {});
+      return st;
+    }
     if (tier.geo) events.push(...sim.plates.events);
     events.push(...sim.disasters.drainEvents());
     if (events.length > 20000) events.splice(0, events.length - 20000);

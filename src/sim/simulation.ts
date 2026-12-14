@@ -1,4 +1,4 @@
-import { EL, RES } from './elements';
+import { EL, RES, RES_COUNT } from './elements';
 import { YEAR } from './constants';
 import { celestialAt, luminosityFactor, type CelestialState } from './celestial';
 import { dailyMeanInsolation, instantInsolation } from './insolation';
@@ -296,7 +296,6 @@ export class Simulation {
   /** 直前の地質の刻みで岩石から海に入った窒素 [mol/年]（S11.2。生命エンジンへの入力。保存しない：同じ刻みの中で使う） */
   nGeoOcean = 0;
   applyLifeExchange(f: LifeExchangeInput, dtYears = 1) {
-    const w = this.world;
     // S12.24（チャッピー S12.23 項目2）：交換の全体を状態を変える前に検証する。不正なら何も変えずに InvalidLifeExchange を投げる
     // （部分適用をしない。呼び出し側：Worker は生命を止めて保存を拒否、LongRun は broken にして続き・保存を拒否）。診断だけで続けない
     // S12.25（チャッピー S12.24 項目2）：診断の値（req・moved・short・carbon）は「反映した交換」のもの。拒否は別の欄（rejected）と
@@ -305,11 +304,26 @@ export class Simulation {
     const reasons = validateLifeExchange(f, dtYears, P_FE_KD);
     if (!reasons.length) reasons.push(...this.lifeExchangeOverflow(f));
     if (reasons.length) { const lb0 = this.lastBury; lb0.status = 'rejected'; lb0.rejected = reasons; lb0.invalid = reasons.length; throw new InvalidLifeExchange(reasons); }
-    this.lastBury.rejected = null; this.lastBury.status = 'applied'; this.lastBury.appliedSeq = seq;
+    // S12.26（チャッピー S12.25 項目2）：status・appliedSeq は全部の適用が終わってから確定する。適用の途中で例外が出たら（検証を通った後の
+    // 想定外の失敗）、状態は途中まで変わっているので status = 'failed'（appliedSeq は前のまま）にして例外をそのまま伝える。成功の表示は残さない
+    this.lastBury.status = 'applying';
+    try {
+      const applied = this.applyLifeExchangeInner(f, dtYears);
+      this.lastBury.rejected = null; this.lastBury.invalid = 0; this.lastBury.status = 'applied'; this.lastBury.appliedSeq = seq;
+      return applied;
+    } catch (err) {
+      this.lastBury.status = 'failed'; this.lastBury.rejected = [`適用の途中の例外（状態は途中まで変わっている）：${err instanceof Error ? err.message : String(err)}`];
+      throw err;
+    }
+  }
+
+  /** 検証を通った交換を状態へ反映する（applyLifeExchange からだけ呼ぶ） */
+  private applyLifeExchangeInner(f: LifeExchangeInput, dtYears: number) {
+    const w = this.world;
     // buryC は実際に堆積物へ動いた炭素（S12.22。以前は要求の bury[0] をそのまま返していた）。buryReqC・buryShortC は要求と未充足（診断用）
     const applied = { co2: 0, h2: 0, p: 0, ch4: 0, n2: 0, buryC: 0, o2: 0, buryReqC: 0, buryShortC: 0 };
     this.n2Shortfall = 0;
-    const lb = this.lastBury; lb.req.fill(0); lb.moved.fill(0); lb.short.fill(0); lb.invalid = 0; lb.ledgerReady = this.minerals.initialized;
+    const lb = this.lastBury; lb.req.fill(0); lb.moved.fill(0); lb.short.fill(0); lb.ledgerReady = this.minerals.initialized;
     const lc = lb.carbon; lc.orgReq = 0; lc.sidReq = 0; lc.fromOcean = 0; lc.fromAtm = 0; lc.orgShortMin = 0; lc.orgShortMax = 0; lc.orgToChem = 0; lc.sidShortMin = 0; lc.sidShortMax = 0;
     // CO₂ は交換できる炭素 R（大気＋海）との出入り。大気の量 carbon[0] は R × 大気の割合なので、割合をかけて足す（Phase 2-5 で修正：以前は 1/割合 倍に効いていた）
     if (f.co2) { const sh = this.chemistry.atmosphereShare(), kg = f.co2 * 0.0440095 * sh; const next = Math.max(0, w.carbon[0] + kg); applied.co2 = (next - w.carbon[0]) / 0.0440095 / sh; w.carbon[0] = next; }
@@ -407,29 +421,64 @@ export class Simulation {
   }
 
   /**
-   * S12.25（チャッピー S12.24 項目2）：入力は有限でも、状態との和が overflow する交換を、状態を変える前に見つける（理由の一覧、空なら正常）。
-   * 調べるのは applyLifeExchange が状態へ足す和：大気の炭素（w.carbon[0]）、堆積物の有機炭素・黄鉄鉱（chemState[0]・[3]）、
-   * 台帳の海のリン、堆積物の元素（埋没）、海洋地殻の Fe・O、化学進化の窒素の行き先。速さの半分ずつの混合は有限どうしなので overflow しない。
-   * 台帳の移動（moveElement）は元の貯蔵庫の量が上限だが、行き先との和は確かめる（現実の値からは遠い境界で、検出のための検査）
+   * S12.25（チャッピー S12.24 項目2）・S12.26（S12.25 項目2）：入力は有限でも、状態との和が overflow する交換を、状態を変える前に見つける（理由の一覧、空なら正常）。
+   * S12.25 は各フラックスを元の在庫に 1 つずつ足して調べていたので、同じ貯蔵庫へ入る複数のフラックス（例：堆積物の N へ bury[2] と nchem[1]、
+   * 台帳の海の N へ n2 の固定と nchem[0]、総量の基準の P へ p と bury[4]）の累積の overflow を見逃した。
+   * S12.26 から：applyLifeExchangeInner が状態へ足す順のとおりに、各貯蔵庫の「影の値」へ要求量（実際に動く量の上限）を順に足していき、
+   * どこかで有限でなくなったら拒否する。上限であることの根拠：
+   *  - 実際に動く量は要求量以下（moveElement は min(kg, 元の在庫)、addSediment は kg、addOcean の正の分は kg、リンの吸着は 0.5×(海のリン＋p) 以下、
+   *    addN2 に渡す N₂ は台帳で動いた量か n2 そのもの）
+   *  - 減る向きの変化（元として引かれる・crust・負の p/co2）は影の値に入れない（a − d ≤ a）
+   *  - IEEE 754 の丸めは単調（x ≤ X なら fl(a + x) ≤ fl(a + X)、a ≤ b なら fl(a + x) ≤ fl(b + x)）なので、同じ順に足した影の値は実際の値以上
+   * したがって影の値がすべて有限なら、適用の途中と後の値もすべて有限。逆は保証しない（要求量が元の在庫より大きく、実際は動かない分まで数えるので、
+   * MAX_VALUE 付近の極端な要求は、実際には有限で済む場合も拒否する。現実の値からは遠い境界の検出のための保守的な検査）
    */
   private lifeExchangeOverflow(f: LifeExchangeInput): string[] {
-    const r: string[] = [], w = this.world, m = this.minerals, ok = (v: number) => Number.isFinite(v);
+    const r: string[] = [], w = this.world, m = this.minerals, M = w.elements, COLS = RES_COUNT + 1, ok = (v: number) => Number.isFinite(v);
+    const pos = (v: number | undefined) => (v !== undefined && v > 0 ? v : 0);
+    // 大気化学の在庫（それぞれ入るフラックスは 1 つ）
     if (f.co2) { const kg = f.co2 * 0.0440095 * this.chemistry.atmosphereShare(); if (!ok(kg) || !ok(w.carbon[0] + kg)) r.push(`大気の炭素 + co2 が有限でない（${f.co2}）`); }
-    if (f.orgC && f.orgC > 0 && !ok(w.chemState[0] + f.orgC)) r.push(`堆積物の有機炭素 + orgC が有限でない（${f.orgC}）`);
-    if (f.pyr && f.pyr > 0 && !ok(w.chemState[3] + f.pyr)) r.push(`堆積物の黄鉄鉱 + pyr が有限でない（${f.pyr}）`);
+    if (pos(f.orgC) && !ok(w.chemState[0] + f.orgC!)) r.push(`堆積物の有機炭素 + orgC が有限でない（${f.orgC}）`);
+    if (pos(f.pyr) && !ok(w.chemState[3] + f.pyr!)) r.push(`堆積物の黄鉄鉱 + pyr が有限でない（${f.pyr}）`);
+    // 大気の N₂（乾燥大気の質量・前の質量）：n2 の正の分 → nchem[2]（N₂ に換算）の順に足す
+    {
+      const chem = this.chemistry as unknown as { lastDryMass: number };
+      const inc: [string, number][] = [];
+      if (pos(f.n2)) inc.push(['n2', f.n2! * 0.0280134]);
+      if (f.nchem && m.initialized && pos(f.nchem[2])) inc.push(['nchem[2]', f.nchem[2] * 0.0140067]);
+      let dry = w.params.dryAtmosphereMass, last = chem.lastDryMass;
+      for (const [name, kg] of inc) { dry += kg; last += kg; if (!ok(dry) || !ok(last)) { r.push(`乾燥大気の質量 + ${name}（累積）が有限でない（${kg} kg）`); break; } }
+    }
     if (!m.initialized) return r;
-    if (f.p && !ok(m.mass(EL.P, RES.OCEAN) + f.p * 0.030974)) r.push(`台帳の海のリン + p が有限でない（${f.p}）`);
-    if (f.bury) {
-      const els = [EL.C, EL.H, EL.N, EL.O, EL.P, EL.S, EL.Fe], mm = [0.012011, 0.001008, 0.0140067, 0.015999, 0.030974, 0.03206, 0.055845];
-      for (let k = 0; k < 7; k++) { const v = f.bury[k]; if (v > 0 && !ok(m.mass(els[k], RES.SEDIMENT) + v * mm[k])) r.push(`堆積物の元素 ${k} + bury[${k}] が有限でない（${v}）`); }
-    }
-    if (f.crust) {
-      if (!ok(m.mass(EL.Fe, RES.OCEANIC) - f.crust[0] * 0.055845)) r.push(`海洋地殻の Fe − crust[0] が有限でない（${f.crust[0]}）`);
-      if (!ok(m.mass(EL.O, RES.OCEANIC) - f.crust[1] * 0.015999)) r.push(`海洋地殻の O − crust[1] が有限でない（${f.crust[1]}）`);
-    }
+    // 元素の台帳：影の値（添字 → 値）。初めて触るときに今の値から始める
+    const shadow = new Map<number, number>(), failed = new Set<number>();
+    const add = (e: number, res: number, kg: number, name: string) => {
+      if (!(kg > 0)) return;
+      const i = e * COLS + res, v = (shadow.get(i) ?? M[i]) + kg;
+      shadow.set(i, v);
+      if (!ok(v) && !failed.has(i)) { failed.add(i); r.push(`台帳の元素 ${e}・貯蔵庫 ${res === RES_COUNT ? '総量の基準' : res} + ${name}（累積）が有限でない（${kg} kg）`); }
+    };
+    const mmP = 0.030974;
+    // 適用の順：p → リンの吸着 → n2 → nchem[0..3] → bury[0..6] →（crust は減るだけ）
+    if (pos(f.p)) { add(EL.P, RES.OCEAN, f.p * mmP, 'p'); add(EL.P, RES_COUNT, f.p * mmP, 'p'); }
+    if (pos(f.feox)) add(EL.P, RES.SEDIMENT, 0.5 * (shadow.get(EL.P * COLS + RES.OCEAN) ?? M[EL.P * COLS + RES.OCEAN]), 'リンの吸着（feox）');
+    if (f.n2) add(EL.N, f.n2 < 0 ? RES.OCEAN : RES.ATMOSPHERE, Math.abs(f.n2) * 0.0280134, 'n2');
     if (f.nchem) {
       const dest = [RES.OCEAN, RES.SEDIMENT, RES.ATMOSPHERE, RES.OCEANIC];
-      for (let i = 0; i < 4; i++) { const v = f.nchem[i]; if (v > 0 && !ok(m.mass(EL.N, dest[i]) + v * 0.0140067)) r.push(`窒素の行き先 + nchem[${i}] が有限でない（${v}）`); }
+      for (let i = 0; i < 4; i++) add(EL.N, dest[i], pos(f.nchem[i]) * 0.0140067, `nchem[${i}]`);
+    }
+    if (f.bury) {
+      const els = [EL.C, EL.H, EL.N, EL.O, EL.P, EL.S, EL.Fe], mm = [0.012011, 0.001008, 0.0140067, 0.015999, 0.030974, 0.03206, 0.055845];
+      for (let k = 0; k < 7; k++) {
+        const kg = pos(f.bury[k]) * mm[k];
+        add(els[k], RES.SEDIMENT, kg, `bury[${k}]`);
+        if (els[k] === EL.P || els[k] === EL.Fe) add(els[k], RES_COUNT, kg, `bury[${k}]`); // addSediment は総量の基準も動かす
+      }
+    }
+    if (f.crust) {
+      // 減る向き（addReservoir は 0 で止める）。crust は入口で有限・0 以上を検証済みだが、積の有限を確かめる
+      if (!ok(M[EL.Fe * COLS + RES.OCEANIC] - f.crust[0] * 0.055845)) r.push(`海洋地殻の Fe − crust[0] が有限でない（${f.crust[0]}）`);
+      if (!ok(M[EL.O * COLS + RES.OCEANIC] - f.crust[1] * 0.015999)) r.push(`海洋地殻の O − crust[1] が有限でない（${f.crust[1]}）`);
     }
     return r;
   }
@@ -446,8 +495,8 @@ export class Simulation {
     seq: 0,
     /** S12.25：req・moved・short・carbon・ledgerReady が表す交換の番号（反映した最後の交換。0 は未反映）。seq と違えば、最新の交換は拒否された */
     appliedSeq: 0,
-    /** S12.25：最新の交換の結果（none＝まだ無い、applied＝反映、rejected＝拒否して状態を変えていない） */
-    status: 'none' as 'none' | 'applied' | 'rejected',
+    /** S12.25：最新の交換の結果（none＝まだ無い、applied＝反映、rejected＝拒否して状態を変えていない）。S12.26：applying＝適用中、failed＝検証を通った後の適用の途中で例外（状態は途中まで変わっている。appliedSeq は前のまま） */
+    status: 'none' as 'none' | 'applying' | 'applied' | 'rejected' | 'failed',
     /** 直前に拒否した交換の理由（S12.24。拒否したときだけ。反映した交換では null） */
     rejected: null as readonly string[] | null,
     /** 元素の台帳が初期化済みだったか（false なら要求は全部が未充足） */

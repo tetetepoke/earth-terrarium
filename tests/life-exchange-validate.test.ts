@@ -186,4 +186,50 @@ describe('S12.25：状態との和の overflow・診断の区別（チャッピ�
   }, 120000);
 });
 
+describe('S12.26：同じ貯蔵庫への複数フラックスの累積の overflow・確定の順序（チャッピー S12.25 項目2）', () => {
+  const COLS = RES_COUNT + 1, MAX = Number.MAX_VALUE;
+  // 個々のフラックスは元の在庫に足しても有限（S12.25 の個別の検査は通る）が、同じ貯蔵庫へ順に足すと有限でない。
+  // しかも実際に動く量が要求量どおり（元の在庫が十分）なので、検査が無ければ本当に Infinity になるケース
+  const CASES: [string, (sim: Simulation) => void, Record<string, unknown>, [number, number, number][]][] = [
+    ['総量の基準の P へ p（addOcean）と bury[4]（addSediment）', sim => { sim.world.elements[EL.P * COLS + RES_COUNT] = MAX * (1 - 2e-4); },
+      { ...base, p: 1e306, bury: [0, 0, 0, 0, 1e306, 0, 0] }, [[EL.P, RES_COUNT, 1e306 * 0.030974]]],
+    ['堆積物の N へ bury[2] と nchem[1]（どちらも海 → 堆積物、海の N は十分）', sim => { sim.world.elements[EL.N * COLS + RES.SEDIMENT] = MAX * (1 - 1e-4); sim.world.elements[EL.N * COLS + RES.OCEAN] = 1e305; },
+      { ...base, bury: [0, 0, 1e306, 0, 0, 0, 0], nchem: [0, 1e306, 0, 0] }, [[EL.N, RES.SEDIMENT, 1e306 * 0.0140067]]],
+  ];
+  for (const [name, prep, f, singles] of CASES) {
+    it(`個別では有限・累積では有限でない：${name} → 例外、状態は変わらない（検査を外すと本当に Infinity になる）`, () => {
+      const { sim } = setup('xval-cum');
+      prep(sim);
+      const M = sim.world.elements;
+      for (const [e, r, kg] of singles) expect(Number.isFinite(M[e * COLS + r] + kg)).toBe(true); // 1 本ずつなら有限
+      const before = snapshot(sim), lb = sim.lastBury, applied0 = lb.appliedSeq;
+      expect(() => sim.applyLifeExchange(f as never, 1)).toThrow(/累積.*有限でない/);
+      expect(snapshot(sim)).toEqual(before);
+      expect(lb.status).toBe('rejected'); expect(lb.appliedSeq).toBe(applied0);
+      // 対照：検査を外して適用すると、台帳に有限でない値が入る（＝この検査が無ければ見逃していた）
+      (sim as unknown as { lifeExchangeOverflow: () => string[] }).lifeExchangeOverflow = () => [];
+      sim.applyLifeExchange(f as never, 1);
+      expect(Array.from(M).some(v => !Number.isFinite(v))).toBe(true);
+    }, 120000);
+  }
+
+  it('正常な交換（現実の大きさ）は累積の検査を通る', () => {
+    const { sim } = setup('xval-cum-ok');
+    expect(() => sim.applyLifeExchange({ co2: -1e10, h2: -1e8, p: 1e6, n2: 1e9, orgC: 5e8, feox: 1e7, bury: ok7(), nchem: [1e5, 1e4, 1e4, 1e3] }, 1)).not.toThrow();
+    expect(sim.lastBury.status).toBe('applied');
+  }, 120000);
+
+  it('適用の途中で例外が出たら status は failed、appliedSeq は前のまま（成功の表示を残さない）', () => {
+    const { sim } = setup('xval-fail');
+    const lb = sim.lastBury, applied0 = lb.appliedSeq;
+    const chem = sim.chemistry as unknown as { updateTau: () => void };
+    chem.updateTau = () => { throw new Error('注入した失敗'); };
+    expect(() => sim.applyLifeExchange({ ...base, orgC: 5e8, bury: ok7() }, 1)).toThrow('注入した失敗');
+    expect(lb.status).toBe('failed');
+    expect(lb.seq).toBe(applied0 + 1);
+    expect(lb.appliedSeq).toBe(applied0);
+    expect(lb.rejected?.[0]).toMatch(/適用の途中の例外/);
+  }, 120000);
+});
+
 function cfg(seed: string): RunConfig { return { preset: 'prebiotic', seed, dtYears: 1e6, N: 8, lambda: 1e-14 }; }
