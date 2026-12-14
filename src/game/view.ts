@@ -98,6 +98,12 @@ export class View {
     this.current = name;
   }
 
+  /** 世界の点の画面上の位置（目印用） */
+  project(x: number, y: number, z: number): ScreenPoint {
+    const v = new THREE.Vector3(x, y, z).project(this.camera);
+    return { x: (v.x * 0.5 + 0.5) * window.innerWidth, y: (-v.y * 0.5 + 0.5) * window.innerHeight, front: v.z < 1 && Math.abs(v.x) < 1.1 && Math.abs(v.y) < 1.1 };
+  }
+
   resize() {
     const w = window.innerWidth, h = window.innerHeight;
     this.renderer.setSize(w, h); this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
@@ -333,6 +339,7 @@ export class View {
   }
 }
 
+export interface ScreenPoint { x: number; y: number; front: boolean }
 const blobMat = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.18, depthWrite: false });
 function blob(r: number) {
   const m = new THREE.Mesh(new THREE.CircleGeometry(r, 12), blobMat);

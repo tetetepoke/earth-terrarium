@@ -28,17 +28,43 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #9ccbe0; fon
 #toast.on { opacity: 1; }
 #toast div:nth-last-child(n+3) { display: none; }
 #toast div { background: rgba(30, 40, 35, .72); color: #fff; padding: 5px 12px; border-radius: 12px; margin: 3px 0; font-size: 13px; }
+#goal { position: fixed; left: 50%; transform: translateX(-50%); top: calc(8px + var(--sa-t)); max-width: min(520px, 52vw); background: rgba(255, 246, 214, .94); color: #4a3a20; border-radius: 14px; padding: 6px 12px; font-size: 13px; font-weight: 600; text-align: center; pointer-events: none; box-shadow: 0 2px 8px rgba(0,0,0,.2); }
+#goal:empty { display: none; }
+#toast { top: calc(48px + var(--sa-t)); }
+#hotbar { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(8px + var(--sa-b)); display: flex; gap: 6px; padding: 5px; background: rgba(30, 40, 35, .45); border-radius: 16px; }
+#hotbar button { position: relative; width: 52px; height: 52px; border: 2px solid transparent; border-radius: 12px; background: rgba(251, 246, 234, .92); font-size: 22px; padding: 0; line-height: 1; }
+#hotbar button small { display: block; font-size: 9px; margin-top: 2px; white-space: nowrap; overflow: hidden; }
+#hotbar button i { position: absolute; right: 3px; top: 2px; font-size: 10px; font-style: normal; font-weight: 700; color: #6b625a; }
+#hotbar button.on { border-color: #e2953a; background: #ffe9a8; box-shadow: 0 0 0 2px rgba(226,149,58,.35); }
+#toolInfo { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(74px + var(--sa-b)); max-width: min(460px, 60vw); background: rgba(251, 246, 234, .97); border-radius: 14px; padding: 8px 12px; font-size: 12px; box-shadow: 0 4px 14px rgba(0,0,0,.25); display: grid; gap: 2px; pointer-events: none; }
+#toolInfo[hidden] { display: none; }
+#toolInfo b { font-size: 14px; color: var(--green); }
+#toolInfo small { color: #7a6a52; }
+#actions { position: fixed; right: calc(12px + var(--sa-r)); bottom: calc(10px + var(--sa-b)); display: flex; flex-direction: column-reverse; gap: 7px; align-items: flex-end; width: min(270px, 34vw); }
+#actions button { border: 0; border-radius: 18px; background: rgba(251, 246, 234, .93); padding: 7px 12px; text-align: left; font-size: 13px; font-weight: 700; color: var(--ink); box-shadow: 0 2px 8px rgba(0,0,0,.25); display: flex; gap: 8px; align-items: center; width: 100%; }
+#actions button .ic { font-size: 22px; }
+#actions button small { display: block; font-size: 10px; font-weight: 500; color: #6b625a; }
+#actions button.main { background: #ffe9a8; padding: 11px 14px; font-size: 15px; border-radius: 22px; }
+#actions button.main .ic { font-size: 28px; }
+#actions button.off { background: rgba(230, 224, 212, .9); color: #8a8178; }
+#actions button.off small { color: #a0552e; }
+.side { position: fixed; right: calc(12px + var(--sa-r)); top: calc(96px + var(--sa-t)); display: flex; gap: 8px; }
+.side button { position: relative; border: 0; border-radius: 50%; width: 54px; height: 54px; background: rgba(251, 246, 234, .9); font-size: 21px; box-shadow: 0 2px 8px rgba(0,0,0,.25); }
+.side button small { display: block; font-size: 9px; margin-top: -2px; }
+.side button.on { background: #ffd36b; }
+#craftBadge { position: absolute; right: -2px; top: -2px; background: #e0533a; color: #fff; border-radius: 10px; font-size: 11px; padding: 1px 6px; animation: pulse 1.2s infinite; }
+#craftBadge[hidden] { display: none; }
+#marker { position: fixed; left: 0; top: 0; pointer-events: none; transform: translate(-50%, -100%); display: none; }
+#marker span { display: block; background: #ffe9a8; border-radius: 50%; width: 34px; height: 34px; line-height: 34px; text-align: center; font-size: 19px; box-shadow: 0 2px 8px rgba(0,0,0,.3); animation: bob 1s ease-in-out infinite; }
+@keyframes bob { 50% { transform: translateY(-5px); } }
 .controls { position: fixed; right: calc(14px + var(--sa-r)); bottom: calc(14px + var(--sa-b)); display: grid; grid-template-columns: auto auto; gap: 10px; align-items: end; }
 .controls button { border: 0; border-radius: 50%; width: 62px; height: 62px; background: rgba(251, 246, 234, .88); font-size: 24px; box-shadow: 0 2px 8px rgba(0,0,0,.25); color: var(--ink); }
 .controls button.on { background: #ffd36b; }
-#actBtn { grid-column: 1 / 3; width: auto; height: 64px; border-radius: 32px; padding: 0 20px; font-size: 16px; font-weight: 700; background: #ffe9a8; min-width: 150px; }
-#actBtn.idle { opacity: .55; }
-#atkLabel { font-size: 26px; }
 .controls small { display: block; font-size: 10px; margin-top: -2px; }
 #stick { position: fixed; width: 120px; height: 120px; border-radius: 50%; border: 2px solid rgba(255,255,255,.55); background: rgba(255,255,255,.12); opacity: 0; pointer-events: none; left: 40px; bottom: 60px; }
 #stick.on { opacity: 1; }
 #knob { position: absolute; left: 35px; top: 35px; width: 50px; height: 50px; border-radius: 50%; background: rgba(255,255,255,.7); }
-.hint { position: fixed; left: calc(16px + var(--sa-l)); bottom: calc(14px + var(--sa-b)); color: #fff; font-size: 11px; opacity: .8; text-shadow: 0 1px 2px #000; pointer-events: none; }
+.hint { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(76px + var(--sa-b)); background: rgba(30,40,35,.5); padding: 4px 10px; border-radius: 10px; color: #fff; font-size: 11px; opacity: .8; text-shadow: 0 1px 2px #000; pointer-events: none; }
 .panel { position: fixed; inset: 0; display: grid; place-items: center; background: rgba(15, 25, 20, .55); z-index: 20; padding: 12px; }
 .panel[hidden] { display: none; }
 .card { background: var(--paper); border-radius: 18px; max-width: 640px; width: 100%; max-height: 92vh; overflow: auto; padding: 18px 20px; box-shadow: 0 8px 30px rgba(0,0,0,.35); -webkit-user-select: text; user-select: text; touch-action: pan-y; }
@@ -61,7 +87,8 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #9ccbe0; fon
 #sleepOv { position: fixed; inset: 0; background: rgba(10, 15, 40, .55); color: #fff; display: grid; place-items: center; z-index: 10; font-size: 22px; text-align: center; }
 #sleepOv[hidden] { display: none; }
 #sleepOv button { margin-top: 12px; border: 0; border-radius: 12px; padding: 10px 18px; font-size: 15px; }
-@media (max-height: 430px) { .bar { height: 15px; font-size: 10px; } .controls button { width: 54px; height: 54px; font-size: 21px; } #actBtn { height: 54px; } }
+@media (max-width: 760px) { #hotbar { left: calc(8px + var(--sa-l)); transform: none; } #toolInfo { left: calc(8px + var(--sa-l)); transform: none; } #actions { width: min(240px, 36vw); } }
+@media (max-height: 430px) { .bar { height: 14px; font-size: 10px; } .bars { gap: 3px; width: min(190px, 30vw); } #hotbar button { width: 46px; height: 46px; font-size: 19px; } #actions button.main { padding: 8px 12px; } }
 </style>
 </head>
 <body>
@@ -84,14 +111,16 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #9ccbe0; fon
 </div>
 <div id="toast"></div>
 <div id="stick"><div id="knob"></div></div>
-<div class="hint">左をなぞって移動・右をなぞって視点</div>
-<div class="controls">
+<div class="hint" id="moveHint">👈 左側をなぞって歩く　・　右側をなぞって見回す 👉</div>
+<div id="goal"></div>
+<div id="marker"><span id="markerIcon"></span></div>
+<div class="side">
+  <button id="bagBtn" aria-label="つくる・持ち物">🛠️<small>つくる</small><b id="craftBadge" hidden>0</b></button>
   <button id="crouchBtn" aria-label="しゃがむ">🫥<small>しゃがむ</small></button>
-  <button id="atkBtn" aria-label="攻撃・投げる"><span id="atkLabel">✊</span><small>攻撃</small></button>
-  <button id="bagBtn" aria-label="持ち物">🎒<small>持ち物</small></button>
-  <div></div>
-  <button id="actBtn"><span id="actLabel">—</span></button>
 </div>
+<div id="actions"></div>
+<div id="toolInfo" hidden><b id="tiName"></b><span id="tiUse"></span><small id="tiCond"></small></div>
+<div id="hotbar"></div>
 
 <div class="panel" id="intro">
   <div class="card">
@@ -102,8 +131,9 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #9ccbe0; fon
       <li><b>スマホ</b>：左半分をなぞって移動（大きく倒すと走る）、右半分をなぞって視点、2本指で寄る・引く</li>
       <li><b>PC</b>：WASD で移動、Shift で走る、C でしゃがむ、E／スペースでアクション、F で攻撃、Tab で持ち物、マウスのドラッグで視点</li>
       <li>深い川や海では<b>泳ぎ</b>ます（息を使います）。海の水は塩辛くて飲めないので、川の水を飲みましょう</li>
-      <li><b>アクション</b>ボタンは、近くにある物に合わせて「拾う・摘む・飲む・解体・火をおこす・焼く・眠る」に変わります</li>
-      <li>槍や石は、届かない距離の動物に向けて<b>投げ</b>られます。動物はしゃがんで背後から近づくと気づかれにくい</li>
+      <li>木・石・草・動物・川・焚き火に近づくと、右下に<b>できること</b>が出ます。押すだけで使えます</li>
+      <li>下に並ぶ<b>道具</b>をタップすると手に持てます（名前・使い方・条件が出ます）。槍を持って動物に近づくと「突く・投げる」になります</li>
+      <li>上の黄色い帯が<b>次にやること</b>です。🛠️「つくる」に赤い数字が出たら、作れる物があります</li>
     </ul>
     <h2>はじめの一歩</h2>
     <ul>
