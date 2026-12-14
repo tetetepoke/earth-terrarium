@@ -16,6 +16,11 @@ export interface Thrown { item: ItemId; x: number; z: number }
 /** 画面右に出す「いまできること」。disabled があるときは押せず、理由を表示する */
 export interface GameAction { id: string; icon: string; label: string; note?: string; disabled?: string; at?: { x: number; z: number; h: number }; run: () => void }
 /** 道具スロットに並ぶ物（持っていれば表示） */
+/** 狩りの出来事（描画・効果音用）。描画側が取り出して空にする */
+export interface HuntEvent { type: 'throw' | 'hit' | 'miss' | 'kill' | 'thrust'; uid?: number; x: number; z: number; damage?: number }
+/** 投げる距離 m（石槍・石）と、自動で狙いを定める距離 */
+export const THROW_RANGE: Partial<Record<ItemId, number>> = { spear: 18, stone: 12 };
+export const LOCK_RANGE = 24, LOCK_KEEP = 32;
 export const HOTBAR: ItemId[] = ['flake', 'stone_axe', 'spear', 'stone', 'hand_drill', 'bark_container'];
 
 export class Game {
@@ -39,6 +44,9 @@ export class Game {
   lives = 1;
   /** 手に持っている道具（null は素手） */
   equipped: ItemId | null = null;
+  /** 自動で捕捉した獲物 */
+  targetUid = 0;
+  huntEvents: HuntEvent[] = [];
   private nextId = 1;
   private lastDay = 1;
 
@@ -81,7 +89,7 @@ export class Game {
     }
     return best;
   }
-  nearCarcass(): Animal | null { return this.eco.nearest(this.player.x, this.player.z, 2.5, a => a.state === 'dead' && !a.butchered); }
+  nearCarcass(): Animal | null { return this.eco.nearest(this.player.x, this.player.z, 3, a => a.state === 'dead' && !a.butchered); }
 
   /** 道具を手に持つ（null で素手）。 */
   equip(id: ItemId | null) {
@@ -92,30 +100,59 @@ export class Game {
   /** 手に持っている道具（持ち物から無くなっていたら素手） */
   held(): ItemId | null { return this.equipped && this.inv.count(this.equipped) > 0 ? this.equipped : null; }
 
+  /** 捕捉中の動物（生きていて、近くにいるもの）。いなければ近くで正面に近いものを自動で捕捉する */
+  target(): Animal | null {
+    const p = this.player;
+    let t = this.eco.animals.find(a => a.uid === this.targetUid) ?? null;
+    if (t && (t.state === 'dead' || Math.hypot(t.x - p.x, t.z - p.z) > (t.hp < t.sp.hp ? LOCK_KEEP * 1.6 : LOCK_KEEP))) t = null; // 傷ついた獲物は遠くまで追える
+    if (!t) {
+      let best: Animal | null = null, score = Infinity;
+      for (const a of this.eco.animals) {
+        if (a.state === 'dead') continue;
+        const dx = a.x - p.x, dz = a.z - p.z, d = Math.hypot(dx, dz);
+        if (d > LOCK_RANGE) continue;
+        const ang = Math.abs(((Math.atan2(dx, dz) - p.facing + Math.PI * 3) % (Math.PI * 2)) - Math.PI);
+        const sc = d * (1 + ang * 0.6); // 近くて正面に近いほど優先
+        if (sc < score) { score = sc; best = a; }
+      }
+      t = best;
+    }
+    this.targetUid = t?.uid ?? 0;
+    return t;
+  }
+  /** 手に持った道具で、その距離の獲物に何ができるか */
+  reachFor(d: number): { kind: 'melee' | 'throw' | 'none'; range: number } {
+    const h = this.held();
+    const melee = (h && ITEMS[h].tool ? ITEMS[h].tool!.reach : 0.7) + 0.9;
+    if (d <= melee && h !== 'stone') return { kind: 'melee', range: melee };
+    const tr = h ? THROW_RANGE[h] : undefined;
+    if (tr && d <= tr) return { kind: 'throw', range: tr };
+    return { kind: 'none', range: tr ?? melee };
+  }
+
   /** いま「アクション」ボタンでできること（近い物・手に持った道具から自動で決める。先頭がいちばん大きいボタン） */
   actions(): GameAction[] {
     const out: GameAction[] = [];
     if (!this.body.alive || this.sleeping) return out;
     const p = this.player, h = this.held();
     const at = (x: number, z: number, h2 = 1.2) => ({ x, z, h: h2 });
-    const t = this.thrown.find(o => Math.hypot(o.x - p.x, o.z - p.z) < 1.8);
+    const t = this.thrown.find(o => Math.hypot(o.x - p.x, o.z - p.z) < 2.5);
     if (t) out.push({ id: 'pick', icon: ITEMS[t.item].icon, label: `${ITEMS[t.item].name}を拾う`, at: at(t.x, t.z, 0.5), run: () => this.pickThrown(t) });
     const carcass = this.nearCarcass();
     if (carcass) out.push(this.inv.hasBlade()
       ? { id: 'butcher', icon: '🔪', label: `${carcass.sp.name}を解体する`, note: '肉・毛皮・骨が取れる', at: at(carcass.x, carcass.z, 0.8), run: () => this.butcher(carcass) }
       : { id: 'butcher', icon: '🔪', label: `${carcass.sp.name}を解体する`, disabled: '石の刃が必要（チャートを石でたたいて作る）', at: at(carcass.x, carcass.z, 0.8), run: () => this.butcher(carcass) });
-    // 動物：手に持った道具で届くなら攻撃、届かなければ近づくよう案内
-    const prey = this.eco.nearest(p.x, p.z, 18, a => a.state !== 'dead');
+    // 動物：近づくと自動で捕捉。手に持った道具で届けば攻撃（突く／投げる）、届かなければ近づくよう案内
+    const prey = this.target();
     if (prey) {
       const d = Math.hypot(prey.x - p.x, prey.z - p.z);
-      const reach = h && ITEMS[h].tool ? ITEMS[h].tool!.reach + 0.9 : 1.6;
-      const label = (v: string) => `${prey.sp.name}を${v}`;
+      const r = this.reachFor(d);
       const mark = at(prey.x, prey.z, prey.sp.heightM * 1.5 + 0.3);
-      if (d <= reach) out.push({ id: 'attack', icon: h ? ITEMS[h].icon : '✊', label: label(h === 'spear' ? '槍で突く' : h ? `${ITEMS[h].name}でたたく` : '素手でたたく'), at: mark, run: () => this.attack(prey) });
-      else if (h === 'spear' && d <= 16) out.push({ id: 'attack', icon: '🔱', label: label('ねらって槍を投げる'), note: `約${Math.round(d)} m・近いほど当たる`, at: mark, run: () => this.attack(prey) });
-      else if (h === 'stone' && d <= 11) out.push({ id: 'attack', icon: '🪨', label: label('ねらって石を投げる'), note: `約${Math.round(d)} m・ウサギなら倒せる`, at: mark, run: () => this.attack(prey) });
-      else if (d <= 16 && h !== 'spear' && this.inv.count('spear')) out.push({ id: 'equip', icon: '🔱', label: '石槍を手に持つ', note: `${prey.sp.name}が近くにいる`, at: mark, run: () => this.equip('spear') });
-      else if (d <= 11 && !h && this.inv.count('stone')) out.push({ id: 'equip', icon: '🪨', label: '石を手に持つ（投げられる）', note: `${prey.sp.name}が近くにいる`, at: mark, run: () => this.equip('stone') });
+      if (r.kind === 'melee') out.push({ id: 'attack', icon: h ? ITEMS[h].icon : '✊', label: `${prey.sp.name}を${h === 'spear' ? '槍で突く' : h ? `${ITEMS[h].name}でたたく` : '素手でたたく'}`, at: mark, run: () => this.attack(prey) });
+      else if (r.kind === 'throw') out.push({ id: 'attack', icon: ITEMS[h!].icon, label: `${prey.sp.name}に${h === 'spear' ? '槍' : '石'}を投げる`, note: '自動でねらう・近いほど当たる', at: mark, run: () => this.attack(prey) });
+      else if (h !== 'spear' && this.inv.count('spear')) out.push({ id: 'equip', icon: '🔱', label: '石槍を手に持つ', note: `${prey.sp.name}がいる`, at: mark, run: () => this.equip('spear') });
+      else if (!h && this.inv.count('stone')) out.push({ id: 'equip', icon: '🪨', label: '石を手に持つ（投げられる）', note: `${prey.sp.name}がいる`, at: mark, run: () => this.equip('stone') });
+      else if (h === 'spear' || h === 'stone') out.push({ id: 'attack', icon: ITEMS[h].icon, label: `${prey.sp.name}に届かない`, disabled: `あと${Math.ceil(d - r.range)} m 近づく（しゃがむと気づかれにくい）`, at: mark, run: () => {} });
     }
     const fire = this.near(this.fires, 2.2);
     if (fire) {
@@ -156,6 +193,9 @@ export class Game {
   hint(): string {
     const b = this.body, inv = this.inv;
     if (!b.alive) return '';
+    const dead = this.eco.animals.find(a => a.state === 'dead' && !a.butchered && Math.hypot(a.x - this.player.x, a.z - this.player.z) < 40);
+    if (dead) return this.inv.hasBlade() ? `🔪 倒した${dead.sp.name}に近づいて「解体する」` : `🔪 倒した${dead.sp.name}を解体するには石の刃が必要`;
+    if (!this.inv.count('spear') && this.thrown.some(t => t.item === 'spear')) return '🔱 投げた石槍を拾いに行こう（地面の目印）';
     if (b.water < 0.8) return '💧 のどが渇いた。川の水を飲もう（川の岸でアクション）';
     if (b.kcal < 600) return '🍖 おなかがすいた。木の実を摘むか、焼いた肉を食べよう';
     if (b.temp < 35.6) return '🥶 体が冷えている。焚き火のそばへ行こう';
@@ -168,7 +208,7 @@ export class Game {
     if (!inv.count('spear')) return '🛠️ 「つくる」で石槍を作ろう（生木の枝・石の刃・ひも）';
     if (!this.fires.length) return '🔥 「つくる」で炉を作ろう（石3・枯れ草2・枯れ枝3）';
     if (!this.fires.some(f => f.lit)) return inv.count('hand_drill') ? '🔥 炉のそばで火をおこそう' : '🛠️ 火きり棒を作ろう（枯れ枝2・石の刃）';
-    if (!inv.count('raw_meat') && !inv.count('cooked_meat')) return '🦌 しゃがんで動物に近づき、槍で狩ろう';
+    if (!inv.count('raw_meat') && !inv.count('cooked_meat')) return '🦌 槍を持って、しゃがんで動物に近づこう（自動でねらう）';
     if (inv.count('raw_meat')) return '🥩 焚き火で肉を焼こう';
     if (this.weather.night && !this.placed.some(p => p.kind === 'bed')) return '🍂 寝床を作って眠ろう（落ち葉5・生木の枝2）';
     return '';
@@ -261,45 +301,55 @@ export class Game {
     this.work(20);
   }
 
-  pickThrown(t: Thrown) { this.act('PickUp', 1.2); if (this.inv.add(t.item)) { this.thrown = this.thrown.filter(o => o !== t); if (!this.held()) this.equipped = t.item; this.say(`${ITEMS[t.item].name}を拾った`); } }
+  pickThrown(t: Thrown) { this.act('PickUp', 1.2); if (this.inv.add(t.item)) { this.thrown = this.thrown.filter(o => o !== t); if (!this.held() || t.item === 'spear') this.equipped = t.item; this.say(`${ITEMS[t.item].name}を拾った`); } }
 
-  /** 攻撃：手に持った道具で。槍・石は届かない距離なら投げる。target を渡すとそちらを向く */
+  /** 攻撃：手に持った道具で。届く距離なら突く・たたく、石槍・石は投げる（スマホ向けに自動で狙いを補助する）。 */
   attack(target?: Animal): string {
     if (!this.body.alive || this.sleeping) return '';
     const p = this.player, h = this.held();
-    if (target) p.facing = Math.atan2(target.x - p.x, target.z - p.z);
+    const aim = target && target.state !== 'dead' ? target : this.target();
+    if (aim) p.facing = Math.atan2(aim.x - p.x, aim.z - p.z);
     const fwd = { x: Math.sin(p.facing), z: Math.cos(p.facing) };
-    const inFront = (a: Animal) => { if (a.state === 'dead') return false; const dx = a.x - p.x, dz = a.z - p.z, d = Math.hypot(dx, dz) || 1; return (dx * fwd.x + dz * fwd.z) / d > 0.7; };
-    const tool = h ? ITEMS[h].tool : undefined;
-    const reach = tool ? tool.reach : 0.7;
-    const melee = target && Math.hypot(target.x - p.x, target.z - p.z) <= reach + 0.9 ? target : this.eco.nearest(p.x, p.z, reach + 0.9, inFront);
+    const d = aim ? Math.hypot(aim.x - p.x, aim.z - p.z) : Infinity;
+    const r = this.reachFor(d);
     this.body.stamina = Math.max(0, this.body.stamina - 6);
     this.act('Swing', 0.8);
-    if (melee) {
-      const dmg = tool ? tool.damage : 2;
-      const killed = this.eco.damage(melee, dmg, this.now);
-      return this.say2(killed ? `${melee.sp.name}をしとめた！ 近づいて解体しよう` : `${melee.sp.name}に当たった`);
+    if (aim && r.kind === 'melee') {
+      const dmg = h && ITEMS[h].tool ? ITEMS[h].tool!.damage : 2;
+      const killed = this.eco.damage(aim, dmg, this.now);
+      this.huntEvents.push({ type: killed ? 'kill' : 'hit', uid: aim.uid, x: aim.x, z: aim.z, damage: dmg });
+      return this.say2(killed ? `${aim.sp.name}をしとめた！ 近づいて「解体する」` : `${aim.sp.name}に命中！（のこり ${Math.ceil(aim.hp / aim.sp.hp * 100)}%）`);
     }
-    const throwable: ItemId | null = h === 'spear' || h === 'stone' ? h : null;
-    if (!throwable) return this.say2('届かない。もっと近づこう');
-    const range = throwable === 'spear' ? 16 : 11;
-    const aim = target ?? this.eco.nearest(p.x, p.z, range, inFront);
-    this.inv.remove(throwable);
-    let land = { x: p.x + fwd.x * range * 0.7, z: p.z + fwd.z * range * 0.7 };
-    let msg = `${ITEMS[throwable].name}を投げた…外れた（拾いに行こう）`;
-    if (aim && Math.hypot(aim.x - p.x, aim.z - p.z) <= range) {
-      const d = Math.hypot(aim.x - p.x, aim.z - p.z);
-      const hit = Math.max(0.15, Math.min(0.95, 1 - d / range)) * (aim.speed > 2 ? 0.55 : 1);
-      land = { x: aim.x, z: aim.z };
+    if (!(h === 'spear' || h === 'stone')) return this.say2(aim ? '届かない。もっと近づこう' : '空振り');
+    // 投げる：狙いの補助として、相手の動きを先読みして投げる。命中率は距離で決まり（6 m まで 98%、遠いほど下がる）、走って逃げる相手は少し当たりにくい
+    const range = THROW_RANGE[h]!;
+    this.inv.remove(h);
+    this.huntEvents.push({ type: 'throw', x: p.x, z: p.z });
+    let land = { x: p.x + fwd.x * range * 0.6, z: p.z + fwd.z * range * 0.6 };
+    let msg = `${ITEMS[h].name}を投げた…外れた（拾いに行こう）`;
+    if (aim && d <= range) {
+      const flight = d / 20;
+      const lead = { x: aim.x + Math.cos(aim.heading) * aim.speed * flight, z: aim.z + Math.sin(aim.heading) * aim.speed * flight };
+      const hit = Math.max(0.6, Math.min(0.98, 0.98 - Math.max(0, d - 6) * 0.025)) * (aim.speed > 3 ? 0.85 : 1);
       if (this.rnd() < hit) {
-        const dmg = throwable === 'spear' ? 30 : 8;
+        const dmg = h === 'spear' ? 30 : 8;
         const killed = this.eco.damage(aim, dmg, this.now);
-        msg = killed ? `${ITEMS[throwable].name}が命中、${aim.sp.name}をしとめた！` : `${ITEMS[throwable].name}が${aim.sp.name}に命中！`;
+        land = { x: aim.x + fwd.x * 0.8, z: aim.z + fwd.z * 0.8 };
+        this.huntEvents.push({ type: killed ? 'kill' : 'hit', uid: aim.uid, x: aim.x, z: aim.z, damage: dmg });
+        msg = killed ? `${ITEMS[h].name}が命中、${aim.sp.name}をしとめた！ 近づいて「解体する」` : `${ITEMS[h].name}が${aim.sp.name}に命中！（のこり ${Math.ceil(aim.hp / aim.sp.hp * 100)}%）`;
+      } else {
+        land = { x: lead.x + fwd.x * 2.5, z: lead.z + fwd.z * 2.5 };
+        this.huntEvents.push({ type: 'miss', uid: aim.uid, x: land.x, z: land.z });
       }
     }
-    if (this.region.waterAt(land.x, land.z)) msg += '（水に落ちて流された）';
-    else this.thrown.push({ item: throwable, ...land });
-    if (this.inv.count(throwable) < 1) this.equipped = null;
+    // 水に落ちたら岸に流れ着く（投げた方向から手前に戻して、最初の陸に置く。なくさない）
+    if (this.region.waterAt(land.x, land.z)) {
+      const dx = p.x - land.x, dz = p.z - land.z, L = Math.hypot(dx, dz) || 1;
+      for (let k = 1; k <= L && this.region.waterAt(land.x, land.z); k++) { land = { x: land.x + dx / L, z: land.z + dz / L }; }
+      msg += '（水に落ちて岸に流れ着いた）';
+    }
+    this.thrown.push({ item: h, ...land });
+    if (this.inv.count(h) < 1) this.equipped = null;
     return this.say2(msg);
   }
   private say2(m: string) { this.say(m); return m; }

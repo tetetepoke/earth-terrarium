@@ -46,6 +46,11 @@ export class View {
   private terrainMat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
   private waterMat = new THREE.MeshLambertMaterial({ color: 0x3f9ac4, transparent: true, opacity: 0.85 });
   placeholderIds = new Set<string>();
+  // 狩りの見た目：届く範囲の輪、獲物への線、命中した動物の反応、飛んでいく槍
+  private ring: THREE.Mesh;
+  private aimLine: THREE.Line;
+  private hitFx = new Map<number, number>();      // uid → 反応の残り秒
+  private flights: { obj: THREE.Object3D; from: THREE.Vector3; to: THREE.Vector3; t: number; dur: number }[] = [];
 
   constructor(canvasHost: HTMLElement, private game: Game, private atlas: Atlas) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
@@ -62,6 +67,10 @@ export class View {
     const rg = new THREE.BufferGeometry(); rg.setAttribute('position', new THREE.BufferAttribute(rp, 3));
     this.rain = new THREE.LineSegments(rg, new THREE.LineBasicMaterial({ color: 0xaac4dd, transparent: true, opacity: 0.55 }));
     this.rain.visible = false; this.scene.add(this.rain);
+    this.ring = new THREE.Mesh(new THREE.RingGeometry(0.96, 1, 64), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.55, depthWrite: false, side: THREE.DoubleSide }));
+    this.ring.rotation.x = -Math.PI / 2; this.ring.visible = false; this.ring.renderOrder = 2; this.scene.add(this.ring);
+    this.aimLine = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]), new THREE.LineDashedMaterial({ color: 0xffe070, dashSize: 0.5, gapSize: 0.35, transparent: true, opacity: 0.9 }));
+    this.aimLine.visible = false; this.scene.add(this.aimLine);
     this.resize();
   }
 
@@ -98,10 +107,35 @@ export class View {
     this.current = name;
   }
 
+  /** 命中した動物を跳ねさせる */
+  flash(uid: number) { this.hitFx.set(uid, 0.45); }
+  /** 投げた槍・石が飛んでいく */
+  fly(item: string, from: { x: number; z: number }, to: { x: number; z: number }) {
+    const r = this.game.region;
+    const obj = item === 'spear' ? new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 2, 5).rotateX(Math.PI / 2), new THREE.MeshLambertMaterial({ color: 0x8a6a40 })) : new THREE.Mesh(new THREE.DodecahedronGeometry(0.12, 0), new THREE.MeshLambertMaterial({ color: 0x9a948a }));
+    const a = new THREE.Vector3(from.x, r.heightAt(from.x, from.z) + 1.4, from.z), b = new THREE.Vector3(to.x, r.heightAt(to.x, to.z) + 0.5, to.z);
+    this.scene.add(obj);
+    this.flights.push({ obj, from: a, to: b, t: 0, dur: Math.max(0.2, a.distanceTo(b) / 22) });
+  }
+  /** 届く範囲の輪と獲物への線（target が無ければ隠す） */
+  setRange(radius: number, inRange: boolean, target: { x: number; z: number; y: number } | null) {
+    const p = this.game.player;
+    this.ring.visible = !!target;
+    this.aimLine.visible = !!target && inRange;
+    if (!target) return;
+    this.ring.scale.setScalar(radius);
+    this.ring.position.set(p.x, this.game.region.heightAt(p.x, p.z) + 0.08, p.z);
+    (this.ring.material as THREE.MeshBasicMaterial).color.set(inRange ? 0x6fe07a : 0xffffff);
+    const g = this.aimLine.geometry as THREE.BufferGeometry;
+    g.setFromPoints([new THREE.Vector3(p.x, p.y + 1, p.z), new THREE.Vector3(target.x, target.y, target.z)]);
+    this.aimLine.computeLineDistances();
+  }
+
   /** 世界の点の画面上の位置（目印用） */
   project(x: number, y: number, z: number): ScreenPoint {
     const v = new THREE.Vector3(x, y, z).project(this.camera);
-    return { x: (v.x * 0.5 + 0.5) * window.innerWidth, y: (-v.y * 0.5 + 0.5) * window.innerHeight, front: v.z < 1 && Math.abs(v.x) < 1.1 && Math.abs(v.y) < 1.1 };
+    const behind = v.z >= 1;
+    return { x: (v.x * 0.5 + 0.5) * window.innerWidth, y: (-v.y * 0.5 + 0.5) * window.innerHeight, front: !behind && Math.abs(v.x) < 1.1 && Math.abs(v.y) < 1.1, behind, nx: behind ? -v.x : v.x };
   }
 
   resize() {
@@ -239,6 +273,9 @@ export class View {
     o.position.set(a.x, y + (a.state !== 'dead' && a.speed > 0.5 ? Math.abs(Math.sin(performance.now() / 1000 * a.speed * 2.2)) * 0.06 * a.sp.heightM : 0), a.z);
     o.rotation.set(0, Math.PI / 2 - a.heading, a.state === 'dead' ? Math.PI / 2 : 0);
     if (a.state === 'dead') o.position.y += a.sp.heightM * 0.3;
+    const fx = this.hitFx.get(a.uid);
+    if (fx !== undefined) { const k = Math.sin((0.45 - fx) / 0.45 * Math.PI); o.position.y += k * 0.35 * Math.max(0.5, a.sp.heightM); o.scale.setScalar(1 + k * 0.18); o.rotation.z += a.state === 'dead' ? 0 : k * 0.25; }
+    else o.scale.setScalar(1);
   }
 
   private syncStructures() {
@@ -327,6 +364,13 @@ export class View {
     this.nodeTimer -= dt;
     this.refreshNodes(this.nodeTimer <= 0);
     if (this.nodeTimer <= 0) this.nodeTimer = 0.5;
+    for (const [uid, t] of this.hitFx) { if (t - dt <= 0) this.hitFx.delete(uid); else this.hitFx.set(uid, t - dt); }
+    for (const f of [...this.flights]) {
+      f.t += dt; const k = Math.min(1, f.t / f.dur);
+      f.obj.position.lerpVectors(f.from, f.to, k); f.obj.position.y += Math.sin(k * Math.PI) * f.from.distanceTo(f.to) * 0.12;
+      f.obj.lookAt(f.to);
+      if (k >= 1) { this.scene.remove(f.obj); this.flights.splice(this.flights.indexOf(f), 1); }
+    }
     this.syncAnimals();
     this.syncStructures();
     this.lighting();
@@ -339,7 +383,7 @@ export class View {
   }
 }
 
-export interface ScreenPoint { x: number; y: number; front: boolean }
+export interface ScreenPoint { x: number; y: number; front: boolean; behind?: boolean; nx?: number }
 const blobMat = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.18, depthWrite: false });
 function blob(r: number) {
   const m = new THREE.Mesh(new THREE.CircleGeometry(r, 12), blobMat);
