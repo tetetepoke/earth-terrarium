@@ -212,6 +212,22 @@ export const BIO_PARAMS = {
   Y_DEN: 0.640,       // 脱窒：420/(420+236)
   K_DEN_O2: 5e-6      // mol/L：脱窒が O₂ で半分に抑えられる濃さ（数 µM で止まる：Seitzinger 1988 の桁）
 };
+/**
+ * S12.33（チャッピー S12.32 項目1）：SUB_H の収束の切り分けのための**診断用のスイッチ**（科学実験の scripts/subh-isolate.mts だけが変える）。
+ * 既定（'normal'）は現行の計算と完全に同じ（乱数の消費の順も同じ。指紋のテストで確認）。保存しない（診断の計算は保存・再開しない）。
+ *  - mutation：'normal' 現行／'off' 変異と代謝の型の変化を止める／'fixed' 物理時刻で固定したイベント列（点変異だけ。代謝の型の変化は止める）／
+ *    'indep' 現行のポアソン過程のまま、変異専用の乱数の流れを使う（浮動・枠の解放の乱数と独立）
+ *  - drift：'normal' 現行／'off' 確率的な浮動（N < 50 の e^(−N/5)）だけを止める（N < 1 の決定論的な除去は残す）／'indep' 浮動専用の乱数の流れ
+ *  - fixedRate：'fixed' のイベントの速さ（1/年、物理時刻のポアソン過程。状態・刻みによらない列を作る）
+ *  - salt：診断の乱数の流れの名前に足す文字列（同じ初期状態から別の乱数の実現を作る反復用）
+ * 診断の流れ（'normal' 以外）では、枠の解放（fullSlot）の乱数も専用の流れにする。
+ */
+export const BIO_DIAG = {
+  mutation: 'normal' as 'normal' | 'off' | 'fixed' | 'indep',
+  drift: 'normal' as 'normal' | 'off' | 'indep',
+  fixedRate: 2e-6,
+  salt: '',
+};
 const MUT_PER_SUB = 3;
 const E_FERED = 30, E_AER = 400, E_NIT = 300, E_DEN = 420; // kJ/mol C（硝化は kJ/mol N：NH₄⁺ → NO₃⁻ の ΔG°' 約 −350 kJ の目安）
 const E_FERM = 35, E_ACETO = 20, E_METH = 25, E_SRB = 40; // kJ：異化 1 mol C（発酵・硫酸還元）・1 mol H₂（酢酸生成・メタン生成）で得るエネルギー（環境の濃さでの ΔG の目安）。光合成は光のエネルギー（数えない）
@@ -518,6 +534,21 @@ export class Biosphere {
     L[LG.RNG_INIT] = 1;
     return this.rng;
   }
+  /** S12.33 診断の乱数の流れ（BIO_DIAG が 'normal' のときは使わない。保存しない） */
+  private dRng: { mut: Rng; drift: Rng; slot: Rng; seed: string; salt: string } | null = null;
+  private diagR(seed: string) {
+    if (!this.dRng || this.dRng.seed !== seed || this.dRng.salt !== BIO_DIAG.salt) {
+      const x = BIO_DIAG.salt;
+      this.dRng = { mut: Rng.fromSeed(seed, 'diag-mut' + x), drift: Rng.fromSeed(seed, 'diag-drift' + x), slot: Rng.fromSeed(seed, 'diag-slot' + x), seed, salt: x };
+    }
+    return this.dRng;
+  }
+  private diagOn() { return BIO_DIAG.mutation !== 'normal' || BIO_DIAG.drift !== 'normal'; }
+  private rSlot(seed: string) { return this.diagOn() ? this.diagR(seed).slot : this.r(seed); }
+  /** S12.33 'fixed'：物理時刻で固定したイベント列（次のイベントの時刻と番号）。状態・小刻みの長さに依存しない流れから作る */
+  private fixedEv: { next: number; k: number; times: Rng } | null = null;
+  /** S12.33 診断の記録（保存しない・計算に使わない）。刻みごとに 0 から */
+  stepDiag = { h2SupplyMol: 0, h2AllocMol: 0, h2ConsMol: 0, co2StarvedSub: 0, nsub: 0, pLeftFrac: 1, fixedEvents: 0, mutants: 0 };
   private saveRng() { if (this.rng) { const s = this.rng.state(); for (let i = 0; i < 4; i++) this.ledger[LG.RNG + i] = s[i]; } }
   private gauss(r: Rng) { const u = Math.max(1e-12, r.next()), v = r.next(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
 
@@ -708,7 +739,7 @@ export class Biosphere {
     let s = -1, sm = Infinity;
     for (let j = 0; j < this.cap; j++) if (this.slot[j] >= 0 && this.mode[j] === top && tot[j] < sm) { sm = tot[j]; s = j; }
     const individuals = sm / BIO_PARAMS.UNIT;
-    if (s >= 0 && individuals < 1e6 && this.r(seed).next() < Math.exp(-individuals / 1e5)) {
+    if (s >= 0 && individuals < 1e6 && this.rSlot(seed).next() < Math.exp(-individuals / 1e5)) {
       if (this.sp) for (let l = 0; l < 3; l++) { const L = this.layers[l], S = this.sB[l]; for (let c = 0; c < this.n; c++) { const p = S.find(c, s); if (p >= 0) { L.necro[c] += S.val[c][p]; S.removeAt(c, p); } } }
       else for (const L of this.layers) for (let c = 0; c < this.n; c++) { L.necro[c] += L.bio[c * this.cap + s]; L.bio[c * this.cap + s] = 0; }
       this.capDrop = true; this.extinguish(s, CAUSE_CAPDROP, -1); this.capDrop = false;
@@ -790,6 +821,7 @@ export class Biosphere {
   private set lastT(v: number) { this.ledger[LG.LAST_T] = v; }
   private curJ = 0;
   private curH = 0;
+  private curSubH = 0; // S12.33 診断の記録用（小刻みの長さ。計算には使わない）
   private h2Rate: Float64Array = new Float64Array(0);
   private cred: Float64Array = new Float64Array(0);
   private h2Left: Float64Array = new Float64Array(0);
@@ -840,6 +872,7 @@ export class Biosphere {
   step(years: number, t: number, e: BioEnv) {
     this.lastT = t;
     if (years <= 0) return;
+    { const D = this.stepDiag; D.h2SupplyMol = 0; D.h2AllocMol = 0; D.h2ConsMol = 0; D.co2StarvedSub = 0; D.nsub = 0; D.pLeftFrac = 1; D.fixedEvents = 0; D.mutants = 0; } // S12.33 診断の記録（計算に使わない）
     this.pruneQueue.length = 0; // 刻みの境で空にする（保存→復元しても同じ記録を消すように）
     const P = BIO_PARAMS;
     this.useLayer(0);
@@ -860,6 +893,7 @@ export class Biosphere {
     this.co2Left = e.co2Mol !== undefined ? 0.5 * e.co2Mol : Infinity; this.co2Start = this.co2Left; this.pLeft = e.pMol !== undefined ? e.pMol : Infinity; this.pStart = this.pLeft; this.co2Cred = 0; this.co2RetRate = 0; this.wAutoAcc = 0; this.wAutoPrev = 0; // 刻みの中だけで使う（保存しない）。 1刻みに正味で取れるのは大気＋海の炭素の半分まで（環境は刻みの境でしか更新されないため）
     const envs = this.layerEnvs(e);
     this.co2Diag.start = this.co2Left; this.co2Diag.starved = 0; this.co2Diag.nsub = nsub;
+    { const D = this.stepDiag; D.h2SupplyMol = 0; D.h2AllocMol = 0; D.h2ConsMol = 0; D.co2StarvedSub = 0; D.nsub = nsub; D.pLeftFrac = 1; D.fixedEvents = 0; D.mutants = 0; this.curSubH = h; }
     if (this.o2Prod.length !== this.n) { this.o2Prod = new Float32Array(this.n); this.o2Cons = new Float32Array(this.n); }
     this.o2Prod.fill(0); this.o2Cons.fill(0);
     for (let s = 0; s < nsub; s++) {
@@ -894,7 +928,8 @@ export class Biosphere {
       this.useLayer(0);
       this.ocean3(h, envs);
       // 変異は小刻みごと（物理的な時間 h あたりの確率）。新しい系統は次の小刻みから競争に加わる
-      this.mutate(h, t - years + (s + 1) * h, live, kin, births, e);
+      if (BIO_DIAG.mutation === 'normal' || BIO_DIAG.mutation === 'indep') this.mutate(h, t - years + (s + 1) * h, live, kin, births, e);
+      else if (BIO_DIAG.mutation === 'fixed') this.fixedEvents(t - years + s * h, t - years + (s + 1) * h, live, e);
       if (births.length !== this.cap) births = new Float64Array(this.cap); // 参照計算で容量を広げたとき（次の小刻みから使う。中身は小刻みの最初に 0 にする）
       // 絶滅の判定も小刻みごと（空いた枠を次の変異が使う順序が、刻みの長さによらないように）
       this.lastT = t - years + (s + 1) * h;
@@ -909,6 +944,7 @@ export class Biosphere {
     }
     const t1 = performance.now();
     this.co2Diag.end = this.co2Left;
+    { const D = this.stepDiag; D.co2StarvedSub = this.co2Diag.starved; D.h2ConsMol = -this.rates.h2; /* この時点の rates は刻みの合計（mol）。負の符号で消費を正に */ D.pLeftFrac = Number.isFinite(this.pStart) && this.pStart > 0 ? this.pLeft / this.pStart : 1; }
     for (let c = 0; c < this.n; c++) { this.o2Prod[c] /= years; this.o2Cons[c] /= years; }
     live.length = 0; for (let j = 0; j < this.cap; j++) if (this.slot[j] >= 0) live.push(j);
     this.bookkeep(live);
@@ -993,6 +1029,8 @@ export class Biosphere {
     for (let l = 0; l < 3; l++) {
       const L = this.layers[l];
       for (const c of acts[l]) L.h2Rate[c] = autoSum > 0 ? Math.min(envs[l].h2Supply[c], cap * L.h2Rate[c] / autoSum) : 0;
+      // S12.33 診断の記録（計算には使わない）：活動しているセルの H₂ の供給と割り当て（mol、小刻みの長さを掛けて合計）
+      for (const c of acts[l]) { this.stepDiag.h2SupplyMol += envs[l].h2Supply[c] * envs[l].area[c] * this.curSubH; this.stepDiag.h2AllocMol += L.h2Rate[c] * envs[l].area[c] * this.curSubH; }
       L.h2Left.set(L.h2Rate);
     }
   }
@@ -2029,7 +2067,8 @@ export class Biosphere {
 
   /** 遺伝的浮動：とても少ない局所の集団は偶然に消える（個体数 N のとき確率 e^(−N/5)） */
   private drift(live: number[], seed: string) {
-    const r = this.r(seed), U = BIO_PARAMS.UNIT;
+    const r = BIO_DIAG.drift === 'normal' ? this.r(seed) : this.diagR(seed).drift, U = BIO_PARAMS.UNIT;
+    const off = BIO_DIAG.drift === 'off'; // S12.33 診断：確率的な浮動だけを止める（N < 1 の除去は残す）
     if (this.sp) {
       // 疎な格納：セル c の昇順・系統 j の昇順（live の順）で、量が正の系統だけ（密な格納と同じ乱数の使い方）
       const pos = this.livePos(live), S = this.sB[this.layer], js: number[] = [];
@@ -2038,7 +2077,7 @@ export class Biosphere {
         for (const j of js) {
           const B = S.get(c, j);
           const N = B * this.area[c] / U;
-          if (N < 1 || (N < 50 && r.next() < Math.exp(-N / 5))) { this.necro[c] += B; S.set(c, j, 0); }
+          if (N < 1 || (!off && N < 50 && r.next() < Math.exp(-N / 5))) { this.necro[c] += B; S.set(c, j, 0); }
         }
       }
       return;
@@ -2046,7 +2085,7 @@ export class Biosphere {
     for (let c = 0; c < this.n; c++) for (const j of live) {
       const B = this.bio[c * this.cap + j]; if (!(B > 0)) continue;
       const N = B * this.area[c] / U;
-      if (N < 1 || (N < 50 && r.next() < Math.exp(-N / 5))) { this.necro[c] += B; this.bio[c * this.cap + j] = 0; }
+      if (N < 1 || (!off && N < 50 && r.next() < Math.exp(-N / 5))) { this.necro[c] += B; this.bio[c * this.cap + j] = 0; }
     }
   }
 
@@ -2082,7 +2121,7 @@ export class Biosphere {
    * 代謝の型の変化（まれな出来事、META_RATE）も小刻みごと
    */
   private mutate(h: number, t: number, live: number[], kin: ReturnType<Biosphere['kinetics']>[], births: Float64Array, e: BioEnv) {
-    const r = this.r(e.seed), P = BIO_PARAMS;
+    const r = BIO_DIAG.mutation === 'indep' ? this.diagR(e.seed).mut : this.r(e.seed), P = BIO_PARAMS;
     const poisson = (mean: number) => { if (!(mean > 0)) return 0; if (mean > 30) return Math.max(0, Math.round(mean + Math.sqrt(mean) * this.gauss(r))); let k = 0, p = Math.exp(-mean), s = p; const u = r.next(); while (u > s && k < 100) { k++; p *= mean / k; s += p; } return k; };
     live.forEach((j, i) => {
       if (this.slot[j] < 0) return;
@@ -2099,8 +2138,29 @@ export class Biosphere {
       // 1小刻みに1系統から作る新しい系統は MUT_PER_SUB まで（それより多い変異は同じまとまりに入るとみなす計算の集約。
       // MUT_MAX × SUB_H ≈ 0.3 なので、ふつうはこの上限に届かず、刻みの長さによらない）
       const km = Math.min(MUT_PER_SUB, poisson(lam * h));
-      for (let q = 0; q < km && this.slot[j] >= 0; q++) this.mutant(j, t, r, e);
+      for (let q = 0; q < km && this.slot[j] >= 0; q++) { this.mutant(j, t, r, e); this.stepDiag.mutants++; }
     });
+  }
+  /**
+   * S12.33 診断 'fixed'：物理時刻 τ_k のイベント列（速さ BIO_DIAG.fixedRate のポアソン過程。時刻の列は状態・小刻みの長さによらない専用の流れ）。
+   * 小刻み (t0, t1] に入るイベントを、その小刻みの終わりに順に適用する（時刻の誤差は h 以下）。イベント k の選択（親・変異の中身）は
+   * イベントごとの流れ Rng.fromSeed(seed, 'diag-ev-k') を使い、親は生物量（量 × 面積の全層の和）に比例して選ぶ。点変異だけ（代謝の型の変化は止める）
+   */
+  private fixedEvents(t0: number, t1: number, live: number[], e: BioEnv) {
+    if (!this.fixedEv) { const times = Rng.fromSeed(e.seed, 'diag-fixed-times' + BIO_DIAG.salt); this.fixedEv = { times, k: 0, next: t0 + -Math.log(1 - times.next()) / BIO_DIAG.fixedRate }; }
+    const F = this.fixedEv;
+    while (F.next <= t1) {
+      const tau = F.next, k = F.k;
+      F.k++; F.next = tau + -Math.log(1 - F.times.next()) / BIO_DIAG.fixedRate;
+      this.stepDiag.fixedEvents++;
+      const r = Rng.fromSeed(e.seed, 'diag-ev-' + k + BIO_DIAG.salt);
+      const w: number[] = []; let tot = 0;
+      for (const j of live) { let b = 0; if (this.slot[j] >= 0) for (let l = 0; l < 3; l++) for (let c = 0; c < this.n; c++) b += (this.sp ? this.sB[l].get(c, j) : this.layers[l].bio[c * this.cap + j]) * this.area[c]; w.push(b); tot += b; }
+      if (!(tot > 0)) continue;
+      let x = r.next() * tot, pick = -1;
+      for (let i = 0; i < live.length; i++) { if (w[i] > 0) { pick = live[i]; x -= w[i]; if (x <= 0) break; } }
+      if (pick >= 0 && this.slot[pick] >= 0) { this.mutant(pick, tau, r, e); this.stepDiag.mutants++; }
+    }
   }
   /** 親 j から形質の少し違う系統を1つ作る（親がいちばん多い層・セルで、親の 0.1%） */
   private mutant(j: number, t: number, r: Rng, e: BioEnv) {

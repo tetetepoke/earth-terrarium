@@ -1,7 +1,11 @@
 name: Pull request checks
+# main への Pull Request と、開発ブランチ phase/** への push で test・build だけを行う（S12.33、チャッピー S12.32 項目4）。
+# 権限は contents: read だけ。Pages の配備・PC の配布・secret/vars は使わない（配布は pc-release.yml の [pc-release] のときだけ）
 on:
   pull_request:
     branches: [main]
+  push:
+    branches: ['phase/**']
 permissions:
   contents: read
 jobs:
