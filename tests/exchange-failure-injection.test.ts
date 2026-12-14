@@ -6,6 +6,7 @@ import { HYPOTHESES } from '../src/life/hypotheses';
 import { LifeEngine, LIFE_DOMAIN_VERSION } from '../src/life/engine';
 import { stampRecordFromWorker, worldFromPayload } from '../src/storage/world-payload';
 import { CloudSaveEngine } from '../src/storage/cloud/save-engine';
+import { Simulation } from '../src/sim/simulation';
 import { runJob, type Job, type PcConfig, type JobStatus } from '../pc/earth-pc-dropbox';
 import { MemoryBackend } from './memory-backend';
 
@@ -29,6 +30,28 @@ function injectAt(n: number) {
   });
   return { spy, fired: () => fired };
 }
+/**
+ * S12.27（チャッピー S12.26 項目1）：検証を通った後の適用の途中の失敗。n 回目の applyLifeExchangeInner（入口の検証の後）で、
+ * 状態へ反映した後・最後の updateTau の所で例外を投げる（環境の状態は途中まで変わる）。message は例外の理由（空文字も試す）
+ */
+function injectMidAt(n: number, message: string) {
+  const proto = Simulation.prototype as unknown as { applyLifeExchangeInner: (...a: unknown[]) => unknown };
+  const orig = proto.applyLifeExchangeInner;
+  let calls = 0, fired = 0;
+  const spy = vi.spyOn(proto, 'applyLifeExchangeInner').mockImplementation(function (this: Simulation, ...a: unknown[]) {
+    if (++calls !== n) return orig.apply(this, a);
+    fired++;
+    const chem = this.chemistry as unknown as { updateTau: () => void }, keep = chem.updateTau;
+    chem.updateTau = () => { throw new Error(message); };
+    try { return orig.apply(this, a); } finally { chem.updateTau = keep; }
+  });
+  return { spy, fired: () => fired };
+}
+type Mode = { name: string; inject: (n: number) => { spy: { mockRestore: () => void }; fired: () => number }; msg: RegExp };
+const MODES: Mode[] = [
+  { name: '入口の拒否（状態を変えない）', inject: n => injectAt(n), msg: /交換が不正/ },
+  { name: '適用の途中の失敗（状態は途中まで変わる・理由は空）', inject: n => injectMidAt(n, ''), msg: /適用の途中で失敗.*理由の無い例外/s },
+];
 afterEach(() => { vi.restoreAllMocks(); });
 
 const b64 = (u: Uint8Array) => Buffer.from(u.buffer, u.byteOffset, u.byteLength).toString('base64');
@@ -57,7 +80,7 @@ describe('失敗の注入：実際の Worker（S12.26）', () => {
   const tickSnap = () => { vi.advanceTimersByTime(250); const id = ++reqId; send({ type: 'snapshot', reqId: id }); return posted.find(m => m.type === 'snapshot' && m.reqId === id)!; };
   const key = (s: Msg) => ({ env: fieldsBytes(s.fields!), life: fieldsBytes(s.life!), rng: JSON.stringify(s.rng) });
 
-  it('生命が先に進んだ後の交換の拒否：以後の snapshot は lifeLost で生命が無い（保存させない）。速さの再指示でも同じ。最後の正常な snapshot から復元すると対照と同じ', () => {
+  for (const mode of MODES) it(`${mode.name}：以後の snapshot は lifeLost で生命が無い（保存させない）。速さの再指示でも同じ。最後の正常な snapshot から復元すると対照と同じ`, () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
     try {
       const w = generateWorld('fi-w', { ...presetById('prebiotic')!.params, gridResolution: 8 }), rec = newRecord(w);
@@ -68,7 +91,7 @@ describe('失敗の注入：実際の Worker（S12.26）', () => {
       for (let t = 0; t < 8; t++) A.push(tickSnap());
       expect(A.every(s => !s.lifeLost && s.life)).toBe(true);
       // B：同じ初期条件で、4 回目の交換（4 刻み目）を不正にする
-      const inj = injectAt(4);
+      const inj = mode.inject(4);
       const e = start(structuredClone(init));
       const errBefore = posted.length;
       const B: Msg[] = [];
@@ -81,7 +104,7 @@ describe('失敗の注入：実際の Worker（S12.26）', () => {
       // 失敗の知らせ（生命エンジンのエラー：交換の不正）が画面へ届く
       const errs = posted.slice(errBefore).filter(m => m.type === 'error' && m.where === 'life' && m.epoch === e);
       expect(errs.length).toBe(1);
-      expect(errs[0].message).toMatch(/交換が不正/);
+      expect(errs[0].message).toMatch(mode.msg);
       // 失敗の後の snapshot はすべて lifeLost・生命の領域なし（画面の captureState が例外にして、手動保存・自動保存・エクスポートをしない）
       for (let t = k; t < B.length; t++) { expect(B[t].lifeLost).toMatch(/保存できません/); expect(B[t].life).toBeUndefined(); }
       // 再開（同じ世代で速さを指示し直す）：生命は止まったまま、保存は拒否のまま
@@ -96,7 +119,10 @@ describe('失敗の注入：実際の Worker（S12.26）', () => {
       const byTime = new Map(A.map(s => [s.simTime!, s]));
       for (let t = 0; t < 8; t++) { const s = tickSnap(); expect(s.lifeLost).toBeUndefined(); const a = byTime.get(s.simTime!); if (a && s.simTime! > s0.simTime!) { expect(key(s), `復元の後 ${s.simTime}`).toEqual(key(a)); compared++; } }
       expect(compared).toBeGreaterThanOrEqual(3);
-    } finally { send({ type: 'halt', epoch: ++epoch }); vi.useRealTimers(); }
+    } finally {
+      // 止めた後、待っている tick を 1 回走らせて Worker の timer を空にする（偽の時計を作り直すと、前の時計の timer は永久に発火しないため。テストの都合）
+      send({ type: 'halt', epoch: ++epoch }); vi.advanceTimersByTime(50); vi.useRealTimers();
+    }
   }, 600000);
 });
 
@@ -114,7 +140,8 @@ describe('失敗の注入：実際の PC 計算（S12.26）', () => {
     return { simTime: p.world.simTime, hash: physicsHash(p.world), life: fieldsBytes(p.lifeFields!), seq: r.seq };
   }
 
-  it('交換の拒否で保存せずに止まり（手動保存・最後の保存もしない）、印を外す。最後の正常な保存から同じ種・刻みで続けると、注入しない対照と同じ', async () => {
+  for (const mode of MODES) it(`${mode.name}：保存せずに止まり（手動保存・最後の保存もしない）、印を外す（途中の失敗では印の解除の失敗も注入し、知らせを確認）。最後の正常な保存から同じ種・刻みで続けると、注入しない対照と同じ`, async () => {
+    const mid = mode !== MODES[0];
     const job = (): Job => ({ name: 'fi', worldId: null, preset: 'prebiotic', seed: 'fi-pc', targetYears: T, speed: 'myr' });
     // 正常な対照：注入なし
     const bA = new MemoryBackend(); let idA = '';
@@ -124,24 +151,28 @@ describe('失敗の注入：実際の PC 計算（S12.26）', () => {
     expect(ctrl.simTime).toBeGreaterThanOrEqual(T);
     // 注入：4 刻み目の交換を不正にする
     const bB = new MemoryBackend(); let idB = '';
-    const inj = injectAt(4);
+    const inj = mode.inject(4);
+    // 途中の失敗では、止まるときの close（印の解除）も失敗させる（S12.27：黙って捨てずに知らせる）
+    const closeSpy = mid ? vi.spyOn(CloudSaveEngine.prototype, 'close').mockRejectedValueOnce(new Error('注入した印の解除の失敗')) : null;
     const statuses: JobStatus[] = [];
     const stB = await runJob(job(), cfg, bB, s => statuses.push(s), saves(), id => { idB = id; });
     expect(inj.fired()).toBe(1);
     expect(stB.state).toBe('error');
     expect(stB.message).toMatch(/保存せずに停止/);
-    expect(stB.message).toMatch(/交換が不正/);
+    expect(stB.message).toMatch(mode.msg);
+    if (mid) { expect(closeSpy!).toHaveBeenCalledTimes(1); expect(stB.message).toMatch(/印（ロック）を外せたか確認できませんでした：注入した印の解除の失敗/); closeSpy!.mockRestore(); }
+    else expect(stB.message).not.toMatch(/確認できませんでした/);
     // 失敗の後の保存（5 刻み後の手動保存・最後の保存）はしていない：保存先の最新は 2 刻み後の正常な保存
     const last = await latest(bB, idB);
     expect(last.simTime).toBe(5e5);
     // 保存の完了の知らせ（同じ知らせが状態とともに続くので、変わり目を数える）は開始時と 2 刻み後の 2 回だけ
     expect(statuses.filter((s, i) => s.message.startsWith('保存しました') && statuses[i - 1]?.message !== s.message).length).toBe(2);
     inj.spy.mockRestore();
-    // 印は外れている：別の PC が取り上げ（takeOver）なしで開ける
+    // 入口の拒否：印は外れている（別の PC が取り上げ（takeOver）なしで開ける）。途中の失敗：解除に失敗したので印が残り、取り上げなしでは開けない（知らせのとおり）
     const other = new CloudSaveEngine({ deviceId: 'pc-other', deviceLabel: '別の PC', isOnline: () => true });
     other.setBackend(bB); other.setAutoSave(false);
-    await expect(other.open(idB)).resolves.toBeTruthy();
-    await other.close();
+    if (mid) await expect(other.open(idB)).rejects.toBeTruthy();
+    else { await expect(other.open(idB)).resolves.toBeTruthy(); await other.close(); }
     // 再開：最後の正常な保存から、同じ種・刻みで目標まで → 対照と同じ（環境の全項目のハッシュ・生命の保存のバイト）
     const stC = await runJob({ ...job(), worldId: idB }, cfg, bB, () => {}, { next: () => null }, () => {});
     expect(stC.state).toBe('done');

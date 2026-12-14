@@ -3,7 +3,7 @@ import { generateWorld } from '../src/sim/world';
 import { presetById } from '../src/sim/planet';
 import { Simulation } from '../src/sim/simulation';
 import { physicsHash } from '../src/sim/history';
-import { InvalidLifeExchange, validateLifeExchange } from '../src/sim/life-exchange';
+import { InvalidLifeExchange, LifeExchangeApplyFailed, validateLifeExchange } from '../src/sim/life-exchange';
 import { coupledStep } from '../src/runner/coupled-step';
 import { LongRun, type RunConfig } from '../src/runner/long-run';
 import { EL, RES, RES_COUNT } from '../src/sim/elements';
@@ -229,6 +229,53 @@ describe('S12.26：同じ貯蔵庫への複数フラックスの累積の overfl
     expect(lb.seq).toBe(applied0 + 1);
     expect(lb.appliedSeq).toBe(applied0);
     expect(lb.rejected?.[0]).toMatch(/適用の途中の例外/);
+  }, 120000);
+});
+
+describe('S12.27：適用の途中の失敗での診断の値（チャッピー S12.26 項目1）', () => {
+  const diag = (sim: Simulation) => {
+    const lb = sim.lastBury;
+    return { req: Array.from(lb.req), moved: Array.from(lb.moved), short: Array.from(lb.short), carbon: { ...lb.carbon }, ledgerReady: lb.ledgerReady, n2Short: sim.n2Shortfall, pScav: sim.pScavenged };
+  };
+  it('正常な交換 → 適用の途中の失敗：診断の値は前に成功した交換のまま（appliedSeq と一致）、status は failed', () => {
+    const { sim } = setup('xval-fail-diag');
+    // 正常な交換（窒素の台帳の不足と吸着が出る大きさ）
+    sim.applyLifeExchange({ ...base, orgC: 5e8, n2: 1e9, feox: 1e7, bury: ok7() }, 1);
+    const lb = sim.lastBury, okSeq = lb.appliedSeq, before = diag(sim);
+    expect(lb.status).toBe('applied'); expect(okSeq).toBe(lb.seq);
+    expect(before.req[0]).toBe(1e9);
+    // 次の交換は要求の値が違う（失敗の途中まで書いた値が残れば検出できる）。適用の最後（updateTau）で例外を注入
+    const chem = sim.chemistry as unknown as { updateTau: () => void };
+    const orig = chem.updateTau; chem.updateTau = () => { throw new Error('注入した途中の失敗'); };
+    const f2 = { ...base, orgC: 2e9, n2: -3e9, feox: 3e7, bury: [3e9, 5e9, 7e8, 2e9, 4e7, 2e7, 0] };
+    expect(() => sim.applyLifeExchange(f2, 1)).toThrow(LifeExchangeApplyFailed);
+    // 置き場には今回の途中までの値が入っている（＝以前の実装なら lastBury がこの値になっていた）
+    const stage = (sim as unknown as { exchangeStage: { req: Float64Array } }).exchangeStage;
+    expect(stage.req[0]).toBe(3e9);
+    expect(lb.status).toBe('failed'); expect(lb.seq).toBe(okSeq + 1); expect(lb.appliedSeq).toBe(okSeq);
+    expect(lb.rejected?.[0]).toMatch(/適用の途中の例外.*注入した途中の失敗/);
+    expect(diag(sim)).toEqual(before);
+    // 同じ交換が成功すれば、その値で確定する
+    chem.updateTau = orig;
+    sim.applyLifeExchange(f2, 1);
+    expect(lb.status).toBe('applied'); expect(lb.appliedSeq).toBe(okSeq + 2); expect(lb.req[0]).toBe(3e9);
+  }, 120000);
+  it('理由が空の例外でも、失敗の理由は空にならない', () => {
+    const { sim } = setup('xval-fail-empty');
+    (sim.chemistry as unknown as { updateTau: () => void }).updateTau = () => { throw new Error(''); };
+    let err: unknown;
+    try { sim.applyLifeExchange({ ...base }, 1); } catch (e) { err = e; }
+    expect(err).toBeInstanceOf(LifeExchangeApplyFailed);
+    expect((err as Error).message).toMatch(/理由の無い例外/);
+    expect(sim.lastBury.rejected?.[0]).toMatch(/理由の無い例外/);
+  }, 120000);
+  it('LongRun：理由が空の例外で止まっても broken は空でなく、続き・保存を拒否する', () => {
+    const run = LongRun.create(cfg('xval-lr-empty'), 'test');
+    (run.sim as unknown as { applyLifeExchange: () => void }).applyLifeExchange = () => { throw new Error(''); };
+    expect(() => run.step()).toThrow();
+    expect(run.broken).toMatch(/理由の無い例外/);
+    expect(() => run.step()).toThrow(/状態が壊れています/);
+    expect(() => run.checkpoint()).toThrow(/状態が壊れています/);
   }, 120000);
 });
 

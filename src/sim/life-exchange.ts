@@ -46,6 +46,17 @@ export class InvalidLifeExchange extends Error {
   }
 }
 
+/**
+ * 検証を通った交換の適用の途中で起きた例外（S12.27）。InvalidLifeExchange と違い、環境の状態は途中まで変わっている。
+ * 呼び出し側は拒否と同じく保存・続きの計算をしない（Worker は生命を止めて lifeLost、LongRun・PC は broken）。cause に元の例外
+ */
+export class LifeExchangeApplyFailed extends Error {
+  constructor(reason: string, cause?: unknown) {
+    super(`生命 → 環境の交換の適用の途中で失敗しました（環境の状態は途中まで変わっています）：${reason || '理由の無い例外'}`, { cause });
+    this.name = 'LifeExchangeApplyFailed';
+  }
+}
+
 const SIGNED_REQUIRED = ['co2', 'h2', 'p'] as const;
 const SIGNED_OPTIONAL = ['ch4', 'n2', 'o2'] as const;
 const NONNEG_OPTIONAL = ['feox', 'orgC', 'pyr'] as const;

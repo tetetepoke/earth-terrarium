@@ -233,7 +233,11 @@ sim.onLifeField = f => { view.updateLife(f); lastLifeField = f; view.setLifeTint
 sim.onError = (where, message) => {
   console.error('[sim worker]', where, message);
   const head = message.split('\n')[0];
-  hud.toast(where === 'life' ? `⚠️ 生命エンジンでエラーが起きたので、化学進化だけ止めました（地球の計算は続きます）：${head}` : `⚠️ 計算を始められませんでした：${head}`, 15000);
+  // S12.27（チャッピー S12.26 項目2 の一部）：生命の停止の後も環境だけは進むが、生命との物質のやりとりが無い計算なので正常な地球ではない。
+  // 「地球の計算は続きます」と正常に見せず、保存できないこと・最後の正常な保存から開き直すことを知らせる（常に出し続ける表示は未実装）
+  hud.toast(where === 'life'
+    ? `⚠️ 生命エンジンでエラーが起きたので、生命の計算を止めました。この後の地球は生命とのやりとりの無い計算で、正常な地球ではありません（保存・書き出しはできません）。最後の正常な保存から開き直してください：${head}`
+    : `⚠️ 計算を始められませんでした：${head}`, where === 'life' ? 60000 : 15000);
 };
 sim.onTerrain = (t: TerrainUpdate) => {
   if (!world || !record) return;

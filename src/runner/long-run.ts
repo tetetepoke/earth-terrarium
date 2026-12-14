@@ -125,7 +125,7 @@ export class LongRun {
       // S12.5（レビュー項目2）：刻みの途中で例外が出たら、この LongRun の状態は刻みの途中で壊れている。CapacityExhausted（参照計算の上限）は
       // 刻みの前のチェックポイントを ReferenceStop で渡す。それ以外の例外（配列の確保の失敗・数値の異常など）も同じく、以後の step・checkpoint を拒否する
       if (before && err instanceof CapacityExhausted) { this.#stopped = true; throw new ReferenceStop(err, before, this.steps); }
-      this.#broken = err instanceof Error ? err.message : String(err);
+      { const m = err instanceof Error ? err.message : String(err); this.#broken = m && m.trim() ? m : `理由の無い例外（${err instanceof Error ? err.name : typeof err}）`; } // S12.27：理由を空にしない
       throw err;
     }
   }

@@ -103,6 +103,12 @@ export function healthCheck(sim: Simulation): string | null {
   return null;
 }
 
+/** S12.27：例外の理由（空にしない：空文字の理由で保存の禁止の判定をすり抜けないように） */
+export function failureReason(e: unknown): string {
+  const m = e instanceof Error ? e.message : String(e);
+  return m && m.trim() ? m : `理由の無い例外（${e instanceof Error ? e.name : typeof e}）`;
+}
+
 export async function runJob(job: Job, cfg: PcConfig, auth: TokenSource | CloudBackend, onStatus: (s: JobStatus) => void, control: { next: () => Control | null }, onWorldId: (id: string) => void) {
   const tier = SPEEDS.find(s => s.id === job.speed) ?? SPEEDS.find(s => s.id === 'myr')!;
   const engine = new CloudSaveEngine({ deviceId: cfg.deviceId, deviceLabel: `PC計算（${os.hostname()}）`, isOnline: () => true });
@@ -134,14 +140,23 @@ export async function runJob(job: Job, cfg: PcConfig, auth: TokenSource | CloudB
   // S12.26（チャッピー S12.25 項目1）：刻みの途中の例外（生命 → 環境の交換の拒否など）で状態が壊れた理由。以後は保存しない（Dropbox には最後の正常な保存が残る）
   let broken: string | null = null;
   engine.setProvider(async () => {
-    if (broken) throw new Error(`状態が壊れているので保存しません：${broken}`);
+    if (broken !== null) throw new Error(`状態が壊れているので保存しません：${broken}`);
     recordTimeline(record, sim, events.splice(0));
     return payloadFromWorld(job.name, record, world, { presetId: job.preset, speed: null, pc: { engine: ENGINE_VERSION, host: os.hostname() } }, life.encode());
   });
   let saves = 0;
+  // S12.27（チャッピー S12.26 項目1）：失敗で止まるときの close（保存先の印を外す）の失敗を黙って捨てない。印が残っているかもしれないことを知らせる
+  const closeAfterFailure = async () => {
+    try { await engine.close(); }
+    catch (e) {
+      const why = failureReason(e);
+      log(`印の解除を確認できない：${job.name} ${why}`);
+      emit({ message: `${st.message}\n⚠️ 保存先の印（ロック）を外せたか確認できませんでした：${why}。印が残っていると、期限が切れるまで別の PC・iPhone からは「取り上げ」が必要です` });
+    }
+  };
   const save = async (kind: 'auto' | 'manual' | 'snapshot', label?: string) => {
     // 保存は刻みの間（環境と生命の結合の区切りの上）でだけ呼ばれる。まとめて進める生命の時間は無い（S12.19）
-    if (broken) throw new Error(`状態が壊れているので保存しません：${broken}`);
+    if (broken !== null) throw new Error(`状態が壊れているので保存しません：${broken}`);
     const lifeErr = Math.max(life.conservationError(), life.bio.conservationError());
     const bad = healthCheck(sim) ?? (lifeErr > 1e-6 ? `生命エンジンの元素の保存の誤差 ${lifeErr.toExponential(1)}` : null);
     if (bad) throw new Error(`異常な状態なので保存しません：${bad}`);
@@ -177,10 +192,11 @@ export async function runJob(job: Job, cfg: PcConfig, auth: TokenSource | CloudB
     // 保存せずに保存先の印を外して止める（以前は例外が runJob の外へ抜け、印を外さずに終わっていた）。続きは最後の正常な保存から開く
     try { coupledStep(sim, life, tier.dt, !!tier.geo); }
     catch (e) {
-      broken = (e as Error).message ?? String(e);
+      // S12.27（チャッピー S12.26 項目1）：理由が空の例外（message = ''）でも保存を禁止する（以前は if (broken) で判定していたので、空文字だと保存できた）
+      broken = failureReason(e);
       log(`刻みの失敗：${job.name} ${world.simTime} 年 ${broken}`);
       emit({ state: 'error', message: `計算の途中で失敗したため、保存せずに停止しました（Dropbox の最後の保存は正常な状態です）：${broken}` });
-      await engine.close().catch(() => {});
+      await closeAfterFailure();
       return st;
     }
     if (tier.geo) events.push(...sim.plates.events);
@@ -203,7 +219,7 @@ export async function runJob(job: Job, cfg: PcConfig, auth: TokenSource | CloudB
         log(`異常：${job.name} ${world.simTime} 年 ${bad}`);
         // 異常な状態は保存しない（Dropbox には最後に正常だった保存が残る）
         emit({ state: 'error', message: `計算の異常のため安全に停止しました（Dropbox の最後の保存は正常な状態です）：${bad}` });
-        await engine.close().catch(() => {});
+        await closeAfterFailure();
         return st;
       }
       st.checks = `正常（${new Date().toLocaleTimeString()}）`;

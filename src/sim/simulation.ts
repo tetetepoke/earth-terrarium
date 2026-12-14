@@ -13,7 +13,7 @@ import { Disasters } from './disasters';
 import { Plates } from './tectonics';
 import { ThermalModel } from './thermal';
 import type { WorldState } from './world';
-import { validateLifeExchange, InvalidLifeExchange, type LifeExchangeInput } from './life-exchange';
+import { validateLifeExchange, InvalidLifeExchange, LifeExchangeApplyFailed, type LifeExchangeInput } from './life-exchange';
 
 /**
  * 時間発展のまとめ役。天体（解析解）→ 日射量 → 大気（水蒸気・降水・潜熱）→ 熱収支 の順に進める。
@@ -306,24 +306,38 @@ export class Simulation {
     if (reasons.length) { const lb0 = this.lastBury; lb0.status = 'rejected'; lb0.rejected = reasons; lb0.invalid = reasons.length; throw new InvalidLifeExchange(reasons); }
     // S12.26（チャッピー S12.25 項目2）：status・appliedSeq は全部の適用が終わってから確定する。適用の途中で例外が出たら（検証を通った後の
     // 想定外の失敗）、状態は途中まで変わっているので status = 'failed'（appliedSeq は前のまま）にして例外をそのまま伝える。成功の表示は残さない
+    // S12.27（チャッピー S12.26 項目1）：診断の値（req・moved・short・ledgerReady・carbon・n2Shortfall・pScavenged）は別の置き場（stage）へ書き、
+    // 全部の適用が成功したときだけ lastBury などへ写して確定する。以前は applyLifeExchangeInner が lastBury を直接 0 に戻して書いていたので、
+    // 途中の例外では appliedSeq が前の交換のままなのに、値は今回の交換の途中まで（部分適用）になっていた（番号と値の不一致）。
+    // 失敗したときは値も appliedSeq も前に成功した交換のまま（status = 'failed' と rejected で失敗を示す）
     this.lastBury.status = 'applying';
+    const st = this.exchangeStage;
     try {
-      const applied = this.applyLifeExchangeInner(f, dtYears);
-      this.lastBury.rejected = null; this.lastBury.invalid = 0; this.lastBury.status = 'applied'; this.lastBury.appliedSeq = seq;
+      const applied = this.applyLifeExchangeInner(f, dtYears, st);
+      const lb = this.lastBury;
+      lb.req.set(st.req); lb.moved.set(st.moved); lb.short.set(st.short); lb.ledgerReady = st.ledgerReady; Object.assign(lb.carbon, st.carbon);
+      this.n2Shortfall = st.n2Shortfall; this.pScavenged = st.pScavenged;
+      lb.rejected = null; lb.invalid = 0; lb.status = 'applied'; lb.appliedSeq = seq;
       return applied;
     } catch (err) {
-      this.lastBury.status = 'failed'; this.lastBury.rejected = [`適用の途中の例外（状態は途中まで変わっている）：${err instanceof Error ? err.message : String(err)}`];
-      throw err;
+      const m0 = err instanceof Error ? err.message : String(err), msg = m0 && m0.trim() ? m0 : `理由の無い例外（${err instanceof Error ? err.name : typeof err}）`;
+      this.lastBury.status = 'failed'; this.lastBury.rejected = [`適用の途中の例外（状態は途中まで変わっている）：${msg}`];
+      throw new LifeExchangeApplyFailed(msg, err);
     }
   }
+  /** S12.27：適用中の診断の値の置き場（成功したときだけ lastBury・n2Shortfall・pScavenged へ写す。保存しない） */
+  private readonly exchangeStage = {
+    req: new Float64Array(7), moved: new Float64Array(7), short: new Float64Array(7), ledgerReady: false, n2Shortfall: 0, pScavenged: 0,
+    carbon: { orgReq: 0, sidReq: 0, fromOcean: 0, fromAtm: 0, orgShortMin: 0, orgShortMax: 0, sidShortMin: 0, sidShortMax: 0, orgToChem: 0 },
+  };
 
   /** 検証を通った交換を状態へ反映する（applyLifeExchange からだけ呼ぶ） */
-  private applyLifeExchangeInner(f: LifeExchangeInput, dtYears: number) {
+  private applyLifeExchangeInner(f: LifeExchangeInput, dtYears: number, lb: Simulation['exchangeStage']) {
     const w = this.world;
     // buryC は実際に堆積物へ動いた炭素（S12.22。以前は要求の bury[0] をそのまま返していた）。buryReqC・buryShortC は要求と未充足（診断用）
     const applied = { co2: 0, h2: 0, p: 0, ch4: 0, n2: 0, buryC: 0, o2: 0, buryReqC: 0, buryShortC: 0 };
-    this.n2Shortfall = 0;
-    const lb = this.lastBury; lb.req.fill(0); lb.moved.fill(0); lb.short.fill(0); lb.ledgerReady = this.minerals.initialized;
+    lb.n2Shortfall = 0; lb.pScavenged = this.pScavenged; // pScavenged は以前と同じく、feox があって吸着が 0 のときは前の値のまま
+    lb.req.fill(0); lb.moved.fill(0); lb.short.fill(0); lb.ledgerReady = this.minerals.initialized;
     const lc = lb.carbon; lc.orgReq = 0; lc.sidReq = 0; lc.fromOcean = 0; lc.fromAtm = 0; lc.orgShortMin = 0; lc.orgShortMax = 0; lc.orgToChem = 0; lc.sidShortMin = 0; lc.sidShortMax = 0;
     // CO₂ は交換できる炭素 R（大気＋海）との出入り。大気の量 carbon[0] は R × 大気の割合なので、割合をかけて足す（Phase 2-5 で修正：以前は 1/割合 倍に効いていた）
     if (f.co2) { const sh = this.chemistry.atmosphereShare(), kg = f.co2 * 0.0440095 * sh; const next = Math.max(0, w.carbon[0] + kg); applied.co2 = (next - w.carbon[0]) / 0.0440095 / sh; w.carbon[0] = next; }
@@ -340,8 +354,8 @@ export class Simulation {
       const oceanKg = Math.max(1, (w.stats.oceanVolume ?? 0) * 1025);
       const pKg = this.minerals.mass(EL.P, RES.OCEAN), pM = pKg / 0.030974 / oceanKg; // mol/L（海水 1 kg ≈ 1 L）
       const take = Math.min(0.5 * pKg, f.feox * P_FE_KD * pM * 0.030974);
-      if (take > 0) { this.minerals.addOcean(EL.P, -take); this.minerals.addSediment(EL.P, take); this.pScavenged = take / 0.030974 / Math.max(1e-9, dtYears); }
-    } else this.pScavenged = 0;
+      if (take > 0) { this.minerals.addOcean(EL.P, -take); this.minerals.addSediment(EL.P, take); lb.pScavenged = take / 0.030974 / Math.max(1e-9, dtYears); }
+    } else lb.pScavenged = 0;
     // CH₄：大気の量に直接足さず、放出の速さとして光化学に渡す（大気の CH₄ は放出と分解が釣り合う濃さへ近づく。H₂ と同じく半分ずつ混ぜる）
     const src = dtYears > 0 ? (f.ch4 ?? 0) / dtYears : 0;
     this.chemistry.bioCH4Source = 0.5 * this.chemistry.bioCH4Source + 0.5 * src;
@@ -354,7 +368,7 @@ export class Simulation {
         const kg = Math.abs(mol) * 0.0280134;
         const moved = mol < 0 ? this.minerals.moveElement(EL.N, RES.ATMOSPHERE, RES.OCEAN, kg) : this.minerals.moveElement(EL.N, RES.OCEAN, RES.ATMOSPHERE, kg);
         // 帳簿の海・大気に足りずに動かせなかった窒素（S11.1 までの二重計上で起きていた。異常の検出に使う。物理には使わない）
-        this.n2Shortfall = Math.max(0, kg - moved);
+        lb.n2Shortfall = Math.max(0, kg - moved);
         mol = Math.sign(mol) * moved / 0.0280134;
       }
       this.chemistry.addN2(mol); applied.n2 = mol;
