@@ -1,0 +1,12 @@
+{
+ "kind": "earth-terrarium/game-atlas",
+ "version": 1,
+ "note": "ゲームが使う3Dモデルの対応表。キーは EARTH TERRARIUM 立体図鑑の共通ID。model が null のものは図鑑のGLBがまだ届いていないので、ゲームが同じ見た目の基準で作る仮モデルを表示する（画面に『仮』と表示）。図鑑のGLBが追加されたら model にパスを書くだけで差し替わる。?atlas=URL で図鑑側の atlas.json を読むと、そちらのモデルが優先される。",
+ "entries": {
+  "HERO": { "name": "主人公（C案ベース・原始時代の服）", "kind": "hero", "model": null, "status": "design-approved", "heightM": 1.6, "source": "ユーザー承認のデザイン画 docs/visual/hero-design-c.png", "note": "デザイン画からゲーム側で作ったローポリの暫定モデル。図鑑側で正式な主人公GLBができたら model に書けば差し替わる" },
+  "A00003": { "name": "シカ", "kind": "animal", "model": null, "status": "placeholder", "source": "図鑑 A00003 Deer（GLB未入手）" },
+  "A00025": { "name": "ウサギ", "kind": "animal", "model": null, "status": "placeholder", "source": "図鑑 A00025 Rabbit（GLB未入手）" },
+  "A00042": { "name": "イノシシ", "kind": "animal", "model": null, "status": "placeholder", "source": "図鑑 A00042 Boar（GLB未入手）" },
+  "A00128": { "name": "オオヤマネコ", "kind": "animal", "model": "models/A00128_Lynx.glb", "status": "official", "source": "tetetepoke/earth-terrarium-assets references/Lynx.glb @ 54535183" }
+ }
+}

@@ -1,0 +1,216 @@
+// EARTH TERRARIUM Phase G1「人類の始まり」先行プレイ版の入口（play.html）。
+// 科学シミュレーション（index.html）とは別ページ。科学エンジンの計算は書き換えず、作っておいた環境スナップショットを読むだけ。
+import { Game } from './game';
+import { View } from './view';
+import { Atlas } from './atlas';
+import { ITEMS, SPECIES, type ItemId } from './data';
+import { MAX_KCAL, MAX_WATER } from './survival';
+import type { EnvSnapshot } from './world';
+
+const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+const params = new URLSearchParams(location.search);
+
+async function boot() {
+  const env: EnvSnapshot = await (await fetch('play/env-snapshot.json')).json();
+  const atlas = new Atlas('play/atlas/');
+  await atlas.load(params.get('atlas'));
+  const game = new Game(env, Number(params.get('seed') ?? 1));
+  const view = new View($('stage'), game, atlas);
+  await view.loadModels();
+  setupIntro(env, atlas, view);
+  const input = setupInput(view);
+  setupHud(game, view);
+  let last = performance.now();
+  const P = game.player;
+  function loop(t: number) {
+    const dt = Math.min(0.1, (t - last) / 1000); last = t;
+    if (started) {
+      // 移動（カメラの向きに対して）
+      const busy = game.now < game.busyUntil || game.sleeping || !game.body.alive;
+      const mx = busy ? 0 : input.moveX, mz = busy ? 0 : input.moveZ;
+      const mag = Math.min(1, Math.hypot(mx, mz));
+      P.moving = mag > 0.12;
+      P.running = P.moving && (input.run || mag > 0.97 && input.touchRun) && !P.crouch && game.body.stamina > 3;
+      if (P.moving) {
+        const ang = view.camYaw + Math.atan2(mx, mz);
+        const tired = game.body.fatigue > 85 ? 0.7 : 1;
+        const heavy = game.inv.mass() > 20 ? 0.8 : 1;
+        const speed = (P.running ? 5.2 : P.crouch ? 0.9 : 1.6) * tired * heavy * (0.4 + 0.6 * mag);
+        const nx = P.x + Math.sin(ang) * speed * dt, nz = P.z + Math.cos(ang) * speed * dt;
+        const target = turnTo(P.facing, ang, dt * 10); P.facing = target;
+        move(game, nx, nz);
+      }
+      P.y += (game.region.heightAt(P.x, P.z) - P.y) * Math.min(1, dt * 20);
+      game.step(dt);
+    }
+    view.frame(dt);
+    hud(game, view);
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+  (window as any).__g1 = { game, view, atlas }; // 画面確認の自動テスト用
+}
+
+function turnTo(h: number, t: number, k: number) { const d = ((t - h + Math.PI * 3) % (Math.PI * 2)) - Math.PI; return h + Math.max(-k, Math.min(k, d)); }
+
+/** 木・岩にめり込まない・池に入らない（小川は浅いので歩ける）・地域の外に出ない */
+function move(game: Game, nx: number, nz: number) {
+  const r = game.region;
+  if (!r.inBounds(nx, nz, 3)) return;
+  if (r.waterAt(nx, nz) === 'pond') return;
+  for (const n of r.nodes) {
+    if (!n.r) continue;
+    const dx = nx - n.x, dz = nz - n.z; if (Math.abs(dx) > 3 || Math.abs(dz) > 3) continue;
+    const d = Math.hypot(dx, dz), min = n.r * n.scale + 0.3;
+    if (d < min) { nx = n.x + dx / (d || 1) * min; nz = n.z + dz / (d || 1) * min; }
+  }
+  game.player.x = nx; game.player.z = nz;
+}
+
+let started = false;
+function setupIntro(env: EnvSnapshot, atlas: Atlas, view: View) {
+  $('envNote').textContent = `この地域の環境は、科学エンジン（${env.engineVersion}）の「${env.preset.name}」プリセットから作ったスナップショットです（緯度 ${env.lat.toFixed(1)}°・標高 ${Math.round(env.elevation)} m・平均気温 ${env.surfaceTemperatureC.toFixed(1)} ℃・年降水量 約${Math.round(env.precipitationMmPerYear)} mm）。生命や人類が自然に発生した結果ではありません。`;
+  const rows = ['HERO', ...SPECIES.map(s => s.atlasId)].map(id => {
+    const e = atlas.entries[id];
+    const ph = view.placeholderIds.has(id);
+    return `<li><b>${id}</b> ${e?.name ?? ''}：${ph ? '<span class="ph">仮モデル（図鑑のGLB待ち）</span>' : e?.status === 'design-approved' ? '承認済みデザイン（C案ベース）から作ったモデル' : '図鑑のモデル'}</li>`;
+  });
+  $('assetList').innerHTML = rows.join('') + (atlas.official ? `<li>図鑑 atlas：${atlas.official}</li>` : '');
+  $('startBtn').onclick = () => { $('intro').hidden = true; started = true; };
+  $('infoBtn').onclick = () => { $('intro').hidden = false; $('startBtn').textContent = 'つづける'; started = false; };
+}
+
+interface InputState { moveX: number; moveZ: number; run: boolean; touchRun: boolean }
+function setupInput(view: View): InputState {
+  const st: InputState = { moveX: 0, moveZ: 0, run: false, touchRun: true };
+  const keys = new Set<string>();
+  const upd = () => {
+    st.moveX = (keys.has('KeyD') || keys.has('ArrowRight') ? -1 : 0) + (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0);
+    st.moveZ = (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) + (keys.has('KeyS') || keys.has('ArrowDown') ? -1 : 0);
+    st.run = keys.has('ShiftLeft') || keys.has('ShiftRight');
+  };
+  window.addEventListener('keydown', (e: KeyboardEvent) => {
+    if ((e.target as HTMLElement).tagName === 'INPUT') return;
+    keys.add(e.code); upd();
+    if (e.code === 'KeyE' || e.code === 'Space') { $('actBtn').click(); e.preventDefault(); }
+    if (e.code === 'KeyF') $('atkBtn').click();
+    if (e.code === 'KeyC' || e.code === 'ControlLeft') $('crouchBtn').click();
+    if (e.code === 'Tab' || e.code === 'KeyI') { $('bagBtn').click(); e.preventDefault(); }
+  });
+  window.addEventListener('keyup', (e: KeyboardEvent) => { keys.delete(e.code); upd(); });
+  // マウス：ドラッグでカメラ、ホイールで距離
+  const canvas = view.renderer.domElement;
+  let drag: { x: number; y: number } | null = null;
+  canvas.addEventListener('mousedown', e => { drag = { x: e.clientX, y: e.clientY }; });
+  addEventListener('mouseup', () => { drag = null; });
+  window.addEventListener('mousemove', (e: MouseEvent) => { if (!drag) return; view.camYaw -= (e.clientX - drag.x) * 0.006; view.camPitch = clamp(view.camPitch + (e.clientY - drag.y) * 0.004, -0.1, 1.2); drag = { x: e.clientX, y: e.clientY }; });
+  canvas.addEventListener('wheel', e => { view.camDist = clamp(view.camDist + e.deltaY * 0.01, 3, 14); }, { passive: true });
+  // タッチ：左半分＝スティック、右半分＝カメラ、ピンチ＝距離
+  const stick = $('stick'), knob = $('knob');
+  let stickId: number | null = null, camId: number | null = null, sx = 0, sy = 0, cx = 0, cy = 0;
+  let pinch: number | null = null;
+  canvas.addEventListener('touchstart', e => {
+    for (const t of Array.from(e.changedTouches)) {
+      if (t.clientX < innerWidth * 0.45 && stickId === null) { stickId = t.identifier; sx = t.clientX; sy = t.clientY; stick.style.left = `${sx - 60}px`; stick.style.top = `${sy - 60}px`; stick.classList.add('on'); }
+      else if (camId === null) { camId = t.identifier; cx = t.clientX; cy = t.clientY; }
+    }
+    if (e.touches.length === 2 && stickId === null) pinch = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+    e.preventDefault();
+  }, { passive: false });
+  canvas.addEventListener('touchmove', e => {
+    for (const t of Array.from(e.changedTouches)) {
+      if (t.identifier === stickId) {
+        let dx = t.clientX - sx, dy = t.clientY - sy; const d = Math.hypot(dx, dy), m = 55;
+        if (d > m) { dx *= m / d; dy *= m / d; }
+        knob.style.transform = `translate(${dx}px, ${dy}px)`;
+        st.moveX = -dx / m; st.moveZ = -dy / m;
+      } else if (t.identifier === camId && pinch === null) {
+        view.camYaw -= (t.clientX - cx) * 0.008; view.camPitch = clamp(view.camPitch + (t.clientY - cy) * 0.005, -0.1, 1.2); cx = t.clientX; cy = t.clientY;
+      }
+    }
+    if (pinch !== null && e.touches.length === 2) { const d = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY); view.camDist = clamp(view.camDist - (d - pinch) * 0.03, 3, 14); pinch = d; }
+    e.preventDefault();
+  }, { passive: false });
+  const end = (e: TouchEvent) => {
+    for (const t of Array.from(e.changedTouches)) {
+      if (t.identifier === stickId) { stickId = null; st.moveX = st.moveZ = 0; knob.style.transform = ''; stick.classList.remove('on'); }
+      if (t.identifier === camId) camId = null;
+    }
+    if (e.touches.length < 2) pinch = null;
+  };
+  canvas.addEventListener('touchend', end); canvas.addEventListener('touchcancel', end);
+  addEventListener('resize', () => view.resize());
+  return st;
+}
+const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
+
+let toastTimer = 0, logSeen = 0;
+function setupHud(game: Game, view: View) {
+  $('actBtn').onclick = () => { const c = game.context(); if (c) c.run(); };
+  $('atkBtn').onclick = () => game.attack();
+  $('crouchBtn').onclick = () => { game.player.crouch = !game.player.crouch; $('crouchBtn').classList.toggle('on', game.player.crouch); };
+  $('bagBtn').onclick = () => { const b = $('bag'); b.hidden = !b.hidden; if (!b.hidden) renderBag(game); };
+  $('bagClose').onclick = () => { $('bag').hidden = true; };
+  $('restartBtn').onclick = () => { game.restart(); $('dead').hidden = true; };
+  $('wakeBtn').onclick = () => game.wake('目を覚ました');
+  void view;
+}
+
+function renderBag(game: Game) {
+  const inv = game.inv;
+  const list = inv.list();
+  $('invList').innerHTML = list.length ? list.map(([id, n]) => {
+    const it = ITEMS[id]; const edible = !!it.food;
+    return `<div class="inv"><span class="ic">${it.icon}</span><span class="nm">${it.name} ×${n}<small>${it.note}</small></span>${edible ? `<button data-eat="${id}">${it.food!.kcal ? '食べる' : '飲む'}</button>` : ''}</div>`;
+  }).join('') : '<p class="muted">何も持っていない。木・茂み・草・石のそばで「アクション」を押して集めよう。</p>';
+  $('invMass').textContent = `${inv.mass().toFixed(1)} / 25 kg`;
+  $('recipeList').innerHTML = game.recipes().map(r => {
+    const miss = inv.missing(r);
+    const name = r.out === 'campfire' ? '🔥 炉（焚き火）' : r.out === 'bed' ? '🍂 寝床' : r.out === 'shelter' ? '🛖 小屋' : `${ITEMS[r.out as ItemId].icon} ${ITEMS[r.out as ItemId].name}${r.n > 1 ? ` ×${r.n}` : ''}`;
+    const need = Object.entries(r.need).map(([k, n]) => `${ITEMS[k as ItemId].icon}${n}`).join(' ') + (r.tools?.length ? `　道具：${r.tools.map(t => ITEMS[t].icon).join('')}` : '');
+    return `<div class="rec ${miss.length ? 'no' : ''}"><span class="nm">${name}<small>${need}　${r.note}${miss.length ? `<br>足りない：${miss.join('、')}` : ''}</small></span><button data-craft="${r.id}" ${miss.length ? 'disabled' : ''}>つくる</button></div>`;
+  }).join('');
+  $('bag').querySelectorAll<HTMLButtonElement>('[data-eat]').forEach(b => b.onclick = () => { game.eat(b.dataset.eat as ItemId); renderBag(game); });
+  $('bag').querySelectorAll<HTMLButtonElement>('[data-craft]').forEach(b => b.onclick = () => { const r = game.recipes().find(x => x.id === b.dataset.craft)!; game.craft(r); renderBag(game); if (r.place) $('bag').hidden = true; });
+}
+
+function bar(id: string, ratio: number, text: string, warn: boolean) {
+  const el = $(id); (el.firstElementChild as HTMLElement).style.width = `${Math.max(0, Math.min(1, ratio)) * 100}%`;
+  el.classList.toggle('warn', warn); (el.lastElementChild as HTMLElement).textContent = text;
+}
+let hudT = 0;
+function hud(game: Game, view: View) {
+  const b = game.body, w = game.weather;
+  hudT++;
+  if (hudT % 6 === 0) {
+    bar('bHp', b.hp / 100, `${Math.round(b.hp)}`, b.hp < 30);
+    bar('bFood', b.kcal / MAX_KCAL, `${Math.round(b.kcal)} kcal`, b.kcal < 400);
+    bar('bWater', b.water / MAX_WATER, `${b.water.toFixed(1)} L`, b.water < 0.6);
+    bar('bTemp', (b.temp - 33) / 7, `${b.temp.toFixed(1)} ℃`, b.temp < 35.5 || b.temp > 38.8);
+    bar('bTired', 1 - b.fatigue / 100, `${Math.round(100 - b.fatigue)}`, b.fatigue > 80);
+    bar('bSta', b.stamina / 100, `${Math.round(b.stamina)}`, b.stamina < 15);
+    const nutr = b.nutr, low = Object.entries(nutr).filter(([, v]) => v < 0.3).map(([k]) => ({ protein: 'たんぱく質', fat: '脂質', carb: '炭水化物', vitC: 'ビタミン' }[k]));
+    $('status').textContent = [b.injury > 5 ? `🩸けが ${Math.round(b.injury)}` : '', b.sick > 0 ? '🤢食あたり' : '', low.length ? `栄養不足：${low.join('・')}` : '', game.player.crouch ? '🫥しゃがみ中' : ''].filter(Boolean).join('　');
+    $('clock').textContent = `${w.clock()}　${w.night ? '🌙' : '☀️'}${w.raining ? '🌧️' : ''}　${w.airTemp(game.player.y).toFixed(1)} ℃`;
+    const c = game.eco.counts();
+    $('fauna').textContent = SPECIES.map(s => `${s.name}${c[s.id]}`).join(' ');
+    const ctx = game.context();
+    $('actLabel').textContent = ctx ? ctx.label : '—';
+    $('actBtn').classList.toggle('idle', !ctx);
+    const wpn = game.inv.bestWeapon();
+    $('atkLabel').textContent = wpn ? `${ITEMS[wpn].icon}` : game.inv.count('stone') ? '🪨' : '✊';
+    $('sleepOv').hidden = !game.sleeping;
+    if (!b.alive && $('dead').hidden) { $('dead').hidden = false; $('deadCause').textContent = `${b.cause}で命を落とした（${w.clock()}）`; }
+    if (!$('bag').hidden && hudT % 30 === 0) { /* 開いている間は操作のたびに描き直す */ }
+  }
+  // 出来事の表示（新しい3件まで）
+  if (game.logCount !== logSeen) {
+    const fresh = game.log.slice(-Math.min(3, game.logCount - logSeen));
+    logSeen = game.logCount;
+    $('toast').innerHTML = fresh.map(m => `<div>${m}</div>`).join(''); $('toast').classList.add('on'); toastTimer = 4.5 * 60;
+  }
+  if (toastTimer > 0 && --toastTimer === 0) $('toast').classList.remove('on');
+  void view;
+}
+
+boot().catch(e => { console.error(e); $('loading').textContent = '読み込みに失敗しました：' + (e?.message ?? e); });

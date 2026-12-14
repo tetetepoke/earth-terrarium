@@ -1,0 +1,39 @@
+{
+ "kind": "earth-terrarium/g1-env-snapshot",
+ "note": "比較・検証用プリセット「現在の地球に近い惑星」から科学エンジンで生成した環境。生命・人類が自然に発生した結果ではない。",
+ "engineVersion": "1.27.0",
+ "seed": "g1-first-steps",
+ "preset": {
+  "id": "modern",
+  "name": "現在の地球に近い惑星",
+  "era": "現在（比較・検証用）"
+ },
+ "spinUp": {
+  "steps": 40,
+  "dtSeconds": 21600
+ },
+ "cell": 18348,
+ "lat": -2.0109847837608776,
+ "lon": 17.574377320769152,
+ "elevation": 702.4223575579622,
+ "neighborElevations": [
+  1397.7045841204622,
+  -1364.2591533673308,
+  732.1874942767122,
+  729.1425724017122
+ ],
+ "slope": 0.6023114323616028,
+ "rock": "花崗岩〜安山岩（大陸地殻）",
+ "rockId": 1,
+ "surfaceTemperatureC": 15.905309058328669,
+ "precipitationMmPerYear": 1152.959014493817,
+ "precipitationNote": "科学エンジンで10日進めた間の降水の平均を年あたりに換算（季節は含まない）",
+ "soilWaterMm": 96.2041244506836,
+ "riverDischargeM3s": 0,
+ "lakeDepthM": 0,
+ "sedimentM": 0,
+ "pressurePa": 100485.8515625,
+ "windMs": 0.2275630556319518,
+ "cloud": 0.785266637802124,
+ "candidates": 1079
+}
