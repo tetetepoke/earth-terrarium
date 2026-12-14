@@ -1,0 +1,104 @@
+/**
+ * S12.34（チャッピー S12.33 項目1・3）：SUB_H の切り分けの集計（scripts/lib/subh-aggregate.ts）の回帰テスト。
+ * 結合の拒否（重複・設定の不一致・+dirty・ソースの木の不一致）、除外の分類、量の状態（未発生・欠測）、
+ * 対応のある比較（McNemar・符号検定・信頼区間）、統計の部品の既知の値。
+ */
+import { describe, it, expect } from 'vitest';
+import { mergePart, classifyRun, summarize, QTY, mcnemarExact, fisherExact, binomTwoSided, holm, wilson, t975, type PartFile, type RunRec } from '../scripts/lib/subh-aggregate';
+
+const H = [100, 50, 25];
+function run(seed: string, subH: number, salt: string, o: Partial<RunRec> & { bio?: number[]; lin?: number[] } = {}): RunRec {
+  const bio = o.bio ?? [1, 2, 3], lin = o.lin ?? [1, 1, 1];
+  return {
+    seed, subH, salt, status: 'complete', nFailures: 0, onset: { life: 1, co2Starved: null, pBelow1pct: null, h2Limited95: null },
+    elements: { C: { biosphere: 1, envTotal: 1 }, H: { envTotal: 1 }, P: { biosphere: 1 }, Fe: { biosphere: 1 }, N: { biosphere: 1 }, S: { biosphere: 1 } },
+    series: { biomass: bio, lineages: lin, h2ConsMol: [1, 1, 1], h2AllocMol: [1, 1, 1], mutants: [0, 0, 0], driftKills: [0, 0, 0], birthsMol: [1, 1, 1] },
+    maxResidual: { P: 1e-16, Fe: 1e-16 }, ...o,
+  };
+}
+function file(name: string, results: RunRec[], o: Partial<PartFile> = {}, salts = ['']): PartFile {
+  return { name, gitSha: 'abc', scienceVersion: 'S12.3', node: 'v22', srcTree: 'T1', lockHash: 'L1',
+    config: { preset: 'prebiotic', N: 8, dtYears: 250000, lambda: 1e-14, steps: 3, seeds: [...new Set(results.map(r => r.seed))], salts, subH: H, diag: { mutation: 'off', drift: 'off', fixedRate: 2e-6 } }, results, ...o };
+}
+
+describe('S12.34 SUB_H の集計：結合の検査', () => {
+  it('同じキーの重複・設定の不一致・+dirty・ソースの木の不一致・設定にない SUB_H を拒否する', () => {
+    const a = file('a', H.map(h => run('s', h, '')));
+    expect(() => mergePart('A', [a, file('b', [run('s', 100, '')])])).toThrow(/重複/);
+    expect(() => mergePart('A', [a, file('b', [run('t', 100, '')], { config: { ...a.config, steps: 4 } })])).toThrow(/設定の不一致/);
+    expect(() => mergePart('A', [a, file('b', [run('t', 100, '')], { gitSha: 'abc+dirty' })])).toThrow(/変更のある/);
+    expect(() => mergePart('A', [a, file('b', [run('t', 100, '')], { srcTree: 'T2' })])).toThrow(/ソースの木の不一致/);
+    expect(() => mergePart('A', [a, file('b', [run('t', 100, '')], { lockHash: 'L2' })])).toThrow(/lockfile/);
+    expect(() => mergePart('A', [file('c', [run('s', 33, '')])])).toThrow(/設定にない/);
+    expect(() => mergePart('A', [file('d', [run('s', 100, '')], { srcTree: null })])).toThrow(/分からない/);
+    // 古い記録：srcTree が無ければ gitSha から引く
+    const m = mergePart('A', [a, file('e', [run('t', 100, '')], { srcTree: undefined, gitSha: 'old' })], sha => sha === 'old' ? 'T1' : null);
+    expect(m.runs.length).toBe(4);
+    expect(m.config.seeds).toEqual(['s', 't']);
+  });
+});
+
+describe('S12.34 SUB_H の集計：除外の分類と量の状態', () => {
+  it('途中停止・短い時系列・検査の失敗・残差・非有限値を別に分類し、数と理由を出す', () => {
+    expect(classifyRun(run('s', 100, '', { status: '停止' }), 3).cls).toBe('stopped');
+    expect(classifyRun(run('s', 100, '', { bio: [1, 2] }), 3).cls).toBe('short');
+    expect(classifyRun(run('s', 100, '', { nFailures: 2 }), 3).cls).toBe('failures');
+    expect(classifyRun(run('s', 100, '', { maxResidual: { P: 1e-6, Fe: 0 } }), 3).cls).toBe('residual');
+    expect(classifyRun(run('s', 100, '', { maxResidual: { P: NaN, Fe: 0 } }), 3).cls).toBe('residual');
+    expect(classifyRun(run('s', 100, '', { bio: [1, NaN, 3] }), 3).cls).toBe('nonFinite');
+    expect(classifyRun(run('s', 100, ''), 3).cls).toBe('ok');
+    const M = mergePart('A', [file('a', [run('s', 100, ''), run('s', 50, '', { status: '停止' }), run('s', 25, '', { nFailures: 1 })])]);
+    const S = summarize(M, false);
+    expect(S.exclusion).toMatchObject({ total: 3, used: 1, excluded: 2, byClass: { stopped: 1, failures: 1 } });
+  });
+  it('未発生（null）・欠測（項目なし）・値を区別する', () => {
+    const r = run('s', 100, '');
+    expect(QTY.onset_co2Starved(r).state).toBe('notOccurred');
+    expect(QTY.onset_life(r)).toEqual({ state: 'value', v: 1 });
+    const old = run('s', 100, '', { maxResidual: undefined }); delete (old.series as Record<string, unknown>).birthsMol;
+    expect(QTY.birthsMol_cum(old).state).toBe('missing');
+    expect(QTY.maxResidual_P(old).state).toBe('missing');
+    expect(QTY.onset_life({ ...r, onset: {} }).state).toBe('missing');
+  });
+  it('決定論：隣り合う SUB_H の差と比、両方未発生は一致', () => {
+    const M = mergePart('A', [file('a', [run('s', 100, '', { bio: [1, 1, 4] }), run('s', 50, '', { bio: [1, 1, 2] }), run('s', 25, '', { bio: [1, 1, 1] })])]);
+    const rows = summarize(M, false).rows as unknown as { qty: string; pairs: { absD: number | null; relD: number | null; state: string }[]; ratios: unknown[] }[];
+    const b = rows.find(x => x.qty === 'biomass')!;
+    expect(b.pairs.map(p => p.absD)).toEqual([2, 1]);
+    expect(b.ratios).toEqual([2]);
+    expect(rows.find(x => x.qty === 'onset_co2Starved')!.pairs[0].state).toBe('bothNotOccurred');
+  });
+});
+
+describe('S12.34 SUB_H の集計：対応のある比較', () => {
+  it('同じ salt の組で対応表・正確 McNemar・符号検定を作る', () => {
+    const salts = ['#r0', '#r1', '#r2', '#r3'];
+    // diversified（系統数 16 以上）：h では 4 本とも、h/4 では r0 だけ
+    const res: RunRec[] = [];
+    for (const s of salts) for (const h of H) res.push(run('s', h, s, { lin: h === 25 && s !== '#r0' ? [1, 1, 1] : [1, 20, 1], bio: [1, 1, h === 25 ? 1 : 3] }));
+    const M = mergePart('D', [file('d', res, {}, salts)]);
+    const S = summarize(M, true) as unknown as { rows: { qty: string; paired: Record<string, unknown>[] }[]; nTests: { mcnemar: number } };
+    const dv = S.rows.find(x => x.qty === 'diversified')!.paired[0];
+    expect(dv.table).toEqual({ both1: 1, fromOnly: 3, toOnly: 0, both0: 0 });
+    expect(dv.mcnemarExactP).toBeCloseTo(0.25, 12);
+    expect(dv.nPairs).toBe(4);
+    expect(typeof dv.mcnemarHolmP).toBe('number');
+    const bm = S.rows.find(x => x.qty === 'biomass')!.paired[0] as { meanDiff: number; ci95: number[] | null; signTest: { pos: number; p: number } };
+    expect(bm.meanDiff).toBe(2);
+    expect(bm.signTest.pos).toBe(4);
+    expect(bm.signTest.p).toBeCloseTo(0.125, 12);
+    expect(S.nTests.mcnemar).toBe(4); // 二値 2 つ × 比較 2 つ（h と h/4・h/2 と h/4）
+  });
+  it('統計の部品の既知の値', () => {
+    expect(binomTwoSided(0, 5)).toBeCloseTo(0.0625, 12);
+    expect(binomTwoSided(2, 4)).toBe(1);
+    expect(mcnemarExact(0, 0)).toBe(1);
+    expect(mcnemarExact(9, 0)).toBeCloseTo(2 / 512, 12);
+    // Fisher：16/16 と 7/16（行の和が等しく分布が対称なので、両側 p = 2 × C(16,7)/C(32,23) = 2 × 11440/28048800 ≈ 8.157e-4）
+    expect(fisherExact(16, 0, 7, 9)).toBeCloseTo(2 * 11440 / 28048800, 9);
+    expect(fisherExact(3, 1, 1, 3)).toBeCloseTo(0.4857143, 6);
+    holm([0.01, 0.04, 0.03]).forEach((p, i) => expect(p).toBeCloseTo([0.03, 0.06, 0.06][i], 12));
+    const w = wilson(7, 16)!; expect(w[0]).toBeCloseTo(0.2312, 3); expect(w[1]).toBeCloseTo(0.6680, 3);
+    expect(t975(7)).toBe(2.365);
+  });
+});

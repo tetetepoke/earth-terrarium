@@ -21,13 +21,17 @@ import { execSync } from 'node:child_process';
 import { LongRun, type RunConfig } from '../src/runner/long-run';
 import { BIO_PARAMS, BIO_DIAG } from '../src/life/biosphere';
 import { SCIENCE_VERSION } from '../src/sim/version';
+import { createHash } from 'node:crypto';
 import { ELS, CLOSED, sample, checkRow, type ElRow } from './lib/global-budget';
+import { mergePart, summarize, type PartFile } from './lib/subh-aggregate';
 
 const N = 8, dtYears = 250000, lambda = 1e-14, preset = 'prebiotic';
 const H0 = BIO_PARAMS.SUB_H;
-const SUBS = [H0, H0 / 2, H0 / 4];
-const OUT = (p: string) => `docs/data/subh-isolate-S12.33-${p}.json`;
-const PART_FILES = (p: string) => fs.readdirSync('docs/data').filter(f => f === `subh-isolate-S12.33-${p}.json` || f.startsWith(`subh-isolate-S12.33-${p}-`)).map(f => `docs/data/${f}`);
+// S12.34：決定論の部（A・C）は h/8 まで、確率的な部は h/4 まで（反復の計算の量のため）
+const SUBS_DET = [H0, H0 / 2, H0 / 4, H0 / 8], SUBS_STO = [H0, H0 / 2, H0 / 4];
+const TAG = 'S12.34'; // S12.34 で再実行（同じ clean SHA）。S12.33 の生データは記録として残す（集計は S12.34 だけを読む）
+const OUT = (p: string) => `docs/data/subh-isolate-${TAG}-${p}.json`;
+const PART_FILES = (p: string) => fs.readdirSync('docs/data').filter(f => f === `subh-isolate-${TAG}-${p}.json` || f.startsWith(`subh-isolate-${TAG}-${p}-`)).map(f => `docs/data/${f}`);
 type Mode = { mutation: typeof BIO_DIAG.mutation; drift: typeof BIO_DIAG.drift };
 const PARTS: Record<string, Mode & { label: string; stochastic: boolean }> = {
   A: { mutation: 'off', drift: 'off', label: '決定論（変異なし・浮動なし）', stochastic: false },
@@ -37,7 +41,17 @@ const PARTS: Record<string, Mode & { label: string; stochastic: boolean }> = {
   E: { mutation: 'indep', drift: 'off', label: '変異は現行の過程（専用の乱数）・浮動なし（浮動が小刻みごとの確率であることの影響の切り分け）', stochastic: true },
 };
 
-function gitSha() { try { return execSync('git rev-parse HEAD').toString().trim() + (execSync('git status --porcelain src scripts').toString().trim() ? '+dirty' : ''); } catch { return 'unknown'; } }
+function sh(c: string) { return execSync(c).toString().trim(); }
+function dirty() { try { return !!sh('git status --porcelain src scripts package-lock.json'); } catch { return true; } }
+function gitSha() { try { return sh('git rev-parse HEAD') + (dirty() ? '+dirty' : ''); } catch { return 'unknown'; } }
+/** S12.34：入力の記録。ソースの木（src と scripts の git の木の ID。作業ツリーに変更があれば null）・lockfile の SHA-256・入力の SHA-256（設定＋木＋lockfile） */
+function provenance(config: unknown) {
+  const lockHash = createHash('sha256').update(fs.readFileSync('package-lock.json')).digest('hex');
+  let srcTree: string | null = null;
+  try { if (!dirty()) srcTree = `src:${sh('git rev-parse HEAD:src')} scripts:${sh('git rev-parse HEAD:scripts')}`; } catch { srcTree = null; }
+  const inputHash = createHash('sha256').update(JSON.stringify({ config, srcTree, lockHash })).digest('hex');
+  return { srcTree, lockHash, inputHash };
+}
 
 type Series = { step: number[]; biomass: number[]; lineages: number[]; driftKills: number[]; birthsMol: number[]; h2SupplyMol: number[]; h2AllocMol: number[]; h2ConsMol: number[]; co2StarvedSub: number[]; pLeftFrac: number[]; mutants: number[]; fixedEvents: number[] };
 function runOne(seed: string, subH: number, mode: Mode, salt: string, steps: number) {
@@ -52,9 +66,17 @@ function runOne(seed: string, subH: number, mode: Mode, salt: string, steps: num
     const onset: Record<string, number | null> = { life: null, co2Starved: null, pBelow1pct: null, h2Limited95: null };
     const t0 = performance.now();
     let status = 'complete', last = first;
+    // S12.34：P・Fe の全体の途中の最大の相対残差（毎刻み）と、環境の台帳の閉じ方の最大（記録だけ）
+    const maxResidual: Record<string, number> = { P: 0, Fe: 0 }, maxEnvClosureRel: Record<string, number> = {};
+    for (const sym of ELS) maxEnvClosureRel[sym] = 0;
     for (let k = 1; k <= steps; k++) {
       try { run.step(); } catch (e) { status = `停止（${k} 刻み目：${(e as Error).message}）`; break; }
       last = sample(run, k, dtYears); failures.push(...checkRow(last));
+      for (const sym of ELS) {
+        const a = first[sym] as ElRow, b = last[sym] as ElRow;
+        if (CLOSED.has(sym)) { const x = Math.abs(b.total! - a.total!) / a.total!; maxResidual[sym] = Number.isFinite(x) ? Math.max(maxResidual[sym], x) : NaN; }
+        const y = b.envClosureAbs / Math.abs(b.envTotal); maxEnvClosureRel[sym] = Number.isFinite(y) ? Math.max(maxEnvClosureRel[sym], y) : NaN;
+      }
       const D = bio.stepDiag, sm = bio.summary(false) as { biomass: number; lineages: number };
       S.step.push(k); S.biomass.push(sm.biomass); S.lineages.push(sm.lineages);
       S.h2SupplyMol.push(D.h2SupplyMol); S.h2AllocMol.push(D.h2AllocMol); S.h2ConsMol.push(D.h2ConsMol);
@@ -72,13 +94,14 @@ function runOne(seed: string, subH: number, mode: Mode, salt: string, steps: num
       if (CLOSED.has(sym)) { q.total = b.total!; q.totalResidualRel = Math.abs(b.total! - a.total!) / a.total!; }
       elements[sym] = q;
     }
-    return { seed, subH, salt, nsubPerStep: Math.max(1, Math.ceil(dtYears / subH - 1e-9)), ms: Math.round(performance.now() - t0), status, failures: failures.slice(0, 20), nFailures: failures.length, onset, elements, series: S };
+    return { seed, subH, salt, nsubPerStep: Math.max(1, Math.ceil(dtYears / subH - 1e-9)), ms: Math.round(performance.now() - t0), status, failures: failures.slice(0, 20), nFailures: failures.length, onset, elements, maxResidual, maxEnvClosureRel, series: S };
   } finally { Object.assign(BIO_DIAG, save); BIO_PARAMS.SUB_H = h0; }
 }
 
 const [cmd, part, stepsS = '120', seedsS = 'subh-a,subh-b,subh-c', repsS = '8', repStartS = '0'] = process.argv.slice(2).filter(a => a !== '--');
 if (cmd === 'run') {
-  const P = PARTS[part]; if (!P) throw new Error('部は A|B|C|D');
+  const P = PARTS[part]; if (!P) throw new Error('部は A|B|C|D|E');
+  const SUBS = P.stochastic ? SUBS_STO : SUBS_DET;
   const steps = Number(stepsS), seeds = seedsS.split(',').filter(Boolean), reps = Number(repsS);
   const repStart = Number(repStartS), tag = repStart > 0 || seedsS !== 'subh-a,subh-b,subh-c' ? `${part}-${seeds.join('+')}-r${repStart}` : part;
   const salts = P.stochastic ? Array.from({ length: reps }, (_, i) => `#r${repStart + i}`) : [''];
@@ -89,80 +112,23 @@ if (cmd === 'run') {
     console.log(JSON.stringify({ part, seed, salt, subH: h, ms: r.ms, status: r.status, fail: r.nFailures, biomass: r.series.biomass.at(-1), lineages: r.series.lineages.at(-1), mutants: r.series.mutants.reduce((a, b) => a + b, 0) }));
   }
   fs.mkdirSync('docs/data', { recursive: true });
-  fs.writeFileSync(OUT(tag), JSON.stringify({ note: `S12.33 SUB_H の切り分け：${P.label}`, command: `npx vite-node scripts/subh-isolate.mts -- run ${part} ${steps} ${seeds.join(',')} ${reps} ${repStart}`, gitSha: gitSha(), scienceVersion: SCIENCE_VERSION, node: process.version,
-    config: { preset, N, dtYears, lambda, steps, endYears: steps * dtYears, seeds, salts, subH: SUBS, diag: { mutation: P.mutation, drift: P.drift, fixedRate: BIO_DIAG.fixedRate } }, results }));
+  const config = { preset, N, dtYears, lambda, steps, endYears: steps * dtYears, seeds, salts, subH: SUBS, diag: { mutation: P.mutation, drift: P.drift, fixedRate: BIO_DIAG.fixedRate } };
+  fs.writeFileSync(OUT(tag), JSON.stringify({ note: `${TAG} SUB_H の切り分け：${P.label}`, command: `npx vite-node scripts/subh-isolate.mts -- run ${part} ${steps} ${seeds.join(',')} ${reps} ${repStart}`, gitSha: gitSha(), scienceVersion: SCIENCE_VERSION, node: process.version,
+    ...provenance(config), config, results }));
   console.log('書き出し：', OUT(tag));
 } else if (cmd === 'analyze') {
   analyze();
 } else throw new Error('使い方：run <A|B|C|D> … ／ analyze');
 
-// ───────── 比較 ─────────
-// ゼロ近傍：|a|,|b| がともに floor 以下なら「両方ゼロ近傍」として相対差を出さない（null）。floor は量ごとの規模（同じ部の全実行の最大の絶対値）× 1e-9
-function mean(a: number[]) { return a.length ? a.reduce((x, y) => x + y, 0) / a.length : NaN; }
+// ───────── 比較（S12.34：結合の検査・除外の分類・対応のある比較は scripts/lib/subh-aggregate.ts） ─────────
 function analyze() {
-  type R = ReturnType<typeof runOne>;
-  const parts: Record<string, { config: { seeds: string[]; salts: string[]; steps: number }; gitSha: string; command: string; results: R[] }> = {};
-  // 同じ部の複数のファイル（反復の追加・種の追加）は結果をまとめる
-  for (const p of Object.keys(PARTS)) for (const f of PART_FILES(p)) {
-    const d = JSON.parse(fs.readFileSync(f, 'utf8'));
-    if (!parts[p]) parts[p] = d;
-    else { const q = parts[p]; q.results.push(...d.results); q.config.seeds = [...new Set([...q.config.seeds, ...d.config.seeds])]; q.config.salts = [...new Set([...q.config.salts, ...d.config.salts])]; q.command += ' ; ' + d.command; q.gitSha += ' ; ' + d.gitSha; }
-  }
-  const endQ = (r: R) => ({
-    biomass: r.series.biomass.at(-1)!, lineages: r.series.lineages.at(-1)!,
-    h2SupplyMol_end: r.series.h2SupplyMol.at(-1)!, h2ConsMol_end: r.series.h2ConsMol.at(-1)!,
-    h2ConsMol_cum: r.series.h2ConsMol.reduce((a, b) => a + b, 0), h2AllocMol_cum: r.series.h2AllocMol.reduce((a, b) => a + b, 0),
-    mutants_cum: r.series.mutants.reduce((a, b) => a + b, 0), driftKills_cum: (r.series.driftKills ?? [NaN]).reduce((a, b) => a + b, 0),
-    // 多様化（系統数が 16 以上になった）の有無と、終わりの生物量が 1e12 mol C を超える「急な増殖」の状態の有無（0/1。平均が割合）
-    diversified: r.series.lineages.some(x => x >= 16) ? 1 : 0, boomEnd: r.series.biomass.at(-1)! > 1e12 ? 1 : 0,
-    // 時間平均（刻みの終わりの瞬間の値は、物理時刻にそろった急な増減の位相に敏感なので、後半 1/3 の平均も比べる）
-    birthsMol_cum: (r.series.birthsMol ?? [NaN]).reduce((a, b) => a + b, 0), birthsMol_meanLast3rd: mean((r.series.birthsMol ?? [NaN]).slice(Math.floor(r.series.biomass.length * 2 / 3))),
-    biomass_meanLast3rd: mean(r.series.biomass.slice(Math.floor(r.series.biomass.length * 2 / 3))), h2ConsMol_meanLast3rd: mean(r.series.h2ConsMol.slice(Math.floor(r.series.h2ConsMol.length * 2 / 3))),
-    C_biosphere: r.elements.C.biosphere, C_envTotal: r.elements.C.envTotal, H_envTotal: r.elements.H.envTotal, P_biosphere: r.elements.P.biosphere, Fe_biosphere: r.elements.Fe.biosphere, N_biosphere: r.elements.N.biosphere, S_biosphere: r.elements.S.biosphere,
-    onset_co2Starved: r.onset.co2Starved ?? NaN, onset_pBelow1pct: r.onset.pBelow1pct ?? NaN, onset_h2Limited95: r.onset.h2Limited95 ?? NaN, onset_life: r.onset.life ?? NaN,
-  });
+  const srcTreeOf = (sha: string) => { try { return `src:${sh(`git rev-parse ${sha}:src`)} scripts:${sh(`git rev-parse ${sha}:scripts`)}`; } catch { return null; } };
   const out: Record<string, unknown> = {};
-  for (const [p, d] of Object.entries(parts)) {
-    const keys = Object.keys(endQ(d.results[0]));
-    const scale: Record<string, number> = {};
-    for (const k of keys) scale[k] = Math.max(...d.results.map(r => Math.abs((endQ(r) as Record<string, number>)[k])).filter(Number.isFinite), 0);
-    const relD = (a: number, b: number, k: string) => {
-      if (!Number.isFinite(a) || !Number.isFinite(b)) return (Number.isNaN(a) && Number.isNaN(b)) ? 0 : null; // 両方とも「起きない」は一致
-      const fl = scale[k] * 1e-9; if (Math.abs(a) <= fl && Math.abs(b) <= fl) return null;
-      return Math.abs(a - b) / Math.max(Math.abs(a), Math.abs(b));
-    };
-    if (!PARTS[p].stochastic) {
-      // 決定論：種ごとに h, h/2, h/4 の値・絶対差・相対差・比（1 次の収束なら比 ≈ 2）。時系列の生物量の最大の相対差も
-      const rows: Record<string, unknown>[] = [];
-      for (const seed of d.config.seeds) {
-        const rs = SUBS.map(h => d.results.find(r => r.seed === seed && r.subH === h)!);
-        const v = rs.map(endQ) as Record<string, number>[];
-        for (const k of keys) {
-          const d1 = Math.abs(v[0][k] - v[1][k]), d2 = Math.abs(v[1][k] - v[2][k]);
-          rows.push({ seed, qty: k, h: v[0][k], h2: v[1][k], h4: v[2][k], absD_h_h2: d1, absD_h2_h4: d2, relD_h_h2: relD(v[0][k], v[1][k], k), relD_h2_h4: relD(v[1][k], v[2][k], k), ratio: Number.isFinite(d1) && Number.isFinite(d2) ? (d2 > 0 ? d1 / d2 : (d1 === 0 ? null : 'inf')) : null });
-        }
-        // 時系列：生物量の各刻みの相対差の最大（両方ゼロ近傍は除く）
-        const maxRel = (a: number[], b: number[]) => { let m = 0, at = -1; const fl = Math.max(...a, ...b) * 1e-9; for (let i = 0; i < Math.min(a.length, b.length); i++) { if (a[i] <= fl && b[i] <= fl) continue; const x = Math.abs(a[i] - b[i]) / Math.max(a[i], b[i]); if (x > m) { m = x; at = i + 1; } } return { max: m, atStep: at }; };
-        rows.push({ seed, qty: 'biomass_series_maxRel', h_h2: maxRel(rs[0].series.biomass, rs[1].series.biomass), h2_h4: maxRel(rs[1].series.biomass, rs[2].series.biomass) });
-      }
-      out[p] = { label: PARTS[p].label, kind: 'deterministic', gitSha: d.gitSha, command: d.command, rows };
-    } else {
-      // 確率的：種ごと・h ごとに反復の平均・標準偏差・標準誤差・中央値。h と h/4、h/2 と h/4 の平均の差を標準誤差の合成で割った z
-      const rows: Record<string, unknown>[] = [];
-      for (const seed of d.config.seeds) for (const k of keys) {
-        const st = SUBS.map(h => {
-          const xs = d.results.filter(r => r.seed === seed && r.subH === h).map(r => (endQ(r) as Record<string, number>)[k]);
-          const fin = xs.filter(Number.isFinite), n = fin.length, mean = n ? fin.reduce((a, b) => a + b, 0) / n : NaN;
-          const sd = n > 1 ? Math.sqrt(fin.reduce((a, b) => a + (b - mean) ** 2, 0) / (n - 1)) : NaN;
-          const sorted = [...fin].sort((a, b) => a - b), med = n ? (n % 2 ? sorted[(n - 1) / 2] : (sorted[n / 2 - 1] + sorted[n / 2]) / 2) : NaN;
-          return { n, nNotOccurred: xs.length - n, mean, sd, se: sd / Math.sqrt(n), median: med, min: n ? sorted[0] : null, max: n ? sorted[n - 1] : null };
-        });
-        const z = (a: typeof st[0], b: typeof st[0]) => { const s = Math.hypot(a.se, b.se); return s > 0 ? Math.abs(a.mean - b.mean) / s : (a.mean === b.mean ? 0 : null); };
-        rows.push({ seed, qty: k, h: st[0], h2: st[1], h4: st[2], z_h_h4: z(st[0], st[2]), z_h2_h4: z(st[1], st[2]), relMeanD_h_h2: relD(st[0].mean, st[1].mean, k), relMeanD_h2_h4: relD(st[1].mean, st[2].mean, k), cv_h4: st[2].sd / Math.abs(st[2].mean) });
-      }
-      out[p] = { label: PARTS[p].label, kind: 'stochastic', gitSha: d.gitSha, command: d.command, reps: d.config.salts.length, rows };
-    }
+  for (const p of Object.keys(PARTS)) {
+    const files = PART_FILES(p); if (!files.length) continue;
+    const M = mergePart(p, files.map(f => ({ name: f.replace('docs/data/', ''), ...JSON.parse(fs.readFileSync(f, 'utf8')) }) as PartFile), srcTreeOf);
+    out[p] = { label: PARTS[p].label, provenance: M.provenance, config: M.config, ...summarize(M, PARTS[p].stochastic) };
   }
-  fs.writeFileSync(OUT('summary'), JSON.stringify({ note: 'S12.33 SUB_H の切り分けの比較（analyze）。相対差は |a−b|/max(|a|,|b|)、両方がその量の規模×1e-9 以下なら null（ゼロ近傍）。onset_* は制限が最初に起きた時刻（年）で、起きなければ NaN（両方 NaN は一致として 0）', parts: out }, null, 1));
+  fs.writeFileSync(OUT('summary'), JSON.stringify({ note: 'S12.34 SUB_H の切り分けの比較（analyze）。結合：設定・ソースの木・lockfile の一致と、部・種・salt・SUB_H のキーの重複なしを検査（不一致・重複は拒否）。除外：途中停止・時系列の長さ・行の検査の失敗・P/Fe の最大途中残差・非有限値（exclusion に数と理由）。量の状態：value・notOccurred（未発生）・missing（欠測）・nonFinite。決定論：隣り合う SUB_H の差・相対差 |a−b|/max(|a|,|b|)（両方が規模×1e-9 以下なら null）・比。確率的：同じ salt は対応のある組。連続量は対応のある差の平均・95% 区間（t）・符号検定、二値は対応表と正確 McNemar（Fisher は独立の仮定の参考）、Holm の補正。差が検出されないことは同等性の証明ではない', parts: out }, null, 1));
   console.log('書き出し：', OUT('summary'));
 }
