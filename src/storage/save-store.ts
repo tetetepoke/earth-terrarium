@@ -16,6 +16,8 @@ export interface SaveData {
   view?: unknown;
   /** 生命エンジン（Phase 2-1）の保存領域。無ければ化学進化は最初から */
   life?: Record<string, FieldBlob>;
+  /** 生命の保存領域の版（S12.18 から書き出しのファイルに入れる。古いファイルには無い） */
+  lifeVersion?: number;
 }
 
 let opened: Promise<IDBDatabase> | undefined;
@@ -93,7 +95,7 @@ export function toFileJSON(data: SaveData) {
   const fields: Record<string, { type: string; encoding: string; base64: string }> = {};
   const enc = (m: Record<string, FieldBlob>) => Object.fromEntries(Object.entries(m).map(([k, v]) => [k, { type: v.type, encoding: v.encoding, base64: toBase64(v.data) }]));
   Object.assign(fields, enc(data.fields));
-  return JSON.stringify({ app: 'EARTH TERRARIUM', record: data.record, fields, view: data.view, ...(data.life ? { life: enc(data.life) } : {}) });
+  return JSON.stringify({ app: 'EARTH TERRARIUM', record: data.record, fields, view: data.view, ...(data.life ? { life: enc(data.life), ...(data.lifeVersion !== undefined ? { lifeVersion: data.lifeVersion } : {}) } : {}) });
 }
 export function fromFileJSON(text: string): SaveData {
   const j = JSON.parse(text);
@@ -101,7 +103,7 @@ export function fromFileJSON(text: string): SaveData {
   const fields: Record<string, FieldBlob> = {};
   for (const [k, v] of Object.entries(j.fields as Record<string, { type: string; encoding: 'gzip' | 'raw'; base64: string }>)) fields[k] = { type: v.type, encoding: v.encoding, data: fromBase64(v.base64) };
   const life: Record<string, FieldBlob> | undefined = j.life ? Object.fromEntries(Object.entries(j.life as Record<string, { type: string; encoding: 'gzip' | 'raw'; base64: string }>).map(([k, v]) => [k, { type: v.type, encoding: v.encoding, data: fromBase64(v.base64) }])) : undefined;
-  const data = { record: j.record, fields, view: j.view, life };
+  const data = { record: j.record, fields, view: j.view, life, ...(typeof j.lifeVersion === 'number' ? { lifeVersion: j.lifeVersion } : {}) };
   if (!readable(data)) throw new Error('保存ファイルの形式が正しくありません');
   return data;
 }

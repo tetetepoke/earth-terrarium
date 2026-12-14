@@ -3,7 +3,7 @@ import { ELEMS, REACTIONS, SP, SPECIES, S_COUNT, arrhenius, decayRate, type Elem
 import { DEFAULT_LAMBDA, HYPOTHESES, H_COUNT } from './hypotheses';
 import { vesicleInfo, PROTO_PARAMS, type VesicleInfo } from './protocell';
 import { Rng } from '../sim/rng';
-import { Biosphere, BIO_PARAMS, type BioEnv } from './biosphere';
+import { Biosphere, BIO_PARAMS, type BioEnv, type BioOptions } from './biosphere';
 
 /**
  * 生命エンジン Phase 2-1：化学進化（無機物 → 有機物 → 生命の材料 → 短い重合体）。
@@ -50,6 +50,53 @@ export const BIOMASS_CHANNEL = 101;
 export const O2_CHANNEL = 102, IRON_CHANNEL = 103, BIF_CHANNEL = 104, UV_CHANNEL = 105, AEROBE_CHANNEL = 106;
 /** Phase 2-6：深層の O₂・海の硝酸 */
 export const DEEP_O2_CHANNEL = 107, NO3_CHANNEL = 108, O2FLUX_CHANNEL = 109, PHOTO_CHANNEL = 110;
+/** S12.21（表示だけ）：生息域（表層・深層・堆積物のどこに多いか）・系統の多様さ（実効の系統数） */
+export const HABITAT_CHANNEL = 111, DIVERSITY_CHANNEL = 112;
+
+/**
+ * 生息域の表示の値（S12.21、表示だけ。計算の状態は読むだけ）。
+ * 生命がいなければ 0。いれば、いちばん多い層 d（0 表層・1 深層・2 堆積物）とその層の割合 s（1/3〜1）を
+ * v = (d + 0.05 + 0.9 × (s − 1/3)/(2/3)) / 3 にまとめる（シェーダーで d = floor(3v)、濃さ = fract(3v)）。
+ * 同じ量の層は番号の小さい層を選ぶ（決定論的）。非有限・負の量は「無し」として数えない。
+ */
+export function habitatValue(b0: number, b1: number, b2: number) {
+  const a = [b0, b1, b2].map(x => Number.isFinite(x) && x > 0 ? x : 0), t = a[0] + a[1] + a[2];
+  if (!(t > 0)) return 0;
+  let d = 0; for (let l = 1; l < 3; l++) if (a[l] > a[d]) d = l;
+  const s = a[d] / t;
+  return (d + 0.05 + 0.9 * Math.min(1, Math.max(0, (s - 1 / 3) / (2 / 3)))) / 3;
+}
+
+/**
+ * 系統の多様さ（S12.21、表示だけ）：セルの系統ごとの生物量（3層の和）から実効の系統数 N₁ = exp(H)（H はシャノン指数、
+ * Hill 1973 の次数1の多様度）。生命がいなければ 0、いれば 0.05 + 0.95 × min(1, log₂N₁ / 5)（N₁ = 1 → 0.05、32 以上 → 1）。
+ */
+export function effectiveLineages(bs: ArrayLike<number>) {
+  let t = 0; for (let i = 0; i < bs.length; i++) { const x = bs[i]; if (Number.isFinite(x) && x > 0) t += x; }
+  if (!(t > 0)) return 0;
+  let h = 0; for (let i = 0; i < bs.length; i++) { const x = bs[i]; if (Number.isFinite(x) && x > 0) { const p = x / t; h -= p * Math.log(p); } }
+  return Math.exp(h);
+}
+export function diversityValue(n1: number) { return n1 > 0 ? 0.05 + 0.95 * Math.min(1, Math.max(0, Math.log2(n1) / 5)) : 0; }
+/**
+ * 生命の表示の診断（S12.22、チャッピーの「S12.21 中間レビュー」項目1。読むだけ）：セルの各層 × 系統の生物量の値を調べ、
+ * 非有限（NaN・±∞）や負の値を「生命なし」と区別して数える。表示（habitatValue・diversityValue）はそれらを 0 として塗るが、
+ * ここでは件数を残す。n1 は表示の上限（32）で飽和させない生の実効の系統数（有効な値だけから）。
+ */
+export function lifeCellDiag(layerValues: ArrayLike<number>[], lineages: number, buf?: Float64Array) {
+  const sums = buf && buf.length >= lineages ? buf : new Float64Array(lineages);
+  let nonFinite = 0, negative = 0, total = 0;
+  for (let j = 0; j < lineages; j++) {
+    let b = 0;
+    for (const L of layerValues) { const x = L[j]; if (!Number.isFinite(x)) nonFinite++; else if (x < 0) negative++; else b += x; }
+    sums[j] = b; total += b;
+  }
+  // S12.23：一つ一つは有限でも、合計が overflow して非有限になれば不正（N₁ も計算できない）
+  let overflow = 0; for (let j = 0; j < lineages; j++) if (!Number.isFinite(sums[j])) overflow++;
+  if (!Number.isFinite(total)) overflow++;
+  const state: 'none' | 'alive' | 'invalid' = nonFinite + negative + overflow > 0 ? 'invalid' : total > 0 ? 'alive' : 'none';
+  return { state, nonFinite, negative, overflow, total, n1: overflow > 0 ? NaN : effectiveLineages(sums.subarray(0, lineages)) };
+}
 /** 熱水から出る二価鉄（mol/年、地殻の動きやすさ 1 のとき。現在の高温の熱水 約 10¹¹ mol/年の数倍：Elderfield & Schultz 1996・太古代の推定 Isley 1995 の桁。仮定） */
 export const FE_HYD0 = 3e11;
 /** 自己複製系が保てない温度（K）：知られている生物の上限 122 ℃（Takai et al. 2008）。原始の系の上限は分からない（仮定） */
@@ -88,7 +135,7 @@ export class LifeEngine {
   private soil: Float32Array;
   last = { extent: {} as Record<string, number>, sources: {} as Record<string, number>, lambda: new Array(H_COUNT).fill(0) as number[] };
 
-  constructor(n: number, area: ArrayLike<number>, fields?: Record<string, { type: string; data: Uint8Array }>) {
+  constructor(n: number, area: ArrayLike<number>, fields?: Record<string, { type: string; data: Uint8Array }>, lineageCap?: number, bioOpts?: BioOptions) {
     this.n = n;
     this.area = Float64Array.from(area);
     this.amounts = new Float64Array(n * S_COUNT);
@@ -101,7 +148,7 @@ export class LifeEngine {
     this.rep = new Float32Array(n);
     this.protocell = new Float32Array(n);
     this.founder = new Float64Array(EV_MAX);
-    this.bio = new Biosphere(n, this.area, fields);
+    this.bio = new Biosphere(n, this.area, fields, lineageCap, bioOpts);
     for (let h = 0; h < H_COUNT; h++) this.ledger[L.LOGLAMBDA + h] = Math.log10(DEFAULT_LAMBDA);
     if (fields) this.decode(fields);
     this.ledger[L.INIT] = 1;
@@ -133,6 +180,88 @@ export class LifeEngine {
 
   private take(atoms: Partial<Record<Element, number>>, mol: number) { for (let e = 0; e < 6; e++) { const a = atoms[ELEMS[e]]; if (a) this.ledger[L.TAKEN + e] += a * mol; } }
   private give(atoms: Partial<Record<Element, number>>, mol: number) { for (let e = 0; e < 6; e++) { const a = atoms[ELEMS[e]]; if (a) this.ledger[L.RELEASED + e] += a * mol; } }
+
+  /**
+   * 復元の直後に、表示と地点の情報に使う条件だけを計算する（状態は進めない。S12.17）。
+   * 以前は Worker の復元のたびに step(1)（1 秒ぶん）を進めていたため、保存→復元を挟むと続きの計算が挟まない計算とずれた
+   */
+  prime(inp: LifeInputs) {
+    const w = inp.world;
+    for (let c = 0; c < this.n; c++) this.soil[c] = w.soilWater[c];
+    if (!w.derived.molten) this.cond = computeConditions(inp, this.cond ?? undefined);
+  }
+
+  /**
+   * 保存された生命のデータが、この格子の生命の状態として読めるか（S12.17）。読めなければ理由を返す。
+   * decode は長さの合わない量を黙って読み飛ばす（版の違いの補い）ため、在庫（amounts）と台帳（ledger）が無い・長さが違うデータを
+   * 「生命が最初から」として始めると、次の保存で保存済みの生命を消してしまう。復元ではこれで先に確かめる
+   */
+  static checkFields(n: number, fields: Record<string, { type: string; data: Uint8Array }>, version?: number): string | null {
+    // S12.18（S12.17 レビュー）：バイト長だけでなく、型・数値の値域・版ごとの必須の項目を確かめる。
+    // 版（保存領域 domains.life.version）が分からない保存（ファイルの書き出しの古いもの）は、データにある項目から版の下限を推定する
+    // （ある項目の版より前の版の補いをしない＝現行の版の欠落を旧版の補いと混同しない）
+    if (version !== undefined && !(Number.isInteger(version) && version >= 1 && version <= LIFE_DOMAIN_VERSION)) return `生命の保存領域の版 ${version} が 1〜${LIFE_DOMAIN_VERSION} でない`;
+    const has = (k: string) => !!fields[k];
+    let lv = version ?? 1;
+    if (has('events') || has('rep')) lv = Math.max(lv, 2);
+    if (has('evFounder') || has('bioSlot')) lv = Math.max(lv, 3);
+    if (has('bioNT')) lv = Math.max(lv, 4);
+    if (has('bioLayers')) lv = Math.max(lv, 6);
+    const KIND: Record<string, 'Float64Array' | 'Float32Array'> = { amounts: 'Float64Array', ledger: 'Float64Array', history: 'Float64Array', events: 'Float64Array', evFounder: 'Float64Array', rep: 'Float32Array' };
+    const read = (k: string): Float64Array | Float32Array | string | null => {
+      const x = fields[k]; if (!x) return null;
+      if (!(x.data instanceof Uint8Array)) return `${k} のデータがバイト列でない`;
+      if (x.type !== KIND[k]) return `${k} の型 ${x.type} が ${KIND[k]} でない`;
+      const w = KIND[k] === 'Float64Array' ? 8 : 4;
+      if (x.data.byteLength % w !== 0) return `${k} の大きさ ${x.data.byteLength} バイトが ${w} の倍数でない`;
+      const bytes = x.data.buffer.slice(x.data.byteOffset, x.data.byteOffset + x.data.byteLength);
+      return w === 8 ? new Float64Array(bytes) : new Float32Array(bytes);
+    };
+    const finite = (k: string, a: ArrayLike<number>) => { for (let i = 0; i < a.length; i++) if (!Number.isFinite(a[i])) return `${k} の ${i} 番目が数値でない（${a[i]}）`; return null; };
+    // 在庫（amounts）：版1から必須。セル × 分子の長さ・有限・負でない
+    const a = read('amounts');
+    if (a === null) return '生命の在庫（amounts）がありません';
+    if (typeof a === 'string') return a;
+    if (a.length !== n * S_COUNT) return `生命の在庫の大きさが格子と合いません（${a.length * 8} バイト、期待 ${n * S_COUNT * 8}）`;
+    { const e = finite('生命の在庫（amounts）', a); if (e) return e; }
+    for (let i = 0; i < a.length; i++) if (a[i] < 0) return `生命の在庫（amounts）の ${i} 番目（セル ${Math.floor(i / S_COUNT)}・分子 ${i % S_COUNT}）が負（${a[i]}）`;
+    // 台帳（ledger）：版1は 32、版2以降は 64（L.LEN）
+    const l = read('ledger');
+    if (l === null) return '生命の台帳（ledger）がありません';
+    if (typeof l === 'string') return l;
+    if (l.length === 0 || l.length > L.LEN) return `生命の台帳の大きさが不正です（${l.length * 8} バイト）`;
+    if (lv >= 2 && l.length !== L.LEN) return `生命の台帳の長さ ${l.length} が版 ${lv} の ${L.LEN} と違う`;
+    { const e = finite('生命の台帳（ledger）', l); if (e) return e; }
+    // 化学進化の歴史（history）：版1から。版3以降は必須で長さも一致（それより前は長さの違いを補いとして読み飛ばす従来の扱い）
+    const h = read('history');
+    if (typeof h === 'string') return h;
+    if (h === null && lv >= 3) return `版 ${lv} の必須の項目 history（化学進化の歴史）がありません`;
+    if (h) { if (lv >= 3 && h.length !== HIST_MAX * HIST_K) return `history の長さ ${h.length} が ${HIST_MAX * HIST_K} と違う`; const e = finite('history', h); if (e) return e; }
+    // 最初の自己複製系の記録（events）とセルの自己複製系（rep）：版2から必須
+    const ev = read('events'), rp = read('rep');
+    if (typeof ev === 'string') return ev;
+    if (typeof rp === 'string') return rp;
+    if (lv >= 2 && !ev) return `版 ${lv} の必須の項目 events（自己複製系の記録）がありません`;
+    if (lv >= 2 && !rp) return `版 ${lv} の必須の項目 rep（セルの自己複製系）がありません`;
+    if (ev) { if (ev.length !== EV_MAX * EV_K) return `events の長さ ${ev.length} が ${EV_MAX * EV_K} と違う`; const e = finite('events', ev); if (e) return e; }
+    if (rp) {
+      if (rp.length !== n) return `rep の長さ ${rp.length} がセルの数 ${n} と違う`;
+      for (let c = 0; c < n; c++) if (!(Number.isInteger(rp[c]) && rp[c] >= 0 && rp[c] <= EV_MAX)) return `rep のセル ${c} の値 ${rp[c]} が 0〜${EV_MAX} の整数でない`;
+    }
+    // 創始の系統（evFounder）・生物圏：版3から必須
+    const fd = read('evFounder');
+    if (typeof fd === 'string') return fd;
+    if (lv >= 3 && !fd) return `版 ${lv} の必須の項目 evFounder（創始の系統）がありません`;
+    if (fd) {
+      if (fd.length !== EV_MAX) return `evFounder の長さ ${fd.length} が ${EV_MAX} と違う`;
+      for (let i = 0; i < fd.length; i++) if (!(Number.isSafeInteger(fd[i]) && fd[i] >= 0)) return `evFounder の ${i} 番目 ${fd[i]} が 0 以上の整数でない`;
+    }
+    const need: [number, string][] = [[3, 'bioSlot'], [3, 'bioLedger'], [4, 'bioNT'], [6, 'bioLayers'], [7, 'buriedCIdx'], [7, 'buriedCVal']];
+    const miss = need.filter(([v, k]) => lv >= v && !has(k)).map(([, k]) => k);
+    if (miss.length) return `版 ${lv} の生物圏の必須の項目がありません：${miss.join('、')}`;
+    // 生物圏の中身（系統・遺伝の部品・在庫の値域・整合）は Biosphere の読み込みが検証する（壊れていれば例外）
+    return null;
+  }
 
   step(dtSeconds: number, inp: LifeInputs) {
     const w = inp.world, n = this.n, years = dtSeconds / YEAR_S;
@@ -421,6 +550,7 @@ export class LifeEngine {
         : selected === NO3_CHANNEL ? map((this.bio.layers[0].no3[c] + this.bio.layers[1].no3[c]) / (Math.max(1e-3, dep) * 1000), -10, -4)
         : selected === O2FLUX_CHANNEL ? this.o2FluxValue(c) : selected === PHOTO_CHANNEL ? this.photoValue(c)
         : selected === UV_CHANNEL ? Math.min(1, (this.cond?.uv[c] ?? 0) / 15) : selected === AEROBE_CHANNEL ? this.aerobeShare(c)
+        : selected === HABITAT_CHANNEL ? this.habitatOf(c) : selected === DIVERSITY_CHANNEL ? this.diversityOf(c)
         : map(this.conc(c, selected), -14, -2);
     }
     return f;
@@ -443,6 +573,35 @@ export class LifeEngine {
     if (!(t > 1e-6)) return 0;
     const amt = Math.min(15, Math.max(0, Math.round((Math.log10(t) + 6) / 6 * 15)));
     return (amt + Math.min(0.999, ox / t)) / 16;
+  }
+  /** 生息域の表示の値（S12.21）：層ごとの生物量の和から */
+  private habitatOf(c: number) {
+    let b0 = 0, b1 = 0, b2 = 0;
+    for (let j = 0; j < this.bio.slot.length; j++) { if (this.bio.slot[j] < 0) continue; b0 += this.bio.bioAt(0, c, j); b1 += this.bio.bioAt(1, c, j); b2 += this.bio.bioAt(2, c, j); }
+    return habitatValue(b0, b1, b2);
+  }
+  private divBuf = new Float64Array(0);
+  /**
+   * 生命の表示の診断（S12.22、読むだけ。状態は変えない）：セルごとの生の実効の系統数 N₁（飽和させない）と、
+   * 生命なし・生命あり・不正（非有限・負の値を含む）のセルの数、不正な値の件数
+   */
+  lifeDisplayDiagnostics() {
+    const m = this.bio.slot.length, n1 = new Float64Array(this.n), tmp = new Float64Array(m), lv = [new Float64Array(m), new Float64Array(m), new Float64Array(m)];
+    let none = 0, alive = 0, invalid = 0, nonFinite = 0, negative = 0, overflow = 0;
+    for (let c = 0; c < this.n; c++) {
+      for (let j = 0; j < m; j++) for (let l = 0; l < 3; l++) lv[l][j] = this.bio.slot[j] < 0 ? 0 : this.bio.bioAt(l, c, j);
+      const d = lifeCellDiag(lv, m, tmp);
+      n1[c] = d.n1; nonFinite += d.nonFinite; negative += d.negative; overflow += d.overflow;
+      if (d.state === 'invalid') invalid++; else if (d.state === 'alive') alive++; else none++;
+    }
+    return { cells: this.n, none, alive, invalid, nonFinite, negative, overflow, n1 };
+  }
+  /** 系統の多様さの表示の値（S12.21）：系統ごとの3層の生物量の和の実効の系統数 */
+  private diversityOf(c: number) {
+    const m = this.bio.slot.length;
+    if (this.divBuf.length !== m) this.divBuf = new Float64Array(m);
+    for (let j = 0; j < m; j++) this.divBuf[j] = this.bio.slot[j] < 0 ? 0 : this.bio.bioAt(0, c, j) + this.bio.bioAt(1, c, j) + this.bio.bioAt(2, c, j);
+    return diversityValue(effectiveLineages(this.divBuf));
   }
   /** 好気性の生物の割合（生命がいなければ 0、いれば 0.05 + 0.95 × 割合） */
   private aerobeShare(c: number) {

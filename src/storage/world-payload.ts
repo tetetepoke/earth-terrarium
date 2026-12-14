@@ -1,6 +1,6 @@
 import { LIFE_DOMAIN_VERSION } from '../life/engine';
 import { fnv1a } from '../sim/hash';
-import { encodeFields, restore, SNAPSHOT_FIELDS, type WorldlineRecord } from '../sim/history';
+import { encodeFields, restore, reproVersionError, stampRepro, SNAPSHOT_FIELDS, type WorldlineRecord } from '../sim/history';
 import { normalizeParams } from '../sim/planet';
 import { addEvents, addMap, addPoint, emptyTimeline, samplePoint } from '../sim/timeline';
 import type { Simulation } from '../sim/simulation';
@@ -26,6 +26,17 @@ export function stampRecord(record: WorldlineRecord, simTime: number, rng: World
   return record;
 }
 
+/**
+ * Worker の最新の状態から記録を押す（S12.17）。大気の組成・乾燥大気の質量は world.params の中で計算とともに変わるが、
+ * 画面側の記録の params は読み込んだ時（作った時）のままなので、Worker の params で置き換える。以前はこれをしていなかったため、
+ * 保存→読み込みのたびに大気の組成が前に読み込んだ時の値へ戻り、続きの計算が保存しなかった計算とずれていた（tests/reflect.test.ts）
+ */
+export function stampRecordFromWorker(record: WorldlineRecord, snap: { simTime: number; rng: WorldlineRecord['rng']; params: WorldlineRecord['params']; fields: Record<string, { type: string; data: Uint8Array }> }) {
+  stampRepro(record, 'app'); // 先に版を確かめる（扱えない記録は何も書き換えずに投げる。S12.20）
+  record.params = structuredClone(snap.params);
+  return stampRecord(record, snap.simTime, snap.rng, snap.fields);
+}
+
 /** 歴史の時系列に今の地球の1点（と大陸の地図）を加える */
 export function recordTimeline(record: WorldlineRecord, sim: Simulation, newEvents: WorldlineRecord['events'] = []) {
   const w = sim.world;
@@ -47,6 +58,8 @@ export function payloadOf(name: string, record: WorldlineRecord, fields: Fields,
 /** PC など Worker を使わない場所での保存データ（RAM の地球からそのまま作る） */
 export function payloadFromWorld(name: string, record: WorldlineRecord, w: WorldState, view?: unknown, life?: Fields) {
   const fields = encodeFields(w);
+  // 計算中の params（大気の組成など）をそのまま書く（RAM の地球の params。S12.18 で再現性の版と由来を記録）
+  stampRepro(record, 'pc-longrun'); record.params = w.params; // 先に版を確かめる（S12.20）
   stampRecord(record, w.simTime, w.rng, fields);
   return payloadOf(name, record, fields, view, life);
 }
@@ -57,9 +70,12 @@ export function worldFromPayload(p: WorldPayload) {
   if (!env) throw new Error('地球環境のデータがありません');
   if (env.version > ENV_DOMAIN_VERSION) throw new Error('新しい版のアプリで保存された地球です。アプリを更新してください');
   const record = p.record as WorldlineRecord;
+  // S12.20：扱えない再現性の版・来歴の記録は計算しない（上書きもしない。元の来歴を残す）
+  const bad = reproVersionError(record);
+  if (bad) throw new Error(bad);
   record.params = normalizeParams(record.params);
   const { world, regeneratedMatches } = restore(record, env.fields);
   const lifeDom = p.domains.life;
   if (lifeDom && lifeDom.version > LIFE_DOMAIN_VERSION) throw new Error('新しい版のアプリで保存された生命のデータです。アプリを更新してください');
-  return { world, record, regeneratedMatches, lifeFields: lifeDom?.fields };
+  return { world, record, regeneratedMatches, lifeFields: lifeDom?.fields, lifeVersion: lifeDom?.version };
 }

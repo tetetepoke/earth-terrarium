@@ -30,6 +30,7 @@ const total = (b: Biosphere) => b.totals().reduce((a, x) => a + x, 0);
 function found(b: Biosphere, env: BioEnv, mode: number, traits: Partial<Record<keyof typeof T, number>> = {}) {
   const j = b.found(0, 0, 2, mode, false, env);
   for (const [k, v] of Object.entries(traits)) b.traits[j * NT + T[k as keyof typeof T]] = v;
+  b.syncGenomeFromTraits(j); // Phase 2-12A：形質は遺伝の部品から決まるので、書いた形質から部品を作る
   return j;
 }
 /** 生物圏 + 化学の量 + 環境との交換の元素（C・H・N・O・P・S） */
@@ -60,13 +61,14 @@ describe('Phase 2-5：酸素発生型光合成・酸素の毒性・好気呼吸'
     expect(total(b0)).toBeLessThan(t0);
   });
 
-  it('酸素を出す光合成は「水を分解する形質」が段階的に高まって現れる（代謝の型の偶然の変化では直接現れない）', () => {
+  it('機能の改良：水の酸化の部品（質の低い 0.05）を持つ光合成の系統から、質が段階的に高まって酸素を出す光合成が現れる（代謝の型の偶然の変化では直接現れない）。部品が新しく誕生する場合は tests/phase212a-evolution.test.ts', () => {
     // 電子供与体（H₂）の供給が少ない湖：水を分解する形質の高い変異体ほど有利
     const e = makeEnv(1, { par: 150, h2s: 0, h2: 2e-3 }), b = new Biosphere(1, e.area);
     b.so4[0] = 1;
-    found(b, e, 3, { ox: 0, o2tol: 0.6 });
+    // Phase 2-12A：水を分解する力は遺伝の部品（水の酸化）の質。部品を持たない系統では新しい機能の獲得（まれ）を待つので、新しい機能の獲得でできたときの質（0.05）の部品を持つ系統から始める
+    found(b, e, 3, { ox: 0.05, o2tol: 0.6 });
     let firstOxy = -1;
-    for (let i = 0; i < 1500 && firstOxy < 0; i++) {
+    for (let i = 0; i < 3000 && firstOxy < 0; i++) { // Phase 2-12A：変異体ごとに部品の半分だけがずれるので、以前（1500 刻み）より長く見る
       b.step(1000, i * 1000, e);
       if (b.tree().some(r => r.mode === 5)) firstOxy = i;
     }
@@ -191,7 +193,7 @@ describe('Phase 2-5：大気の酸素・オゾン・保存の互換', () => {
     const hist = f64('bioHist'), h4 = new Float64Array(400 * 24); for (let i = 0; i < 400; i++) for (let k = 0; k < 24; k++) h4[i * 24 + k] = hist[i * 40 + k];
     const pack = (a: Float64Array | Float32Array) => ({ type: a instanceof Float32Array ? 'Float32Array' : 'Float64Array', data: new Uint8Array(a.buffer.slice(0)) });
     const old = { ...f, bioTraits: pack(tr4), bioReg: pack(reg4), bioHist: pack(h4), bioNT: pack(Float64Array.of(13, 24)) } as Record<string, { type: string; data: Uint8Array }>;
-    for (const k of ['fe2Idx', 'fe2Val', 'fe3Idx', 'fe3Val', 'o2Idx', 'o2Val', 'bifIdx', 'bifVal', 'bioEvents']) delete old[k];
+    for (const k of ['fe2Idx', 'fe2Val', 'fe3Idx', 'fe3Val', 'o2Idx', 'o2Val', 'bifIdx', 'bifVal', 'bioEvents', 'bioGenCp', 'bioGenQ']) delete old[k]; // Phase 2-12A より前の保存には遺伝の部品が無い
     const r = new Biosphere(1, e.area, old);
     expect(r.traits[j * NT + T.heat]).toBeCloseTo(0.7, 5);
     expect(r.traits[j * NT + T.nfix]).toBeCloseTo(0.4, 5);

@@ -1,50 +1,51 @@
 import { oxygenBudget } from '../query/oxygen-query';
-import { LifeEngine } from '../life/engine';
-import { lifeInputs } from '../life/adapter';
+import type { LifeEngine } from '../life/engine';
+import { advanceCoupled } from '../runner/coupled-step';
 import { tectonicsFields, tectonicsGlobal } from '../query/tectonics-query';
 import { samplePoint } from '../sim/timeline';
 /// <reference lib="webworker" />
-import { restore, encodeFields, type WorldlineRecord } from '../sim/history';
-import { Simulation, SPEEDS } from '../sim/simulation';
+import { encodeFields, type WorldlineRecord } from '../sim/history';
+import { SPEEDS, type Simulation } from '../sim/simulation';
+import { failureReason } from '../sim/failure-reason';
+import { restoreWorkerWorld } from './world-init';
 import { interiorAt } from '../sim/interior';
 
 /**
  * シミュレーションWorker：時間発展をメインスレッドから切り離して進める。
- * - 実時間 × 倍率 ぶんの時間を、速さの段階ごとに固定した刻みで進める
+ * - 実時間 × 倍率 ぶんの時間を、速さの段階ごとに固定した刻みで進める。生命は環境の 1 刻みごとに同じ関数（src/runner/coupled-step.ts）で結合する
  * - 1回の処理は約12 ms までに抑え、追いつかないときは遅れる（刻みは広げない）。遅れは最大2秒ぶんで打ち切る
  * - 約8回/秒、表示用の状態（地表温度・海氷・日射量・太陽と月の向き・統計）を送る
  */
 export type SimRequest =
-  | { type: 'init'; record: WorldlineRecord; fields: Record<string, { type: string; data: Uint8Array }>; life?: Record<string, { type: string; data: Uint8Array }> }
+  | { type: 'init'; epoch: number; record: WorldlineRecord; fields: Record<string, { type: string; data: Uint8Array }>; life?: Record<string, { type: string; data: Uint8Array }>; /** 生命の保存領域の版（分からなければ無し。S12.18） */ lifeVersion?: number }
   | { type: 'lifeSelect'; s: number }
   | { type: 'lifePoint'; reqId: number; cell: number }
   | { type: 'lifeHistory'; reqId: number }
   | { type: 'lifeLambda'; h: number; value: number }
   | { type: 'lifeTree'; reqId: number }
-  | { type: 'speed'; id: string | null }
+  | { type: 'speed'; epoch: number; id: string | null }
+  | { type: 'halt'; epoch: number }
   | { type: 'snapshot'; reqId: number }
   | { type: 'turbo'; on: boolean };
 
 let sim: Simulation | null = null;
 /** 生命エンジン（Phase 2-1）。環境を読むだけで、環境エンジンとは別の状態 */
 let life: LifeEngine | null = null;
-let lifeAcc = 0, lastLife = 0, lifeSelected = 4, lifeCost = 0;
+let lifeSelected = 4;
 /** 生命エンジンの失敗で環境の計算を止めない：エラーを伝え、生命エンジンだけ止める */
 let lifeBroken = false;
+/** この地球に生命エンジンがあった（復元・作成できた）。あったのに保存の時点で生命の状態を出せないときは、保存させない（S12.17） */
+let lifeExpected = false;
 function lifeTry<T>(f: () => T, fallback: T): T {
   if (lifeBroken) return fallback;
   try { return f(); } catch (e) {
-    lifeBroken = true;
-    const err = e as Error;
-    console.error('生命エンジンのエラー', err);
-    post({ type: 'error', where: 'life', message: `${err?.message ?? String(e)}\n${(err?.stack ?? '').split('\n').slice(0, 4).join('\n')}` });
+    lifeBroken = true; // S12.28：理由の文字列化・知らせより先に立てる（それらが失敗しても生命は止まり、保存は lifeLost で拒否される）
+    let stack = '';
+    try { stack = String((e as Error)?.stack ?? '').split('\n').slice(0, 4).join('\n'); } catch { /* 取れない */ }
+    try { console.error('生命エンジンのエラー', e); } catch { /* 記録の失敗でも止める */ }
+    post({ type: 'error', where: 'life', message: `${failureReason(e)}\n${stack}` });
     return fallback;
   }
-}
-function flushLife() {
-  if (!(sim && life && lifeAcc > 0)) return;
-  const s = sim, l = life, dt = lifeAcc; lifeAcc = 0;
-  lifeTry(() => { l.step(dt, lifeInputs(s)); s.bioBurial = l.alive; s.applyLifeExchange(l.drainExchange(), dt / 31557600); }, undefined); // 生物圏が使った・出した物質を環境へ（共通API）
 }
 let speed: string | null = null;
 let backlog = 0;
@@ -58,34 +59,43 @@ let turbo = false;
 let pendingEvents: unknown[] = [];
 let stateCount = 0;
 
-const post = (msg: unknown, transfer: Transferable[] = []) => (self as unknown as Worker).postMessage(msg, transfer);
+/** いま計算している地球の世代（init ごとに画面が決める番号）。送るすべての知らせにつけ、画面は古い世代の知らせを捨てる（S12.16） */
+let epoch = 0;
+const post = (msg: object, transfer: Transferable[] = []) => (self as unknown as Worker).postMessage({ ...msg, epoch }, transfer);
 
 self.onmessage = (e: MessageEvent<SimRequest>) => {
   const m = e.data;
   if (m.type === 'init') {
-    let world;
-    try { ({ world } = restore(m.record, m.fields)); sim = new Simulation(world); }
+    epoch = m.epoch;
+    // 復元に失敗したら、前の地球の計算も止める（新しい地球を表示した画面に、前の地球の状態を送らない・保存させない。S12.16）。
+    // 速さは画面が準備完了を確かめてから、この世代の番号つきで送り直す（それまで計算しない。S12.17）
+    sim = null; life = null; speed = null; lifeExpected = false; lifeBroken = false;
+    let r;
+    try { r = restoreWorkerWorld(m.record, m.fields, m.life, m.lifeVersion); }
     catch (e) { const err = e as Error; post({ type: 'error', where: 'init', message: `${err?.message ?? String(e)}\n${(err?.stack ?? '').split('\n').slice(0, 4).join('\n')}` }); return; }
-    lifeBroken = false;
-    life = lifeTry(() => new LifeEngine(world.grid.cellCount, world.area, m.life), null);
-    lifeAcc = 0;
-    const s0 = sim, l0 = life;
-    if (l0) lifeTry(() => l0.step(1, lifeInputs(s0)), undefined); // 条件を計算して表示できるように（1秒ぶん）
+    sim = r.sim; life = r.life; lifeExpected = !!r.life;
+    if (r.lifeError) { lifeBroken = true; post({ type: 'error', where: 'life', message: r.lifeError }); }
     backlog = 0; rateWindow = [];
     last = performance.now();
     sendState(0);
     sendTerrain();
     schedule();
+  } else if (m.type === 'halt') {
+    // 画面が準備の失敗（期限切れなど）を決めた：この地球の計算をやめ、以後の知らせは新しい世代の番号で送る（S12.17）
+    epoch = m.epoch; sim = null; life = null; speed = null; lifeExpected = false;
   } else if (m.type === 'speed') {
+    if (m.epoch !== epoch) return;                    // 前の地球への速さの指示：使わない（S12.17）
     speed = m.id; backlog = 0; rateWindow = [];
     last = performance.now();
     sendState(0);
   } else if (m.type === 'turbo') {
     turbo = m.on; backlog = 0; rateWindow = [];
   } else if (m.type === 'snapshot' && sim) {
-    flushLife();
+    // 保存は刻みの間（環境と生命の結合の区切りの上）でだけ取る。まとめて進める生命の時間は無い（S12.19）ので、保存は計算の中身を変えない
     const fields = encodeFields(sim.world), lifeFields = life ? lifeTry(() => life!.encode(), undefined) : undefined;
-    post({ type: 'snapshot', reqId: m.reqId, fields, life: lifeFields, simTime: sim.world.simTime, rng: sim.world.rng }, [...Object.values(fields), ...Object.values(lifeFields ?? {})].map(f => f.data.buffer));
+    // 生命エンジンがあったのに生命の状態を出せない（途中で止まった）：保存すると保存済みの生命が消えるので、画面に保存させない（S12.17）
+    const lifeLost = lifeExpected && !lifeFields ? '生命エンジンが止まったため、生命の状態を保存できません' : undefined;
+    post({ type: 'snapshot', reqId: m.reqId, fields, life: lifeFields, lifeLost, simTime: sim.world.simTime, rng: sim.world.rng, params: sim.world.params }, [...Object.values(fields), ...Object.values(lifeFields ?? {})].map(f => f.data.buffer));
   } else if (m.type === 'lifeSelect') {
     lifeSelected = m.s;
     // 表示を切り替えたらすぐ送る（次の大気の量の送信を待たない）
@@ -110,14 +120,11 @@ function tick() {
   const tier = SPEEDS.find(s => s.id === speed);
   if (tier) {
     backlog = turbo ? tier.dt * 1000 : Math.min(backlog + real * tier.rate, Math.max(tier.dt, 2 * tier.rate));
-    simulated = sim.advance(backlog, tier.dt, turbo ? 250 : 12, tier.geo);
+    // 環境と生命を 1 刻みずつ結合して進める（S12.19：結合の区切りは計算の時刻。実時間の予算は、この回に何刻み進めるかだけを決める）
+    simulated = advanceCoupled(sim, life, backlog, tier.dt, turbo ? 250 : 12, tier.geo, lifeTry);
     if (tier.geo) pendingEvents.push(...sim.plates.events);
     pendingEvents.push(...sim.disasters.drainEvents());
     backlog = turbo ? 0 : backlog - simulated;
-    // 生命エンジン：たまった時間をまとめて進める（約0.5秒ごと。式はどの刻みでも同じ）
-    lifeAcc += simulated;
-    // 生命の計算に使う時間を全体の約2割までにする（重いときは間隔を広げる。式は刻みの長さによらない）
-    if (now - lastLife > Math.max(500, 4 * lifeCost)) { const t0 = performance.now(); flushLife(); lifeCost = performance.now() - t0; lastLife = performance.now(); }
   }
   rateWindow.push({ real, sim: simulated });
   if (rateWindow.length > 60) rateWindow.shift();

@@ -39,6 +39,64 @@ export interface WorldlineRecord {
   events: HistoryEvent[];
   /** 地球の歴史の時系列（sim/timeline.ts。古い保存には無い） */
   timeline?: import('./timeline').Timeline;
+  /**
+   * 実行・保存の再現性の版（S12.18。科学計算の式の版 SCIENCE_VERSION とは別）。1 = 保存に計算中の params（大気の組成など）を書く手順（アプリ 0.30.18 以降・PC 計算エンジン）。
+   * 無い保存は、0.30.18 より前のアプリの保存か由来が分からない（大気の組成が保存した時の計算の値でない場合がある）。旧アプリとの結果の互換性は保証しない
+   */
+  saveRepro?: number;
+  /** 保存の由来（S12.18）：'app' アプリ・'pc-longrun' PC 計算エンジン。無ければ不明 */
+  origin?: 'app' | 'pc-longrun';
+  /**
+   * この世界線がこれまでに通った保存の再現性の版のうち、いちばん古いもの（S12.19。永続的な来歴）。版の古い保存を読み込んで保存し直しても
+   * 下がったまま残り、その区間を計算した版の注意を消さない。無ければ saveRepro（それも無く計算が進んでいれば 0 = 不明）
+   */
+  reproLowest?: number;
+}
+/**
+ * いまの実行・保存の再現性の版。1（S12.18）：保存に計算中の params を書く。2（S12.19）：環境と生命を環境の 1 刻みごとに同じ関数で結合する
+ * （1 までのアプリ・PC 計算エンジンは生命を実時間・保存の時にまとめて進めたので、保存の頻度・端末の速さで結果が変わった）
+ */
+export const SAVE_REPRO_VERSION = 2;
+/**
+ * 再現性の版・来歴が、このアプリで扱える値かを調べる（S12.20、チャッピーの「S12.19 中間レビュー」項目3）。扱えなければ理由を返す。
+ * 扱えない：いまより新しい版（未知の将来版）・整数でない値（NaN・Infinity・小数・文字列など）・負の値・来歴が版より新しい（矛盾）。
+ * 以前の stampRepro は Math.min で未知の将来版を今の版へ丸めて上書きしたため、保存し直すだけで注意が消えた。
+ * 扱えない記録は計算・上書きしない（読み込みと保存を拒否し、元の記録をそのまま残す）
+ */
+export function reproVersionError(r: Pick<WorldlineRecord, 'saveRepro' | 'reproLowest'>): string | null {
+  const ok = (v: unknown) => typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= SAVE_REPRO_VERSION;
+  if (r.saveRepro !== undefined && !ok(r.saveRepro)) return `このアプリが知らない再現性の版（saveRepro = ${String(r.saveRepro)}）の記録です。新しい版のアプリで開いてください（この版では計算も上書きもしません）`;
+  if (r.reproLowest !== undefined && !ok(r.reproLowest)) return `このアプリが知らない再現性の来歴（reproLowest = ${String(r.reproLowest)}）の記録です。新しい版のアプリで開いてください（この版では計算も上書きもしません）`;
+  if (r.reproLowest !== undefined && r.saveRepro !== undefined && r.reproLowest > r.saveRepro) return `再現性の来歴（reproLowest = ${r.reproLowest}）が版（saveRepro = ${r.saveRepro}）より新しく、矛盾しています（この版では計算も上書きもしません）`;
+  if (r.reproLowest !== undefined && r.saveRepro === undefined) return `再現性の来歴（reproLowest = ${r.reproLowest}）があるのに版（saveRepro）がありません（この版では計算も上書きもしません）`;
+  return null;
+}
+/**
+ * 保存の時に再現性の版・由来・来歴を記録する（記録の simTime を更新する前に呼ぶ）。来歴（reproLowest）は下がる向きにだけ変わる。
+ * S12.20：扱えない版・来歴（reproVersionError）の記録は書き換えずに投げる（保存を拒否する。元の来歴を残す）
+ */
+export function stampRepro(r: WorldlineRecord, origin: 'app' | 'pc-longrun') {
+  const bad = reproVersionError(r);
+  if (bad) throw new Error(bad);
+  const prev = r.saveRepro ?? (r.simTime > 0 ? 0 : SAVE_REPRO_VERSION);
+  r.reproLowest = Math.min(r.reproLowest ?? prev, prev);
+  r.saveRepro = SAVE_REPRO_VERSION; r.origin = origin;
+}
+/**
+ * 保存の由来と再現性の版から、読み込んだ時の注意を返す（無ければ null）。不明な由来は安全側（注意する）。欠けた量は推測で補わない（S12.18）。
+ * S12.19：来歴（reproLowest）を見る（保存し直しても古い区間の注意を消さない）。いまより新しい版・不正な版の保存も注意する（以前は >= で黙って通していた）
+ */
+export function reproWarning(r: Pick<WorldlineRecord, 'saveRepro' | 'origin' | 'simTime' | 'reproLowest'>): string | null {
+  const bad = reproVersionError(r);
+  if (bad) return bad;
+  const cur = r.saveRepro ?? 0;
+  if (!(r.simTime > 0)) return null; // 生成した直後の記録：計算で変わった params はまだ無い
+  const lowRaw = r.reproLowest ?? cur;
+  const low = Number.isInteger(lowRaw) && lowRaw >= 0 ? Math.min(lowRaw, cur) : 0;
+  if (low >= SAVE_REPRO_VERSION) return null;
+  const life = '生命の計算の区切りが実時間と保存の時期で決まっていた版（アプリ 0.30.19 以前・PC 計算エンジン 1.28.1 以前）で計算した区間を含みます。その区間の結果は保存の頻度・端末の速さに依存し、再現できません';
+  if (low === 0) return `0.30.18 より前のアプリ、または由来の分からない保存（の区間）を含みます。大気の組成は保存した時の計算の値でない場合があります（推測で補わず、保存されたまま読みます）。また、${life}`;
+  return life;
 }
 
 /** スナップショットに含める物理量（すべて TypedArray） */

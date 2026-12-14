@@ -39,6 +39,7 @@ const total = (b: Biosphere) => b.totals().reduce((a, x) => a + x, 0);
 function found(b: Biosphere, env: BioEnv, mode: number, traits: Partial<Record<keyof typeof T, number>> = {}) {
   const j = b.found(0, 0, 2, mode, false, env);
   for (const [k, v] of Object.entries(traits)) b.traits[j * NT + T[k as keyof typeof T]] = v;
+  b.syncGenomeFromTraits(j); // Phase 2-12A：形質は遺伝の部品から決まるので、書いた形質から部品を作る
   return j;
 }
 
@@ -199,7 +200,9 @@ describe('Phase 2-4：元素の収支・共生・埋没', () => {
     const hist = f64('bioHist'), h3 = new Float64Array(400 * 5); for (let i = 0; i < 400; i++) for (let k = 0; k < 5; k++) h3[i * 5 + k] = hist[i * 24 + k];
     const pack = (a: Float64Array | Float32Array) => ({ type: a instanceof Float32Array ? 'Float32Array' : 'Float64Array', data: new Uint8Array(a.buffer.slice(0)) });
     const old = { ...f, bioTraits: pack(tr3), bioReg: pack(reg3), bioHist: pack(h3) } as Record<string, { type: string; data: Uint8Array }>;
-    delete old.bioNT;
+    delete old.bioNT; delete old.bioGenCp; delete old.bioGenQ; // Phase 2-12A より前の保存には遺伝の部品が無い
+    // 版3（Phase 2-3）の保存には層（bioLayers・深層・堆積物、Phase 2-6 から）も無い（S12.7：層があって bioNT が無い保存は矛盾としてエラー）
+    for (const k of Object.keys(old)) if (k === 'bioLayers' || /^L[12]/.test(k)) delete old[k];
     const r = new Biosphere(1, e.area, old);
     expect(r.traits[j * NT + T.heat]).toBeCloseTo(0.7, 5);
     expect(r.traits[j * NT + T.nfix]).toBe(0);
@@ -234,7 +237,7 @@ describe('Phase 2-4：惑星への反映', () => {
     if (sim.minerals.initialized) {
       const COLS = RES_COUNT + 1;
       const s0 = w.elements[EL.C * COLS + RES.SEDIMENT], o0 = w.elements[EL.C * COLS + RES.OCEAN] + w.elements[EL.C * COLS + RES.ATMOSPHERE], t0 = w.elements[EL.C * COLS + RES_COUNT];
-      sim.applyLifeExchange({ co2: 0, h2: 0, p: 0, bury: [1e12, 1.8e12, 2e11, 5e11, 1e10, 5e9] }, 1);
+      sim.applyLifeExchange({ co2: 0, h2: 0, p: 0, bury: [1e12, 1.8e12, 2e11, 5e11, 1e10, 5e9, 0] }, 1); // S12.24：bury はちょうど 7 要素（以前は 6 要素でも先頭だけ動いた）
       expect((w.elements[EL.C * COLS + RES.SEDIMENT] - s0) / (1e12 * 0.012011)).toBeCloseTo(1, 3); // 堆積物の量（約10¹⁹ kg）に足すので倍精度の丸め
       expect((o0 - w.elements[EL.C * COLS + RES.OCEAN] - w.elements[EL.C * COLS + RES.ATMOSPHERE]) / (1e12 * 0.012011)).toBeCloseTo(1, 3);
       expect(w.elements[EL.C * COLS + RES_COUNT]).toBe(t0);

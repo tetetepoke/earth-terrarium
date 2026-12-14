@@ -16,8 +16,14 @@ function headerJSON(v: unknown) { return JSON.stringify(v).replace(/[\u007f-￿]
 type DbxMeta = { '.tag': 'file' | 'folder' | 'deleted'; name: string; path_display?: string; path_lower?: string; rev?: string; size?: number; server_modified?: string };
 const toMeta = (m: DbxMeta): EntryMeta => ({ path: m.path_display ?? m.path_lower ?? '', name: m.name, folder: m['.tag'] === 'folder', rev: m.rev, size: m.size, serverModified: m.server_modified });
 
+/** 読み込み（download）の 1 回の通信の時間の上限。超えたら通信を打ち切り、再試行できる失敗（offline）にする。
+ *  中止を求めた後に、始めていた通信を待つ時間が無制限にならないようにするため（S12.15）。書き込み（upload）には付けない
+ *  （打ち切った書き込みは届いたかどうかが分からないため） */
+export const DEFAULT_READ_TIMEOUT_MS = 120_000;
+const timeoutError = (ms: number) => new CloudError(`通信が ${Math.round(ms / 1000)} 秒以内に終わりませんでした`, 'offline');
+
 export class DropboxBackend implements CloudBackend {
-  constructor(private auth: TokenSource, private fetchFn: typeof fetch = (...a) => fetch(...a)) {}
+  constructor(private auth: TokenSource, private fetchFn: typeof fetch = (...a) => fetch(...a), private readTimeoutMs = DEFAULT_READ_TIMEOUT_MS) {}
 
   private async call(url: string, init: (token: string) => RequestInit): Promise<Response> {
     for (let attempt = 0; ; attempt++) {
@@ -67,8 +73,18 @@ export class DropboxBackend implements CloudBackend {
 
   async download(path: string) {
     const arg = headerJSON({ path });
-    const res = await this.call(CONTENT + 'files/download', t => ({ method: 'POST', headers: { Authorization: `Bearer ${t}`, 'Dropbox-API-Arg': arg } }));
-    const data = new Uint8Array(await res.arrayBuffer());
+    const ms = this.readTimeoutMs;
+    const ac = ms > 0 && typeof AbortController !== 'undefined' ? new AbortController() : null;
+    let timedOut = false;
+    const timer = ac ? setTimeout(() => { timedOut = true; ac.abort(); }, ms) : null;
+    let res: Response, data: Uint8Array;
+    try {
+      res = await this.call(CONTENT + 'files/download', t => ({ method: 'POST', headers: { Authorization: `Bearer ${t}`, 'Dropbox-API-Arg': arg }, signal: ac?.signal }));
+      data = new Uint8Array(await res.arrayBuffer());
+    } catch (e) {
+      if (timedOut) throw timeoutError(ms);
+      throw e instanceof CloudError ? e : new CloudError(`通信できません：${(e as Error).message}`, 'offline');
+    } finally { if (timer) clearTimeout(timer); }
     const h = res.headers.get('Dropbox-API-Result');
     let meta: EntryMeta = { path, name: path.split('/').pop() ?? '', folder: false };
     if (h) meta = toMeta({ '.tag': 'file', ...JSON.parse(h) });

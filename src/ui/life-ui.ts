@@ -130,7 +130,7 @@ export function lifeCardEasy(s: LifeStats | undefined, row: (icon: string, label
   return `${row('🧬', '生命の材料（有機物）', v, 'organics')}${best && best.rate > 0 ? row('🌱', '生命誕生の条件がいちばんそろう説', `${best.ja}（仮説）`, 'origin') : ''}
     ${row('🫧', '原始細胞（膜の小さな袋）', (s.protocellArea ?? 0) > 0 ? `できやすい場所が ${Math.round(s.protocellArea / 1e6).toLocaleString()} km²` : 'まだできる場所がありません', 'protocells')}
     ${row('🟢', '最初の自己複製系', reps.length ? `${reps.length}回生まれた（いま ${alive}つ）・最初は${fmtYears(reps[0].time)}目の「${reps[0].ja}」（仮説のモデル）` : 'まだ生まれていません', 'replicator')}
-    ${s.bio && s.bio.lineages > 0 ? row('🦠', 'いま生きている生命', `${s.bio.lineages} 系統・${s.bio.cells.toLocaleString()} か所・絶滅した系統 ${s.bio.extinctTotal ?? s.bio.extinct}`, 'biosphere') : s.bio && s.bio.recorded > 0 ? row('🦠', '生命', `いまはいません（これまでに ${s.bio.recorded} 系統が生まれ、すべて絶滅）`, 'biosphere') : ''}
+    ${s.bio && s.bio.lineages > 0 ? row('🦠', 'いま生きている生命', `${s.bio.lineages} 系統・${s.bio.cells.toLocaleString()} か所・自然に絶滅した系統 ${extinctWords(s.bio)}`, 'biosphere') : s.bio && s.bio.recorded > 0 ? row('🦠', '生命', `いまはいません（これまでに ${s.bio.born ?? s.bio.recorded} 系統が生まれ、自然に絶滅した系統 ${extinctWords(s.bio)}。生きている系統はありません）`, 'biosphere') : ''}
     ${s.bio && s.bio.lineages > 0 ? row('🧫', '生きかたの種類', s.bio.byMode.map((b, k) => b > 0 ? `${METABOLISMS[k].short} ${Math.round(100 * b / Math.max(1e-30, s.bio!.biomass))}%` : '').filter(Boolean).join('・'), 'ecosystem') : ''}
     ${s.bio && (s.bio.rates.oxy ?? 0) > 0 ? row('🫧', '酸素を出す生命', `年に ${tonsOf(s.bio.rates.oxy, 32)} の酸素（多くは鉄・メタンなどとの反応で消える）`, 'oxygen') : ''}
     ${s.bio && (s.bio.totals.bif ?? 0) > 0 ? row('🟥', '海の底にたまった酸化鉄', tonsOf(s.bio.totals.bif, 80), 'iron') : ''}
@@ -171,7 +171,7 @@ export function lifeCardExpert(s: LifeStats | undefined, row: Row): string {
     ${s.bio ? row('海の O₂・二価鉄・酸化鉄（mol）／鉄の保存（生物圏の中・台帳）', `${fmt(s.bio.pools.o2)}・${fmt(s.bio.pools.fe2)}・${fmt(s.bio.pools.fe3)}／${fmt(s.bio.iron.inventory)}・${fmt(s.bio.iron.flow)}`, 'iron') : ''}
     ${s.bio ? row('窒素（/年）：固定・アンモニア化・硝化・脱窒（mol N）／硝酸の総量', `${fmt(s.bio.rates.nfix)}・${fmt(s.bio.rates.amm ?? 0)}・${fmt(s.bio.rates.nitr ?? 0)}・${fmt(s.bio.rates.denit ?? 0)}／${fmt(s.bio.pools.no3 ?? 0)} mol N`, 'nitrogen') : ''}
     ${s.bio && s.bio.layerO2 ? row('海の3層（表層 / 深層 / 堆積物）：O₂・硝酸・有機物・生命（mol）', `${s.bio.layerO2.map(v => fmt(v)).join(' / ')}・${(s.bio.layerNO3 ?? []).map(v => fmt(v)).join(' / ')}・${(s.bio.layerOrg ?? []).map(v => fmt(v)).join(' / ')}・${(s.bio.byLayer ?? []).map(v => fmt(v)).join(' / ')}`, 'ocean3') : ''}
-    ${s.bio ? row('系統の上限（32）の影響：まとめた / 上限で消した / 作れなかった（回）', `${s.bio.cap.merges} / ${s.bio.cap.drops} / ${s.bio.cap.full}`, 'biosphere') : ''}
+    ${s.bio ? row(`系統の容量（${s.bio.cap.size ?? 32}）の影響：まとめた / 容量で除いた / 作れなかった（回）`, `${s.bio.cap.merges} / ${s.bio.cap.drops} / ${s.bio.cap.full}`, 'biosphere') : ''}
     ${s.bio ? row('化学エネルギーの利用（累計・熱として散逸）/ 元素の保存の誤差', `${fmt(s.bio.energy)} kJ / ${fmt(s.bio.error)}`, 'biosphere') : ''}
     ${(s.replicators ?? []).map(r => row(`🟢 自己複製系（${r.kind === 'rna' ? 'RNA' : '代謝'}）`, `${fmtYears(r.time)}・${esc(r.ja)}・セル #${r.cell}・${r.alive ? '生存' : `途絶（${fmtYears(r.extinctAt ?? 0)}）`}`, 'replicator')).join('') || row('自己複製系', 'まだ生まれていない', 'replicator')}
     <p class="note">P は「その仮説の条件 × 仮定の Λ」から計算した目安で、生命が生まれる本当の確率ではありません。∫λdt が乱数で決めたしきい値を超えると、その仮説の「最初の自己複製系」が生まれます（Phase 2-2。増える・進化するのは Phase 2-3 以降）。</p>`;
@@ -188,3 +188,12 @@ export const LIFE_SERIES: { key: string; label: string; col: number; unit: strin
   { key: 'pAny', label: '生命誕生の起こりやすさ（仮定 Λ）', col: 13, unit: '', log: false },
   { key: 'stage', label: '最も進んだ段階（0〜6）', col: 14, unit: '', log: false }
 ];
+
+/**
+ * 自然の絶滅と計算の都合（まとめた・容量で除いた）を分けた文（Phase 2-12A S12.4、チャッピーの容量診断レビュー項目4：
+ * 以前は全系統が消えると一律「すべて絶滅」と表示し、計算の都合で閉じた系統も絶滅に見えた）。旧版の保存から続けた計算は、それ以前の自然の絶滅を数えていないことを示す
+ */
+function extinctWords(b: { extinctNatural?: number; extinctNaturalComplete?: boolean; extinctTotal?: number; extinct?: number; extinctCompute?: number }) {
+  const nat = b.extinctNatural ?? b.extinctTotal ?? b.extinct ?? 0;
+  return `${nat}${b.extinctNaturalComplete === false ? '（Phase 2-6 より前の保存から続けた計算で、それ以前の自然の絶滅は数えていません）' : ''}${b.extinctCompute ? `（ほかに計算の都合でまとめた・除いた系統 ${b.extinctCompute}）` : ''}`;
+}
