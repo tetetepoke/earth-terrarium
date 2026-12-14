@@ -548,7 +548,7 @@ export class Biosphere {
   /** S12.33 'fixed'：物理時刻で固定したイベント列（次のイベントの時刻と番号）。状態・小刻みの長さに依存しない流れから作る */
   private fixedEv: { next: number; k: number; times: Rng } | null = null;
   /** S12.33 診断の記録（保存しない・計算に使わない）。刻みごとに 0 から */
-  stepDiag = { h2SupplyMol: 0, h2AllocMol: 0, h2ConsMol: 0, co2StarvedSub: 0, nsub: 0, pLeftFrac: 1, fixedEvents: 0, mutants: 0, driftKills: 0 };
+  stepDiag = { h2SupplyMol: 0, h2AllocMol: 0, h2ConsMol: 0, co2StarvedSub: 0, nsub: 0, pLeftFrac: 1, fixedEvents: 0, mutants: 0, driftKills: 0, birthsMol: 0 };
   private saveRng() { if (this.rng) { const s = this.rng.state(); for (let i = 0; i < 4; i++) this.ledger[LG.RNG + i] = s[i]; } }
   private gauss(r: Rng) { const u = Math.max(1e-12, r.next()), v = r.next(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
 
@@ -872,7 +872,7 @@ export class Biosphere {
   step(years: number, t: number, e: BioEnv) {
     this.lastT = t;
     if (years <= 0) return;
-    { const D = this.stepDiag; D.h2SupplyMol = 0; D.h2AllocMol = 0; D.h2ConsMol = 0; D.co2StarvedSub = 0; D.nsub = 0; D.pLeftFrac = 1; D.fixedEvents = 0; D.mutants = 0; D.driftKills = 0; } // S12.33 診断の記録（計算に使わない）
+    { const D = this.stepDiag; D.h2SupplyMol = 0; D.h2AllocMol = 0; D.h2ConsMol = 0; D.co2StarvedSub = 0; D.nsub = 0; D.pLeftFrac = 1; D.fixedEvents = 0; D.mutants = 0; D.driftKills = 0; D.birthsMol = 0; } // S12.33 診断の記録（計算に使わない）
     this.pruneQueue.length = 0; // 刻みの境で空にする（保存→復元しても同じ記録を消すように）
     const P = BIO_PARAMS;
     this.useLayer(0);
@@ -893,7 +893,7 @@ export class Biosphere {
     this.co2Left = e.co2Mol !== undefined ? 0.5 * e.co2Mol : Infinity; this.co2Start = this.co2Left; this.pLeft = e.pMol !== undefined ? e.pMol : Infinity; this.pStart = this.pLeft; this.co2Cred = 0; this.co2RetRate = 0; this.wAutoAcc = 0; this.wAutoPrev = 0; // 刻みの中だけで使う（保存しない）。 1刻みに正味で取れるのは大気＋海の炭素の半分まで（環境は刻みの境でしか更新されないため）
     const envs = this.layerEnvs(e);
     this.co2Diag.start = this.co2Left; this.co2Diag.starved = 0; this.co2Diag.nsub = nsub;
-    { const D = this.stepDiag; D.h2SupplyMol = 0; D.h2AllocMol = 0; D.h2ConsMol = 0; D.co2StarvedSub = 0; D.nsub = nsub; D.pLeftFrac = 1; D.fixedEvents = 0; D.mutants = 0; D.driftKills = 0; this.curSubH = h; }
+    { const D = this.stepDiag; D.h2SupplyMol = 0; D.h2AllocMol = 0; D.h2ConsMol = 0; D.co2StarvedSub = 0; D.nsub = nsub; D.pLeftFrac = 1; D.fixedEvents = 0; D.mutants = 0; D.driftKills = 0; D.birthsMol = 0; this.curSubH = h; }
     if (this.o2Prod.length !== this.n) { this.o2Prod = new Float32Array(this.n); this.o2Cons = new Float32Array(this.n); }
     this.o2Prod.fill(0); this.o2Cons.fill(0);
     for (let s = 0; s < nsub; s++) {
@@ -928,6 +928,7 @@ export class Biosphere {
       this.useLayer(0);
       this.ocean3(h, envs);
       // 変異は小刻みごと（物理的な時間 h あたりの確率）。新しい系統は次の小刻みから競争に加わる
+      for (const j of live) this.stepDiag.birthsMol += births[j]; // S12.33 診断の記録：総生産（成長の合計、mol C。変異の供給の元）
       if (BIO_DIAG.mutation === 'normal' || BIO_DIAG.mutation === 'indep') this.mutate(h, t - years + (s + 1) * h, live, kin, births, e);
       else if (BIO_DIAG.mutation === 'fixed') this.fixedEvents(t - years + s * h, t - years + (s + 1) * h, live, e);
       if (births.length !== this.cap) births = new Float64Array(this.cap); // 参照計算で容量を広げたとき（次の小刻みから使う。中身は小刻みの最初に 0 にする）
