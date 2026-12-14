@@ -1,0 +1,80 @@
+{
+ "kind": "earth-terrarium/g1-env-snapshot",
+ "note": "比較・検証用プリセット「現在の地球に近い惑星」から科学エンジンで生成した環境。生命・人類が自然に発生した結果ではない。",
+ "engineVersion": "1.27.0",
+ "scienceVersion": "S11.4",
+ "generatedFrom": {
+  "script": "scripts/build-g1-snapshot.mts",
+  "gitSha": "84708a83f5502190691f859cdd90439038fd68d0"
+ },
+ "seed": "g1-first-steps",
+ "preset": {
+  "id": "modern",
+  "name": "現在の地球に近い惑星",
+  "era": "現在（比較・検証用）"
+ },
+ "spinUp": {
+  "steps": 160,
+  "dtSeconds": 21600
+ },
+ "cell": 18737,
+ "lat": 5.7567334320446335,
+ "lon": 24.6134924814536,
+ "elevation": 703.6874942767122,
+ "neighborElevations": [
+  -1425.856933594992,
+  1481.1152286517122,
+  710.0859317767122,
+  1549.3598575579622
+ ],
+ "slope": 0.6187892556190491,
+ "rock": "花崗岩〜安山岩（大陸地殻）",
+ "rockId": 1,
+ "surfaceTemperatureC": 16.94228457322697,
+ "precipitationMmPerYear": 2262.242229983737,
+ "precipitationNote": "科学エンジンで40日進めた間の降水の平均を年あたりに換算（季節は含まない）",
+ "soilWaterMm": 150,
+ "riverDischargeM3s": 1283.392,
+ "lakeDepthM": 0,
+ "sedimentM": 0,
+ "pressurePa": 100422.75,
+ "windMs": 0.7297941609118259,
+ "cloud": 0.8081403374671936,
+ "candidates": 82,
+ "region": {
+  "sha256": {
+   "height": "15b7f7da677781b0a06e38265715042fa0385397e22ef6631628f985869adbd3",
+   "waterRock": "9ee20207917dcce817904dc25251c560dfad1c10414ca06662c5193adcc5409a"
+  },
+  "units": {
+   "height": "m（Int16 × 0.25）",
+   "x": "東向き m",
+   "z": "南向き m（格子の行 j=0 が北の端）",
+   "spacing": "m",
+   "discharge": "m³/s"
+  },
+  "size": 1025,
+  "spacing": 152.70299374405343,
+  "heightScale": 0.25,
+  "river": {
+   "discharge": 1283.392,
+   "width": 164.792520218607,
+   "depth": 4.728326908314577,
+   "sinuosity": 1.0000478920978368
+  },
+  "caves": [],
+  "meanHeight": 703.687495711191,
+  "waterCounts": {
+   "land": 927386,
+   "sea": 122151,
+   "lake": 0,
+   "river": 1088
+  },
+  "lakeLevel": null,
+  "files": {
+   "height": "region-height.bin",
+   "waterRock": "region-water-rock.bin"
+  },
+  "source": "src/sim/regional.ts generateRegion(world, cell, 1025)"
+ }
+}

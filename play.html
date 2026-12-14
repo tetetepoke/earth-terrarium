@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#1e4a3c">
+<title>EARTH TERRARIUM — 人類の始まり（先行プレイ版）</title>
+<link rel="icon" href="./icon.svg">
+<style>
+:root { --ink: #2b2420; --paper: #fbf6ea; --green: #1e4a3c; --warn: #e0533a; --sa-b: env(safe-area-inset-bottom, 0px); --sa-l: env(safe-area-inset-left, 0px); --sa-r: env(safe-area-inset-right, 0px); --sa-t: env(safe-area-inset-top, 0px); }
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #9ccbe0; font-family: system-ui, -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif; color: var(--ink); -webkit-user-select: none; user-select: none; touch-action: none; overscroll-behavior: none; }
+#stage, #stage canvas { position: fixed; inset: 0; display: block; }
+#loading { position: fixed; inset: 0; display: grid; place-items: center; background: var(--green); color: #fff; font-size: 18px; z-index: 50; }
+.bars { position: fixed; left: calc(10px + var(--sa-l)); top: calc(8px + var(--sa-t)); display: grid; gap: 4px; width: min(210px, 42vw); pointer-events: none; }
+.bar { position: relative; height: 17px; border-radius: 9px; background: rgba(20, 30, 25, .45); overflow: hidden; font-size: 11px; color: #fff; }
+.bar > i { position: absolute; inset: 0 auto 0 0; background: var(--c); border-radius: 9px; transition: width .3s; }
+.bar > b { position: absolute; left: 7px; top: 1px; font-weight: 600; text-shadow: 0 1px 2px rgba(0,0,0,.6); }
+.bar > span { position: absolute; right: 7px; top: 1px; text-shadow: 0 1px 2px rgba(0,0,0,.6); }
+.bar.warn { animation: pulse 1s infinite; outline: 2px solid var(--warn); }
+@keyframes pulse { 50% { opacity: .65; } }
+#status { font-size: 11px; color: #fff; text-shadow: 0 1px 2px #000; min-height: 14px; }
+.top-right { position: fixed; right: calc(10px + var(--sa-r)); top: calc(8px + var(--sa-t)); text-align: right; color: #fff; text-shadow: 0 1px 3px rgba(0,0,0,.7); font-size: 13px; display: grid; gap: 4px; justify-items: end; }
+#fauna { font-size: 11px; opacity: .9; }
+.icon-btn { pointer-events: auto; border: 0; border-radius: 12px; background: rgba(251, 246, 234, .9); padding: 6px 10px; font-size: 14px; }
+#toast { position: fixed; left: 50%; transform: translateX(-50%); top: calc(44px + var(--sa-t)); max-width: min(560px, 70vw); text-align: center; pointer-events: none; opacity: 0; transition: opacity .3s; }
+#toast.on { opacity: 1; }
+#toast div:nth-last-child(n+3) { display: none; }
+#toast div { background: rgba(30, 40, 35, .72); color: #fff; padding: 5px 12px; border-radius: 12px; margin: 3px 0; font-size: 13px; }
+.controls { position: fixed; right: calc(14px + var(--sa-r)); bottom: calc(14px + var(--sa-b)); display: grid; grid-template-columns: auto auto; gap: 10px; align-items: end; }
+.controls button { border: 0; border-radius: 50%; width: 62px; height: 62px; background: rgba(251, 246, 234, .88); font-size: 24px; box-shadow: 0 2px 8px rgba(0,0,0,.25); color: var(--ink); }
+.controls button.on { background: #ffd36b; }
+#actBtn { grid-column: 1 / 3; width: auto; height: 64px; border-radius: 32px; padding: 0 20px; font-size: 16px; font-weight: 700; background: #ffe9a8; min-width: 150px; }
+#actBtn.idle { opacity: .55; }
+#atkLabel { font-size: 26px; }
+.controls small { display: block; font-size: 10px; margin-top: -2px; }
+#stick { position: fixed; width: 120px; height: 120px; border-radius: 50%; border: 2px solid rgba(255,255,255,.55); background: rgba(255,255,255,.12); opacity: 0; pointer-events: none; left: 40px; bottom: 60px; }
+#stick.on { opacity: 1; }
+#knob { position: absolute; left: 35px; top: 35px; width: 50px; height: 50px; border-radius: 50%; background: rgba(255,255,255,.7); }
+.hint { position: fixed; left: calc(16px + var(--sa-l)); bottom: calc(14px + var(--sa-b)); color: #fff; font-size: 11px; opacity: .8; text-shadow: 0 1px 2px #000; pointer-events: none; }
+.panel { position: fixed; inset: 0; display: grid; place-items: center; background: rgba(15, 25, 20, .55); z-index: 20; padding: 12px; }
+.panel[hidden] { display: none; }
+.card { background: var(--paper); border-radius: 18px; max-width: 640px; width: 100%; max-height: 92vh; overflow: auto; padding: 18px 20px; box-shadow: 0 8px 30px rgba(0,0,0,.35); -webkit-user-select: text; user-select: text; touch-action: pan-y; }
+.card h1 { font-size: 20px; margin: 0 0 4px; color: var(--green); }
+.card h2 { font-size: 15px; margin: 14px 0 6px; color: var(--green); }
+.card p, .card li { font-size: 13px; line-height: 1.55; }
+.card ul { padding-left: 18px; margin: 4px 0; }
+.ph { color: #b45309; font-weight: 600; }
+.big { display: block; width: 100%; border: 0; border-radius: 14px; padding: 14px; font-size: 17px; font-weight: 700; background: var(--green); color: #fff; margin-top: 14px; }
+.muted { color: #6b625a; font-size: 13px; }
+.bag-head { display: flex; justify-content: space-between; align-items: center; }
+.inv, .rec { display: flex; gap: 8px; align-items: center; padding: 7px 0; border-bottom: 1px solid #e8dfcc; }
+.inv .ic { font-size: 22px; width: 28px; text-align: center; }
+.nm { flex: 1; font-size: 14px; }
+.nm small { display: block; color: #6b625a; font-size: 11px; line-height: 1.4; }
+.inv button, .rec button { border: 0; border-radius: 10px; padding: 8px 12px; background: #ffe9a8; font-size: 13px; font-weight: 600; }
+.rec.no { opacity: .6; }
+.rec button:disabled { background: #e5ded0; color: #8a8178; }
+@media (orientation: landscape) and (max-height: 520px) { #bag .card { max-width: 920px; } .bag-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; } .bag-cols > div { max-height: 70vh; overflow: auto; } .bag-cols h2 { margin-top: 0; } }
+#sleepOv { position: fixed; inset: 0; background: rgba(10, 15, 40, .55); color: #fff; display: grid; place-items: center; z-index: 10; font-size: 22px; text-align: center; }
+#sleepOv[hidden] { display: none; }
+#sleepOv button { margin-top: 12px; border: 0; border-radius: 12px; padding: 10px 18px; font-size: 15px; }
+@media (max-height: 430px) { .bar { height: 15px; font-size: 10px; } .controls button { width: 54px; height: 54px; font-size: 21px; } #actBtn { height: 54px; } }
+</style>
+</head>
+<body>
+<div id="stage"></div>
+<div id="loading">地球に降り立つ準備をしています…</div>
+
+<div class="bars">
+  <div class="bar" id="bHp" style="--c:#e0533a"><i></i><b>❤️ 体力</b><span></span></div>
+  <div class="bar" id="bFood" style="--c:#e2953a"><i></i><b>🍖 空腹</b><span></span></div>
+  <div class="bar" id="bWater" style="--c:#3a8fd8"><i></i><b>💧 水分</b><span></span></div>
+  <div class="bar" id="bTemp" style="--c:#c0567a"><i></i><b>🌡️ 体温</b><span></span></div>
+  <div class="bar" id="bTired" style="--c:#7a6ad0"><i></i><b>💤 元気</b><span></span></div>
+  <div class="bar" id="bSta" style="--c:#4fae6a"><i></i><b>⚡ 息</b><span></span></div>
+  <div id="status"></div>
+</div>
+<div class="top-right">
+  <div id="clock"></div>
+  <div id="fauna"></div>
+  <div><button class="icon-btn" id="infoBtn">ℹ️ 説明</button></div>
+</div>
+<div id="toast"></div>
+<div id="stick"><div id="knob"></div></div>
+<div class="hint">左をなぞって移動・右をなぞって視点</div>
+<div class="controls">
+  <button id="crouchBtn" aria-label="しゃがむ">🫥<small>しゃがむ</small></button>
+  <button id="atkBtn" aria-label="攻撃・投げる"><span id="atkLabel">✊</span><small>攻撃</small></button>
+  <button id="bagBtn" aria-label="持ち物">🎒<small>持ち物</small></button>
+  <div></div>
+  <button id="actBtn"><span id="actLabel">—</span></button>
+</div>
+
+<div class="panel" id="intro">
+  <div class="card">
+    <h1>🌍 人類の始まり <small style="font-size:12px;color:#6b625a">先行プレイ版 Phase G1</small></h1>
+    <p>あなたは何も持たない一人の人間として、地球に降り立ちます。食べ物を集め、道具を作り、狩りをし、火をおこし、眠って朝をむかえてください。文明にたどり着くかどうかは、あなた次第です。決まった物語やクリア条件はありません。</p>
+    <h2>操作</h2>
+    <ul>
+      <li><b>スマホ</b>：左半分をなぞって移動（大きく倒すと走る）、右半分をなぞって視点、2本指で寄る・引く</li>
+      <li><b>PC</b>：WASD で移動、Shift で走る、C でしゃがむ、E／スペースでアクション、F で攻撃、Tab で持ち物、マウスのドラッグで視点</li>
+      <li>深い川や海では<b>泳ぎ</b>ます（息を使います）。海の水は塩辛くて飲めないので、川の水を飲みましょう</li>
+      <li><b>アクション</b>ボタンは、近くにある物に合わせて「拾う・摘む・飲む・解体・火をおこす・焼く・眠る」に変わります</li>
+      <li>槍や石は、届かない距離の動物に向けて<b>投げ</b>られます。動物はしゃがんで背後から近づくと気づかれにくい</li>
+    </ul>
+    <h2>はじめの一歩</h2>
+    <ul>
+      <li>チャート（青い石）と石を拾う → 持ち物で「石の刃」を作る</li>
+      <li>イラクサから繊維 → ひも → 槍・石斧・火きり棒</li>
+      <li>石3・枯れ草2・枯れ枝3で炉 → 火をおこす。夜は冷えるので火のそばか寝床で眠る</li>
+    </ul>
+    <h2>この世界について</h2>
+    <p class="muted" id="envNote"></p>
+    <p class="muted">体のしくみ（空腹・体温・病気の確率など）は、遊べる速さに合わせたゲーム用の近似です。</p>
+    <h2>3Dモデル（図鑑の共通ID）</h2>
+    <ul id="assetList"></ul>
+    <p class="muted">遊びの進み具合（位置・持ち物・体・焚き火・動物）は、この端末のブラウザに20秒ごとと画面を閉じるときに自動で保存され、次に開くと「続きから」遊べます。地球のシミュレーションのデータは保存しません。死んでしまったら、同じ世界に次の人間として降り立てます。</p>
+    <button class="big" id="resumeBtn" hidden>続きから</button>
+    <button class="big" id="startBtn" style="background:#5b7a6a">地球に降り立つ</button>
+  </div>
+</div>
+
+<div class="panel" id="bag" hidden>
+  <div class="card">
+    <div class="bag-head"><h1>🎒 持ち物 <small id="invMass" style="font-size:12px;color:#6b625a"></small></h1><button class="icon-btn" id="bagClose">✕ 閉じる</button></div>
+    <div class="bag-cols"><div><div id="invList"></div></div><div><h2>🛠️ つくる</h2><div id="recipeList"></div></div></div>
+  </div>
+</div>
+
+<div id="sleepOv" hidden><div>💤 眠っています…<br><small style="font-size:13px">時間が早く進みます</small><br><button id="wakeBtn">起きる</button></div></div>
+
+<div class="panel" id="dead" hidden>
+  <div class="card" style="text-align:center">
+    <h1>☠️ 命を落とした</h1>
+    <p id="deadCause"></p>
+    <p class="muted">世界はそのまま続いています。焚き火や寝床、減った動物もそのままです。</p>
+    <button class="big" id="restartBtn">次の人間として降り立つ</button>
+  </div>
+</div>
+<script type="module">
+import './src/game/main.ts';
+</script>
+<script>addEventListener('load', () => setTimeout(() => { const l = document.getElementById('loading'); if (window.__g1) l.remove(); else { const t = setInterval(() => { if (window.__g1) { l.remove(); clearInterval(t); } }, 200); } }, 50));</script>
+</body>
+</html>

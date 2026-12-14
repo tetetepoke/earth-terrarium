@@ -1,0 +1,92 @@
+// Phase G1 のゲームデータ（素材・道具・食べ物・作り方・動物）。Three.js と DOM を使わない（テストで読む）。
+// 動物・食材・素材は EARTH TERRARIUM 立体図鑑の共通ID（atlasId）で 3Dモデルと結びつける（src/game/atlas.ts）。
+// 図鑑の正式IDが分からないもの（食材・素材の多く）は仮ID「G1-…」を使い、図鑑側で採番されたら atlas の対応表だけを差し替える。
+
+export type ItemId =
+  | 'stone' | 'flint' | 'flake' | 'branch' | 'dry_branch' | 'fiber' | 'cord' | 'bark' | 'dry_grass' | 'leaves'
+  | 'berries' | 'walnut' | 'raw_meat' | 'cooked_meat' | 'hide' | 'bone' | 'water_bark'
+  | 'stone_axe' | 'spear' | 'bark_container' | 'hand_drill';
+
+export interface Nutrition { kcal: number; protein: number; fat: number; carb: number; vitC: number; water: number }
+
+export interface ItemDef {
+  id: ItemId;
+  name: string;
+  icon: string;
+  atlasId: string;      // 図鑑の共通ID（正式 A/F…、仮は G1-…）
+  massKg: number;
+  note: string;         // 実在の素材としての説明（短く）
+  food?: Nutrition & { rawRisk?: number };
+  tool?: { reach: number; damage: number; chop: number; cut: number };
+  stack?: number;
+}
+
+// 栄養は 1個（1切れ）あたり。値は食品成分表の代表値の概数（100 g あたりから換算）。
+// rawRisk（生肉・生水で体をこわす確率）と、焼けば安全という扱いは、ゲーム用の近似で、実際の感染率や加熱の安全基準ではない。
+export const ITEMS: Record<ItemId, ItemDef> = {
+  stone: { id: 'stone', name: '石', icon: '🪨', atlasId: 'G1-M001', massKg: 0.6, note: '花崗岩・安山岩の丸い石。たたく道具（ハンマーストーン）や炉の囲いに使う' },
+  flint: { id: 'flint', name: 'チャート（火打ち石）', icon: '🔷', atlasId: 'G1-M002', massKg: 0.4, note: '石英の細かい結晶でできた硬い岩（モース硬度約7）。たたくと貝殻状に割れ、鋭い刃ができる' },
+  flake: { id: 'flake', name: '石の刃（剥片）', icon: '🔪', atlasId: 'G1-M003', massKg: 0.05, note: 'チャートを石でたたいて割った鋭い破片。切る・削る・皮をはぐ', tool: { reach: 0.6, damage: 4, chop: 0.3, cut: 1 } },
+  branch: { id: 'branch', name: '生木の枝', icon: '🌿', atlasId: 'G1-M004', massKg: 0.5, note: '水分が多く、燃えにくいが折れにくい。柄や寝床の骨組みに向く' },
+  dry_branch: { id: 'dry_branch', name: '枯れ枝', icon: '🪵', atlasId: 'G1-M005', massKg: 0.3, note: '乾いた枝。よく燃える。火きり棒・たきぎにする' },
+  fiber: { id: 'fiber', name: '植物の繊維', icon: '🧵', atlasId: 'G1-M006', massKg: 0.02, note: 'イラクサなどの茎の皮の繊維。よると丈夫なひもになる' },
+  cord: { id: 'cord', name: 'ひも', icon: '➰', atlasId: 'G1-M007', massKg: 0.03, note: '繊維をよったひも。道具を縛る' },
+  bark: { id: 'bark', name: '樹皮', icon: '🟫', atlasId: 'G1-M008', massKg: 0.2, note: '刃物ではいだ木の皮。折り曲げると水を運ぶ入れ物になる' },
+  dry_grass: { id: 'dry_grass', name: '枯れ草', icon: '🌾', atlasId: 'G1-M009', massKg: 0.05, note: '火口（ほくち）。小さな火種で燃え上がる。雨にぬれると使えない' },
+  leaves: { id: 'leaves', name: '落ち葉', icon: '🍂', atlasId: 'G1-M010', massKg: 0.05, note: '重ねると地面の冷えを防ぐ寝床になる' },
+  berries: { id: 'berries', name: '木の実（ベリー）', icon: '🫐', atlasId: 'G1-F001', massKg: 0.1, note: '低木の甘い実。ビタミンCが多い', food: { kcal: 45, protein: 1, fat: 0.4, carb: 10, vitC: 20, water: 0.08 } },
+  walnut: { id: 'walnut', name: 'クルミ', icon: '🌰', atlasId: 'G1-F002', massKg: 0.03, note: '脂質が多く、少量でエネルギーになる', food: { kcal: 200, protein: 4.5, fat: 20, carb: 4, vitC: 0, water: 0 } },
+  raw_meat: { id: 'raw_meat', name: '生肉', icon: '🥩', atlasId: 'G1-F003', massKg: 0.25, note: '獲物の肉（250 g）。生では寄生虫や細菌で体をこわすことがある', food: { kcal: 300, protein: 55, fat: 6, carb: 0, vitC: 0, water: 0.15, rawRisk: 0.35 } },
+  cooked_meat: { id: 'cooked_meat', name: '焼いた肉', icon: '🍖', atlasId: 'G1-F004', massKg: 0.2, note: '火で中まで焼いた肉。安全で消化しやすい', food: { kcal: 320, protein: 58, fat: 7, carb: 0, vitC: 0, water: 0.05 } },
+  hide: { id: 'hide', name: '毛皮', icon: '🟤', atlasId: 'G1-M011', massKg: 1.5, note: '獲物の皮。体に巻くと寒さをしのげる（持っているだけで少し暖かい）' },
+  bone: { id: 'bone', name: '骨', icon: '🦴', atlasId: 'G1-M012', massKg: 0.3, note: '硬い骨。将来、針や道具の材料になる' },
+  water_bark: { id: 'water_bark', name: '水（樹皮の入れ物）', icon: '💧', atlasId: 'G1-F005', massKg: 1.1, note: '入れ物に汲んだ水 1 L', food: { kcal: 0, protein: 0, fat: 0, carb: 0, vitC: 0, water: 1, rawRisk: 0.04 } },
+  stone_axe: { id: 'stone_axe', name: '石斧', icon: '🪓', atlasId: 'G1-T001', massKg: 1.2, note: '石を枝に縛った斧。木を切り、枯れ枝を多く集められる', tool: { reach: 1.0, damage: 14, chop: 1, cut: 0.6 } },
+  spear: { id: 'spear', name: '石槍', icon: '🔱', atlasId: 'G1-T002', massKg: 1.0, note: '長い枝の先に石の刃を縛った槍。離れた所から突ける', tool: { reach: 2.2, damage: 26, chop: 0, cut: 0.4 } },
+  bark_container: { id: 'bark_container', name: '樹皮の入れ物', icon: '🥣', atlasId: 'G1-T003', massKg: 0.25, note: '樹皮を折ってひもで留めた入れ物。水を1 L運べる' },
+  hand_drill: { id: 'hand_drill', name: '火きり棒', icon: '🥢', atlasId: 'G1-T004', massKg: 0.3, note: '乾いた棒を板にあてて両手で回し、摩擦熱で火種を作る（きりもみ式）' },
+};
+
+export interface Recipe { id: string; out: ItemId | 'campfire' | 'bed' | 'shelter'; n: number; need: Partial<Record<ItemId, number>>; tools?: ItemId[]; minutes: number; place?: boolean; note: string }
+
+export const RECIPES: Recipe[] = [
+  { id: 'flake', out: 'flake', n: 2, need: { flint: 1 }, tools: ['stone'], minutes: 5, note: '石でチャートをたたいて割り、鋭い刃を作る' },
+  { id: 'cord', out: 'cord', n: 1, need: { fiber: 3 }, minutes: 8, note: '繊維を2本ずつよりあわせる' },
+  { id: 'hand_drill', out: 'hand_drill', n: 1, need: { dry_branch: 2 }, tools: ['flake'], minutes: 10, note: '棒と火きり板を削って作る' },
+  { id: 'container', out: 'bark_container', n: 1, need: { bark: 2, cord: 1 }, tools: ['flake'], minutes: 12, note: '樹皮を折りたたみ、ひもで留める' },
+  { id: 'spear', out: 'spear', n: 1, need: { branch: 1, flake: 1, cord: 1 }, minutes: 15, note: '枝の先を割って刃をはさみ、ひもで縛る' },
+  { id: 'axe', out: 'stone_axe', n: 1, need: { stone: 1, branch: 1, cord: 2 }, tools: ['flake'], minutes: 20, note: '石を枝に縛りつける' },
+  { id: 'campfire', out: 'campfire', n: 1, need: { stone: 3, dry_grass: 2, dry_branch: 3 }, minutes: 6, place: true, note: '石で囲んだ炉。火きり棒で火をつける' },
+  { id: 'bed', out: 'bed', n: 1, need: { leaves: 5, branch: 2 }, minutes: 8, place: true, note: '枝の上に落ち葉を重ねた寝床' },
+  { id: 'shelter', out: 'shelter', n: 1, need: { branch: 8, leaves: 6, cord: 2 }, tools: ['flake'], minutes: 30, place: true, note: '枝を立てかけ葉でふいた小屋。雨と風をしのぐ' },
+];
+
+export type Temperament = 'shy' | 'defensive' | 'predator';
+export interface SpeciesDef {
+  id: string;            // ゲーム内の種の名前（英）
+  atlasId: string;       // 図鑑の共通ID（animals.csv の管理番号）
+  name: string;
+  massKg: number;        // 実在の成体の体重の代表値
+  heightM: number;       // 肩の高さの目安（図鑑モデルをこの大きさに合わせる）
+  walk: number; run: number; // m/s
+  alert: number;         // 人に気づく距離 m（しゃがむと半分）
+  hp: number;
+  temperament: Temperament;
+  attack?: number;       // 反撃・攻撃の強さ（体力の減り）
+  yields: Partial<Record<ItemId, number>>;
+  density: number;       // 1 km² あたりの頭数の目安（G1 の地域の初期の数に使う）
+  birthsPerYear: number; // 1頭あたりの年間の出生の目安（ロジスティックの r の元）
+}
+
+// 体重・速さ・密度は代表値の概数（詳しくは docs/GAMEPLAY_G1.md）。肉の量は体重の約40%を 250 g の切り身で数える（上限あり）。
+export const SPECIES: SpeciesDef[] = [
+  { id: 'deer', atlasId: 'A00003', name: 'シカ', massKg: 60, heightM: 0.95, walk: 1.2, run: 12, alert: 32, hp: 60, temperament: 'shy', yields: { raw_meat: 8, hide: 1, bone: 2 }, density: 20, birthsPerYear: 0.8 },
+  { id: 'rabbit', atlasId: 'A00025', name: 'ウサギ', massKg: 2, heightM: 0.22, walk: 0.8, run: 11, alert: 18, hp: 10, temperament: 'shy', yields: { raw_meat: 2, hide: 1 }, density: 60, birthsPerYear: 6 },
+  { id: 'boar', atlasId: 'A00042', name: 'イノシシ', massKg: 80, heightM: 0.8, walk: 1.0, run: 10, alert: 22, hp: 90, temperament: 'defensive', attack: 22, yields: { raw_meat: 10, hide: 1, bone: 2 }, density: 6, birthsPerYear: 1.5 },
+  { id: 'lynx', atlasId: 'A00128', name: 'オオヤマネコ', massKg: 20, heightM: 0.65, walk: 1.1, run: 13, alert: 26, hp: 45, temperament: 'predator', attack: 16, yields: { raw_meat: 3, hide: 1, bone: 1 }, density: 2, birthsPerYear: 0.6 },
+];
+
+export const speciesById = (id: string) => SPECIES.find(s => s.id === id)!;
+
+// 主人公（承認済みデザインが特定できるまで仮モデル。atlas の 'HERO' を差し替える）
+export const HERO_ATLAS_ID = 'HERO';

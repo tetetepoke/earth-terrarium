@@ -14,7 +14,11 @@ export default defineConfig({
   worker: { format: 'es' },
   build: {
     target: 'safari15',
-    rollupOptions: { output: { manualChunks: { three: ['three'] } } }
+    rollupOptions: {
+      // play.html は Phase G1「人類の始まり」先行プレイ版（科学シミュレーションの index.html とは別ページ）
+      input: { main: new URL('./index.html', import.meta.url).pathname, play: new URL('./play.html', import.meta.url).pathname },
+      output: { manualChunks: { three: ['three'] } }
+    }
   },
   test: { include: ['tests/**/*.test.ts'], setupFiles: ['tests/setup.ts'], testTimeout: 120000 }
 } as any);

@@ -1,0 +1,209 @@
+// G1 のフィールド＝EARTH TERRARIUM の地球（Three.js と DOM を使わない）。
+// 地形・標高・水域（海・湖・川）・岩石は、科学エンジンの地域の詳細地形 generateRegion（src/sim/regional.ts）を
+// scripts/build-g1-snapshot.mts でそのまま書き出したもの（public/play/region-*.bin）を読む。ゲーム専用の地形は作らない。
+// 地域は全球の1セル（約156 km 四方）。格子の間隔は約153 m で、その間は双線形補間する。
+// 木・草・石などの置き場所は、まだ生態系エンジンと同期していないため、気候（降水・気温）・岩石・傾斜・水辺から
+// 種で決める推定（将来は生態系・資源の分布と同期させる）。
+import { mulberry, hashStr } from './rng';
+
+export interface RegionMeta {
+  size: number; spacing: number; heightScale: number;
+  river: { discharge: number; width: number; depth: number; sinuosity: number } | null;
+  lakeLevel: number | null; meanHeight: number;
+}
+export interface EnvSnapshot {
+  seed: string; elevation: number; slope: number; rock: string; rockId: number;
+  surfaceTemperatureC: number; precipitationMmPerYear: number; soilWaterMm: number;
+  cloud: number | null; windMs: number | null; lat: number; lon: number;
+  preset: { id: string; name: string; era: string }; note: string; engineVersion: string; cell: number;
+  region: RegionMeta;
+}
+
+export type NodeKind = 'tree' | 'walnut_tree' | 'bush' | 'nettle' | 'grass' | 'stone' | 'flint' | 'boulder';
+export type WaterKind = 'sea' | 'lake' | 'river';
+export interface ResourceNode {
+  id: string; kind: NodeKind; x: number; z: number; r: number;
+  stock: Record<string, number>; max: Record<string, number>; regrowPerDay: Record<string, number>;
+  scale: number; rot: number;
+}
+
+export const CHUNK = 128;          // 木・石などを置く区画 m
+export const ROCK = { BASALT: 0, GRANITE: 1, ARC: 2, METAMORPHIC: 3, SEDIMENT: 4 };
+
+export class Region {
+  readonly N: number; readonly step: number; readonly half: number; readonly extent: number;
+  readonly forest: number;
+  readonly riverDepth: number;
+  readonly spawn: { x: number; z: number };
+  /** 降り立った時の向き（川の方を向く） */
+  spawnFacing = 0;
+  private chunks = new Map<string, ResourceNode[]>();
+  private seed: number;
+  /** 一度でも生成した区画の資源（採った量を覚えておく） */
+  get chunkCount() { return this.chunks.size; }
+
+  constructor(readonly env: EnvSnapshot, readonly height: Int16Array, readonly waterRock: Uint8Array) {
+    this.N = env.region.size; this.step = env.region.spacing; this.half = (this.N - 1) / 2;
+    this.extent = this.half * this.step;
+    this.seed = hashStr(env.seed + ':g1');
+    this.forest = Math.max(0.08, Math.min(0.8, (env.precipitationMmPerYear - 350) / 1300)) * (env.surfaceTemperatureC < 3 ? 0.3 : 1);
+    this.riverDepth = env.region.river?.depth ?? 2;
+    this.spawn = this.findSpawn();
+  }
+
+  // ---------- 地形 ----------
+  private idx(i: number, j: number) { return Math.max(0, Math.min(this.N - 1, j)) * this.N + Math.max(0, Math.min(this.N - 1, i)); }
+  /** 格子の点 (i, j) の高さ m。i は東向き、j は南向き（j=0 が北の端）。 */
+  gridHeight(i: number, j: number) { return this.height[this.idx(i, j)] * this.env.region.heightScale; }
+  gridWater(i: number, j: number) { return this.waterRock[this.idx(i, j)] & 3; }
+  gridRock(i: number, j: number) { return this.waterRock[this.idx(i, j)] >> 2; }
+  /** 地面の高さ（双線形補間）。x は東、z は南向き（m、地域の中心が原点）。 */
+  heightAt(x: number, z: number) {
+    const fx = (x + this.extent) / this.step, fz = (z + this.extent) / this.step;
+    const i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j;
+    const a = this.gridHeight(i, j), b = this.gridHeight(i + 1, j), c = this.gridHeight(i, j + 1), d = this.gridHeight(i + 1, j + 1);
+    return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+  }
+  slopeAt(x: number, z: number) {
+    const e = 4; return Math.hypot(this.heightAt(x + e, z) - this.heightAt(x - e, z), this.heightAt(x, z + e) - this.heightAt(x, z - e)) / (2 * e);
+  }
+  rockAt(x: number, z: number) { return this.gridRock(Math.round((x + this.extent) / this.step), Math.round((z + this.extent) / this.step)); }
+  /** 水面の高さ（その場所に水が無ければ null）。海は 0 m、川は川底＋水深、湖は湖面。 */
+  waterSurfaceAt(x: number, z: number): number | null {
+    const w = this.waterAt(x, z);
+    if (!w) return null;
+    if (w === 'sea') return 0;
+    if (w === 'lake') return this.env.region.lakeLevel ?? this.heightAt(x, z) + 1;
+    return this.heightAt(x, z) + this.riverDepth;
+  }
+  /** その場所の水。格子の最も近い点で判定し、海は高さ 0 m 未満も海とみなす。 */
+  waterAt(x: number, z: number): WaterKind | null {
+    const i = Math.round((x + this.extent) / this.step), j = Math.round((z + this.extent) / this.step);
+    const w = this.gridWater(i, j);
+    if (w === 1 || this.heightAt(x, z) < 0) return 'sea';
+    return w === 2 ? 'lake' : w === 3 ? 'river' : null;
+  }
+  /** 水の深さ m（陸は 0）。 */
+  depthAt(x: number, z: number) { const s = this.waterSurfaceAt(x, z); return s === null ? 0 : Math.max(0, s - this.heightAt(x, z)); }
+  /** 近くの水（半径 r m）。真水（川・湖）を優先して返す。 */
+  nearWater(x: number, z: number, r = 4): WaterKind | null {
+    let found: WaterKind | null = null;
+    for (let a = 0; a < 8; a++) for (const d of [0, r * 0.5, r]) {
+      const w = this.waterAt(x + Math.cos(a * Math.PI / 4) * d, z + Math.sin(a * Math.PI / 4) * d);
+      if (w === 'river' || w === 'lake') return w;
+      if (w) found = w;
+    }
+    return found;
+  }
+  inBounds(x: number, z: number, m = 500) { return Math.abs(x) < this.extent - m && Math.abs(z) < this.extent - m; }
+
+  /** 降り立つ場所：地域の中心に近い、川（真水）のそばの乾いたなだらかな陸 */
+  private findSpawn() {
+    let best = { x: 0, z: 0 }, bd = Infinity;
+    const st = this.step;
+    for (let j = 1; j < this.N - 1; j += 2) for (let i = 1; i < this.N - 1; i += 2) {
+      if (this.gridWater(i, j) !== 3) continue;
+      const x = i * st - this.extent, z = j * st - this.extent;
+      const d = Math.hypot(x, z);
+      if (d >= bd) continue;
+      // 川の中心から外へ 6 m ずつ進み、最初の乾いたなだらかな陸（岸から 8 m）を降り立つ場所にする
+      for (let a = 0; a < 16 && d < bd; a++) {
+        const ux = Math.cos(a * Math.PI / 8), uz = Math.sin(a * Math.PI / 8);
+        for (let t = 6; t < st * 2; t += 6) {
+          const px = x + ux * t, pz = z + uz * t;
+          if (this.waterAt(px, pz)) continue;
+          const qx = px + ux * 8, qz = pz + uz * 8;
+          if (!this.waterAt(qx, qz) && this.heightAt(qx, qz) > 1 && this.slopeAt(qx, qz) < 0.15) { best = { x: qx, z: qz }; bd = d; this.spawnFacing = Math.atan2(-ux, -uz); }
+          break;
+        }
+      }
+    }
+    if (bd === Infinity) {
+      for (let r = 0; r < this.extent; r += 50) for (let a = 0; a < 12; a++) { const x = Math.cos(a) * r, z = Math.sin(a) * r; if (!this.waterAt(x, z) && this.heightAt(x, z) > 1) return { x, z }; }
+    }
+    return best;
+  }
+
+  // ---------- 資源（区画ごとに必要な時だけ作る） ----------
+  chunkKey(cx: number, cz: number) { return `${cx},${cz}`; }
+  /** (x, z) のまわり半径 r m の区画を用意し、その中の資源を返す。 */
+  nodesNear(x: number, z: number, r: number): ResourceNode[] {
+    const out: ResourceNode[] = [];
+    const c0x = Math.floor((x - r) / CHUNK), c1x = Math.floor((x + r) / CHUNK), c0z = Math.floor((z - r) / CHUNK), c1z = Math.floor((z + r) / CHUNK);
+    for (let cz = c0z; cz <= c1z; cz++) for (let cx = c0x; cx <= c1x; cx++) {
+      for (const n of this.chunk(cx, cz)) if (Math.abs(n.x - x) <= r && Math.abs(n.z - z) <= r) out.push(n);
+    }
+    return out;
+  }
+  chunk(cx: number, cz: number): ResourceNode[] {
+    const key = this.chunkKey(cx, cz);
+    let list = this.chunks.get(key);
+    if (list) return list;
+    list = [];
+    const rnd = mulberry(this.seed ^ Math.imul(cx, 73856093) ^ Math.imul(cz, 19349663));
+    const area = CHUNK * CHUNK;
+    const counts: Record<NodeKind, number> = {
+      tree: area / 170 * this.forest, walnut_tree: area / 170 * this.forest * 0.04,
+      bush: 14 * (0.4 + this.forest), nettle: 14 * (0.4 + this.forest), grass: 22 * (1.1 - this.forest * 0.6),
+      stone: 14, flint: 2.5, boulder: 3,
+    };
+    let k = 0;
+    for (const kind of Object.keys(counts) as NodeKind[]) {
+      const want = Math.floor(counts[kind]) + (rnd() < counts[kind] % 1 ? 1 : 0);
+      for (let n = 0, tries = 0; n < want && tries < want * 8; tries++) {
+        const x = (cx + rnd()) * CHUNK, z = (cz + rnd()) * CHUNK;
+        if (!this.inBounds(x, z, 50) || this.waterAt(x, z) || this.heightAt(x, z) < 0.5) continue;
+        const slope = this.slopeAt(x, z), h = this.heightAt(x, z), rock = this.rockAt(x, z);
+        // 木：急斜面・高すぎる所（森林限界の目安 2,800 m）・海辺には生えにくい。森は区画内でまとまる
+        if ((kind === 'tree' || kind === 'walnut_tree') && (slope > 0.6 || h > 2800 || this.nearWater(x, z, 6) === 'sea' || rnd() > 0.85)) continue;
+        if ((kind === 'bush' || kind === 'nettle') && slope > 0.7) continue;
+        // チャート（フリント）は堆積岩・川原に多い（そのほかでは少ない）
+        if (kind === 'flint' && !(rock === ROCK.SEDIMENT || this.nearWater(x, z, 40) === 'river') && rnd() > 0.25) continue;
+        // 岩の塊は急な所・岩盤の所に多い
+        if (kind === 'boulder' && slope < 0.15 && rnd() > 0.3) continue;
+        const r = kind === 'tree' || kind === 'walnut_tree' ? 0.45 : kind === 'boulder' ? 1.3 : 0;
+        list.push(makeNode(`${key}:${k++}`, kind, x, z, r, rnd));
+        n++;
+      }
+    }
+    this.chunks.set(key, list);
+    return list;
+  }
+  /** 植物の再生（日数ぶん、生成済みの区画すべて）。石は増えない。 */
+  regrow(days: number) {
+    for (const list of this.chunks.values()) for (const n of list) for (const k in n.regrowPerDay) n.stock[k] = Math.min(n.max[k], (n.stock[k] ?? 0) + n.regrowPerDay[k] * days);
+  }
+  /** 保存用：最初の量から変わった資源だけ */
+  changedStocks(): Record<string, Record<string, number>> {
+    const out: Record<string, Record<string, number>> = {};
+    for (const list of this.chunks.values()) for (const n of list) if (Object.keys(n.max).some(k => Math.abs((n.stock[k] ?? 0) - n.max[k]) > 1e-6)) out[n.id] = { ...n.stock };
+    return out;
+  }
+  restoreStocks(s: Record<string, Record<string, number>>) {
+    for (const [id, stock] of Object.entries(s)) {
+      const [cx, cz] = id.split(':')[0].split(',').map(Number);
+      const n = this.chunk(cx, cz).find(o => o.id === id);
+      if (n) n.stock = { ...stock };
+    }
+  }
+}
+
+function makeNode(id: string, kind: NodeKind, x: number, z: number, r: number, rnd: () => number): ResourceNode {
+  const S: Record<NodeKind, [Record<string, number>, Record<string, number>]> = {
+    tree: [{ branch: 2, dry_branch: 3, leaves: 6, bark: 2 }, { branch: 0.5, dry_branch: 1, leaves: 2, bark: 0.3 }],
+    walnut_tree: [{ walnut: 6, branch: 2, dry_branch: 3, leaves: 6, bark: 2 }, { walnut: 1.5, branch: 0.5, dry_branch: 1, leaves: 2, bark: 0.3 }],
+    bush: [{ berries: 5, branch: 1 }, { berries: 2, branch: 0.3 }],
+    nettle: [{ fiber: 4 }, { fiber: 1.5 }],
+    grass: [{ dry_grass: 4 }, { dry_grass: 2 }],
+    stone: [{ stone: 2 }, {}],
+    flint: [{ flint: 2 }, {}],
+    boulder: [{}, {}],
+  };
+  const [stock, regrow] = S[kind];
+  return { id, kind, x, z, r, stock: { ...stock }, max: { ...stock }, regrowPerDay: regrow, scale: 0.75 + rnd() * 0.6, rot: rnd() * Math.PI * 2 };
+}
+
+/** 地域のデータを読む（ブラウザ：fetch、テスト：Buffer を渡す） */
+export function regionFromBuffers(env: EnvSnapshot, height: ArrayBuffer, waterRock: ArrayBuffer) {
+  return new Region(env, new Int16Array(height), new Uint8Array(waterRock));
+}
