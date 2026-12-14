@@ -30,13 +30,13 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #9ccbe0; fon
 #toast div { background: rgba(30, 40, 35, .72); color: #fff; padding: 5px 12px; border-radius: 12px; margin: 3px 0; font-size: 13px; }
 #goal { position: fixed; left: 50%; transform: translateX(-50%); top: calc(8px + var(--sa-t)); max-width: min(520px, 52vw); background: rgba(255, 246, 214, .94); color: #4a3a20; border-radius: 14px; padding: 6px 12px; font-size: 13px; font-weight: 600; text-align: center; pointer-events: none; box-shadow: 0 2px 8px rgba(0,0,0,.2); }
 #goal:empty { display: none; }
-#toast { top: calc(48px + var(--sa-t)); }
+#toast { top: auto; bottom: calc(74px + var(--sa-b)); }
 #hotbar { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(8px + var(--sa-b)); display: flex; gap: 6px; padding: 5px; background: rgba(30, 40, 35, .45); border-radius: 16px; }
 #hotbar button { position: relative; width: 52px; height: 52px; border: 2px solid transparent; border-radius: 12px; background: rgba(251, 246, 234, .92); font-size: 22px; padding: 0; line-height: 1; }
 #hotbar button small { display: block; font-size: 9px; margin-top: 2px; white-space: nowrap; overflow: hidden; }
 #hotbar button i { position: absolute; right: 3px; top: 2px; font-size: 10px; font-style: normal; font-weight: 700; color: #6b625a; }
 #hotbar button.on { border-color: #e2953a; background: #ffe9a8; box-shadow: 0 0 0 2px rgba(226,149,58,.35); }
-#toolInfo { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(74px + var(--sa-b)); max-width: min(460px, 60vw); background: rgba(251, 246, 234, .97); border-radius: 14px; padding: 8px 12px; font-size: 12px; box-shadow: 0 4px 14px rgba(0,0,0,.25); display: grid; gap: 2px; pointer-events: none; }
+#toolInfo { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(150px + var(--sa-b)); max-width: min(460px, 60vw); background: rgba(251, 246, 234, .97); border-radius: 14px; padding: 8px 12px; font-size: 12px; box-shadow: 0 4px 14px rgba(0,0,0,.25); display: grid; gap: 2px; pointer-events: none; }
 #toolInfo[hidden] { display: none; }
 #toolInfo b { font-size: 14px; color: var(--green); }
 #toolInfo small { color: #7a6a52; }
@@ -56,6 +56,17 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #9ccbe0; fon
 #craftBadge[hidden] { display: none; }
 #marker { position: fixed; left: 0; top: 0; pointer-events: none; transform: translate(-50%, -100%); display: none; }
 #marker span { display: block; background: #ffe9a8; border-radius: 50%; width: 34px; height: 34px; line-height: 34px; text-align: center; font-size: 19px; box-shadow: 0 2px 8px rgba(0,0,0,.3); animation: bob 1s ease-in-out infinite; }
+#lock { position: fixed; transform: translate(-50%, -100%); pointer-events: none; text-align: center; }
+#lockRet { width: 26px; height: 26px; margin: 0 auto 2px; border: 3px solid #fff; border-radius: 50%; box-shadow: 0 0 0 2px rgba(0,0,0,.25); }
+#lock.edge #lockRet { border: 0; background: rgba(255,233,168,.95); color: #4a3a20; font-size: 16px; line-height: 26px; box-shadow: 0 2px 6px rgba(0,0,0,.3); }
+#lock.in #lockRet { border-color: #6fe07a; animation: bob .8s ease-in-out infinite; }
+#lockName { font-size: 11px; font-weight: 700; color: #fff; text-shadow: 0 1px 2px #000; white-space: nowrap; }
+#lockHp { width: 64px; height: 7px; margin: 2px auto 0; background: rgba(0,0,0,.45); border-radius: 4px; overflow: hidden; }
+#lockHp i { display: block; height: 100%; background: #e0533a; transition: width .2s; }
+.tmark { position: fixed; transform: translate(-50%, -100%); pointer-events: none; font-size: 20px; background: rgba(255,233,168,.95); border-radius: 50%; width: 30px; height: 30px; line-height: 30px; text-align: center; box-shadow: 0 2px 6px rgba(0,0,0,.3); animation: bob 1s ease-in-out infinite; }
+#fx .fx { position: fixed; transform: translate(-50%, -100%); pointer-events: none; font-weight: 800; font-size: 18px; color: #fff; text-shadow: 0 2px 4px #000, 0 0 2px #000; animation: rise 1.2s ease-out forwards; white-space: nowrap; }
+#fx .fx.hit { color: #ffd36b; } #fx .fx.kill { color: #6fe07a; font-size: 22px; } #fx .fx.miss { color: #ddd; font-size: 15px; }
+@keyframes rise { from { opacity: 1; margin-top: 0; } to { opacity: 0; margin-top: -46px; } }
 @keyframes bob { 50% { transform: translateY(-5px); } }
 .controls { position: fixed; right: calc(14px + var(--sa-r)); bottom: calc(14px + var(--sa-b)); display: grid; grid-template-columns: auto auto; gap: 10px; align-items: end; }
 .controls button { border: 0; border-radius: 50%; width: 62px; height: 62px; background: rgba(251, 246, 234, .88); font-size: 24px; box-shadow: 0 2px 8px rgba(0,0,0,.25); color: var(--ink); }
@@ -114,6 +125,9 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #9ccbe0; fon
 <div class="hint" id="moveHint">👈 左側をなぞって歩く　・　右側をなぞって見回す 👉</div>
 <div id="goal"></div>
 <div id="marker"><span id="markerIcon"></span></div>
+<div id="lock" hidden><div id="lockRet"></div><div id="lockName"></div><div id="lockHp"><i></i></div></div>
+<div id="throwMarks"></div>
+<div id="fx"></div>
 <div class="side">
   <button id="bagBtn" aria-label="つくる・持ち物">🛠️<small>つくる</small><b id="craftBadge" hidden>0</b></button>
   <button id="crouchBtn" aria-label="しゃがむ">🫥<small>しゃがむ</small></button>
@@ -132,7 +146,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #9ccbe0; fon
       <li><b>PC</b>：WASD で移動、Shift で走る、C でしゃがむ、E／スペースでアクション、F で攻撃、Tab で持ち物、マウスのドラッグで視点</li>
       <li>深い川や海では<b>泳ぎ</b>ます（息を使います）。海の水は塩辛くて飲めないので、川の水を飲みましょう</li>
       <li>木・石・草・動物・川・焚き火に近づくと、右下に<b>できること</b>が出ます。押すだけで使えます</li>
-      <li>下に並ぶ<b>道具</b>をタップすると手に持てます（名前・使い方・条件が出ます）。槍を持って動物に近づくと「突く・投げる」になります</li>
+      <li>下に並ぶ<b>道具</b>をタップすると手に持てます（名前・使い方・条件が出ます）。槍を持って動物に近づくと自動でねらいを定め（白い丸と体力）、届く範囲に入ると丸が緑になって「投げる・突く」を押せます。投げた槍は 🔱 の目印の所で拾えます</li>
       <li>上の黄色い帯が<b>次にやること</b>です。🛠️「つくる」に赤い数字が出たら、作れる物があります</li>
     </ul>
     <h2>はじめの一歩</h2>

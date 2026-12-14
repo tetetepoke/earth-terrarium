@@ -1,6 +1,7 @@
 // EARTH TERRARIUM Phase G1「人類の始まり」先行プレイ版の入口（play.html）。
 // 科学シミュレーション（index.html）とは別ページ。科学エンジンの計算は書き換えず、作っておいた環境スナップショットを読むだけ。
 import { Game, HOTBAR, type GameAction } from './game';
+import { sfx, unlockAudio, buzz } from './sfx';
 import { View } from './view';
 import { Atlas } from './atlas';
 import { ITEMS, SPECIES, type ItemId } from './data';
@@ -47,11 +48,15 @@ async function boot() {
       const ground = game.region.heightAt(P.x, P.z);
       const yWant = P.swimming ? game.region.waterSurfaceAt(P.x, P.z)! - 1.05 : ground;
       P.y += (yWant - P.y) * Math.min(1, dt * 12);
+      // 狩りの補助：立ち止まっている間、捕捉した獲物の方へカメラをゆっくり向ける（自分で視点を動かした直後は動かさない）
+      const tgt = game.target();
+      if (tgt && !P.moving && performance.now() - lastLook > 1500) view.camYaw = turnTo(view.camYaw, Math.atan2(tgt.x - P.x, tgt.z - P.z), dt * 1.6);
       if (P.swimming && game.body.stamina < 1) game.body.hurt(dt * 1.5);
       game.step(dt);
       saveTimer += dt; if (saveTimer > 20) { saveTimer = 0; saveGame(game); }
     }
     view.frame(dt);
+    huntHud(game, view);
     hud(game, view);
     requestAnimationFrame(loop);
   }
@@ -81,6 +86,7 @@ function saveGame(game: Game) { try { if (game.body.alive) localStorage.setItem(
 function loadSave() { try { const s = localStorage.getItem(SAVE_KEY); return s ? JSON.parse(s) : null; } catch { return null; } }
 
 let started = false;
+let lastLook = 0; // 自分で視点を動かした時刻
 function setupIntro(env: EnvSnapshot, atlas: Atlas, view: View, game: Game) {
   const km = Math.round(env.region.spacing * (env.region.size - 1) / 1000);
   $('envNote').textContent = `フィールドは EARTH TERRARIUM の地球です。科学エンジン（${env.engineVersion}）の「${env.preset.name}」プリセットで生成した地球の1セル（約${km} km 四方、緯度 ${env.lat.toFixed(1)}°・経度 ${env.lon.toFixed(1)}°）の地形・標高・海・川・岩石を、地球シミュレーターの地域の地形（generateRegion）からそのまま使っています。平均気温 ${env.surfaceTemperatureC.toFixed(1)} ℃・年降水量 約${Math.round(env.precipitationMmPerYear)} mm・川の流量 約${Math.round(env.region.river?.discharge ?? 0)} m³/s。この環境は比較・検証用のプリセットで、生命や人類が自然に発生した結果ではありません。木・草・動物の配置はまだ生態系エンジンと同期していない推定です。`;
@@ -126,7 +132,7 @@ function setupInput(view: View): InputState {
   let drag: { x: number; y: number } | null = null;
   canvas.addEventListener('mousedown', e => { drag = { x: e.clientX, y: e.clientY }; });
   addEventListener('mouseup', () => { drag = null; });
-  window.addEventListener('mousemove', (e: MouseEvent) => { if (!drag) return; view.camYaw -= (e.clientX - drag.x) * 0.006; view.camPitch = clamp(view.camPitch + (e.clientY - drag.y) * 0.004, -0.1, 1.2); drag = { x: e.clientX, y: e.clientY }; });
+  window.addEventListener('mousemove', (e: MouseEvent) => { if (!drag) return; lastLook = performance.now(); view.camYaw -= (e.clientX - drag.x) * 0.006; view.camPitch = clamp(view.camPitch + (e.clientY - drag.y) * 0.004, -0.1, 1.2); drag = { x: e.clientX, y: e.clientY }; });
   canvas.addEventListener('wheel', e => { view.camDist = clamp(view.camDist + e.deltaY * 0.01, 3, 14); }, { passive: true });
   // タッチ：左半分＝スティック、右半分＝カメラ、ピンチ＝距離
   const stick = $('stick'), knob = $('knob');
@@ -148,7 +154,7 @@ function setupInput(view: View): InputState {
         knob.style.transform = `translate(${dx}px, ${dy}px)`;
         st.moveX = -dx / m; st.moveZ = -dy / m;
       } else if (t.identifier === camId && pinch === null) {
-        view.camYaw -= (t.clientX - cx) * 0.008; view.camPitch = clamp(view.camPitch + (t.clientY - cy) * 0.005, -0.1, 1.2); cx = t.clientX; cy = t.clientY;
+        lastLook = performance.now(); view.camYaw -= (t.clientX - cx) * 0.008; view.camPitch = clamp(view.camPitch + (t.clientY - cy) * 0.005, -0.1, 1.2); cx = t.clientX; cy = t.clientY;
       }
     }
     if (pinch !== null && e.touches.length === 2) { const d = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY); view.camDist = clamp(view.camDist - (d - pinch) * 0.03, 3, 14); pinch = d; }
@@ -170,12 +176,21 @@ const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 let toastTimer = 0, logSeen = 0;
 function setupHud(game: Game, view: View) {
   // できること（右下）：押した時点の一覧から実行する
-  $('actions').addEventListener('click', e => {
+  // iPhone で押し損じないように、指を離した瞬間に実行する（ボタンは同じ物なら作り直さない）
+  let lastTap = 0;
+  const fire = (e: Event) => {
     const b = (e.target as HTMLElement).closest('button'); if (!b) return;
-    const a = currentActions[Number(b.dataset.i)]; if (!a) return;
+    e.preventDefault();
+    if (performance.now() - lastTap < 250) return; lastTap = performance.now();
+    unlockAudio();
+    const a = game.actions().find(x => x.id === b.dataset.id) ?? currentActions[Number(b.dataset.i)]; if (!a) return;
     if (a.disabled) { game.say(`${a.icon} ${a.label}：${a.disabled}`); return; }
-    a.run(); hudT = -1;
-  });
+    if (a.id === 'pick') sfx.pick(); if (a.id === 'butcher') sfx.butcher();
+    a.run(); hudT = -1; actionsKey = '';
+  };
+  $('actions').addEventListener('pointerup', fire);
+  $('actions').addEventListener('click', e => e.preventDefault());
+  addEventListener('touchstart', unlockAudio, { once: true, passive: true });
   // 道具スロット（下）：タップで手に持つ。もう一度タップすると素手
   $('hotbar').addEventListener('click', e => {
     const b = (e.target as HTMLElement).closest('button'); if (!b) return;
@@ -213,19 +228,69 @@ function bar(id: string, ratio: number, text: string, warn: boolean) {
   const el = $(id); (el.firstElementChild as HTMLElement).style.width = `${Math.max(0, Math.min(1, ratio)) * 100}%`;
   el.classList.toggle('warn', warn); (el.lastElementChild as HTMLElement).textContent = text;
 }
+// ---------- 狩りの表示：捕捉した獲物の頭上のマーカーと体力、届く範囲、命中の反応、投げた槍の目印 ----------
+function huntHud(game: Game, view: View) {
+  const t = game.body.alive && !game.sleeping ? game.target() : null;
+  const lock = $('lock');
+  if (t) {
+    const p = game.player, d = Math.hypot(t.x - p.x, t.z - p.z), r = game.reachFor(d);
+    const y = game.region.heightAt(t.x, t.z) + t.sp.heightM * 1.4 + 0.35;
+    view.setRange(r.range, r.kind !== 'none', { x: t.x, z: t.z, y: y - 0.3 });
+    const s = view.project(t.x, y, t.z);
+    lock.hidden = false;
+    // 画面の外にいるときは、画面の端に矢印で方向を出す
+    const edge = !s.front;
+    lock.classList.toggle('edge', edge);
+    if (edge) {
+      const right = (s.nx ?? 0) > 0;
+      lock.style.left = `${right ? innerWidth - 60 : 60}px`; lock.style.top = `${innerHeight * 0.45}px`;
+      $('lockRet').textContent = right ? '▶' : '◀';
+    } else { lock.style.left = `${s.x}px`; lock.style.top = `${s.y}px`; $('lockRet').textContent = ''; }
+    lock.classList.toggle('in', r.kind !== 'none');
+    $('lockName').textContent = `${t.sp.name}　${r.kind === 'melee' ? '届く' : r.kind === 'throw' ? `投げられる ${Math.round(d)} m` : `${Math.round(d)} m`}`;
+    ($('lockHp').firstElementChild as HTMLElement).style.width = `${Math.max(0, t.hp / t.sp.hp) * 100}%`;
+  } else { lock.hidden = true; view.setRange(1, false, null); }
+  // 投げた槍・石の目印
+  const marks = game.thrown.filter(o => Math.hypot(o.x - game.player.x, o.z - game.player.z) < 120);
+  const box = $('throwMarks');
+  while (box.children.length < marks.length) { const e = document.createElement('div'); e.className = 'tmark'; box.append(e); }
+  [...box.children].forEach((el, i) => {
+    const o = marks[i], e = el as HTMLElement;
+    if (!o) { e.style.display = 'none'; return; }
+    const s = view.project(o.x, game.region.heightAt(o.x, o.z) + 0.9, o.z);
+    e.style.display = s.front ? 'block' : 'none'; e.style.left = `${s.x}px`; e.style.top = `${s.y}px`;
+    e.textContent = o.item === 'spear' ? '🔱' : '🪨';
+  });
+  // 命中などの出来事
+  for (const e of game.huntEvents.splice(0)) {
+    if (e.type === 'throw') { sfx.throw(); const last = game.thrown[game.thrown.length - 1]; if (last) view.fly(last.item, game.player, last); continue; }
+    if (e.type === 'hit' || e.type === 'kill') { if (e.uid) view.flash(e.uid); e.type === 'kill' ? sfx.kill() : sfx.hit(); buzz(e.type === 'kill' ? 80 : 40); }
+    if (e.type === 'miss') sfx.miss();
+    const a = game.eco.animals.find(x => x.uid === e.uid);
+    const s = view.project(e.x, game.region.heightAt(e.x, e.z) + (a ? a.sp.heightM * 1.6 : 1) + 0.2, e.z);
+    if (!s.front) continue;
+    const f = document.createElement('div');
+    f.className = `fx ${e.type}`; f.textContent = e.type === 'kill' ? 'しとめた！' : e.type === 'hit' ? `命中！ −${e.damage}` : 'はずれ';
+    f.style.left = `${s.x}px`; f.style.top = `${s.y}px`;
+    $('fx').append(f); setTimeout(() => f.remove(), 1200);
+  }
+}
+
 let hudT = 0;
 let currentActions: GameAction[] = [];
 let actionsKey = '', hotbarKey = '';
 function renderActions(game: Game, view: View) {
   const list = game.actions().slice(0, 3);
   currentActions = list;
-  const key = list.map(a => a.id + a.label + (a.note ?? '') + (a.disabled ?? '')).join('|');
+  // 見出しが変わった時だけボタンを作り直す（距離などの補足は中身だけ書き換える：押している最中にボタンが消えないように）
+  const key = list.map(a => a.id + a.label + (a.disabled ? 'x' : '')).join('|');
   if (key !== actionsKey) {
     actionsKey = key;
-    $('actions').innerHTML = list.map((a, i) => `<button data-i="${i}" class="${i === 0 && !a.disabled ? 'main' : ''} ${a.disabled ? 'off' : ''}"><span class="ic">${a.icon}</span><span>${a.label}${a.disabled ? `<small>${a.disabled}</small>` : a.note ? `<small>${a.note}</small>` : ''}</span></button>`).join('');
+    $('actions').innerHTML = list.map((a, i) => `<button data-i="${i}" data-id="${a.id}" class="${i === 0 && !a.disabled ? 'main' : ''} ${a.disabled ? 'off' : ''}"><span class="ic">${a.icon}</span><span>${a.label}<small></small></span></button>`).join('');
   }
+  $('actions').querySelectorAll('button').forEach((b, i) => { const a = list[i]; const sm = b.querySelector('small'); const t = a ? (a.disabled ?? a.note ?? '') : ''; if (sm && sm.textContent !== t) sm.textContent = t; });
   // 対象の上に目印
-  const top = list.find(a => !a.disabled && a.at) ?? list.find(a => a.at);
+  const top = list.filter(a => a.id !== 'attack' && a.id !== 'equip').find(a => !a.disabled && a.at); // 獲物は捕捉マーカーで示す
   const m = $('marker');
   if (top?.at) {
     const y = game.region.heightAt(top.at.x, top.at.z) + top.at.h;

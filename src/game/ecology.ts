@@ -12,6 +12,10 @@ export interface Animal {
   uid: number; sp: SpeciesDef; x: number; z: number; heading: number; speed: number;
   hp: number; state: AnimalState; timer: number; angryUntil: number; attackCd: number; deadAt: number;
   butchered: boolean;
+  /** 命中してよろける間（ゲーム内の分＝起きている間は実時間の秒） */
+  stunUntil?: number;
+  /** 最後に命中した時刻（描画の反応用） */
+  hitAt?: number;
 }
 export interface PlayerView { x: number; z: number; crouch: boolean; running: boolean; alive: boolean; facing: number }
 export interface EcoEvent { type: 'attack' | 'born' | 'predation' | 'decay'; uid: number; damage?: number; sp: string }
@@ -21,6 +25,10 @@ export const CELL = 1000, HABITAT = 0.35;
 export const MAX_PER_CELL = 10;
 /** 主人公からこれより遠い動物は計算を止める（数は残る） */
 export const ACTIVE_RADIUS = 700;
+/** 逃げる速さ＝実在の全力の速さ×この係数（全力で逃げ続けると狩りにならないため。ゲーム用の近似） */
+export const FLEE_FACTOR = 0.55;
+/** 逃げるのをやめて振り返る距離＝気づく距離×この係数＋8 m */
+export const FLEE_STOP = 1.3;
 
 export class Ecology {
   animals: Animal[] = [];
@@ -117,11 +125,15 @@ export class Ecology {
       else if (sees) {
         if (a.sp.temperament === 'predator' && d < 5) { a.state = 'charge'; a.angryUntil = now + 6; }
         else a.state = a.sp.temperament === 'predator' && d > 12 ? 'alert' : 'flee';
-      } else if (a.state === 'flee' && d < a.sp.alert * 2.2) a.state = 'flee';
-      else if (a.state === 'flee' || a.state === 'alert' || a.state === 'charge') { a.state = 'wander'; a.timer = 3; }
+      } else if (a.state === 'flee' && d < a.sp.alert * FLEE_STOP + 8) a.state = 'flee';
+      else if (a.state === 'flee') { a.state = 'alert'; a.timer = 4 + this.rnd() * 4; } // 立ち止まって振り返る
+      else if (a.state === 'alert' && a.sp.temperament === 'shy') { a.timer -= dt; if (a.timer <= 0) { a.state = 'graze'; a.timer = 3 + this.rnd() * 5; } }
+      else if (a.state === 'alert' || a.state === 'charge') { a.state = 'wander'; a.timer = 3; }
       // 行動
       let target = 0;
-      if (a.state === 'flee') { a.heading = turn(a.heading, Math.atan2(-dz, -dx), dt * 4); target = a.sp.run * (0.45 + 0.55 * hurtRatio); }
+      const stunned = (a.stunUntil ?? 0) > now;
+      if (stunned) { target = 0; a.speed *= 0.5; }
+      else if (a.state === 'flee') { a.heading = turn(a.heading, Math.atan2(-dz, -dx), dt * 4); target = a.sp.run * FLEE_FACTOR * (0.45 + 0.55 * hurtRatio); }
       else if (a.state === 'charge') {
         a.heading = turn(a.heading, Math.atan2(dz, dx), dt * 5); target = a.sp.run * 0.75;
         if (d < 1.5 && a.attackCd <= 0 && a.sp.attack) { a.attackCd = 1.6; ev.push({ type: 'attack', uid: a.uid, damage: a.sp.attack * (0.6 + this.rnd() * 0.6), sp: a.sp.id }); }
@@ -186,7 +198,9 @@ export class Ecology {
   damage(a: Animal, amount: number, now: number) {
     if (a.state === 'dead') return false;
     a.hp -= amount;
+    a.hitAt = now;
     if (a.hp <= 0) { a.hp = 0; a.state = 'dead'; a.speed = 0; a.deadAt = now; return true; }
+    a.stunUntil = now + 1.2; // よろける
     if (a.sp.temperament !== 'shy') a.angryUntil = now + 20; else a.state = 'flee';
     return false;
   }

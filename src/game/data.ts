@@ -44,7 +44,7 @@ export const ITEMS: Record<ItemId, ItemDef> = {
   bone: { id: 'bone', name: '骨', icon: '🦴', atlasId: 'G1-M012', massKg: 0.3, note: '硬い骨。将来、針や道具の材料になる' },
   water_bark: { id: 'water_bark', name: '水（樹皮の入れ物）', icon: '💧', atlasId: 'G1-F005', massKg: 1.1, note: '入れ物に汲んだ水 1 L', food: { kcal: 0, protein: 0, fat: 0, carb: 0, vitC: 0, water: 1, rawRisk: 0.04 } },
   stone_axe: { id: 'stone_axe', name: '石斧', icon: '🪓', atlasId: 'G1-T001', use: '手に持って木に近づくと「枝を切る」：枝・枯れ枝が多く取れる。動物をたたける', cond: '手に持つ。木のそば・動物のそば（約1.9 m）', massKg: 1.2, note: '石を枝に縛った斧。木を切り、枯れ枝を多く集められる', tool: { reach: 1.0, damage: 14, chop: 1, cut: 0.6 } },
-  spear: { id: 'spear', name: '石槍', icon: '🔱', atlasId: 'G1-T002', use: '手に持って動物に近づくと「突く」（約3 m）、離れていれば「投げる」（約16 m）', cond: '手に持つ。投げた槍は拾いに行く', massKg: 1.0, note: '長い枝の先に石の刃を縛った槍。離れた所から突ける', tool: { reach: 2.2, damage: 26, chop: 0, cut: 0.4 } },
+  spear: { id: 'spear', name: '石槍', icon: '🔱', atlasId: 'G1-T002', use: '手に持って動物に近づくと「突く」（約3 m）、離れていれば「投げる」（約16 m）', cond: '手に持つ。投げた槍は拾いに行く', massKg: 1.0, note: '長い枝の先に石の刃を縛った槍。離れた所から突ける', tool: { reach: 2.2, damage: 30, chop: 0, cut: 0.4 } },
   bark_container: { id: 'bark_container', name: '樹皮の入れ物', icon: '🥣', atlasId: 'G1-T003', use: '川や湖で「水を汲む」と、水を1 L運べる。持ち物から飲める', cond: '持っていれば使える', massKg: 0.25, note: '樹皮を折ってひもで留めた入れ物。水を1 L運べる' },
   hand_drill: { id: 'hand_drill', name: '火きり棒', icon: '🥢', atlasId: 'G1-T004', use: '炉のそばで「火をおこす」（両手で回して摩擦で火種を作る）', cond: '持っていれば使える。雨の中ではつきにくい', massKg: 0.3, note: '乾いた棒を板にあてて両手で回し、摩擦熱で火種を作る（きりもみ式）' },
 };
@@ -80,9 +80,10 @@ export interface SpeciesDef {
   birthsPerYear: number; // 1頭あたりの年間の出生の目安（ロジスティックの r の元）
 }
 
-// 体重・速さ・密度は代表値の概数（詳しくは docs/GAMEPLAY_G1.md）。肉の量は体重の約40%を 250 g の切り身で数える（上限あり）。
+// 体重・速さ・密度は代表値の概数（詳しくは docs/GAMEPLAY_G1.md）。run は実在の全力の速さで、ゲームでは逃げるときに FLEE_FACTOR を掛けて使う（遊びやすさのための近似）。
+// 狩りの手ごたえ：石槍（30）でウサギ1回・シカ2回（外れを入れて2〜3回）・オオヤマネコ2回・イノシシ3回。石（8）ならウサギ2回。肉の量は体重の約40%を 250 g の切り身で数える（上限あり）。
 export const SPECIES: SpeciesDef[] = [
-  { id: 'deer', atlasId: 'A00003', name: 'シカ', massKg: 60, heightM: 0.95, walk: 1.2, run: 12, alert: 32, hp: 60, temperament: 'shy', yields: { raw_meat: 8, hide: 1, bone: 2 }, density: 20, birthsPerYear: 0.8 },
+  { id: 'deer', atlasId: 'A00003', name: 'シカ', massKg: 60, heightM: 0.95, walk: 1.2, run: 12, alert: 26, hp: 60, temperament: 'shy', yields: { raw_meat: 8, hide: 1, bone: 2 }, density: 20, birthsPerYear: 0.8 },
   { id: 'rabbit', atlasId: 'A00025', name: 'ウサギ', massKg: 2, heightM: 0.22, walk: 0.8, run: 11, alert: 18, hp: 10, temperament: 'shy', yields: { raw_meat: 2, hide: 1 }, density: 60, birthsPerYear: 6 },
   { id: 'boar', atlasId: 'A00042', name: 'イノシシ', massKg: 80, heightM: 0.8, walk: 1.0, run: 10, alert: 22, hp: 90, temperament: 'defensive', attack: 22, yields: { raw_meat: 10, hide: 1, bone: 2 }, density: 6, birthsPerYear: 1.5 },
   { id: 'lynx', atlasId: 'A00128', name: 'オオヤマネコ', massKg: 20, heightM: 0.65, walk: 1.1, run: 13, alert: 26, hp: 45, temperament: 'predator', attack: 16, yields: { raw_meat: 3, hide: 1, bone: 1 }, density: 2, birthsPerYear: 0.6 },
