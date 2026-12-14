@@ -22,6 +22,7 @@ export interface ItemDef {
 }
 
 // 栄養は 1個（1切れ）あたり。値は食品成分表の代表値の概数（100 g あたりから換算）。
+// rawRisk（生肉・生水で体をこわす確率）と、焼けば安全という扱いは、ゲーム用の近似で、実際の感染率や加熱の安全基準ではない。
 export const ITEMS: Record<ItemId, ItemDef> = {
   stone: { id: 'stone', name: '石', icon: '🪨', atlasId: 'G1-M001', massKg: 0.6, note: '花崗岩・安山岩の丸い石。たたく道具（ハンマーストーン）や炉の囲いに使う' },
   flint: { id: 'flint', name: 'チャート（火打ち石）', icon: '🔷', atlasId: 'G1-M002', massKg: 0.4, note: '石英の細かい結晶でできた硬い岩（モース硬度約7）。たたくと貝殻状に割れ、鋭い刃ができる' },

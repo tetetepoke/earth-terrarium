@@ -146,6 +146,42 @@ describe('G1 一連の操作：採集 → 製作 → 狩猟 → 火 → 調理 �
     g.body.hurt(1000); expect(g.body.alive).toBe(false);
     g.restart(); expect(g.body.alive).toBe(true); expect(g.fires).toBe(fires); expect(g.lives).toBe(2);
   });
+  it('同じ種なら動物の配置と動きが同じになる（再現性）', () => {
+    const a = newGame(7), b = newGame(7);
+    for (let i = 0; i < 300; i++) { a.step(0.1); b.step(0.1); }
+    expect(a.eco.animals.length).toBe(b.eco.animals.length);
+    expect(a.eco.animals.map(x => x.x.toFixed(6))).toEqual(b.eco.animals.map(x => x.x.toFixed(6)));
+  });
+  it('体の変化は描画の速さ（1フレームの長さ）にほとんどよらない', () => {
+    const a = newGame(), b = newGame();
+    for (let i = 0; i < 60; i++) a.step(1);
+    for (let i = 0; i < 600; i++) b.step(0.1);
+    expect(Math.abs(a.body.kcal - b.body.kcal)).toBeLessThan(2);
+    expect(Math.abs(a.body.water - b.body.water)).toBeLessThan(0.01);
+    expect(Math.abs(a.body.temp - b.body.temp)).toBeLessThan(0.05);
+  });
+  it('収支：出生は環境収容力を超えず、捕食でウサギが減り、採った資源は増えない石と再生する植物に分かれる', () => {
+    const g = newGame(9);
+    const K = g.eco.carrying.get('rabbit')!;
+    const r0 = g.eco.living('rabbit').length;
+    let born = 0, eaten = 0;
+    for (let d = 0; d < 120; d++) for (const e of g.eco.daily(g.now)) { if (e.type === 'born' && e.sp === 'rabbit') born++; if (e.type === 'predation') eaten++; }
+    expect(g.eco.living('rabbit').length).toBe(r0 + born - eaten);
+    expect(g.eco.living('rabbit').length).toBeLessThanOrEqual(Math.ceil(K));
+    if (g.eco.living('lynx').length) expect(eaten).toBeGreaterThan(0);
+    const stone = g.region.nodesNear(g.player.x, g.player.z, 300).find(n => n.kind === 'stone')!;
+    const bush = g.region.nodesNear(g.player.x, g.player.z, 300).find(n => n.kind === 'bush')!;
+    stone.stock.stone = 0; bush.stock.berries = 0; g.region.regrow(3);
+    expect(stone.stock.stone).toBe(0); expect(bush.stock.berries).toBeGreaterThan(0);
+  });
+  it('死んで再スタートしても、採った資源と減った動物はそのまま', () => {
+    const g = newGame(); const n = g.region.nodesNear(g.player.x, g.player.z, 200).find(o => o.kind === 'flint')!;
+    n.stock.flint = 0; const deer = g.eco.living('deer')[0]; g.eco.damage(deer, 999, g.now);
+    const living = g.eco.living('deer').length;
+    g.body.hurt(1000); g.restart();
+    expect(g.region.nodesNear(n.x, n.z, 1).find(o => o.id === n.id)!.stock.flint).toBe(0);
+    expect(g.eco.living('deer').length).toBe(living);
+  });
   it('データ：作り方の材料はすべて実在の持ち物、動物は図鑑のIDを持つ', () => {
     for (const r of RECIPES) for (const k of Object.keys(r.need)) expect(ITEMS[k as keyof typeof ITEMS]).toBeTruthy();
     for (const s of SPECIES) expect(s.atlasId).toMatch(/^A\d{5}$/);

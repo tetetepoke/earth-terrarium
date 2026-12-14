@@ -70,6 +70,7 @@ export class View {
     this.scene.add(this.hero);
     this.hero.add(blob(0.45));
     this.camYaw = this.game.player.facing;
+    if (this.hero.userData.placeholder) this.placeholderIds.add('HERO');
     const clips = (this.hero.userData.animations ?? []) as THREE.AnimationClip[];
     if (clips.length) {
       this.mixer = new THREE.AnimationMixer(this.hero.children[0]);

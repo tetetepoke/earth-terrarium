@@ -19,36 +19,49 @@ export class Atlas {
   constructor(private base: string) {}
 
   async load(overrideUrl?: string | null) {
-    const res = await fetch(this.base + 'game-atlas.json');
+    const baseUrl = new URL(this.base, location.href);
+    const res = await fetch(new URL('game-atlas.json', baseUrl));
+    if (!res.ok) throw new Error(`game-atlas.json: HTTP ${res.status}`);
     const j = await res.json();
-    for (const [id, e] of Object.entries(j.entries as Record<string, AtlasEntry>)) this.entries[id] = { ...e, base: this.base };
+    if (!j || typeof j.entries !== 'object') throw new Error('game-atlas.json の形式が違います');
+    for (const [id, e] of Object.entries(j.entries as Record<string, AtlasEntry>)) {
+      if (!validEntry(e)) { console.warn('対応表の項目を読み飛ばしました', id); continue; }
+      this.entries[id] = { ...e, base: baseUrl.href };
+    }
+    // 図鑑側の atlas.json：このサイトと同じ場所（オリジン）に公開されたものだけを読む。認証が必要な図鑑は読まない
     if (overrideUrl) {
       try {
-        const o = await (await fetch(overrideUrl)).json();
-        const root = overrideUrl.replace(/[^/]*$/, '');
-        const list: [string, any][] = Array.isArray(o) ? o.map((x: any) => [x.id, x]) : Object.entries(o.entries ?? o);
+        const url = new URL(overrideUrl, location.href);
+        if (url.origin !== location.origin) throw new Error('別のサイトの atlas.json は読みません（公開済みの同じサイトの資産だけ）');
+        const r = await fetch(url);
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        const o = await r.json();
+        const list: [string, any][] = Array.isArray(o) ? o.map((x: any) => [x?.id, x]) : Object.entries(o?.entries ?? o ?? {});
         let n = 0;
         for (const [id, x] of list) {
           const model = x?.model ?? x?.glb ?? x?.url;
-          if (!id || !model) continue;
-          this.entries[id] = { ...(this.entries[id] ?? { name: x.name ?? id, kind: 'animal' }), model, status: 'official', source: `図鑑 atlas.json（${overrideUrl}）`, base: root };
+          if (typeof id !== 'string' || typeof model !== 'string') continue;
+          const resolved = new URL(model, url);
+          if (resolved.origin !== location.origin) continue;
+          this.entries[id] = { ...(this.entries[id] ?? { name: typeof x.name === 'string' ? x.name : id, kind: 'animal' }), model: resolved.href, status: 'official', source: `図鑑 atlas.json（${url.pathname}）`, base: url.href };
           n++;
         }
-        this.official = `${overrideUrl}（${n}件）`;
-      } catch (e) { console.warn('図鑑の atlas.json を読めませんでした', e); }
+        this.official = `${url.pathname}（${n}件）`;
+      } catch (e) { console.warn('図鑑の atlas.json を読めませんでした', e); this.official = `読めませんでした：${(e as Error).message}`; }
     }
   }
 
-  isPlaceholder(id: string) { return !this.entries[id]?.model; }
+
 
   /** ID のモデル（クローン）。heightM に大きさをそろえ、正面を +Z に向ける。 */
   async model(id: string, heightM: number): Promise<THREE.Object3D> {
     const e = this.entries[id];
     let proto: Promise<THREE.Object3D>;
     if (e?.model) {
-      const url = (e.base ?? this.base) + e.model;
+      const url = new URL(e.model, e.base ?? new URL(this.base, location.href)).href;
       if (!cache.has(url)) cache.set(url, loader.loadAsync(url).then(g => { const s = g.scene; s.userData.atlasId = id; s.userData.animations = g.animations; return s; }));
-      proto = cache.get(url)!.catch(() => placeholder(id));
+      // 読み込みに失敗したら仮モデルにし、失敗したことを記録する（画面の説明に「仮モデル」と出る）
+      proto = cache.get(url)!.catch(err => { console.warn('モデルを読めませんでした', id, url, err); const ph = placeholder(id); ph.userData.loadError = String(err?.message ?? err); return ph; });
     } else {
       const key = 'ph:' + id;
       if (!cache.has(key)) cache.set(key, Promise.resolve(placeholder(id)));
@@ -67,6 +80,12 @@ export class Atlas {
     obj.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh) { m.castShadow = false; m.frustumCulled = true; } });
     return wrap;
   }
+}
+
+function validEntry(e: unknown): e is AtlasEntry {
+  const x = e as AtlasEntry;
+  return !!x && typeof x.name === 'string' && typeof x.kind === 'string' && (x.model === null || typeof x.model === 'string')
+    && ['official', 'placeholder', 'candidate', 'design-approved'].includes(x.status) && (x.heightM === undefined || (typeof x.heightM === 'number' && x.heightM > 0));
 }
 
 // ---------- 仮モデル（図鑑の造形基準に合わせた簡単な形） ----------
@@ -189,7 +208,7 @@ function hero(): THREE.Object3D {
     rbox(leg, skin, 0, -0.2, 0, 0.14, 0.4, 0.15, 0.5);
     rbox(leg, skin, 0, -0.42, 0.03, 0.15, 0.06, 0.2, 0.6);
   }
-  g.userData.placeholder = false;
+  g.userData.placeholder = true; // 正式データ（HERO_C_primitive.glb）が読めない時だけ使う代わりの形
   g.userData.designRef = 'docs/visual/hero-design-c.png';
   return g;
 }
