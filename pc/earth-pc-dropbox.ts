@@ -73,8 +73,12 @@ export function saveConfig(c: PcConfig) {
   fs.mkdirSync(configDir(), { recursive: true });
   fs.writeFileSync(cfgPath(), JSON.stringify(c, null, 2), 'utf8');
 }
+/** 記録の書き込み先（テストで失敗を注入できるように差し替え可能）。S12.31：記録の失敗は計算・保存の成否に影響させない */
+export const pcLogSink = {
+  write(line: string) { fs.mkdirSync(configDir(), { recursive: true }); fs.appendFileSync(logPath(), `${new Date().toISOString()} ${line}\n`, 'utf8'); }
+};
 function log(line: string) {
-  try { fs.mkdirSync(configDir(), { recursive: true }); fs.appendFileSync(logPath(), `${new Date().toISOString()} ${line}\n`, 'utf8'); } catch { /* 記録できなくても計算は続ける */ }
+  try { pcLogSink.write(line); } catch { /* 記録できなくても計算は続ける */ }
 }
 
 import { NodeDropboxAuth, type StoredToken } from './dropbox-node';
@@ -222,10 +226,18 @@ export async function runJob(job: Job, cfg: PcConfig, auth: TokenSource | CloudB
       emit({ state: 'saving', message: 'Dropbox に保存しています' });
       engine.markDirty();
       await engine.save(kind, label);
+      // S12.31（チャッピー S12.30 項目1）：ここで保存は確定した。確定の記録（worldId・lastSavedAt・回数）を先に済ませ、
+      // その後の通知（onWorldId・onStatus）と記録（log）の例外はすべて NotifyError に包む。保存の catch はこれを通信の失敗として扱わない
+      // （以前は onWorldId の例外が素の例外のまま出て、確定済みの保存が「保存できませんでした」と扱われえた）
       saves++;
-      if (!job.worldId && engine.currentWorldId) { job.worldId = engine.currentWorldId; onWorldId(job.worldId); emit({ worldId: job.worldId }); }
-      emit({ lastSavedAt: Date.now(), message: `保存しました（${kind === 'snapshot' ? 'スナップショット' : kind === 'manual' ? '手動' : '自動'}）` });
-      log(`保存：${job.name} ${world.simTime} 年 ${kind}`);
+      const newId = !job.worldId && engine.currentWorldId ? engine.currentWorldId : null;
+      if (newId) { job.worldId = newId; st.worldId = newId; }
+      st.lastSavedAt = Date.now();
+      try {
+        if (newId) onWorldId(newId);
+        emit({ message: `保存しました（${kind === 'snapshot' ? 'スナップショット' : kind === 'manual' ? '手動' : '自動'}）` });
+        log(`保存：${job.name} ${world.simTime} 年 ${kind}`);
+      } catch (e) { throw e instanceof NotifyError ? e : new NotifyError(e); }
     };
     // S12.30（チャッピー S12.29 項目3）：開始時の保存の検査の異常は stopBroken（以前は broken を立てて例外が runJob の外へ抜けた）。
     // 通信の失敗は、まだ Dropbox に何も無いことを知らせて止める（印は取っていないが、finally の close は 1 回だけ試す）
@@ -234,7 +246,8 @@ export async function runJob(job: Job, cfg: PcConfig, auth: TokenSource | CloudB
       catch (e) {
         passNotify(e);
         if (broken !== null) { const b = broken; return stopBroken(() => b, '開始時の保存の前の検査で異常が見つかったため、保存せずに停止しました', 'Dropbox にはまだ保存していません'); }
-        emit({ state: 'error', message: `最初の保存ができなかったため停止しました（Dropbox にはまだ保存していません）：${failureReason(e)}` });
+        // S12.31（チャッピー S12.30 項目1）：送信が Dropbox に届いた後で応答だけが失われることがあるので、保存の有無を断定しない
+        emit({ state: 'error', message: `最初の保存を確認できなかったため停止しました（Dropbox に保存されたかどうかは確認できていません。地球の一覧で確認してください）：${failureReason(e)}` });
         return st;
       }
     }
@@ -332,8 +345,9 @@ export async function runJob(job: Job, cfg: PcConfig, auth: TokenSource | CloudB
     try { await save('manual', world.simTime >= job.targetYears ? '目標の年代まで計算しました' : 'PC 計算を終了'); } catch (e) { passNotify(e); finalSaveError = failureReason(e); }
     if (broken !== null) { const b = broken; return stopBroken(() => b, '最後の保存の前の検査で異常が見つかったため、保存せずに停止しました'); }
     if (finalSaveError !== null) {
+      // S12.31（チャッピー S12.30 項目1）：応答の喪失（Dropbox では確定済み）がありうるので「前回の保存まで」と断定しない
       const last = st.lastSavedAt !== null ? `${new Date(st.lastSavedAt).toLocaleString()} の保存` : '前回の保存';
-      emit({ state: 'error', message: `計算は ${yearsWords(world.simTime)} まで進みましたが、最後の保存に失敗しました（Dropbox に残っているのは${last}までです）：${finalSaveError}` });
+      emit({ state: 'error', message: `計算は ${yearsWords(world.simTime)} まで進みましたが、最後の保存を確認できませんでした（Dropbox に残っているのは${last}か、今回の保存です。開き直して確認してください）：${finalSaveError}` });
       return st;
     }
     // S12.29：正常な終了でも close の失敗を知らせる（state は done のまま、message に警告を足す）

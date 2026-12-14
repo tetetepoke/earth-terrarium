@@ -7,7 +7,7 @@ import { LifeEngine, LIFE_DOMAIN_VERSION } from '../src/life/engine';
 import { stampRecordFromWorker, worldFromPayload } from '../src/storage/world-payload';
 import { CloudSaveEngine } from '../src/storage/cloud/save-engine';
 import { Simulation } from '../src/sim/simulation';
-import { runJob, errorWithin, type Job, type PcConfig, type JobStatus } from '../pc/earth-pc-dropbox';
+import { runJob, errorWithin, pcLogSink, type Job, type PcConfig, type JobStatus } from '../pc/earth-pc-dropbox';
 import { MemoryBackend } from './memory-backend';
 
 // S12.26（チャッピーの「S12.25 中間レビュー」項目1）：失敗の注入。
@@ -414,7 +414,7 @@ describe('PC 計算：全経路の try/finally・close 1 回・開始時/最後�
     vi.spyOn(CloudSaveEngine.prototype, 'save').mockRejectedValueOnce(new Error('注入した開始時の通信の失敗'));
     const st = await runJob(job('fi4-init2', 1e6), cfg, b, () => {}, { next: () => null }, x => { id = x; });
     expect(st.state).toBe('error');
-    expect(st.message).toMatch(/最初の保存ができなかったため停止しました（Dropbox にはまだ保存していません）：注入した開始時の通信の失敗/);
+    expect(st.message).toMatch(/最初の保存を確認できなかったため停止しました（Dropbox に保存されたかどうかは確認できていません.*）：注入した開始時の通信の失敗/);
     expect(id).toBe('');
   }, 600000);
 
@@ -430,10 +430,117 @@ describe('PC 計算：全経路の try/finally・close 1 回・開始時/最後�
     const st = await runJob(job('fi4-final', 5e5), cfg, b, () => {}, { next: () => null }, x => { id = x; });
     expect(n).toBe(2);
     expect(st.state).toBe('error');
-    expect(st.message).toMatch(/最後の保存に失敗しました（Dropbox に残っているのは.*の保存までです）：注入した最後の保存の通信の失敗/);
+    expect(st.message).toMatch(/最後の保存を確認できませんでした（Dropbox に残っているのは.*の保存か、今回の保存です。.*）：注入した最後の保存の通信の失敗/);
     expect(closeSpy).toHaveBeenCalledTimes(1);
     closeSpy.mockRestore(); vi.restoreAllMocks();
     expect(await latestTime(b, id)).toBe(0);
+    await unlocked(b, id);
+  }, 600000);
+});
+
+// ───────── S12.31（チャッピー S12.30 項目1）：保存の確定と通知・記録の分離・応答の喪失 ─────────
+describe('PC 計算：保存の確定と通知・記録の分離・リモート確定後の応答の喪失（S12.31）', () => {
+  const cfg: PcConfig = { appKey: 'test', deviceId: 'pc-fi5', cpuPercent: 100, memoryMB: 8192, autosaveMinutes: 1e9, snapshotEvery: 6, maxUnsavedMinutes: 60, jobs: [] };
+  const job = (seed: string, T: number): Job => ({ name: 'fi5', worldId: null, preset: 'prebiotic', seed, targetYears: T, speed: 'myr' });
+  const viewer = (b: MemoryBackend) => { const v = new CloudSaveEngine({ deviceId: 'phone', deviceLabel: 'iPhone' }); v.setBackend(b); return v; };
+  // 保存の有無は runJob の報告から断定せず、別の端末で読み直して確かめる
+  async function reread(b: MemoryBackend) {
+    const v = viewer(b);
+    const ws = await v.listWorlds();
+    if (ws.length === 0) return { worlds: 0, simTime: null as number | null, id: null as string | null };
+    const id = ws[0].worldId;
+    return { worlds: ws.length, simTime: worldFromPayload((await v.openReadOnly(id)).payload).world.simTime, id };
+  }
+  const unlocked = async (b: MemoryBackend, id: string) => {
+    const other = new CloudSaveEngine({ deviceId: 'pc-other5', deviceLabel: '別の PC', isOnline: () => true });
+    other.setBackend(b); other.setAutoSave(false);
+    await other.open(id); await other.close();
+  };
+  // Dropbox 側では保存を確定させ、応答だけ失わせる（engine.save は確定の後に例外を出す）
+  const loseAfterCommit = (which: number) => {
+    const origS = CloudSaveEngine.prototype.save; let n = 0;
+    vi.spyOn(CloudSaveEngine.prototype, 'save').mockImplementation(async function (this: CloudSaveEngine, ...a: Parameters<CloudSaveEngine['save']>) {
+      await origS.apply(this, a);
+      if (++n === which) throw new Error('注入した応答の喪失（Dropbox では確定済み）');
+    });
+    return () => n;
+  };
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it('初回保存の後の onWorldId の例外：保存失敗として扱わず、確定済みの地球は残り、worldId は状態に残る・close 1 回', async () => {
+    const b = new MemoryBackend();
+    const closeSpy = vi.spyOn(CloudSaveEngine.prototype, 'close');
+    const statuses: JobStatus[] = [];
+    const st = await runJob(job('fi5-wid', 5e5), cfg, b, s => { statuses.push(s); }, { next: () => null }, () => { throw new Error('注入した onWorldId の例外'); });
+    expect(st.state).toBe('error');
+    expect(st.message).toMatch(/予期しない例外：状態の知らせの失敗：注入した onWorldId の例外/);
+    expect(statuses.some(s => /保存できませんでした|最初の保存を確認できなかった/.test(s.message))).toBe(false);
+    expect(closeSpy).toHaveBeenCalledTimes(1);
+    const r = await reread(b);
+    expect(r.worlds).toBe(1);
+    expect(r.simTime).toBe(0);
+    expect(st.worldId).toBe(r.id); // 確定した worldId は通知の失敗でも状態に残る
+    expect(st.lastSavedAt).not.toBeNull();
+    await unlocked(b, r.id!);
+  }, 600000);
+
+  it('記録（log）の失敗：保存・計算の成否に影響しない（初回・最後の保存とも確定、done）', async () => {
+    const b = new MemoryBackend(); let id = '';
+    const orig = pcLogSink.write;
+    pcLogSink.write = () => { throw new Error('注入した記録の失敗'); };
+    try {
+      const st = await runJob(job('fi5-log', 5e5), cfg, b, () => {}, { next: () => null }, x => { id = x; });
+      expect(st.state).toBe('done');
+    } finally { pcLogSink.write = orig; }
+    const r = await reread(b);
+    expect(r.id).toBe(id);
+    expect(r.simTime).toBeGreaterThanOrEqual(5e5);
+    await unlocked(b, id);
+  }, 600000);
+
+  it('初回保存の応答の喪失：保存の有無を断定せず error、読み直すと地球は Dropbox に確定している', async () => {
+    const b = new MemoryBackend(); let id = '';
+    const n = loseAfterCommit(1);
+    const st = await runJob(job('fi5-lose1', 5e5), cfg, b, () => {}, { next: () => null }, x => { id = x; });
+    expect(n()).toBe(1);
+    expect(st.state).toBe('error');
+    expect(st.message).toMatch(/最初の保存を確認できなかった.*保存されたかどうかは確認できていません/);
+    expect(st.message).not.toMatch(/まだ保存していません/);
+    expect(id).toBe('');
+    vi.restoreAllMocks();
+    const r = await reread(b);
+    expect(r.worlds).toBe(1); // 実際には確定していた（報告は断定していないので矛盾しない）
+    expect(r.simTime).toBe(0);
+    await unlocked(b, r.id!);
+  }, 600000);
+
+  it('最後の保存の応答の喪失：done にせず error、「前回の保存まで」と断定しない。読み直すと最後の保存は確定している', async () => {
+    const b = new MemoryBackend(); let id = '';
+    const n = loseAfterCommit(2);
+    const st = await runJob(job('fi5-lose2', 5e5), cfg, b, () => {}, { next: () => null }, x => { id = x; });
+    expect(n()).toBe(2);
+    expect(st.state).toBe('error');
+    expect(st.message).toMatch(/最後の保存を確認できませんでした（Dropbox に残っているのは.*か、今回の保存です/);
+    vi.restoreAllMocks();
+    const r = await reread(b);
+    expect(r.id).toBe(id);
+    expect(r.simTime).toBeGreaterThanOrEqual(5e5);
+    await unlocked(b, id);
+  }, 600000);
+
+  it('最後の保存の後の知らせの例外：保存は確定（読み直しで確認）、「確認できませんでした」と言わない、close 1 回', async () => {
+    const b = new MemoryBackend(); let id = '';
+    const closeSpy = vi.spyOn(CloudSaveEngine.prototype, 'close');
+    const statuses: JobStatus[] = [];
+    let saved = 0;
+    const st = await runJob(job('fi5-emit3', 5e5), cfg, b, s => { statuses.push(s); if (/^保存しました/.test(s.message) && ++saved === 2) throw new Error('注入した最後の保存後の知らせの例外'); }, { next: () => null }, x => { id = x; });
+    expect(st.state).toBe('error');
+    expect(st.message).toMatch(/予期しない例外：状態の知らせの失敗：注入した最後の保存後の知らせの例外/);
+    expect(statuses.some(s => /確認できませんでした|保存できませんでした/.test(s.message))).toBe(false);
+    expect(closeSpy).toHaveBeenCalledTimes(1);
+    const r = await reread(b);
+    expect(r.id).toBe(id);
+    expect(r.simTime).toBeGreaterThanOrEqual(5e5);
     await unlocked(b, id);
   }, 600000);
 });
