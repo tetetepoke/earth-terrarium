@@ -246,3 +246,95 @@ describe('PC 計算：健康診断の異常・保存の前の検査の異常・�
     expect(await latestTime(b, id)).toBe(5e5);
   }, 600000);
 });
+
+// ───────── S12.29（チャッピー S12.28 項目2）：保存の前の検査の例外・NaN・provider の経路・知らせの例外・正常終了の close の失敗 ─────────
+describe('PC 計算：保存の前の検査の fail-closed・知らせの例外・close の失敗（S12.29）', () => {
+  const cfg: PcConfig = { appKey: 'test', deviceId: 'pc-fi3', cpuPercent: 100, memoryMB: 8192, autosaveMinutes: 1e9, snapshotEvery: 6, maxUnsavedMinutes: 60, jobs: [] };
+  const job = (seed: string, T: number): Job => ({ name: 'fi3', worldId: null, preset: 'prebiotic', seed, targetYears: T, speed: 'myr' });
+  /** it 回目の刻みの前に手動保存を 1 回指示する */
+  const saveAt = (...at: number[]) => { let it = 0; const s = new Set(at); return { next: () => { if (s.has(it)) { s.delete(it); return { type: 'save' as const }; } it++; return null; } }; };
+  async function latestTime(b: MemoryBackend, id: string) {
+    const viewer = new CloudSaveEngine({ deviceId: 'phone', deviceLabel: 'iPhone' });
+    viewer.setBackend(b);
+    return worldFromPayload((await viewer.openReadOnly(id)).payload).world.simTime;
+  }
+  /** n 回目の交換の後から、LifeEngine.conservationError を bad（例外 or 値）にする */
+  function badLifeCheckAfter(n: number, bad: () => number) {
+    const orig = Simulation.prototype.applyLifeExchange, origC = LifeEngine.prototype.conservationError;
+    let calls = 0, on = false;
+    vi.spyOn(Simulation.prototype, 'applyLifeExchange').mockImplementation(function (this: Simulation, ...a: Parameters<Simulation['applyLifeExchange']>) {
+      const r = orig.apply(this, a); if (++calls === n) on = true; return r;
+    });
+    vi.spyOn(LifeEngine.prototype, 'conservationError').mockImplementation(function (this: LifeEngine) { return on ? bad() : origC.call(this); });
+  }
+  const unlocked = async (b: MemoryBackend, id: string) => {
+    const other = new CloudSaveEngine({ deviceId: 'pc-other3', deviceLabel: '別の PC', isOnline: () => true });
+    other.setBackend(b); other.setAutoSave(false);
+    await other.open(id); await other.close();
+  };
+
+  it('検査そのものの例外（conservationError が例外）：broken にして止まり、保存しない（既存の正常な保存は上書きしない）', async () => {
+    const b = new MemoryBackend(); let id = '';
+    badLifeCheckAfter(2, () => { throw new Error('注入した検査の例外'); });
+    const st = await runJob(job('fi3-throw', 1e6), cfg, b, () => {}, saveAt(2), x => { id = x; });
+    expect(st.state).toBe('error');
+    expect(st.message).toMatch(/保存せずに停止しました.*保存の前の検査の異常：検査の例外：注入した検査の例外/s);
+    expect(await latestTime(b, id)).toBe(0); // 開始時の保存のまま
+    await unlocked(b, id);
+  }, 600000);
+
+  it('検査の値が NaN（生命の保存の誤差）：拒否して止まる（以前は lifeErr > 1e-6 が NaN を通した）', async () => {
+    const b = new MemoryBackend(); let id = '';
+    badLifeCheckAfter(2, () => NaN);
+    const st = await runJob(job('fi3-nan', 1e6), cfg, b, () => {}, saveAt(2), x => { id = x; });
+    expect(st.state).toBe('error');
+    expect(st.message).toMatch(/保存の前の検査の異常：生命エンジンの元素の保存の誤差 NaN/);
+    expect(await latestTime(b, id)).toBe(0);
+  }, 600000);
+
+  it('provider の経路：save の検査を通った後に状態が壊れても、provider の中の検査で拒否し、broken にして止まる', async () => {
+    const b = new MemoryBackend(); let id = '';
+    // 2 回目の markDirty（手動保存の save の検査の後・engine.save の直前）で生命の検査を NaN にする
+    const origC = LifeEngine.prototype.conservationError, origM = CloudSaveEngine.prototype.markDirty;
+    let marks = 0, on = false;
+    vi.spyOn(CloudSaveEngine.prototype, 'markDirty').mockImplementation(function (this: CloudSaveEngine) { if (++marks === 2) on = true; return origM.call(this); });
+    vi.spyOn(LifeEngine.prototype, 'conservationError').mockImplementation(function (this: LifeEngine) { return on ? NaN : origC.call(this); });
+    const statuses: JobStatus[] = [];
+    const st = await runJob(job('fi3-prov', 1e6), cfg, b, s => statuses.push(s), saveAt(2), x => { id = x; });
+    expect(statuses.some(s => /保存できませんでした：.*異常な状態なので保存しません/.test(s.message))).toBe(true);
+    expect(st.state).toBe('error');
+    expect(st.message).toMatch(/保存せずに停止しました.*保存の前の検査の異常：生命エンジンの元素の保存の誤差 NaN/s);
+    expect(await latestTime(b, id)).toBe(0);
+  }, 600000);
+
+  it('停止の知らせ（onStatus）が例外を投げても close を試し、close の失敗は状態に残す（runJob は例外を出さない）', async () => {
+    const b = new MemoryBackend(); let id = '';
+    badLifeCheckAfter(2, () => NaN);
+    const closeSpy = vi.spyOn(CloudSaveEngine.prototype, 'close').mockRejectedValueOnce(new Error('注入した印の解除の失敗'));
+    const st = await runJob(job('fi3-emit', 1e6), cfg, b, s => { if (s.state === 'error') throw new Error('注入した知らせの例外'); }, saveAt(2), x => { id = x; });
+    expect(closeSpy).toHaveBeenCalledTimes(1);
+    expect(st.state).toBe('error');
+    expect(st.message).toMatch(/保存の前の検査の異常.*\n⚠️ 保存先の印（ロック）を外せたか確認できませんでした：注入した印の解除の失敗/s);
+    expect(await latestTime(b, id)).toBe(0);
+  }, 600000);
+
+  it('知らせが例外でも close 自体は成功すれば印は外れる', async () => {
+    const b = new MemoryBackend(); let id = '';
+    badLifeCheckAfter(2, () => NaN);
+    const closeSpy = vi.spyOn(CloudSaveEngine.prototype, 'close');
+    const st = await runJob(job('fi3-emit2', 1e6), cfg, b, s => { if (s.state === 'error') throw new Error('注入した知らせの例外'); }, saveAt(2), x => { id = x; });
+    expect(closeSpy).toHaveBeenCalledTimes(1);
+    expect(st.state).toBe('error');
+    closeSpy.mockRestore();
+    await unlocked(b, id);
+  }, 600000);
+
+  it('正常な終了の close の失敗を黙殺しない（state は done、message に警告）', async () => {
+    const b = new MemoryBackend(); let id = '';
+    vi.spyOn(CloudSaveEngine.prototype, 'close').mockRejectedValueOnce(new Error('注入した正常終了の解除の失敗'));
+    const st = await runJob(job('fi3-done', 5e5), cfg, b, () => {}, { next: () => null }, x => { id = x; });
+    expect(st.state).toBe('done');
+    expect(st.message).toMatch(/目標の年代まで計算しました\n⚠️ 保存先の印（ロック）を外せたか確認できませんでした：注入した正常終了の解除の失敗/);
+    expect(await latestTime(b, id)).toBe(5e5);
+  }, 600000);
+});

@@ -100,7 +100,8 @@ export function healthCheck(sim: Simulation): string | null {
   const el = sim.minerals.initialized ? sim.minerals.conservationError() : 0;
   if (!(el < 1e-6)) return `元素の総量がずれました（相対誤差 ${el.toExponential(2)}）`;
   const audit = sim.thermal.audit;
-  if (audit && Number.isFinite(audit.relativeError) && audit.relativeError > 1e-2) return `エネルギー収支がずれました（${audit.relativeError.toExponential(2)}）`;
+  // S12.29（チャッピー S12.28 項目2）：非有限値（NaN・∞）も異常として拒否する（以前は Number.isFinite で外していたので NaN の収支を見逃した）
+  if (audit && !(audit.relativeError <= 1e-2)) return `エネルギー収支がずれました（${Number.isFinite(audit.relativeError) ? audit.relativeError.toExponential(2) : String(audit.relativeError)}）`;
   return null;
 }
 
@@ -137,8 +138,25 @@ export async function runJob(job: Job, cfg: PcConfig, auth: TokenSource | CloudB
   const events: HistoryEvent[] = [];
   // S12.26（チャッピー S12.25 項目1）：刻みの途中の例外（生命 → 環境の交換の拒否など）で状態が壊れた理由。以後は保存しない（Dropbox には最後の正常な保存が残る）
   let broken: string | null = null;
-  engine.setProvider(async () => {
+  // S12.29（チャッピー S12.28 項目2）：保存の前の検査。検査そのものの例外・非有限値（NaN の誤差）も異常として返す（fail-closed）。
+  // 以前は save の中で healthCheck・conservationError を直接呼んでいたので、それが例外を投げると broken が立たず、lifeErr > 1e-6 は NaN を通した
+  const preSaveCheck = (): string | null => {
+    try {
+      const h = healthCheck(sim);
+      if (h) return h;
+      const lifeErr = Math.max(life.conservationError(), life.bio.conservationError());
+      if (!(lifeErr <= 1e-6)) return `生命エンジンの元素の保存の誤差 ${Number.isFinite(lifeErr) ? lifeErr.toExponential(1) : String(lifeErr)}`;
+      return null;
+    } catch (e) { return `検査の例外：${failureReason(e)}`; }
+  };
+  /** 検査が異常なら broken を立てて例外。save と provider（close の中の保留中の保存など、provider が呼ばれる全経路）の両方で使う */
+  const guardSave = () => {
     if (broken !== null) throw new Error(`状態が壊れているので保存しません：${broken}`);
+    const bad = preSaveCheck();
+    if (bad) { broken = `保存の前の検査の異常：${bad}`; throw new Error(`異常な状態なので保存しません：${bad}`); }
+  };
+  engine.setProvider(async () => {
+    guardSave();
     recordTimeline(record, sim, events.splice(0));
     return payloadFromWorld(job.name, record, world, { presetId: job.preset, speed: null, pc: { engine: ENGINE_VERSION, host: os.hostname() } }, life.encode());
   });
@@ -153,25 +171,31 @@ export async function runJob(job: Job, cfg: PcConfig, auth: TokenSource | CloudB
     try { r = why(); } catch (e) { r = `理由を確定できない異常（${failureReason(e)}）`; }
     broken = r && r.trim() ? r : '理由の無い異常';
     try { log(`停止：${job.name} ${world.simTime} 年 ${broken}`); } catch { /* 記録の失敗でも止める */ }
-    emit({ state: 'error', message: `${head}（Dropbox の最後の保存は正常な状態です）：${broken}` });
-    await closeAfterFailure();
+    // S12.29（チャッピー S12.28 項目2）：知らせ（onStatus）が例外を投げても close（印の解除）を必ず試す。st は emit の中で先に更新される
+    try { emit({ state: 'error', message: `${head}（Dropbox の最後の保存は正常な状態です）：${broken}` }); }
+    catch (e) { try { log(`停止の知らせの失敗：${job.name} ${failureReason(e)}`); } catch { /* 記録の失敗でも続ける */ } }
+    finally { await closeAndReport(); }
     return st;
   };
-  const closeAfterFailure = async () => {
-    try { await engine.close(); }
+  /**
+   * close（保存先の印を外す）の失敗を黙って捨てない（S12.27）。S12.29：正常な終了の close も同じ経路にし（以前は .catch(() => {}) で黙殺）、
+   * 失敗の知らせ（emit）そのものが例外でも、例外を外へ出さない（状態 st には残る）
+   */
+  const closeAndReport = async (): Promise<string | null> => {
+    try { await engine.close(); return null; }
     catch (e) {
       const why = failureReason(e);
-      log(`印の解除を確認できない：${job.name} ${why}`);
-      emit({ message: `${st.message}\n⚠️ 保存先の印（ロック）を外せたか確認できませんでした：${why}。印が残っていると、期限が切れるまで別の PC・iPhone からは「取り上げ」が必要です` });
+      try { log(`印の解除を確認できない：${job.name} ${why}`); } catch { /* 記録の失敗でも続ける */ }
+      const msg = `${st.message}\n⚠️ 保存先の印（ロック）を外せたか確認できませんでした：${why}。印が残っていると、期限が切れるまで別の PC・iPhone からは「取り上げ」が必要です`;
+      try { emit({ message: msg }); } catch { st.message = msg; }
+      return why;
     }
   };
   const save = async (kind: 'auto' | 'manual' | 'snapshot', label?: string) => {
     // 保存は刻みの間（環境と生命の結合の区切りの上）でだけ呼ばれる。まとめて進める生命の時間は無い（S12.19）
-    if (broken !== null) throw new Error(`状態が壊れているので保存しません：${broken}`);
-    const lifeErr = Math.max(life.conservationError(), life.bio.conservationError());
-    const bad = healthCheck(sim) ?? (lifeErr > 1e-6 ? `生命エンジンの元素の保存の誤差 ${lifeErr.toExponential(1)}` : null);
     // S12.28（チャッピー S12.27 項目2）：保存の前の検査で見つかった異常も broken にする（以後の保存・続きの計算をしない。刻みの繰り返しの先頭で止める）
-    if (bad) { broken = `保存の前の検査の異常：${bad}`; throw new Error(`異常な状態なので保存しません：${bad}`); }
+    // S12.29：検査の例外・NaN も異常（guardSave）。provider の中でもう一度同じ検査をする
+    guardSave();
     emit({ state: 'saving', message: 'Dropbox に保存しています' });
     engine.markDirty();
     await engine.save(kind, label);
@@ -193,7 +217,7 @@ export async function runJob(job: Job, cfg: PcConfig, auth: TokenSource | CloudB
     for (let c = control.next(); c; c = control.next()) {
       if (c.type === 'pause') { paused = true; emit({ state: 'paused', message: '一時停止中（p で再開）' }); }
       else if (c.type === 'resume') { paused = false; emit({ state: 'running', message: '計算しています' }); }
-      else if (c.type === 'save') { try { await save('manual', 'PC から手動で保存'); lastSave = Date.now(); } catch (e) { emit({ message: '保存できませんでした：' + (e as Error).message }); } }
+      else if (c.type === 'save') { try { await save('manual', 'PC から手動で保存'); lastSave = Date.now(); } catch (e) { emit({ message: '保存できませんでした：' + failureReason(e) }); } }
       else if (c.type === 'quit') quit = true;
     }
     if (quit) break;
@@ -251,9 +275,10 @@ export async function runJob(job: Job, cfg: PcConfig, auth: TokenSource | CloudB
         unsavedSince ??= lastSave;
         lastSave = Date.now() - cfg.autosaveMinutes * 60000 + 60000; // 1分後にもう一度
         const unsavedMin = (Date.now() - unsavedSince) / 60000;
-        log(`保存の失敗：${(e as Error).message}`);
+        const why = failureReason(e);
+        log(`保存の失敗：${why}`);
         if (unsavedMin > cfg.maxUnsavedMinutes) {
-          emit({ state: 'waiting-save', message: `Dropbox に ${Math.round(unsavedMin)} 分保存できていないため、計算を止めて保存を待っています：${(e as Error).message}` });
+          emit({ state: 'waiting-save', message: `Dropbox に ${Math.round(unsavedMin)} 分保存できていないため、計算を止めて保存を待っています：${why}` });
           // 保存できるまで計算しない（未保存の計算が増えすぎないように）
           while (!quit && broken === null) {
             await sleep(60000);
@@ -261,7 +286,7 @@ export async function runJob(job: Job, cfg: PcConfig, auth: TokenSource | CloudB
             const c = control.next(); if (c?.type === 'quit') quit = true;
           }
           if (broken === null) emit({ state: 'running', message: '保存できたので計算を再開しました' });
-        } else emit({ state: 'running', message: `保存できませんでした（1分後に再試行）：${(e as Error).message}` });
+        } else emit({ state: 'running', message: `保存できませんでした（1分後に再試行）：${why}` });
       }
     }
     emit({ simTime: world.simTime });
@@ -269,8 +294,9 @@ export async function runJob(job: Job, cfg: PcConfig, auth: TokenSource | CloudB
   if (broken !== null) { const b = broken; return stopBroken(() => b, '計算の異常のため保存せずに停止しました'); }
   try { await save('manual', world.simTime >= job.targetYears ? '目標の年代まで計算しました' : 'PC 計算を終了'); } catch (e) { emit({ message: '最後の保存に失敗しました：' + failureReason(e) }); }
   if (broken !== null) { const b = broken; return stopBroken(() => b, '最後の保存の前の検査で異常が見つかったため、保存せずに停止しました'); }
-  await engine.close().catch(() => {});
+  // S12.29：正常な終了でも close の失敗を知らせる（state は done のまま、message に警告を足す）
   emit({ state: 'done', message: world.simTime >= job.targetYears ? '目標の年代まで計算しました' : '終了しました' });
+  await closeAndReport();
   return st;
 }
 
@@ -360,7 +386,7 @@ async function main() {
       if (m.type === 'status' && m.status) statuses.set(i, m.status);
       if (m.type === 'worldId' && m.worldId) { cfg!.jobs[i].worldId = m.worldId; saveConfig(cfg!); }
     });
-    wk.on('error', e => { log(`スレッドのエラー：${e.stack ?? e}`); statuses.set(i, { ...(statuses.get(i) as JobStatus), state: 'error', message: `エラーで停止しました：${e.message}` }); });
+    wk.on('error', e => { log(`スレッドのエラー：${e.stack ?? e}`); statuses.set(i, { ...(statuses.get(i) as JobStatus), state: 'error', message: `エラーで停止しました：${failureReason(e)}` }); });
     return wk;
   });
   const send = (m: Control) => workers.forEach(w => w.postMessage(m));
@@ -396,7 +422,7 @@ async function workerMain() {
     await runJob(job, cfg, auth, s => parentPort!.postMessage({ type: 'status', status: s }), { next: () => queue.shift() ?? null }, id => parentPort!.postMessage({ type: 'worldId', worldId: id }));
   } catch (e) {
     log(`停止：${(e as Error).stack ?? e}`);
-    parentPort!.postMessage({ type: 'status', status: { name: job.name, worldId: job.worldId, simTime: 0, target: job.targetYears, rate: 0, etaSec: null, state: 'error', message: `エラーで停止しました：${(e as Error).message}`, lastSavedAt: null, rssMB: 0, checks: '' } });
+    parentPort!.postMessage({ type: 'status', status: { name: job.name, worldId: job.worldId, simTime: 0, target: job.targetYears, rate: 0, etaSec: null, state: 'error', message: `エラーで停止しました：${failureReason(e)}`, lastSavedAt: null, rssMB: 0, checks: '' } });
   }
   process.exit(0);
 }
