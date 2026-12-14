@@ -16,6 +16,8 @@ export interface ItemDef {
   atlasId: string;      // 図鑑の共通ID（正式 A/F…、仮は G1-…）
   massKg: number;
   note: string;         // 実在の素材としての説明（短く）
+  use?: string;         // 道具スロットで手に持ったときの使い方（日本語）
+  cond?: string;        // 使う条件
   food?: Nutrition & { rawRisk?: number };
   tool?: { reach: number; damage: number; chop: number; cut: number };
   stack?: number;
@@ -24,9 +26,9 @@ export interface ItemDef {
 // 栄養は 1個（1切れ）あたり。値は食品成分表の代表値の概数（100 g あたりから換算）。
 // rawRisk（生肉・生水で体をこわす確率）と、焼けば安全という扱いは、ゲーム用の近似で、実際の感染率や加熱の安全基準ではない。
 export const ITEMS: Record<ItemId, ItemDef> = {
-  stone: { id: 'stone', name: '石', icon: '🪨', atlasId: 'G1-M001', massKg: 0.6, note: '花崗岩・安山岩の丸い石。たたく道具（ハンマーストーン）や炉の囲いに使う' },
+  stone: { id: 'stone', name: '石', icon: '🪨', atlasId: 'G1-M001', use: '手に持つと動物に「投げる」（約11 m、ウサギなら倒せる）。炉や石斧の材料', cond: '手に持つ。投げた石は拾える', massKg: 0.6, note: '花崗岩・安山岩の丸い石。たたく道具（ハンマーストーン）や炉の囲いに使う' },
   flint: { id: 'flint', name: 'チャート（火打ち石）', icon: '🔷', atlasId: 'G1-M002', massKg: 0.4, note: '石英の細かい結晶でできた硬い岩（モース硬度約7）。たたくと貝殻状に割れ、鋭い刃ができる' },
-  flake: { id: 'flake', name: '石の刃（剥片）', icon: '🔪', atlasId: 'G1-M003', massKg: 0.05, note: 'チャートを石でたたいて割った鋭い破片。切る・削る・皮をはぐ', tool: { reach: 0.6, damage: 4, chop: 0.3, cut: 1 } },
+  flake: { id: 'flake', name: '石の刃（剥片）', icon: '🔪', atlasId: 'G1-M003', use: '解体する・樹皮をはぐ・道具を作る（持っていれば自動で使う）', cond: '持っているだけで使える。手に持つと素手より少し強くたたける', massKg: 0.05, note: 'チャートを石でたたいて割った鋭い破片。切る・削る・皮をはぐ', tool: { reach: 0.6, damage: 4, chop: 0.3, cut: 1 } },
   branch: { id: 'branch', name: '生木の枝', icon: '🌿', atlasId: 'G1-M004', massKg: 0.5, note: '水分が多く、燃えにくいが折れにくい。柄や寝床の骨組みに向く' },
   dry_branch: { id: 'dry_branch', name: '枯れ枝', icon: '🪵', atlasId: 'G1-M005', massKg: 0.3, note: '乾いた枝。よく燃える。火きり棒・たきぎにする' },
   fiber: { id: 'fiber', name: '植物の繊維', icon: '🧵', atlasId: 'G1-M006', massKg: 0.02, note: 'イラクサなどの茎の皮の繊維。よると丈夫なひもになる' },
@@ -41,10 +43,10 @@ export const ITEMS: Record<ItemId, ItemDef> = {
   hide: { id: 'hide', name: '毛皮', icon: '🟤', atlasId: 'G1-M011', massKg: 1.5, note: '獲物の皮。体に巻くと寒さをしのげる（持っているだけで少し暖かい）' },
   bone: { id: 'bone', name: '骨', icon: '🦴', atlasId: 'G1-M012', massKg: 0.3, note: '硬い骨。将来、針や道具の材料になる' },
   water_bark: { id: 'water_bark', name: '水（樹皮の入れ物）', icon: '💧', atlasId: 'G1-F005', massKg: 1.1, note: '入れ物に汲んだ水 1 L', food: { kcal: 0, protein: 0, fat: 0, carb: 0, vitC: 0, water: 1, rawRisk: 0.04 } },
-  stone_axe: { id: 'stone_axe', name: '石斧', icon: '🪓', atlasId: 'G1-T001', massKg: 1.2, note: '石を枝に縛った斧。木を切り、枯れ枝を多く集められる', tool: { reach: 1.0, damage: 14, chop: 1, cut: 0.6 } },
-  spear: { id: 'spear', name: '石槍', icon: '🔱', atlasId: 'G1-T002', massKg: 1.0, note: '長い枝の先に石の刃を縛った槍。離れた所から突ける', tool: { reach: 2.2, damage: 26, chop: 0, cut: 0.4 } },
-  bark_container: { id: 'bark_container', name: '樹皮の入れ物', icon: '🥣', atlasId: 'G1-T003', massKg: 0.25, note: '樹皮を折ってひもで留めた入れ物。水を1 L運べる' },
-  hand_drill: { id: 'hand_drill', name: '火きり棒', icon: '🥢', atlasId: 'G1-T004', massKg: 0.3, note: '乾いた棒を板にあてて両手で回し、摩擦熱で火種を作る（きりもみ式）' },
+  stone_axe: { id: 'stone_axe', name: '石斧', icon: '🪓', atlasId: 'G1-T001', use: '手に持って木に近づくと「枝を切る」：枝・枯れ枝が多く取れる。動物をたたける', cond: '手に持つ。木のそば・動物のそば（約1.9 m）', massKg: 1.2, note: '石を枝に縛った斧。木を切り、枯れ枝を多く集められる', tool: { reach: 1.0, damage: 14, chop: 1, cut: 0.6 } },
+  spear: { id: 'spear', name: '石槍', icon: '🔱', atlasId: 'G1-T002', use: '手に持って動物に近づくと「突く」（約3 m）、離れていれば「投げる」（約16 m）', cond: '手に持つ。投げた槍は拾いに行く', massKg: 1.0, note: '長い枝の先に石の刃を縛った槍。離れた所から突ける', tool: { reach: 2.2, damage: 26, chop: 0, cut: 0.4 } },
+  bark_container: { id: 'bark_container', name: '樹皮の入れ物', icon: '🥣', atlasId: 'G1-T003', use: '川や湖で「水を汲む」と、水を1 L運べる。持ち物から飲める', cond: '持っていれば使える', massKg: 0.25, note: '樹皮を折ってひもで留めた入れ物。水を1 L運べる' },
+  hand_drill: { id: 'hand_drill', name: '火きり棒', icon: '🥢', atlasId: 'G1-T004', use: '炉のそばで「火をおこす」（両手で回して摩擦で火種を作る）', cond: '持っていれば使える。雨の中ではつきにくい', massKg: 0.3, note: '乾いた棒を板にあてて両手で回し、摩擦熱で火種を作る（きりもみ式）' },
 };
 
 export interface Recipe { id: string; out: ItemId | 'campfire' | 'bed' | 'shelter'; n: number; need: Partial<Record<ItemId, number>>; tools?: ItemId[]; minutes: number; place?: boolean; note: string }

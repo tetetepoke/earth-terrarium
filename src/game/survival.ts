@@ -1,7 +1,10 @@
 // 人の体（Phase G1）。Three.js と DOM を使わない。時間はゲーム内の分（1分 = 60秒）で進める。
 // 数値は成人の生理の代表値の概数を、遊べる速さに合わせた【ゲーム用の近似】（医学的なモデルではない。詳しくは docs/GAMEPLAY_G1.md）。
-// - エネルギー：安静時 約1,700 kcal/日（基礎代謝＋最低限の活動）、歩くと＋3 kcal/分、走ると＋10 kcal/分。体の蓄えの上限は「満腹 2,500 kcal」
-// - 水分：1日に約2.5 L 失う（汗で増える）。0 になると体力が速く減る
+// - エネルギー（2026-12-14 iPhone の先行プレイを受けて調整）：ゲームの1日は実時間24分と短いので、実際の1日の消費量
+//   （約2,000〜2,500 kcal）をそのまま当てると、満腹から空腹まで10分足らずになってしまう。遊びやすさを優先し、
+//   消費は「ゲーム内の1分あたり」で 安静 0.55・しゃがむ 0.7・歩く 0.8・作業 0.9・走る／泳ぐ 1.4・眠る 0.6 kcal とする。
+//   満腹 2,500 → 空腹の目安 500 kcal まで、安静で約60分・歩き回って約40分・走り続けて約24分（実時間）。行動で消費が変わる
+// - 水分：同じ考え方で、満タン 3 L から空まで安静で約60分（汗をかく行動・暑さ・食あたりで速くなる）
 // - 体温：37℃に戻ろうとするが、外気・雨・風・火・寝床・毛皮で熱の出入りが変わる。35℃未満は低体温症、39.5℃超は熱中症
 // - 疲労：起きている間は1時間あたり約6%たまる（16時間で限界）。眠ると戻る。寝床・小屋があると早く戻る
 // - 栄養：たんぱく質・脂質・炭水化物・ビタミンCの7日間の充足（0〜1）。足りないとけがの治りが遅い
@@ -18,9 +21,9 @@ export interface Surroundings {
 }
 
 export const MAX_KCAL = 2500, MAX_WATER = 3.0;
-const BASAL_PER_MIN = 1700 / 1440;
-const ACT_KCAL: Record<Activity, number> = { rest: 0, walk: 3, run: 10, crouch: 2, work: 3, sleep: -0.15 };
-const WATER_PER_MIN = 2.5 / 1440;
+/** ゲーム内の1分あたりの消費 kcal（行動ごと）。ゲーム用の近似 */
+export const KCAL_PER_MIN: Record<Activity, number> = { rest: 0.55, crouch: 0.7, walk: 0.8, work: 0.9, run: 1.4, sleep: 0.6 };
+const WATER_PER_MIN = 3.0 / 60 / 60;
 
 export class Body {
   hp = 100;               // 体力
@@ -40,12 +43,12 @@ export class Body {
   step(dtMin: number, act: Activity, env: Surroundings): boolean {
     if (!this.alive) return false;
     // エネルギー
-    let burn = BASAL_PER_MIN + ACT_KCAL[act];
+    let burn = KCAL_PER_MIN[act];
     // 寒いと震えて熱を作る（エネルギーを使う）
-    if (this.temp < 36.5) burn += 2 * (36.5 - this.temp);
+    if (this.temp < 36.5) burn += 0.3 * (36.5 - this.temp);
     this.kcal = Math.max(0, this.kcal - burn * dtMin);
     // 水分（汗：走る・暑い・熱）
-    let wLoss = WATER_PER_MIN * (act === 'run' ? 3 : act === 'walk' || act === 'work' ? 1.4 : act === 'sleep' ? 0.6 : 1);
+    let wLoss = WATER_PER_MIN * (act === 'run' ? 2 : act === 'walk' || act === 'work' ? 1.4 : act === 'sleep' ? 0.6 : 1);
     if (env.airC > 28) wLoss *= 1 + (env.airC - 28) * 0.08;
     if (this.sick > 0) wLoss *= 2.2;
     this.water = Math.max(0, this.water - wLoss * dtMin);

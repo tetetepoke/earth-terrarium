@@ -1,6 +1,6 @@
 // EARTH TERRARIUM Phase G1「人類の始まり」先行プレイ版の入口（play.html）。
 // 科学シミュレーション（index.html）とは別ページ。科学エンジンの計算は書き換えず、作っておいた環境スナップショットを読むだけ。
-import { Game } from './game';
+import { Game, HOTBAR, type GameAction } from './game';
 import { View } from './view';
 import { Atlas } from './atlas';
 import { ITEMS, SPECIES, type ItemId } from './data';
@@ -115,8 +115,8 @@ function setupInput(view: View): InputState {
   window.addEventListener('keydown', (e: KeyboardEvent) => {
     if ((e.target as HTMLElement).tagName === 'INPUT') return;
     keys.add(e.code); upd();
-    if (e.code === 'KeyE' || e.code === 'Space') { $('actBtn').click(); e.preventDefault(); }
-    if (e.code === 'KeyF') $('atkBtn').click();
+    if (e.code === 'KeyE' || e.code === 'Space') { (document.querySelector('#actions button.main') as HTMLElement | null)?.click(); e.preventDefault(); }
+    if (/^Digit[0-9]$/.test(e.code)) (document.querySelectorAll('#hotbar button')[Number(e.code.slice(5))] as HTMLElement | undefined)?.click();
     if (e.code === 'KeyC' || e.code === 'ControlLeft') $('crouchBtn').click();
     if (e.code === 'Tab' || e.code === 'KeyI') { $('bagBtn').click(); e.preventDefault(); }
   });
@@ -169,8 +169,20 @@ const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 
 let toastTimer = 0, logSeen = 0;
 function setupHud(game: Game, view: View) {
-  $('actBtn').onclick = () => { const c = game.context(); if (c) c.run(); };
-  $('atkBtn').onclick = () => game.attack();
+  // できること（右下）：押した時点の一覧から実行する
+  $('actions').addEventListener('click', e => {
+    const b = (e.target as HTMLElement).closest('button'); if (!b) return;
+    const a = currentActions[Number(b.dataset.i)]; if (!a) return;
+    if (a.disabled) { game.say(`${a.icon} ${a.label}：${a.disabled}`); return; }
+    a.run(); hudT = -1;
+  });
+  // 道具スロット（下）：タップで手に持つ。もう一度タップすると素手
+  $('hotbar').addEventListener('click', e => {
+    const b = (e.target as HTMLElement).closest('button'); if (!b) return;
+    const id = (b.dataset.id || null) as ItemId | null;
+    game.equip(id && game.held() === id ? null : id);
+    showToolInfo(game.held()); hudT = -1;
+  });
   $('crouchBtn').onclick = () => { game.player.crouch = !game.player.crouch; $('crouchBtn').classList.toggle('on', game.player.crouch); };
   $('bagBtn').onclick = () => { const b = $('bag'); b.hidden = !b.hidden; if (!b.hidden) renderBag(game); };
   $('bagClose').onclick = () => { $('bag').hidden = true; };
@@ -202,10 +214,46 @@ function bar(id: string, ratio: number, text: string, warn: boolean) {
   el.classList.toggle('warn', warn); (el.lastElementChild as HTMLElement).textContent = text;
 }
 let hudT = 0;
+let currentActions: GameAction[] = [];
+let actionsKey = '', hotbarKey = '';
+function renderActions(game: Game, view: View) {
+  const list = game.actions().slice(0, 3);
+  currentActions = list;
+  const key = list.map(a => a.id + a.label + (a.note ?? '') + (a.disabled ?? '')).join('|');
+  if (key !== actionsKey) {
+    actionsKey = key;
+    $('actions').innerHTML = list.map((a, i) => `<button data-i="${i}" class="${i === 0 && !a.disabled ? 'main' : ''} ${a.disabled ? 'off' : ''}"><span class="ic">${a.icon}</span><span>${a.label}${a.disabled ? `<small>${a.disabled}</small>` : a.note ? `<small>${a.note}</small>` : ''}</span></button>`).join('');
+  }
+  // 対象の上に目印
+  const top = list.find(a => !a.disabled && a.at) ?? list.find(a => a.at);
+  const m = $('marker');
+  if (top?.at) {
+    const y = game.region.heightAt(top.at.x, top.at.z) + top.at.h;
+    const s = view.project(top.at.x, y, top.at.z);
+    if (s.front) { m.style.display = 'block'; m.style.left = `${s.x}px`; m.style.top = `${s.y}px`; $('markerIcon').textContent = top.icon; } else m.style.display = 'none';
+  } else m.style.display = 'none';
+}
+function renderHotbar(game: Game) {
+  const owned = HOTBAR.filter(id => game.inv.count(id) > 0);
+  const held = game.held();
+  const key = owned.map(id => id + game.inv.count(id)).join(',') + '|' + held;
+  if (key === hotbarKey) return;
+  hotbarKey = key;
+  $('hotbar').innerHTML = `<button data-id="" class="${held ? '' : 'on'}" aria-label="素手">✊<small>素手</small></button>` + owned.map(id => `<button data-id="${id}" class="${held === id ? 'on' : ''}" aria-label="${ITEMS[id].name}">${ITEMS[id].icon}<small>${ITEMS[id].name.replace(/（.*）/, '')}</small>${game.inv.count(id) > 1 ? `<i>${game.inv.count(id)}</i>` : ''}</button>`).join('');
+}
+let infoTimer = 0;
+function showToolInfo(id: ItemId | null) {
+  const it = id ? ITEMS[id] : null;
+  $('tiName').textContent = it ? `${it.icon} ${it.name}` : '✊ 素手';
+  $('tiUse').textContent = it ? (it.use ?? it.note) : '木の実を摘む・枝や石を拾う・動物を弱くたたく';
+  $('tiCond').textContent = it ? (it.cond ? `条件：${it.cond}` : '') : '道具をタップすると手に持てる';
+  $('toolInfo').hidden = false;
+  clearTimeout(infoTimer); infoTimer = window.setTimeout(() => { $('toolInfo').hidden = true; }, 4000);
+}
 function hud(game: Game, view: View) {
   const b = game.body, w = game.weather;
   hudT++;
-  if (hudT % 6 === 0) {
+  if (hudT < 0 || hudT % 6 === 0) {
     bar('bHp', b.hp / 100, `${Math.round(b.hp)}`, b.hp < 30);
     bar('bFood', b.kcal / MAX_KCAL, `${Math.round(b.kcal)} kcal`, b.kcal < 400);
     bar('bWater', b.water / MAX_WATER, `${b.water.toFixed(1)} L`, b.water < 0.6);
@@ -217,12 +265,14 @@ function hud(game: Game, view: View) {
     $('clock').textContent = `${w.clock()}　${w.night ? '🌙' : '☀️'}${w.raining ? '🌧️' : ''}　${w.airTemp(game.player.y).toFixed(1)} ℃`;
     const c = game.eco.counts();
     $('fauna').textContent = SPECIES.map(s => `${s.name}${c[s.id]}`).join(' ');
-    const ctx = game.context();
-    $('actLabel').textContent = ctx ? ctx.label : '—';
-    $('actBtn').classList.toggle('idle', !ctx);
-    const wpn = game.inv.bestWeapon();
-    $('atkLabel').textContent = wpn ? `${ITEMS[wpn].icon}` : game.inv.count('stone') ? '🪨' : '✊';
+    renderActions(game, view);
+    renderHotbar(game);
+    $('goal').textContent = game.hint();
+    const craftable = game.recipes().filter(r => !game.inv.missing(r).length).length;
+    $('craftBadge').hidden = !craftable; $('craftBadge').textContent = String(craftable);
+    if (game.player.moving) $('moveHint').hidden = true;
     $('sleepOv').hidden = !game.sleeping;
+    if (hudT < 0) hudT = 0;
     if (!b.alive && $('dead').hidden) { $('dead').hidden = false; $('deadCause').textContent = `${b.cause}で命を落とした（${w.clock()}）`; }
     if (!$('bag').hidden && hudT % 30 === 0) { /* 開いている間は操作のたびに描き直す */ }
   }

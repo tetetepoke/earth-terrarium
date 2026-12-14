@@ -1,8 +1,8 @@
 // Phase G1（先行プレイ版）：ゲームの状態だけのテスト（描画なし）。科学エンジンには触れない。
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { Game } from '../src/game/game';
-import { Body } from '../src/game/survival';
+import { Game, HOTBAR } from '../src/game/game';
+import { Body, MAX_KCAL } from '../src/game/survival';
 import { RECIPES, SPECIES, ITEMS } from '../src/game/data';
 import { recipeById } from '../src/game/inventory';
 import { regionFromBuffers, type EnvSnapshot } from '../src/game/world';
@@ -54,7 +54,7 @@ describe('G1 体', () => {
   it('食べなければエネルギーが減り、やがて飢えで体力を失う', () => {
     const b = new Body();
     const env0 = { airC: 24, wet: false, fireHeat: 0, bed: false, shelter: false, hide: false };
-    for (let i = 0; i < 1440; i++) { b.step(1, 'rest', env0); b.water = 2; }
+    for (let i = 0; i < 1440 * 3; i++) { b.step(1, 'rest', env0); b.water = 2; }
     expect(b.kcal).toBeLessThan(200);
     for (let i = 0; i < 1440 * 6 && b.alive; i++) { b.step(1, 'rest', env0); b.water = 2; }
     expect(b.alive).toBe(false); expect(b.cause).toBe('飢え');
@@ -181,6 +181,47 @@ describe('G1 一連の操作：採集 → 製作 → 狩猟 → 火 → 調理 �
     g.body.hurt(1000); g.restart();
     expect(g.region.nodesNear(n.x, n.z, 1).find(o => o.id === n.id)!.stock.flint).toBe(0);
     expect(g.eco.living('deer').length).toBe(living);
+  });
+  it('空腹の速さ：満腹から空腹（500 kcal）まで、歩き回って実時間30〜60分、安静ならもっと長く、走るともっと短い', () => {
+    const env0 = { airC: 22, wet: false, fireHeat: 0, bed: false, shelter: false, hide: false };
+    const minutesTo = (act: 'rest' | 'walk' | 'run') => { const b = new Body(); b.kcal = MAX_KCAL; let m = 0; while (b.kcal > 500 && m < 10000) { b.step(1, act, env0); b.water = 2; m++; } return m; }; // 1分＝実時間1秒
+    const walk = minutesTo('walk') / 60, rest = minutesTo('rest') / 60, run = minutesTo('run') / 60;
+    expect(walk).toBeGreaterThanOrEqual(30); expect(walk).toBeLessThanOrEqual(60);
+    expect(rest).toBeGreaterThan(walk); expect(run).toBeLessThan(walk);
+  });
+  it('できること：近くの物と手に持った道具で自動で変わる', () => {
+    const g = newGame(4);
+    const tree = g.region.nodesNear(g.player.x, g.player.z, 400).find(n => n.kind === 'tree')!;
+    walkTo(g, tree.x + 0.8, tree.z);
+    expect(g.actions().some(a => a.id === 'gather' && a.label.includes('枝'))).toBe(true);
+    g.inv.add('stone_axe'); g.equip('stone_axe');
+    expect(g.actions().find(a => a.id === 'gather')!.label).toContain('石斧');
+    // 槍を持って動物の近くへ：突く／投げる。持っていなければ「槍を手に持つ」
+    const deer = g.eco.living('deer')[0];
+    g.inv.add('spear'); g.equip(null);
+    walkTo(g, deer.x + 8, deer.z);
+    expect(g.actions().some(a => a.id === 'equip' && a.label.includes('槍'))).toBe(true);
+    g.equip('spear');
+    expect(g.actions().find(a => a.id === 'attack')!.label).toContain('投げる');
+    walkTo(g, deer.x + 2, deer.z);
+    expect(g.actions().find(a => a.id === 'attack')!.label).toContain('突く');
+    // 刃物が無いと解体は押せず、理由が出る
+    const h = newGame(4); const d2 = h.eco.living('deer')[0]; h.eco.damage(d2, 999, h.now); walkTo(h, d2.x + 1, d2.z);
+    const b = h.actions().find(a => a.id === 'butcher')!; expect(b.disabled).toContain('石の刃');
+  });
+  it('道具を作ると手に持ち、道具には名前・使い方・条件がある', () => {
+    for (const id of HOTBAR) { expect(ITEMS[id].use, id).toBeTruthy(); expect(ITEMS[id].cond, id).toBeTruthy(); }
+    const g = newGame(); g.inv.add('branch'); g.inv.add('flake'); g.inv.add('cord');
+    g.craft(recipeById('spear')!); expect(g.held()).toBe('spear');
+  });
+  it('以前の保存データ（手に持った道具の項目が無い）もそのまま再開できる', () => {
+    const g = newGame(); g.inv.add('spear'); g.equip('spear');
+    const old = JSON.parse(JSON.stringify(g.save())); delete old.equipped;
+    const h = newGame(); expect(h.load(old)).toBe(true); expect(h.held()).toBeNull(); expect(h.inv.count('spear')).toBe(1);
+  });
+  it('はじめての人向けの「次にやること」が出る', () => {
+    const g = newGame(); expect(g.hint()).toContain('チャート');
+    g.inv.add('flint'); g.inv.add('stone'); expect(g.hint()).toContain('石の刃');
   });
   it('データ：作り方の材料はすべて実在の持ち物、動物は図鑑のIDを持つ', () => {
     for (const r of RECIPES) for (const k of Object.keys(r.need)) expect(ITEMS[k as keyof typeof ITEMS]).toBeTruthy();
