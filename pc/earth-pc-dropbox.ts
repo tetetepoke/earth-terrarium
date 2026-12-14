@@ -97,7 +97,13 @@ const sleep = (ms: number) => new Promise<void>(r => setTimeout(r, ms));
 export { errorWithin } from '../src/sim/error-within';
 /** S12.30（チャッピー S12.29 項目3）：知らせ（onStatus）の例外。保存・計算の失敗と区別する */
 export class NotifyError extends Error {
-  constructor(readonly cause0: unknown) { super(`状態の知らせの失敗：${failureReason(cause0)}`); this.name = 'NotifyError'; }
+  /**
+   * S12.32（チャッピー S12.31 項目1）：committed は「この知らせの直前に保存が確定していた」ことの記録（地球の ID・確定の時刻・保存の種類）。
+   * 停止の知らせで「保存は確定、通知に失敗」と明示するために使う（確定前の知らせの失敗では undefined）
+   */
+  constructor(readonly cause0: unknown, readonly committed?: { worldId: string | null; savedAt: number; kind: string }) {
+    super(`状態の知らせの失敗：${failureReason(cause0)}`); this.name = 'NotifyError';
+  }
 }
 
 /** 数値の健康診断：温度・水・元素・エネルギー。問題があれば説明を返す */
@@ -133,6 +139,13 @@ export async function runJob(job: Job, cfg: PcConfig, auth: TokenSource | CloudB
     try { onStatus({ ...st }); } catch (e) { throw new NotifyError(e); }
   };
   const passNotify = (e: unknown) => { if (e instanceof NotifyError) throw e; };
+  /**
+   * S12.32（チャッピー S12.31 項目1）：保存の失敗の言い方。保存の前の検査で止めた（broken が立った）ときは「保存しなかった」と断定できるが、
+   * 通信の失敗は応答だけが失われて Dropbox では確定していることがあるので「確認できなかった（保存されたかどうかは不明）」と言う
+   */
+  const unsavedWords = (what: string, e: unknown, after: string) => broken !== null
+    ? `保存の前の検査で異常が見つかったため${what}をしませんでした：${failureReason(e)}`
+    : `${what}を確認できませんでした（保存されたかどうかは不明です。${after}）：${failureReason(e)}`;
 
   // S12.26（チャッピー S12.25 項目1）：刻みの途中の例外（生命 → 環境の交換の拒否など）で状態が壊れた理由。以後は保存しない（Dropbox には最後の正常な保存が残る）
   let broken: string | null = null;
@@ -233,11 +246,14 @@ export async function runJob(job: Job, cfg: PcConfig, auth: TokenSource | CloudB
       const newId = !job.worldId && engine.currentWorldId ? engine.currentWorldId : null;
       if (newId) { job.worldId = newId; st.worldId = newId; }
       st.lastSavedAt = Date.now();
+      const kindWords = kind === 'snapshot' ? 'スナップショット' : kind === 'manual' ? '手動' : '自動';
+      // S12.32（チャッピー S12.31 項目1）：確定の後の知らせの失敗には確定の記録（ID・時刻）を付ける（停止の知らせで「保存は確定」と明示する）
+      const committed = { worldId: job.worldId, savedAt: st.lastSavedAt, kind: kindWords };
       try {
         if (newId) onWorldId(newId);
-        emit({ message: `保存しました（${kind === 'snapshot' ? 'スナップショット' : kind === 'manual' ? '手動' : '自動'}）` });
+        emit({ message: `保存しました（${kindWords}）` });
         log(`保存：${job.name} ${world.simTime} 年 ${kind}`);
-      } catch (e) { throw e instanceof NotifyError ? e : new NotifyError(e); }
+      } catch (e) { throw new NotifyError(e instanceof NotifyError ? e.cause0 : e, committed); }
     };
     // S12.30（チャッピー S12.29 項目3）：開始時の保存の検査の異常は stopBroken（以前は broken を立てて例外が runJob の外へ抜けた）。
     // 通信の失敗は、まだ Dropbox に何も無いことを知らせて止める（印は取っていないが、finally の close は 1 回だけ試す）
@@ -247,7 +263,9 @@ export async function runJob(job: Job, cfg: PcConfig, auth: TokenSource | CloudB
         passNotify(e);
         if (broken !== null) { const b = broken; return stopBroken(() => b, '開始時の保存の前の検査で異常が見つかったため、保存せずに停止しました', 'Dropbox にはまだ保存していません'); }
         // S12.31（チャッピー S12.30 項目1）：送信が Dropbox に届いた後で応答だけが失われることがあるので、保存の有無を断定しない
-        emit({ state: 'error', message: `最初の保存を確認できなかったため停止しました（Dropbox に保存されたかどうかは確認できていません。地球の一覧で確認してください）：${failureReason(e)}` });
+        // S12.32（チャッピー S12.31 項目1）：もう一度始める前に一覧で照合するよう促す（応答の喪失で確定していた場合、新しく始めると同じ地球が 2 つできる）。
+        // 自動の再試行はしない（冪等性・確定状態の照合を確認するまで）
+        emit({ state: 'error', message: `最初の保存を確認できなかったため停止しました（Dropbox に保存されたかどうかは確認できていません。もう一度始める前に地球の一覧で「${job.name}」が作られていないか確かめてください。作られていれば、新しく始めずにそれを開いて続けてください（新しく始めると同じ地球が 2 つできます））：${failureReason(e)}` });
         return st;
       }
     }
@@ -263,7 +281,12 @@ export async function runJob(job: Job, cfg: PcConfig, auth: TokenSource | CloudB
       for (let c = control.next(); c; c = control.next()) {
         if (c.type === 'pause') { paused = true; emit({ state: 'paused', message: '一時停止中（p で再開）' }); }
         else if (c.type === 'resume') { paused = false; emit({ state: 'running', message: '計算しています' }); }
-        else if (c.type === 'save') { try { await save('manual', 'PC から手動で保存'); lastSave = Date.now(); } catch (e) { passNotify(e); emit({ message: '保存できませんでした：' + failureReason(e) }); } }
+        else if (c.type === 'save') {
+          // S12.32（チャッピー S12.31 項目1）：通信の失敗は「保存できなかった」と断定しない（応答だけ失われ、Dropbox では確定していることがある）。
+          // 保存の後は状態（saving）を元に戻す（以前は手動保存の後も saving のままだった）
+          try { await save('manual', 'PC から手動で保存'); lastSave = Date.now(); emit({ state: paused ? 'paused' : 'running' }); }
+          catch (e) { passNotify(e); emit({ state: paused ? 'paused' : 'running', message: unsavedWords('手動保存', e, '次の保存で同じ地球に上書きされます') }); }
+        }
         else if (c.type === 'quit') quit = true;
       }
       if (quit) break;
@@ -305,9 +328,12 @@ export async function runJob(job: Job, cfg: PcConfig, auth: TokenSource | CloudB
       // メモリ
       const rss = process.memoryUsage().rss;
       if (rss > memLimit) {
-        emit({ state: 'paused', message: `メモリが上限（${cfg.memoryMB} MB）を超えたため、保存して一時停止しました` });
+        // S12.32（チャッピー S12.31 項目1）：以前は保存の前に「保存して一時停止しました」と知らせ、保存の失敗も黙っていた。保存の結果を見てから知らせる
+        const head = `メモリが上限（${cfg.memoryMB} MB）を超えたため一時停止しました`;
+        emit({ state: 'paused', message: `${head}（保存しています）` });
         log(`メモリ：${Math.round(rss / 1048576)} MB`);
-        try { await save('manual', 'メモリの上限による一時停止'); lastSave = Date.now(); } catch (e) { passNotify(e); /* 次の保存で */ }
+        try { await save('manual', 'メモリの上限による一時停止'); lastSave = Date.now(); emit({ state: 'paused', message: `${head}（保存しました）` }); }
+        catch (e) { passNotify(e); emit({ state: 'paused', message: `${head}。${unsavedWords('保存', e, '再開すると次の自動保存で再び保存します')}` }); }
         paused = true;
         continue;
       }
@@ -325,7 +351,7 @@ export async function runJob(job: Job, cfg: PcConfig, auth: TokenSource | CloudB
           const why = failureReason(e);
           log(`保存の失敗：${why}`);
           if (unsavedMin > cfg.maxUnsavedMinutes) {
-            emit({ state: 'waiting-save', message: `Dropbox に ${Math.round(unsavedMin)} 分保存できていないため、計算を止めて保存を待っています：${why}` });
+            emit({ state: 'waiting-save', message: `Dropbox への保存を ${Math.round(unsavedMin)} 分確認できていないため、計算を止めて保存を待っています：${why}` });
             // 保存できるまで計算しない（未保存の計算が増えすぎないように）
             while (!quit && broken === null) {
               await sleep(60000);
@@ -333,7 +359,7 @@ export async function runJob(job: Job, cfg: PcConfig, auth: TokenSource | CloudB
               const c = control.next(); if (c?.type === 'quit') quit = true;
             }
             if (broken === null) emit({ state: 'running', message: '保存できたので計算を再開しました' });
-          } else emit({ state: 'running', message: `保存できませんでした（1分後に再試行）：${why}` });
+          } else emit({ state: 'running', message: unsavedWords('自動保存', e, '1分後に再試行します') });
         }
       }
       emit({ simTime: world.simTime });
@@ -357,7 +383,11 @@ export async function runJob(job: Job, cfg: PcConfig, auth: TokenSource | CloudB
   } catch (e) {
     if (broken === null) broken = `予期しない例外：${failureReason(e)}`;
     try { log(`停止：${job.name} ${broken}`); } catch { /* 記録の失敗でも止める */ }
-    const msg = `エラーで停止しました（この後は保存していません。Dropbox には最後の正常な保存が残ります）：${broken}`;
+    // S12.32（チャッピー S12.31 項目1）：保存の確定の直後の知らせ・記録の失敗なら「保存は確定、通知に失敗」と明示し、地球の ID・確定の時刻を示す
+    const c = e instanceof NotifyError ? e.committed : undefined;
+    const msg = c
+      ? `${c.kind}の保存は確定しました（地球の ID：${c.worldId ?? '不明'}、確定：${new Date(c.savedAt).toLocaleString()}）。その後の状態の知らせ・記録に失敗したため停止しました（この後は保存していません）：${broken}`
+      : `エラーで停止しました（この後は保存していません。Dropbox には${st.lastSavedAt !== null ? ` ${new Date(st.lastSavedAt).toLocaleString()} に確定した保存か、それより後の確認できなかった保存` : '最後の正常な保存'}が残ります）：${broken}`;
     try { emit({ state: 'error', message: msg }); } catch { st.state = 'error'; st.message = msg; }
     return st;
   } finally {

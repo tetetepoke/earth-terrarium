@@ -301,7 +301,7 @@ describe('PC 計算：保存の前の検査の fail-closed・知らせの例外�
     vi.spyOn(LifeEngine.prototype, 'conservationError').mockImplementation(function (this: LifeEngine) { return on ? NaN : origC.call(this); });
     const statuses: JobStatus[] = [];
     const st = await runJob(job('fi3-prov', 1e6), cfg, b, s => statuses.push(s), saveAt(2), x => { id = x; });
-    expect(statuses.some(s => /保存できませんでした：.*異常な状態なので保存しません/.test(s.message))).toBe(true);
+    expect(statuses.some(s => /保存の前の検査で異常が見つかったため手動保存をしませんでした：.*異常な状態なので保存しません/.test(s.message))).toBe(true);
     expect(st.state).toBe('error');
     expect(st.message).toMatch(/保存せずに停止しました.*保存の前の検査の異常：生命エンジンの元素の保存の誤差 NaN/s);
     expect(await latestTime(b, id)).toBe(0);
@@ -481,6 +481,9 @@ describe('PC 計算：保存の確定と通知・記録の分離・リモート�
     expect(r.simTime).toBe(0);
     expect(st.worldId).toBe(r.id); // 確定した worldId は通知の失敗でも状態に残る
     expect(st.lastSavedAt).not.toBeNull();
+    // S12.32（チャッピー S12.31 項目1）：停止の知らせに「保存は確定、通知に失敗」と ID・確定の時刻を明示する
+    expect(st.message).toContain(`手動の保存は確定しました（地球の ID：${r.id}、確定：${new Date(st.lastSavedAt!).toLocaleString()}）`);
+    expect(st.message).not.toMatch(/Dropbox には最後の正常な保存が残ります/);
     await unlocked(b, r.id!);
   }, 600000);
 
@@ -506,6 +509,7 @@ describe('PC 計算：保存の確定と通知・記録の分離・リモート�
     expect(st.state).toBe('error');
     expect(st.message).toMatch(/最初の保存を確認できなかった.*保存されたかどうかは確認できていません/);
     expect(st.message).not.toMatch(/まだ保存していません/);
+    expect(st.message).toMatch(/もう一度始める前に地球の一覧で「fi5」が作られていないか確かめてください/); // S12.32：重複の作成を避ける照合の案内
     expect(id).toBe('');
     vi.restoreAllMocks();
     const r = await reread(b);
@@ -536,11 +540,105 @@ describe('PC 計算：保存の確定と通知・記録の分離・リモート�
     const st = await runJob(job('fi5-emit3', 5e5), cfg, b, s => { statuses.push(s); if (/^保存しました/.test(s.message) && ++saved === 2) throw new Error('注入した最後の保存後の知らせの例外'); }, { next: () => null }, x => { id = x; });
     expect(st.state).toBe('error');
     expect(st.message).toMatch(/予期しない例外：状態の知らせの失敗：注入した最後の保存後の知らせの例外/);
+    expect(st.message).toMatch(new RegExp(`^手動の保存は確定しました（地球の ID：${id}、確定：`)); // S12.32
     expect(statuses.some(s => /確認できませんでした|保存できませんでした/.test(s.message))).toBe(false);
     expect(closeSpy).toHaveBeenCalledTimes(1);
     const r = await reread(b);
     expect(r.id).toBe(id);
     expect(r.simTime).toBeGreaterThanOrEqual(5e5);
     await unlocked(b, id);
+  }, 600000);
+});
+
+// ───────── S12.32（チャッピー S12.31 項目1）：手動・自動・メモリ上限の経路で保存の有無を誤って断定しない ─────────
+describe('PC 計算：手動・自動・メモリ上限の保存の応答の喪失で「保存できなかった」と断定しない（S12.32）', () => {
+  const base: PcConfig = { appKey: 'test', deviceId: 'pc-fi6', cpuPercent: 100, memoryMB: 8192, autosaveMinutes: 1e9, snapshotEvery: 6, maxUnsavedMinutes: 60, jobs: [] };
+  const job = (seed: string, T: number): Job => ({ name: 'fi6', worldId: null, preset: 'prebiotic', seed, targetYears: T, speed: 'myr' });
+  const saveAt = (...at: number[]) => { let it = 0; const s = new Set(at); return { next: () => { if (s.has(it)) { s.delete(it); return { type: 'save' as const }; } it++; return null; } }; };
+  const loseAfterCommit = (which: number) => {
+    const origS = CloudSaveEngine.prototype.save; let n = 0; const times: number[] = [];
+    vi.spyOn(CloudSaveEngine.prototype, 'save').mockImplementation(async function (this: CloudSaveEngine, ...a: Parameters<CloudSaveEngine['save']>) {
+      await origS.apply(this, a);
+      if (++n === which) throw new Error('注入した応答の喪失（Dropbox では確定済み）');
+    });
+    return { n: () => n, times };
+  };
+  async function seqOf(b: MemoryBackend, id: string) {
+    const v = new CloudSaveEngine({ deviceId: 'phone', deviceLabel: 'iPhone' }); v.setBackend(b);
+    return (await v.openReadOnly(id)).seq;
+  }
+  const NOT_SAVED = /保存できませんでした|保存できていない|保存して一時停止しました/;
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it('手動保存の応答の喪失：「確認できませんでした（保存されたかどうかは不明）」、状態は running に戻り、Dropbox では確定している', async () => {
+    const b = new MemoryBackend(); let id = '';
+    const L = loseAfterCommit(2);
+    const statuses: JobStatus[] = [];
+    const st = await runJob(job('fi6-man', 1e6), base, b, s => statuses.push(s), saveAt(2), x => { id = x; });
+    expect(L.n()).toBe(3); // 初回・手動（応答の喪失）・最後
+    expect(st.state).toBe('done');
+    const i = statuses.findIndex(s => /手動保存を確認できませんでした（保存されたかどうかは不明です。次の保存で同じ地球に上書きされます）：注入した応答の喪失/.test(s.message));
+    expect(i).toBeGreaterThan(0);
+    expect(statuses[i].state).toBe('running'); // 以前は saving のまま残った
+    expect(statuses.some(s => NOT_SAVED.test(s.message))).toBe(false);
+    vi.restoreAllMocks();
+    expect(await seqOf(b, id)).toBe(3); // 3 回とも Dropbox では確定していた（報告は断定していないので矛盾しない）
+  }, 600000);
+
+  it('手動保存の成功の後は state が saving のまま残らない', async () => {
+    const b = new MemoryBackend();
+    const statuses: JobStatus[] = [];
+    await runJob(job('fi6-man2', 1e6), base, b, s => statuses.push(s), saveAt(2), () => {});
+    const i = statuses.findIndex(s => s.simTime > 0 && s.message === '保存しました（手動）');
+    expect(i).toBeGreaterThan(0);
+    expect(statuses[i + 1].state).toBe('running');
+  }, 600000);
+
+  it('自動保存の応答の喪失：「自動保存を確認できませんでした（保存されたかどうかは不明）」', async () => {
+    const b = new MemoryBackend(); let id = '';
+    const L = loseAfterCommit(2);
+    const statuses: JobStatus[] = [];
+    const cfg = { ...base, autosaveMinutes: 1e-9 }; // 毎刻み自動保存（失敗の後は 1 分後まで再試行しない）
+    const st = await runJob(job('fi6-auto', 3e5), cfg, b, s => statuses.push(s), { next: () => null }, x => { id = x; });
+    expect(st.state).toBe('done');
+    expect(statuses.some(s => /^自動保存を確認できませんでした（保存されたかどうかは不明です。1分後に再試行します）：注入した応答の喪失/.test(s.message))).toBe(true);
+    expect(statuses.some(s => NOT_SAVED.test(s.message))).toBe(false);
+    vi.restoreAllMocks();
+    expect(await seqOf(b, id)).toBe(L.n());
+  }, 600000);
+
+  it('メモリ上限の保存の応答の喪失：保存の前に「保存して一時停止しました」と言わず、結果を「確認できませんでした」と知らせる', async () => {
+    const b = new MemoryBackend(); let id = '';
+    loseAfterCommit(2);
+    const statuses: JobStatus[] = [];
+    let quit = false;
+    const cfg = { ...base, memoryMB: 1 }; // 最初の刻みで上限を超える
+    const st = await runJob(job('fi6-mem', 1e6), cfg, b, s => { statuses.push(s); if (/メモリが上限/.test(s.message)) quit = true; },
+      { next: () => (quit ? (quit = false, { type: 'quit' as const }) : null) }, x => { id = x; });
+    expect(st.state).toBe('done');
+    expect(statuses.some(s => /^メモリが上限（1 MB）を超えたため一時停止しました（保存しています）$/.test(s.message))).toBe(true);
+    const m = statuses.find(s => /^メモリが上限（1 MB）を超えたため一時停止しました。保存を確認できませんでした（保存されたかどうかは不明です。再開すると次の自動保存で再び保存します）：注入した応答の喪失/.test(s.message));
+    expect(m?.state).toBe('paused');
+    expect(statuses.some(s => NOT_SAVED.test(s.message))).toBe(false);
+    vi.restoreAllMocks();
+    expect(await seqOf(b, id)).toBe(3); // 初回・メモリ上限（応答の喪失、実際は確定）・最後
+  }, 600000);
+
+  it('メモリ上限の保存の成功：保存の後で「保存しました」と知らせる', async () => {
+    const b = new MemoryBackend();
+    const statuses: JobStatus[] = [];
+    let quit = false;
+    const cfg = { ...base, memoryMB: 1 };
+    await runJob(job('fi6-mem2', 1e6), cfg, b, s => { statuses.push(s); if (/メモリが上限/.test(s.message)) quit = true; },
+      { next: () => (quit ? (quit = false, { type: 'quit' as const }) : null) }, () => {});
+    expect(statuses.some(s => s.state === 'paused' && /^メモリが上限（1 MB）を超えたため一時停止しました（保存しました）$/.test(s.message))).toBe(true);
+  }, 600000);
+
+  it('確定前の知らせの例外：「保存は確定」と言わず、最後に確定を確認した保存の時刻を示す', async () => {
+    const b = new MemoryBackend();
+    const st = await runJob(job('fi6-pre', 1e6), base, b, s => { if (s.state === 'running' && s.simTime > 0) throw new Error('注入した確定前の知らせの例外'); }, { next: () => null }, () => {});
+    expect(st.state).toBe('error');
+    expect(st.message).not.toMatch(/保存は確定しました/);
+    expect(st.message).toContain(`Dropbox には ${new Date(st.lastSavedAt!).toLocaleString()} に確定した保存か、それより後の確認できなかった保存が残ります`);
   }, 600000);
 });
