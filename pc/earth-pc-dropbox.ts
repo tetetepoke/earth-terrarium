@@ -23,6 +23,7 @@ import { fileURLToPath } from 'node:url';
 import { generateWorld, type WorldState } from '../src/sim/world';
 import { PRESETS, presetById } from '../src/sim/planet';
 import { failureReason } from '../src/sim/failure-reason';
+import { errorWithin, firstBadError, fmtErr } from '../src/sim/error-within';
 import { Simulation, SPEEDS } from '../src/sim/simulation';
 import { newRecord, type HistoryEvent, type WorldlineRecord } from '../src/sim/history';
 import { YEAR } from '../src/sim/constants';
@@ -89,6 +90,12 @@ type Control = { type: 'pause' } | { type: 'resume' } | { type: 'save' } | { typ
 
 const sleep = (ms: number) => new Promise<void>(r => setTimeout(r, ms));
 
+export { errorWithin } from '../src/sim/error-within';
+/** S12.30（チャッピー S12.29 項目3）：知らせ（onStatus）の例外。保存・計算の失敗と区別する */
+export class NotifyError extends Error {
+  constructor(readonly cause0: unknown) { super(`状態の知らせの失敗：${failureReason(cause0)}`); this.name = 'NotifyError'; }
+}
+
 /** 数値の健康診断：温度・水・元素・エネルギー。問題があれば説明を返す */
 export function healthCheck(sim: Simulation): string | null {
   const w = sim.world;
@@ -98,10 +105,11 @@ export function healthCheck(sim: Simulation): string | null {
     if (t < 20 || t > 5000) return `温度が極端な値になりました（${Math.round(t)} K、セル ${c}）`;
   }
   const el = sim.minerals.initialized ? sim.minerals.conservationError() : 0;
-  if (!(el < 1e-6)) return `元素の総量がずれました（相対誤差 ${el.toExponential(2)}）`;
+  if (!errorWithin(el, 1e-6, true)) return `元素の総量がずれました（相対誤差 ${fmtErr(el, 2)}）`;
   const audit = sim.thermal.audit;
   // S12.29（チャッピー S12.28 項目2）：非有限値（NaN・∞）も異常として拒否する（以前は Number.isFinite で外していたので NaN の収支を見逃した）
-  if (audit && !(audit.relativeError <= 1e-2)) return `エネルギー収支がずれました（${Number.isFinite(audit.relativeError) ? audit.relativeError.toExponential(2) : String(audit.relativeError)}）`;
+  // S12.30：負の値（−∞ を含む）も拒否（errorWithin）
+  if (audit && !errorWithin(audit.relativeError, 1e-2)) return `エネルギー収支がずれました（${fmtErr(audit.relativeError, 2)}）`;
   return null;
 }
 
@@ -114,74 +122,25 @@ export async function runJob(job: Job, cfg: PcConfig, auth: TokenSource | CloudB
   engine.setBackend('upload' in auth ? auth : new DropboxBackend(auth));
   engine.setAutoSave(false);
   const st: JobStatus = { name: job.name, worldId: job.worldId, simTime: 0, target: job.targetYears, rate: 0, etaSec: null, state: 'starting', message: '準備しています', lastSavedAt: null, rssMB: 0, checks: '' };
-  const emit = (p: Partial<JobStatus>) => { Object.assign(st, p); st.rssMB = Math.round(process.memoryUsage().rss / 1048576); onStatus({ ...st }); };
+  // S12.30（チャッピー S12.29 項目3）：知らせ（onStatus）の例外は NotifyError に包む。保存の失敗（通信）と区別し、保存の catch で握りつぶさずに
+  // runJob の catch（停止・close 1 回）へ送る（以前は保存の後の知らせの例外が「保存できませんでした」と誤って扱われえた）
+  const emit = (p: Partial<JobStatus>) => {
+    Object.assign(st, p); st.rssMB = Math.round(process.memoryUsage().rss / 1048576);
+    try { onStatus({ ...st }); } catch (e) { throw new NotifyError(e); }
+  };
+  const passNotify = (e: unknown) => { if (e instanceof NotifyError) throw e; };
 
-  let world: WorldState, record: WorldlineRecord, lifeFields: Record<string, { type: string; data: Uint8Array }> | undefined, lifeVersion: number | undefined;
-  if (job.worldId) {
-    emit({ message: 'Dropbox から地球を読み込んでいます' });
-    const r = await engine.open(job.worldId, { takeOver: true });
-    ({ world, record, lifeFields, lifeVersion } = worldFromPayload(r.payload));
-    log(`開いた：${job.name} ${job.worldId} #${r.seq} ${world.simTime} 年`);
-  } else {
-    const preset = presetById(job.preset) ?? PRESETS[0];
-    // S12.26：プリセットの params の写しを渡す（以前は共有のプリセットの物体をそのまま渡し、計算が大気の組成・質量を書き換えると
-    // 同じプロセスで次に作る地球の初期条件まで変わっていた。worker_threads は 1 つの地球につき 1 つなので配布版の計算は影響を受けないが、
-    // 同じプロセスで続けて計算する検査では、対照と注入・再開の初期条件がずれていた）
-    world = generateWorld(job.seed, structuredClone(preset.params));
-    record = newRecord(world);
-  }
-  const sim = new Simulation(world);
-  // 生命エンジン（Phase 2-1）：環境を読むだけの独立した計算。保存も別の領域（domains.life）
-  // S12.20：保存の生命の領域の版を検証してから作る（以前は版を渡さず、Worker と違って checkFields を通していなかった）
-  if (lifeFields) { const bad = LifeEngine.checkFields(world.grid.cellCount, lifeFields, lifeVersion); if (bad) throw new Error(`保存された生命のデータを復元できません：${bad}`); }
-  const life = new LifeEngine(world.grid.cellCount, world.area, lifeFields);
-  const events: HistoryEvent[] = [];
   // S12.26（チャッピー S12.25 項目1）：刻みの途中の例外（生命 → 環境の交換の拒否など）で状態が壊れた理由。以後は保存しない（Dropbox には最後の正常な保存が残る）
   let broken: string | null = null;
-  // S12.29（チャッピー S12.28 項目2）：保存の前の検査。検査そのものの例外・非有限値（NaN の誤差）も異常として返す（fail-closed）。
-  // 以前は save の中で healthCheck・conservationError を直接呼んでいたので、それが例外を投げると broken が立たず、lifeErr > 1e-6 は NaN を通した
-  const preSaveCheck = (): string | null => {
-    try {
-      const h = healthCheck(sim);
-      if (h) return h;
-      const lifeErr = Math.max(life.conservationError(), life.bio.conservationError());
-      if (!(lifeErr <= 1e-6)) return `生命エンジンの元素の保存の誤差 ${Number.isFinite(lifeErr) ? lifeErr.toExponential(1) : String(lifeErr)}`;
-      return null;
-    } catch (e) { return `検査の例外：${failureReason(e)}`; }
-  };
-  /** 検査が異常なら broken を立てて例外。save と provider（close の中の保留中の保存など、provider が呼ばれる全経路）の両方で使う */
-  const guardSave = () => {
-    if (broken !== null) throw new Error(`状態が壊れているので保存しません：${broken}`);
-    const bad = preSaveCheck();
-    if (bad) { broken = `保存の前の検査の異常：${bad}`; throw new Error(`異常な状態なので保存しません：${bad}`); }
-  };
-  engine.setProvider(async () => {
-    guardSave();
-    recordTimeline(record, sim, events.splice(0));
-    return payloadFromWorld(job.name, record, world, { presetId: job.preset, speed: null, pc: { engine: ENGINE_VERSION, host: os.hostname() } }, life.encode());
-  });
-  let saves = 0;
-  // S12.27（チャッピー S12.26 項目1）：失敗で止まるときの close（保存先の印を外す）の失敗を黙って捨てない。印が残っているかもしれないことを知らせる
-  // S12.28（チャッピー S12.27 項目2）：失敗で止まる経路（刻みの例外・健康診断の異常・保存の前の検査の異常）はすべて stopBroken を通す。
-  // broken は理由を作る前に（固定の文字列で）立て、理由の文字列化・記録・知らせ・close（印の解除）・保留中の保存の provider の呼び出しの
-  // どれが失敗しても、以後の保存（provider・save）は拒否される。印の取り上げ（takeOver）は自動では行わない
-  const stopBroken = async (why: () => string, head: string) => {
-    broken = '計算の異常（理由を確定する前）';
-    let r: string;
-    try { r = why(); } catch (e) { r = `理由を確定できない異常（${failureReason(e)}）`; }
-    broken = r && r.trim() ? r : '理由の無い異常';
-    try { log(`停止：${job.name} ${world.simTime} 年 ${broken}`); } catch { /* 記録の失敗でも止める */ }
-    // S12.29（チャッピー S12.28 項目2）：知らせ（onStatus）が例外を投げても close（印の解除）を必ず試す。st は emit の中で先に更新される
-    try { emit({ state: 'error', message: `${head}（Dropbox の最後の保存は正常な状態です）：${broken}` }); }
-    catch (e) { try { log(`停止の知らせの失敗：${job.name} ${failureReason(e)}`); } catch { /* 記録の失敗でも続ける */ } }
-    finally { await closeAndReport(); }
-    return st;
-  };
+  let closed = false;
   /**
    * close（保存先の印を外す）の失敗を黙って捨てない（S12.27）。S12.29：正常な終了の close も同じ経路にし（以前は .catch(() => {}) で黙殺）、
-   * 失敗の知らせ（emit）そのものが例外でも、例外を外へ出さない（状態 st には残る）
+   * 失敗の知らせ（emit）そのものが例外でも、例外を外へ出さない（状態 st には残る）。
+   * S12.30（チャッピー S12.29 項目3）：1 回だけ（closed）。runJob の finally で必ず呼ばれ、stopBroken などで先に呼ばれていれば何もしない
    */
   const closeAndReport = async (): Promise<string | null> => {
+    if (closed) return null;
+    closed = true;
     try { await engine.close(); return null; }
     catch (e) {
       const why = failureReason(e);
@@ -191,113 +150,205 @@ export async function runJob(job: Job, cfg: PcConfig, auth: TokenSource | CloudB
       return why;
     }
   };
-  const save = async (kind: 'auto' | 'manual' | 'snapshot', label?: string) => {
-    // 保存は刻みの間（環境と生命の結合の区切りの上）でだけ呼ばれる。まとめて進める生命の時間は無い（S12.19）
-    // S12.28（チャッピー S12.27 項目2）：保存の前の検査で見つかった異常も broken にする（以後の保存・続きの計算をしない。刻みの繰り返しの先頭で止める）
-    // S12.29：検査の例外・NaN も異常（guardSave）。provider の中でもう一度同じ検査をする
-    guardSave();
-    emit({ state: 'saving', message: 'Dropbox に保存しています' });
-    engine.markDirty();
-    await engine.save(kind, label);
-    saves++;
-    if (!job.worldId && engine.currentWorldId) { job.worldId = engine.currentWorldId; onWorldId(job.worldId); emit({ worldId: job.worldId }); }
-    emit({ lastSavedAt: Date.now(), message: `保存しました（${kind === 'snapshot' ? 'スナップショット' : kind === 'manual' ? '手動' : '自動'}）` });
-    log(`保存：${job.name} ${world.simTime} 年 ${kind}`);
-  };
-  if (!job.worldId) await save('manual', 'PC 計算の開始');
-
-  const stepYears = tier.dt / YEAR;
-  let paused = false, quit = false, lastSave = Date.now(), unsavedSince: number | null = null;
-  let window0 = { t: Date.now(), sim: world.simTime };
-  const memLimit = cfg.memoryMB * 1048576;
-  const duty = Math.min(1, Math.max(0.01, cfg.cpuPercent / 100));
-  emit({ state: 'running', message: '計算しています', simTime: world.simTime });
-  while (!quit && world.simTime < job.targetYears) {
-    if (broken !== null) { const b = broken; return stopBroken(() => b, '計算の異常のため保存せずに停止しました'); }
-    for (let c = control.next(); c; c = control.next()) {
-      if (c.type === 'pause') { paused = true; emit({ state: 'paused', message: '一時停止中（p で再開）' }); }
-      else if (c.type === 'resume') { paused = false; emit({ state: 'running', message: '計算しています' }); }
-      else if (c.type === 'save') { try { await save('manual', 'PC から手動で保存'); lastSave = Date.now(); } catch (e) { emit({ message: '保存できませんでした：' + failureReason(e) }); } }
-      else if (c.type === 'quit') quit = true;
+  // S12.30（チャッピー S12.29 項目3）：開く（印の取得）より後の全経路を 1 つの try/finally で管理する。
+  // 予期しない例外（正常な経路の知らせ onStatus の例外・開く／復元の失敗など）でも、broken を先に立てて以後の保存（provider を含む）を拒否し、
+  // finally で close（印の解除）を 1 回だけ試す。runJob は例外を外へ出さず、state = error の st を返す
+  try {
+    let world: WorldState, record: WorldlineRecord, lifeFields: Record<string, { type: string; data: Uint8Array }> | undefined, lifeVersion: number | undefined;
+    if (job.worldId) {
+      emit({ message: 'Dropbox から地球を読み込んでいます' });
+      const r = await engine.open(job.worldId, { takeOver: true });
+      ({ world, record, lifeFields, lifeVersion } = worldFromPayload(r.payload));
+      log(`開いた：${job.name} ${job.worldId} #${r.seq} ${world.simTime} 年`);
+    } else {
+      const preset = presetById(job.preset) ?? PRESETS[0];
+      // S12.26：プリセットの params の写しを渡す（以前は共有のプリセットの物体をそのまま渡し、計算が大気の組成・質量を書き換えると
+      // 同じプロセスで次に作る地球の初期条件まで変わっていた。worker_threads は 1 つの地球につき 1 つなので配布版の計算は影響を受けないが、
+      // 同じプロセスで続けて計算する検査では、対照と注入・再開の初期条件がずれていた）
+      world = generateWorld(job.seed, structuredClone(preset.params));
+      record = newRecord(world);
     }
-    if (quit) break;
-    // S12.28：操作（手動保存）の保存の前の検査で異常が見つかったら、次の刻みへ進まずに止める
-    if (broken !== null) { const b = broken; return stopBroken(() => b, '計算の異常のため保存せずに停止しました'); }
-    if (paused) { await sleep(400); continue; }
-    // 計算（1刻み）と休み（CPU の上限）
-    const t0 = performance.now();
-    // 環境と生命の結合の 1 刻み（アプリの Worker・長期計算と同じ関数。S12.19：生命の区切りは計算の時刻で決まり、実時間・保存の時期によらない）
-    // S12.26：刻みの途中で例外が出たら（生命の状態は先に進み、環境への交換は拒否された、など）、この状態は続き・保存に使わない。
-    // 保存せずに保存先の印を外して止める（以前は例外が runJob の外へ抜け、印を外さずに終わっていた）。続きは最後の正常な保存から開く
-    try { coupledStep(sim, life, tier.dt, !!tier.geo); }
-    catch (e) {
-      // S12.27（チャッピー S12.26 項目1）：理由が空の例外（message = ''）でも保存を禁止する（以前は if (broken) で判定していたので、空文字だと保存できた）
-      return stopBroken(() => failureReason(e), '計算の途中で失敗したため、保存せずに停止しました');
-    }
-    if (tier.geo) events.push(...sim.plates.events);
-    events.push(...sim.disasters.drainEvents());
-    if (events.length > 20000) events.splice(0, events.length - 20000);
-    const work = performance.now() - t0;
-    if (duty < 1) await sleep(work * (1 / duty - 1));
-    else if (Math.random() < 0.05) await sleep(0); // 操作のキーを受け付ける隙間
-    // 速さ・残り時間（直近の1分ほどで計る）
-    const now = Date.now();
-    if (now - window0.t > 5000) {
-      const rate = (world.simTime - window0.sim) / ((now - window0.t) / 1000);
-      st.rate = rate; st.etaSec = rate > 0 ? (job.targetYears - world.simTime) / rate : null;
-      if (now - window0.t > 60000) window0 = { t: now, sim: world.simTime };
-    }
-    // 健康診断（約20刻みごと）
-    if (Math.round(world.simTime / stepYears) % 20 === 0) {
-      // S12.28（チャッピー S12.27 項目2）：以前は broken を立てずに close していた（close が保留中の保存を待つ間に provider が呼ばれると異常な状態を保存しえた）。
-      // 健康診断そのものの例外も同じ経路で止める
-      let bad: string | null;
-      try { bad = healthCheck(sim); } catch (e) { bad = `健康診断の例外：${failureReason(e)}`; }
-      if (bad) { const b = bad; return stopBroken(() => b, '計算の異常のため安全に停止しました'); }
-      st.checks = `正常（${new Date().toLocaleTimeString()}）`;
-    }
-    // メモリ
-    const rss = process.memoryUsage().rss;
-    if (rss > memLimit) {
-      emit({ state: 'paused', message: `メモリが上限（${cfg.memoryMB} MB）を超えたため、保存して一時停止しました` });
-      log(`メモリ：${Math.round(rss / 1048576)} MB`);
-      try { await save('manual', 'メモリの上限による一時停止'); lastSave = Date.now(); } catch { /* 次の保存で */ }
-      paused = true;
-      continue;
-    }
-    // 自動保存
-    if (now - lastSave > cfg.autosaveMinutes * 60000) {
+    const sim = new Simulation(world);
+    // 生命エンジン（Phase 2-1）：環境を読むだけの独立した計算。保存も別の領域（domains.life）
+    // S12.20：保存の生命の領域の版を検証してから作る（以前は版を渡さず、Worker と違って checkFields を通していなかった）
+    if (lifeFields) { const bad = LifeEngine.checkFields(world.grid.cellCount, lifeFields, lifeVersion); if (bad) throw new Error(`保存された生命のデータを復元できません：${bad}`); }
+    const life = new LifeEngine(world.grid.cellCount, world.area, lifeFields);
+    const events: HistoryEvent[] = [];
+    // S12.29（チャッピー S12.28 項目2）：保存の前の検査。検査そのものの例外・非有限値（NaN の誤差）も異常として返す（fail-closed）。
+    // 以前は save の中で healthCheck・conservationError を直接呼んでいたので、それが例外を投げると broken が立たず、lifeErr > 1e-6 は NaN を通した
+    const preSaveCheck = (): string | null => {
       try {
-        await save(saves % Math.max(1, cfg.snapshotEvery) === 0 ? 'snapshot' : 'auto');
-        lastSave = Date.now(); unsavedSince = null;
-        emit({ state: 'running' });
-      } catch (e) {
-        unsavedSince ??= lastSave;
-        lastSave = Date.now() - cfg.autosaveMinutes * 60000 + 60000; // 1分後にもう一度
-        const unsavedMin = (Date.now() - unsavedSince) / 60000;
-        const why = failureReason(e);
-        log(`保存の失敗：${why}`);
-        if (unsavedMin > cfg.maxUnsavedMinutes) {
-          emit({ state: 'waiting-save', message: `Dropbox に ${Math.round(unsavedMin)} 分保存できていないため、計算を止めて保存を待っています：${why}` });
-          // 保存できるまで計算しない（未保存の計算が増えすぎないように）
-          while (!quit && broken === null) {
-            await sleep(60000);
-            try { await save('auto'); unsavedSince = null; lastSave = Date.now(); break; } catch { /* 次の1分 */ }
-            const c = control.next(); if (c?.type === 'quit') quit = true;
-          }
-          if (broken === null) emit({ state: 'running', message: '保存できたので計算を再開しました' });
-        } else emit({ state: 'running', message: `保存できませんでした（1分後に再試行）：${why}` });
+        const h = healthCheck(sim);
+        if (h) return h;
+        // S12.30：2 つの誤差を別々に検査する（以前の Math.max(a, b) は a = −∞ を b で隠した）
+        const lifeErr = firstBadError([life.conservationError(), life.bio.conservationError()], 1e-6);
+        if (lifeErr !== null) return `生命エンジンの元素の保存の誤差 ${fmtErr(lifeErr, 1)}`;
+        return null;
+      } catch (e) { return `検査の例外：${failureReason(e)}`; }
+    };
+    /** 検査が異常なら broken を立てて例外。save と provider（close の中の保留中の保存など、provider が呼ばれる全経路）の両方で使う */
+    const guardSave = () => {
+      if (broken !== null) throw new Error(`状態が壊れているので保存しません：${broken}`);
+      const bad = preSaveCheck();
+      if (bad) { broken = `保存の前の検査の異常：${bad}`; throw new Error(`異常な状態なので保存しません：${bad}`); }
+    };
+    engine.setProvider(async () => {
+      guardSave();
+      recordTimeline(record, sim, events.splice(0));
+      return payloadFromWorld(job.name, record, world, { presetId: job.preset, speed: null, pc: { engine: ENGINE_VERSION, host: os.hostname() } }, life.encode());
+    });
+    let saves = 0;
+    // S12.27（チャッピー S12.26 項目1）：失敗で止まるときの close（保存先の印を外す）の失敗を黙って捨てない。印が残っているかもしれないことを知らせる
+    // S12.28（チャッピー S12.27 項目2）：失敗で止まる経路（刻みの例外・健康診断の異常・保存の前の検査の異常）はすべて stopBroken を通す。
+    // broken は理由を作る前に（固定の文字列で）立て、理由の文字列化・記録・知らせ・close（印の解除）・保留中の保存の provider の呼び出しの
+    // どれが失敗しても、以後の保存（provider・save）は拒否される。印の取り上げ（takeOver）は自動では行わない
+    const stopBroken = async (why: () => string, head: string, note = 'Dropbox の最後の保存は正常な状態です') => {
+      broken = '計算の異常（理由を確定する前）';
+      let r: string;
+      try { r = why(); } catch (e) { r = `理由を確定できない異常（${failureReason(e)}）`; }
+      broken = r && r.trim() ? r : '理由の無い異常';
+      try { log(`停止：${job.name} ${world.simTime} 年 ${broken}`); } catch { /* 記録の失敗でも止める */ }
+      // S12.29（チャッピー S12.28 項目2）：知らせ（onStatus）が例外を投げても close（印の解除）を必ず試す。st は emit の中で先に更新される
+      try { emit({ state: 'error', message: `${head}（${note}）：${broken}` }); }
+      catch (e) { try { log(`停止の知らせの失敗：${job.name} ${failureReason(e)}`); } catch { /* 記録の失敗でも続ける */ } }
+      finally { await closeAndReport(); }
+      return st;
+    };
+    const save = async (kind: 'auto' | 'manual' | 'snapshot', label?: string) => {
+      // 保存は刻みの間（環境と生命の結合の区切りの上）でだけ呼ばれる。まとめて進める生命の時間は無い（S12.19）
+      // S12.28（チャッピー S12.27 項目2）：保存の前の検査で見つかった異常も broken にする（以後の保存・続きの計算をしない。刻みの繰り返しの先頭で止める）
+      // S12.29：検査の例外・NaN も異常（guardSave）。provider の中でもう一度同じ検査をする
+      guardSave();
+      emit({ state: 'saving', message: 'Dropbox に保存しています' });
+      engine.markDirty();
+      await engine.save(kind, label);
+      saves++;
+      if (!job.worldId && engine.currentWorldId) { job.worldId = engine.currentWorldId; onWorldId(job.worldId); emit({ worldId: job.worldId }); }
+      emit({ lastSavedAt: Date.now(), message: `保存しました（${kind === 'snapshot' ? 'スナップショット' : kind === 'manual' ? '手動' : '自動'}）` });
+      log(`保存：${job.name} ${world.simTime} 年 ${kind}`);
+    };
+    // S12.30（チャッピー S12.29 項目3）：開始時の保存の検査の異常は stopBroken（以前は broken を立てて例外が runJob の外へ抜けた）。
+    // 通信の失敗は、まだ Dropbox に何も無いことを知らせて止める（印は取っていないが、finally の close は 1 回だけ試す）
+    if (!job.worldId) {
+      try { await save('manual', 'PC 計算の開始'); }
+      catch (e) {
+        passNotify(e);
+        if (broken !== null) { const b = broken; return stopBroken(() => b, '開始時の保存の前の検査で異常が見つかったため、保存せずに停止しました', 'Dropbox にはまだ保存していません'); }
+        emit({ state: 'error', message: `最初の保存ができなかったため停止しました（Dropbox にはまだ保存していません）：${failureReason(e)}` });
+        return st;
       }
     }
-    emit({ simTime: world.simTime });
+
+    const stepYears = tier.dt / YEAR;
+    let paused = false, quit = false, lastSave = Date.now(), unsavedSince: number | null = null;
+    let window0 = { t: Date.now(), sim: world.simTime };
+    const memLimit = cfg.memoryMB * 1048576;
+    const duty = Math.min(1, Math.max(0.01, cfg.cpuPercent / 100));
+    emit({ state: 'running', message: '計算しています', simTime: world.simTime });
+    while (!quit && world.simTime < job.targetYears) {
+      if (broken !== null) { const b = broken; return stopBroken(() => b, '計算の異常のため保存せずに停止しました'); }
+      for (let c = control.next(); c; c = control.next()) {
+        if (c.type === 'pause') { paused = true; emit({ state: 'paused', message: '一時停止中（p で再開）' }); }
+        else if (c.type === 'resume') { paused = false; emit({ state: 'running', message: '計算しています' }); }
+        else if (c.type === 'save') { try { await save('manual', 'PC から手動で保存'); lastSave = Date.now(); } catch (e) { passNotify(e); emit({ message: '保存できませんでした：' + failureReason(e) }); } }
+        else if (c.type === 'quit') quit = true;
+      }
+      if (quit) break;
+      // S12.28：操作（手動保存）の保存の前の検査で異常が見つかったら、次の刻みへ進まずに止める
+      if (broken !== null) { const b = broken; return stopBroken(() => b, '計算の異常のため保存せずに停止しました'); }
+      if (paused) { await sleep(400); continue; }
+      // 計算（1刻み）と休み（CPU の上限）
+      const t0 = performance.now();
+      // 環境と生命の結合の 1 刻み（アプリの Worker・長期計算と同じ関数。S12.19：生命の区切りは計算の時刻で決まり、実時間・保存の時期によらない）
+      // S12.26：刻みの途中で例外が出たら（生命の状態は先に進み、環境への交換は拒否された、など）、この状態は続き・保存に使わない。
+      // 保存せずに保存先の印を外して止める（以前は例外が runJob の外へ抜け、印を外さずに終わっていた）。続きは最後の正常な保存から開く
+      try { coupledStep(sim, life, tier.dt, !!tier.geo); }
+      catch (e) {
+        // S12.27（チャッピー S12.26 項目1）：理由が空の例外（message = ''）でも保存を禁止する（以前は if (broken) で判定していたので、空文字だと保存できた）
+        return stopBroken(() => failureReason(e), '計算の途中で失敗したため、保存せずに停止しました');
+      }
+      if (tier.geo) events.push(...sim.plates.events);
+      events.push(...sim.disasters.drainEvents());
+      if (events.length > 20000) events.splice(0, events.length - 20000);
+      const work = performance.now() - t0;
+      if (duty < 1) await sleep(work * (1 / duty - 1));
+      else if (Math.random() < 0.05) await sleep(0); // 操作のキーを受け付ける隙間
+      // 速さ・残り時間（直近の1分ほどで計る）
+      const now = Date.now();
+      if (now - window0.t > 5000) {
+        const rate = (world.simTime - window0.sim) / ((now - window0.t) / 1000);
+        st.rate = rate; st.etaSec = rate > 0 ? (job.targetYears - world.simTime) / rate : null;
+        if (now - window0.t > 60000) window0 = { t: now, sim: world.simTime };
+      }
+      // 健康診断（約20刻みごと）
+      if (Math.round(world.simTime / stepYears) % 20 === 0) {
+        // S12.28（チャッピー S12.27 項目2）：以前は broken を立てずに close していた（close が保留中の保存を待つ間に provider が呼ばれると異常な状態を保存しえた）。
+        // 健康診断そのものの例外も同じ経路で止める
+        let bad: string | null;
+        try { bad = healthCheck(sim); } catch (e) { bad = `健康診断の例外：${failureReason(e)}`; }
+        if (bad) { const b = bad; return stopBroken(() => b, '計算の異常のため安全に停止しました'); }
+        st.checks = `正常（${new Date().toLocaleTimeString()}）`;
+      }
+      // メモリ
+      const rss = process.memoryUsage().rss;
+      if (rss > memLimit) {
+        emit({ state: 'paused', message: `メモリが上限（${cfg.memoryMB} MB）を超えたため、保存して一時停止しました` });
+        log(`メモリ：${Math.round(rss / 1048576)} MB`);
+        try { await save('manual', 'メモリの上限による一時停止'); lastSave = Date.now(); } catch (e) { passNotify(e); /* 次の保存で */ }
+        paused = true;
+        continue;
+      }
+      // 自動保存
+      if (now - lastSave > cfg.autosaveMinutes * 60000) {
+        try {
+          await save(saves % Math.max(1, cfg.snapshotEvery) === 0 ? 'snapshot' : 'auto');
+          lastSave = Date.now(); unsavedSince = null;
+          emit({ state: 'running' });
+        } catch (e) {
+          passNotify(e);
+          unsavedSince ??= lastSave;
+          lastSave = Date.now() - cfg.autosaveMinutes * 60000 + 60000; // 1分後にもう一度
+          const unsavedMin = (Date.now() - unsavedSince) / 60000;
+          const why = failureReason(e);
+          log(`保存の失敗：${why}`);
+          if (unsavedMin > cfg.maxUnsavedMinutes) {
+            emit({ state: 'waiting-save', message: `Dropbox に ${Math.round(unsavedMin)} 分保存できていないため、計算を止めて保存を待っています：${why}` });
+            // 保存できるまで計算しない（未保存の計算が増えすぎないように）
+            while (!quit && broken === null) {
+              await sleep(60000);
+              try { await save('auto'); unsavedSince = null; lastSave = Date.now(); break; } catch (e) { passNotify(e); /* 次の1分 */ }
+              const c = control.next(); if (c?.type === 'quit') quit = true;
+            }
+            if (broken === null) emit({ state: 'running', message: '保存できたので計算を再開しました' });
+          } else emit({ state: 'running', message: `保存できませんでした（1分後に再試行）：${why}` });
+        }
+      }
+      emit({ simTime: world.simTime });
+    }
+    if (broken !== null) { const b = broken; return stopBroken(() => b, '計算の異常のため保存せずに停止しました'); }
+    // S12.30（チャッピー S12.29 項目3）：最後の保存の通信の失敗を done で上書きしない（以前は警告の直後に「目標の年代まで計算しました」で消えた）。
+    // 状態は error、Dropbox に残っているのは前回の保存までであることを知らせる。close は保留中の保存をしない（engine.close は進行中の保存を待つだけ）
+    let finalSaveError: string | null = null;
+    try { await save('manual', world.simTime >= job.targetYears ? '目標の年代まで計算しました' : 'PC 計算を終了'); } catch (e) { passNotify(e); finalSaveError = failureReason(e); }
+    if (broken !== null) { const b = broken; return stopBroken(() => b, '最後の保存の前の検査で異常が見つかったため、保存せずに停止しました'); }
+    if (finalSaveError !== null) {
+      const last = st.lastSavedAt !== null ? `${new Date(st.lastSavedAt).toLocaleString()} の保存` : '前回の保存';
+      emit({ state: 'error', message: `計算は ${yearsWords(world.simTime)} まで進みましたが、最後の保存に失敗しました（Dropbox に残っているのは${last}までです）：${finalSaveError}` });
+      return st;
+    }
+    // S12.29：正常な終了でも close の失敗を知らせる（state は done のまま、message に警告を足す）
+    emit({ state: 'done', message: world.simTime >= job.targetYears ? '目標の年代まで計算しました' : '終了しました' });
+    await closeAndReport();
+    return st;
+  } catch (e) {
+    if (broken === null) broken = `予期しない例外：${failureReason(e)}`;
+    try { log(`停止：${job.name} ${broken}`); } catch { /* 記録の失敗でも止める */ }
+    const msg = `エラーで停止しました（この後は保存していません。Dropbox には最後の正常な保存が残ります）：${broken}`;
+    try { emit({ state: 'error', message: msg }); } catch { st.state = 'error'; st.message = msg; }
+    return st;
+  } finally {
+    await closeAndReport();
   }
-  if (broken !== null) { const b = broken; return stopBroken(() => b, '計算の異常のため保存せずに停止しました'); }
-  try { await save('manual', world.simTime >= job.targetYears ? '目標の年代まで計算しました' : 'PC 計算を終了'); } catch (e) { emit({ message: '最後の保存に失敗しました：' + failureReason(e) }); }
-  if (broken !== null) { const b = broken; return stopBroken(() => b, '最後の保存の前の検査で異常が見つかったため、保存せずに停止しました'); }
-  // S12.29：正常な終了でも close の失敗を知らせる（state は done のまま、message に警告を足す）
-  emit({ state: 'done', message: world.simTime >= job.targetYears ? '目標の年代まで計算しました' : '終了しました' });
-  await closeAndReport();
-  return st;
 }
 
 // ───────── 画面（コンソール） ─────────

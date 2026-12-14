@@ -7,7 +7,7 @@ import { LifeEngine, LIFE_DOMAIN_VERSION } from '../src/life/engine';
 import { stampRecordFromWorker, worldFromPayload } from '../src/storage/world-payload';
 import { CloudSaveEngine } from '../src/storage/cloud/save-engine';
 import { Simulation } from '../src/sim/simulation';
-import { runJob, type Job, type PcConfig, type JobStatus } from '../pc/earth-pc-dropbox';
+import { runJob, errorWithin, type Job, type PcConfig, type JobStatus } from '../pc/earth-pc-dropbox';
 import { MemoryBackend } from './memory-backend';
 
 // S12.26（チャッピーの「S12.25 中間レビュー」項目1）：失敗の注入。
@@ -336,5 +336,104 @@ describe('PC 計算：保存の前の検査の fail-closed・知らせの例外�
     expect(st.state).toBe('done');
     expect(st.message).toMatch(/目標の年代まで計算しました\n⚠️ 保存先の印（ロック）を外せたか確認できませんでした：注入した正常終了の解除の失敗/);
     expect(await latestTime(b, id)).toBe(5e5);
+  }, 600000);
+});
+
+// ───────── S12.30（チャッピー S12.29 項目3）：runJob の全経路の try/finally・close 1 回・知らせの例外・開始時/最後の保存の失敗・有限かつ非負 ─────────
+describe('PC 計算：全経路の try/finally・close 1 回・開始時/最後の保存の失敗・誤差の有限かつ非負（S12.30）', () => {
+  const cfg: PcConfig = { appKey: 'test', deviceId: 'pc-fi4', cpuPercent: 100, memoryMB: 8192, autosaveMinutes: 1e9, snapshotEvery: 6, maxUnsavedMinutes: 60, jobs: [] };
+  const job = (seed: string, T: number): Job => ({ name: 'fi4', worldId: null, preset: 'prebiotic', seed, targetYears: T, speed: 'myr' });
+  const saveAt = (...at: number[]) => { let it = 0; const s = new Set(at); return { next: () => { if (s.has(it)) { s.delete(it); return { type: 'save' as const }; } it++; return null; } }; };
+  async function latestTime(b: MemoryBackend, id: string) {
+    const viewer = new CloudSaveEngine({ deviceId: 'phone', deviceLabel: 'iPhone' });
+    viewer.setBackend(b);
+    return worldFromPayload((await viewer.openReadOnly(id)).payload).world.simTime;
+  }
+  const unlocked = async (b: MemoryBackend, id: string) => {
+    const other = new CloudSaveEngine({ deviceId: 'pc-other4', deviceLabel: '別の PC', isOnline: () => true });
+    other.setBackend(b); other.setAutoSave(false);
+    await other.open(id); await other.close();
+  };
+
+  it('errorWithin：有限かつ非負かつ許容以下だけ合格（−∞・負・NaN・+∞ は不合格）', () => {
+    for (const x of [-Infinity, -1e-12, NaN, Infinity, 2e-6]) expect(errorWithin(x, 1e-6)).toBe(false);
+    for (const x of [0, 1e-9, 1e-6]) expect(errorWithin(x, 1e-6)).toBe(true);
+  });
+
+  it('生命の保存の誤差が −∞：以前は !(x <= 1e-6) を通したが、拒否して止まる', async () => {
+    const b = new MemoryBackend(); let id = '';
+    const origA = Simulation.prototype.applyLifeExchange, origC = LifeEngine.prototype.conservationError;
+    let calls = 0;
+    vi.spyOn(Simulation.prototype, 'applyLifeExchange').mockImplementation(function (this: Simulation, ...a: Parameters<Simulation['applyLifeExchange']>) { calls++; return origA.apply(this, a); });
+    vi.spyOn(LifeEngine.prototype, 'conservationError').mockImplementation(function (this: LifeEngine) { return calls >= 2 ? -Infinity : origC.call(this); });
+    const st = await runJob(job('fi4-neg', 1e6), cfg, b, () => {}, saveAt(2), x => { id = x; });
+    expect(st.state).toBe('error');
+    expect(st.message).toMatch(/保存の前の検査の異常：生命エンジンの元素の保存の誤差 -Infinity/);
+    expect(await latestTime(b, id)).toBe(0);
+    await unlocked(b, id);
+  }, 600000);
+
+  it('正常な経路の知らせ（onStatus）の例外：runJob は例外を出さず error を返し、close は 1 回、印は外れる', async () => {
+    const b = new MemoryBackend(); let id = '';
+    const closeSpy = vi.spyOn(CloudSaveEngine.prototype, 'close');
+    const st = await runJob(job('fi4-emit', 1e6), cfg, b, s => { if (s.state === 'running' && s.simTime > 0) throw new Error('注入した正常時の知らせの例外'); }, { next: () => null }, x => { id = x; });
+    expect(st.state).toBe('error');
+    expect(st.message).toMatch(/エラーで停止しました.*予期しない例外：状態の知らせの失敗：注入した正常時の知らせの例外/s);
+    expect(closeSpy).toHaveBeenCalledTimes(1);
+    closeSpy.mockRestore();
+    expect(await latestTime(b, id)).toBe(0);
+    await unlocked(b, id);
+  }, 600000);
+
+  it('保存の成功の後の知らせの例外を「保存できませんでした」と扱わない（保存は残り、停止・close 1 回）', async () => {
+    const b = new MemoryBackend(); let id = '';
+    const closeSpy = vi.spyOn(CloudSaveEngine.prototype, 'close');
+    const statuses: JobStatus[] = [];
+    const st = await runJob(job('fi4-emit2', 1e6), cfg, b, s => { statuses.push(s); if (s.message === '保存しました（手動）' && s.simTime > 0) throw new Error('注入した保存後の知らせの例外'); }, saveAt(2), x => { id = x; });
+    expect(st.state).toBe('error');
+    expect(statuses.some(s => /保存できませんでした/.test(s.message))).toBe(false);
+    expect(closeSpy).toHaveBeenCalledTimes(1);
+    closeSpy.mockRestore();
+    expect(await latestTime(b, id)).toBeGreaterThan(0); // 手動保存は成功している
+    await unlocked(b, id);
+  }, 600000);
+
+  it('開始時の保存の検査の異常：stopBroken で止まり（runJob の外へ例外を出さない）、何も保存しない', async () => {
+    const b = new MemoryBackend(); let id = '';
+    vi.spyOn(LifeEngine.prototype, 'conservationError').mockReturnValue(NaN);
+    const closeSpy = vi.spyOn(CloudSaveEngine.prototype, 'close');
+    const st = await runJob(job('fi4-init', 1e6), cfg, b, () => {}, { next: () => null }, x => { id = x; });
+    expect(st.state).toBe('error');
+    expect(st.message).toMatch(/開始時の保存の前の検査で異常.*Dropbox にはまだ保存していません.*生命エンジンの元素の保存の誤差 NaN/s);
+    expect(id).toBe('');
+    expect(closeSpy).toHaveBeenCalledTimes(1);
+  }, 600000);
+
+  it('開始時の保存の通信の失敗：error で止まり、まだ保存が無いことを知らせる', async () => {
+    const b = new MemoryBackend(); let id = '';
+    vi.spyOn(CloudSaveEngine.prototype, 'save').mockRejectedValueOnce(new Error('注入した開始時の通信の失敗'));
+    const st = await runJob(job('fi4-init2', 1e6), cfg, b, () => {}, { next: () => null }, x => { id = x; });
+    expect(st.state).toBe('error');
+    expect(st.message).toMatch(/最初の保存ができなかったため停止しました（Dropbox にはまだ保存していません）：注入した開始時の通信の失敗/);
+    expect(id).toBe('');
+  }, 600000);
+
+  it('最後の保存の通信の失敗：done で上書きせず error、Dropbox に残るのは前回の保存まで、close 1 回・印は外れる', async () => {
+    const b = new MemoryBackend(); let id = '';
+    const origS = CloudSaveEngine.prototype.save;
+    let n = 0;
+    vi.spyOn(CloudSaveEngine.prototype, 'save').mockImplementation(function (this: CloudSaveEngine, ...a: Parameters<CloudSaveEngine['save']>) {
+      if (++n === 2) return Promise.reject(new Error('注入した最後の保存の通信の失敗'));
+      return origS.apply(this, a);
+    });
+    const closeSpy = vi.spyOn(CloudSaveEngine.prototype, 'close');
+    const st = await runJob(job('fi4-final', 5e5), cfg, b, () => {}, { next: () => null }, x => { id = x; });
+    expect(n).toBe(2);
+    expect(st.state).toBe('error');
+    expect(st.message).toMatch(/最後の保存に失敗しました（Dropbox に残っているのは.*の保存までです）：注入した最後の保存の通信の失敗/);
+    expect(closeSpy).toHaveBeenCalledTimes(1);
+    closeSpy.mockRestore(); vi.restoreAllMocks();
+    expect(await latestTime(b, id)).toBe(0);
+    await unlocked(b, id);
   }, 600000);
 });

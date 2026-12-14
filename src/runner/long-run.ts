@@ -17,6 +17,7 @@ import { ENGINE_VERSION, SCIENCE_VERSION, scienceChanges } from '../sim/version'
 import { EL, RES_COUNT as RES_COUNT_ } from '../sim/elements';
 import { SPECIES } from '../life/species';
 import { STEAM_MOLAR } from '../sim/atmosphere';
+import { errorWithin, firstBadError, fmtErr } from '../sim/error-within';
 const EL_N = EL.N, EL_P = EL.P;
 
 export type Fields = Record<string, { type: string; data: Uint8Array }>;
@@ -166,9 +167,10 @@ export class LongRun {
     const w = this.world;
     for (let c = 0; c < w.grid.cellCount; c++) { const t = w.surfaceTemperature[c]; if (!Number.isFinite(t)) return `温度が数値でなくなりました（セル ${c}）`; if (t < 20 || t > 5000) return `温度が極端な値になりました（${Math.round(t)} K）`; }
     const el = this.sim.minerals.initialized ? this.sim.minerals.conservationError() : 0;
-    if (!(el < 1e-6)) return `元素の総量がずれました（相対誤差 ${el.toExponential(2)}）`;
-    const le = Math.max(this.life.conservationError(), this.life.bio.conservationError());
-    if (!(le < 1e-6)) return `生命エンジンの元素の保存の誤差 ${le.toExponential(1)}`;
+    // S12.30：有限かつ非負（負・−∞ も異常）。生命の 2 つの誤差は別々に検査する（Math.max は −∞ を隠す）
+    if (!errorWithin(el, 1e-6, true)) return `元素の総量がずれました（相対誤差 ${fmtErr(el, 2)}）`;
+    const le = firstBadError([this.life.conservationError(), this.life.bio.conservationError()], 1e-6, true);
+    if (le !== null) return `生命エンジンの元素の保存の誤差 ${fmtErr(le, 1)}`;
     return null;
   }
 
@@ -309,9 +311,9 @@ export function diagnose(run: LongRun, s: DiagState, cooldown = 2e8): Anomaly[] 
   const ago = (dy: number) => { for (let i = s.hist.length - 1; i >= 0; i--) if (cur.t - s.hist[i].t >= dy) return s.hist[i]; return null; };
   // プログラムの誤りの疑い
   const cons = run.sim.minerals.initialized ? run.sim.minerals.conservationError() : 0;
-  if (!(cons < 1e-9)) add('conservation', 'program', '元素の保存の破れ', `元素の総量の相対誤差 ${cons.toExponential(2)}`);
-  const lifeErr = Math.max(run.life.conservationError(), run.life.bio.conservationError());
-  if (!(lifeErr < 1e-6)) add('life-conservation', 'program', '生命エンジンの元素の保存の破れ', `相対誤差 ${lifeErr.toExponential(2)}`);
+  if (!errorWithin(cons, 1e-9, true)) add('conservation', 'program', '元素の保存の破れ', `元素の総量の相対誤差 ${fmtErr(cons, 2)}`);
+  const lifeErr = firstBadError([run.life.conservationError(), run.life.bio.conservationError()], 1e-6, true);
+  if (lifeErr !== null) add('life-conservation', 'program', '生命エンジンの元素の保存の破れ', `相対誤差 ${fmtErr(lifeErr, 2)}`);
   if (![cur.T, cur.pressure, cur.biomass, cur.contVolume, cur.co2].every(Number.isFinite)) add('nan', 'program', '数値でない値', JSON.stringify(cur));
   if (run.sim.n2Shortfall > 1e9) add('n2-shortfall', 'program', '窒素：生物の交換を元素の台帳で動かせなかった', `不足 ${run.sim.n2Shortfall.toExponential(3)} kg（台帳と生命エンジンの窒素がずれている）`);
   if (run.sim.minerals.initialized && Math.abs(cur.chemN2kg - cur.atmN) > 1e-3 * Math.max(1, cur.atmN) + 1e14) add('n-mismatch', 'program', '大気の窒素：元素の台帳と大気化学の不一致', `台帳 ${cur.atmN.toExponential(3)} kg、大気化学の N₂ ${cur.chemN2kg.toExponential(3)} kg`);
