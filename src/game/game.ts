@@ -3,7 +3,7 @@
 import { ITEMS, RECIPES, type ItemId, type Recipe } from './data';
 import { Body, type Activity } from './survival';
 import { Inventory } from './inventory';
-import { Region, type EnvSnapshot, type ResourceNode } from './world';
+import type { Region, EnvSnapshot, ResourceNode } from './world';
 import { Ecology, type Animal, type EcoEvent } from './ecology';
 import { Weather } from './weather';
 import { mulberry, hashStr } from './rng';
@@ -23,7 +23,10 @@ export class Game {
   fires: Campfire[] = [];
   placed: Placed[] = [];
   thrown: Thrown[] = [];
-  player = { x: 0, z: 0, y: 0, facing: 0, crouch: false, running: false, moving: false };
+  player = { x: 0, z: 0, y: 0, facing: 0, crouch: false, running: false, moving: false, swimming: false };
+  /** 主人公の動作（描画のアニメーション用）：名前と残り秒数 */
+  anim = { name: '', t: 0 };
+  private ecoCell = '';
   sleeping = false;
   busyUntil = 0;           // 作業中（ゲーム内の分）
   log: string[] = [];
@@ -33,8 +36,8 @@ export class Game {
   private nextId = 1;
   private lastDay = 1;
 
-  constructor(readonly env: EnvSnapshot, seed = 1) {
-    this.region = new Region(env);
+  constructor(readonly env: EnvSnapshot, region: Region, seed = 1) {
+    this.region = region;
     this.eco = new Ecology(this.region, seed);
     this.weather = new Weather(env);
     this.rnd = mulberry(hashStr(env.seed) ^ seed);
@@ -43,8 +46,10 @@ export class Game {
 
   private placePlayer() {
     const s = this.region.spawn;
-    Object.assign(this.player, { x: s.x, z: s.z, y: this.region.heightAt(s.x, s.z), facing: 0 });
+    Object.assign(this.player, { x: s.x, z: s.z, y: this.region.heightAt(s.x, s.z), facing: this.region.spawnFacing });
+    this.eco.ensureAround(s.x, s.z, s);
   }
+  act(name: string, t: number) { this.anim = { name, t }; }
 
   get now() { return this.weather.minutes; }
   say(msg: string) { this.logCount++; this.log.push(msg); if (this.log.length > 40) this.log.shift(); }
@@ -63,7 +68,7 @@ export class Game {
   onBed() { return !!this.placed.find(p => p.kind === 'bed' && Math.hypot(p.x - this.player.x, p.z - this.player.z) < 1.6); }
   nearNode(r = 2.2): ResourceNode | null {
     let best: ResourceNode | null = null, bd = r;
-    for (const n of this.region.nodes) {
+    for (const n of this.region.nodesNear(this.player.x, this.player.z, r + 2)) {
       if (n.kind === 'boulder' || !Object.values(n.stock).some(v => v >= 1)) continue;
       const d = Math.hypot(n.x - this.player.x, n.z - this.player.z) - n.r;
       if (d < bd) { bd = d; best = n; }
@@ -86,7 +91,8 @@ export class Game {
       if (this.inv.count('raw_meat') > 0) return { label: '🥩 肉を焼く', run: () => this.cook(fire) };
       if (this.inv.count('dry_branch') > 0 && fire.fuel < 180) return { label: '🪵 たきぎをくべる', run: () => this.feed(fire) };
     }
-    const water = this.region.nearWater(this.player.x, this.player.z, 2.5);
+    const water = this.region.nearWater(this.player.x, this.player.z, 3);
+    if (water === 'sea') return { label: '🌊 海の水（塩辛い）', run: () => this.say('海の水は塩分が多く、飲むとかえってのどが渇く。川か湖の真水を探そう') };
     if (water) {
       if (this.inv.count('bark_container') > 0) return { label: '💧 水を飲む・汲む', run: () => this.drinkHere(true) };
       return { label: '💧 水を飲む', run: () => this.drinkHere(false) };
@@ -120,6 +126,7 @@ export class Game {
       case 'stone': take('stone', 1); break;
       case 'flint': take('flint', 1); break;
     }
+    this.act(n.kind === 'tree' || n.kind === 'walnut_tree' ? (this.inv.count('stone_axe') ? 'Swing' : 'PickUp') : 'PickUp', 1.3);
     if (got.length) this.say(`${got.join('・')} を手に入れた`);
     else if (this.inv.mass() > 24) this.say('荷物が重くてこれ以上持てない');
     else if (n.kind === 'tree' && !this.inv.hasBlade() && (n.stock.bark ?? 0) >= 1) this.say('樹皮をはぐには刃物が必要');
@@ -130,6 +137,7 @@ export class Game {
     const miss = this.inv.missing(r);
     if (miss.length) { this.say(`足りない：${miss.join('、')}`); return false; }
     this.inv.craft(r);
+    this.act('Swing', 1.6);
     const ahead = { x: this.player.x + Math.sin(this.player.facing) * 1.6, z: this.player.z + Math.cos(this.player.facing) * 1.6 };
     if (r.out === 'campfire') this.fires.push({ id: this.nextId++, ...ahead, lit: false, fuel: 120, cooking: [], cooked: 0 });
     else if (r.out === 'bed' || r.out === 'shelter') this.placed.push({ id: this.nextId++, kind: r.out, ...ahead });
@@ -145,6 +153,7 @@ export class Game {
     const wet = this.weather.raining && !this.underShelter();
     const chance = (wet ? 0.12 : 0.55) * (this.body.stamina > 30 ? 1 : 0.5);
     this.body.stamina = Math.max(0, this.body.stamina - 25);
+    this.act('Swing', 1.6);
     this.work(4);
     if (this.rnd() < chance) { f.lit = true; this.say('🔥 火がついた！ 寒さをしのぎ、肉を焼ける'); return true; }
     this.say(wet ? '雨で火種がしけって、火がつかない…（小屋の中なら少しつきやすい）' : '煙は出たが火にならなかった。もう一度'); return false;
@@ -154,6 +163,7 @@ export class Game {
   takeCooked(f: Campfire) { const k = this.inv.add('cooked_meat', f.cooked); f.cooked -= k; if (k) this.say(`🍖 焼いた肉×${k} を取った`); }
 
   drinkHere(fill: boolean) {
+    this.act('Eat', 1.4);
     const sick = this.body.drink(0.5, 0.05, this.rnd());
     this.say(sick ? '水を飲んだ…が、おなかをこわした（生水には細菌がいることがある）' : '💧 水を飲んだ');
     if (fill && this.inv.remove('bark_container')) { this.inv.add('water_bark'); this.say('入れ物に水を汲んだ'); }
@@ -162,6 +172,7 @@ export class Game {
 
   eat(id: ItemId) {
     const f = ITEMS[id].food; if (!f || !this.inv.remove(id)) return;
+    this.act('Eat', 1.6);
     const sick = this.body.eat(f, this.rnd());
     if (id === 'water_bark') this.inv.add('bark_container');
     this.say(sick ? `${ITEMS[id].name}を食べたが、おなかをこわした…（生肉は焼くと安全）` : `${ITEMS[id].icon} ${ITEMS[id].name}を${f.kcal ? '食べた' : '飲んだ'}（${f.kcal} kcal）`);
@@ -173,11 +184,12 @@ export class Game {
     const got: string[] = [];
     for (const [k, n] of Object.entries(a.sp.yields) as [ItemId, number][]) { const added = this.inv.add(k, n); if (added) got.push(`${ITEMS[k].icon}×${added}`); }
     a.butchered = true;
+    this.act('Swing', 1.8);
     this.say(`${a.sp.name}を解体した：${got.join(' ')}`);
     this.work(20);
   }
 
-  pickThrown(t: Thrown) { if (this.inv.add(t.item)) { this.thrown = this.thrown.filter(o => o !== t); this.say(`${ITEMS[t.item].name}を拾った`); } }
+  pickThrown(t: Thrown) { this.act('PickUp', 1.2); if (this.inv.add(t.item)) { this.thrown = this.thrown.filter(o => o !== t); this.say(`${ITEMS[t.item].name}を拾った`); } }
 
   /** 攻撃：槍・石は届かない距離なら投げる。 */
   attack(): string {
@@ -189,6 +201,7 @@ export class Game {
     const reach = weapon ? ITEMS[weapon].tool!.reach : 0.7;
     const melee = this.eco.nearest(p.x, p.z, reach + 0.9, inFront);
     this.body.stamina = Math.max(0, this.body.stamina - 6);
+    this.act('Swing', 0.8);
     if (melee) {
       const dmg = weapon ? ITEMS[weapon].tool!.damage : 2;
       const killed = this.eco.damage(melee, dmg, this.now);
@@ -244,8 +257,8 @@ export class Game {
     if (dtMin <= 0) return [];
     this.weather.advance(dtMin);
     const shelter = this.underShelter();
-    const wet = this.weather.raining && !shelter;
-    const act: Activity = forced ?? (this.sleeping ? 'sleep' : !this.player.moving ? 'rest' : this.player.running ? 'run' : this.player.crouch ? 'crouch' : 'walk');
+    const wet = this.weather.raining && !shelter || this.player.swimming;
+    const act: Activity = forced ?? (this.sleeping ? 'sleep' : this.player.swimming ? 'run' : !this.player.moving ? 'rest' : this.player.running ? 'run' : this.player.crouch ? 'crouch' : 'walk');
     // 体は1分ずつ（長い作業・睡眠でも安定するように）
     const env = () => ({ airC: this.weather.airTemp(this.player.y), wet, fireHeat: this.fireHeatAt(this.player.x, this.player.z), bed: this.onBed(), shelter, hide: this.inv.count('hide') > 0 });
     for (let left = dtMin; left > 0 && this.body.alive; left -= 1) this.body.step(Math.min(1, left), act, env());
@@ -262,7 +275,9 @@ export class Game {
     // 植物の再生
     const day = this.weather.day;
     if (day !== this.lastDay) { this.region.regrow(day - this.lastDay); this.lastDay = day; this.say(`☀️ ${day}日目の朝をむかえた`); }
-    // 動物
+    // 動物：初めて近づいた区画に、その区画の頭数を置く
+    const cell = `${Math.floor(this.player.x / 1000)},${Math.floor(this.player.z / 1000)}`;
+    if (cell !== this.ecoCell) { this.ecoCell = cell; this.eco.ensureAround(this.player.x, this.player.z, this.player); }
     const ev = this.eco.update(this.sleeping ? Math.min(dt, 0.05) : dt, dtMin, this.now,
       { x: this.player.x, z: this.player.z, crouch: this.player.crouch, running: this.player.running, alive: this.body.alive, facing: this.player.facing }, this.weather.night);
     for (const e of ev) {
@@ -279,6 +294,29 @@ export class Game {
   }
 
   recipes() { return RECIPES; }
+
+  // ---------- 保存・再開（遊びの進み具合だけ。地球のシミュレーションのデータは保存しない） ----------
+  save() {
+    return {
+      v: 1, envCell: this.env.cell, seed: this.env.seed, savedAt: Date.now(),
+      body: { ...this.body, nutr: { ...this.body.nutr } }, inv: [...this.inv.items.entries()],
+      player: { ...this.player }, weather: { minutes: this.weather.minutes, raining: this.weather.raining },
+      fires: this.fires, placed: this.placed, thrown: this.thrown, lives: this.lives, nextId: this.nextId, lastDay: this.lastDay,
+      eco: this.eco.save(), stocks: this.region.changedStocks(),
+    };
+  }
+  load(s: ReturnType<Game['save']>) {
+    if (s.v !== 1 || s.envCell !== this.env.cell || s.seed !== this.env.seed) return false;
+    Object.assign(this.body, s.body); this.body.nutr = { ...s.body.nutr };
+    this.inv.items = new Map(s.inv);
+    Object.assign(this.player, s.player, { moving: false, running: false });
+    this.weather.minutes = s.weather.minutes; this.weather.raining = s.weather.raining;
+    this.fires = s.fires; this.placed = s.placed; this.thrown = s.thrown; this.lives = s.lives; this.nextId = s.nextId; this.lastDay = s.lastDay;
+    this.eco.load(s.eco); this.region.restoreStocks(s.stocks);
+    this.ecoCell = '';
+    this.say('前回の続きから再開した');
+    return true;
+  }
 }
 
 export function nodeLabel(n: ResourceNode) {

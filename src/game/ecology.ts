@@ -16,13 +16,16 @@ export interface Animal {
 export interface PlayerView { x: number; z: number; crouch: boolean; running: boolean; alive: boolean; facing: number }
 export interface EcoEvent { type: 'attack' | 'born' | 'predation' | 'decay'; uid: number; damage?: number; sp: string }
 
-/** G1 の地域の行動圏の広さ km²（地域 0.23 km² の外まで動物の行動圏が広がる分を含める） */
-export const HOME_RANGE_KM2 = 0.7;
-export const MAX_PER_SPECIES = 24;
+/** 動物の数を管理する区画 m（初めて近づいた区画にだけ、その区画の頭数を置く）。生息に適した割合は区画の約35%とみなす */
+export const CELL = 1000, HABITAT = 0.35;
+export const MAX_PER_CELL = 10;
+/** 主人公からこれより遠い動物は計算を止める（数は残る） */
+export const ACTIVE_RADIUS = 700;
 
 export class Ecology {
   animals: Animal[] = [];
-  carrying = new Map<string, number>(); // 種ごとの環境収容力
+  carrying = new Map<string, number>(); // 種ごとの環境収容力（訪れた区画の最初の頭数×1.25）
+  visited = new Set<string>();
   private uid = 1;
   private rnd: () => number;
   private dayAcc = 0;
@@ -30,23 +33,55 @@ export class Ecology {
 
   constructor(private region: Region, seed = 1) {
     this.rnd = mulberry(seed);
-    for (const sp of SPECIES) {
-      const n = Math.max(1, Math.min(MAX_PER_SPECIES, Math.round(sp.density * HOME_RANGE_KM2 * (sp.temperament === 'shy' ? 0.5 + region.forest : 1))));
-      this.carrying.set(sp.id, Math.min(MAX_PER_SPECIES, Math.ceil(n * 1.25)));
-      for (let i = 0; i < n; i++) this.spawn(sp);
+  }
+
+  /** (x, z) のまわりの区画（3×3）で、まだ動物を置いていない区画に、生息密度ぶんの頭数を置く。 */
+  ensureAround(x: number, z: number, avoid?: { x: number; z: number }) {
+    const ci = Math.floor(x / CELL), cj = Math.floor(z / CELL);
+    for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+      const key = `${ci + di},${cj + dj}`;
+      if (this.visited.has(key)) continue;
+      this.visited.add(key);
+      for (const sp of SPECIES) {
+        const mean = sp.density * (CELL / 1000) ** 2 * HABITAT * (sp.temperament === 'shy' ? 0.5 + this.region.forest : 1);
+        let n = Math.floor(mean) + (this.rnd() < mean % 1 ? 1 : 0);
+        n = Math.min(MAX_PER_CELL, n);
+        let placed = 0;
+        for (let k = 0; k < n; k++) if (this.spawnIn((ci + di) * CELL, (cj + dj) * CELL, sp, avoid)) placed++;
+        this.carrying.set(sp.id, (this.carrying.get(sp.id) ?? 0) + placed * 1.25);
+      }
     }
   }
 
-  private spawn(sp: SpeciesDef, near?: { x: number; z: number }) {
-    for (let t = 0; t < 50; t++) {
-      const x = near ? near.x + (this.rnd() - 0.5) * 20 : (this.rnd() - 0.5) * 440, z = near ? near.z + (this.rnd() - 0.5) * 20 : (this.rnd() - 0.5) * 440;
-      if (!this.region.inBounds(x, z, 10) || this.region.waterAt(x, z)) continue;
-      if (!near && Math.hypot(x - this.region.spawn.x, z - this.region.spawn.z) < 45) continue;
-      const a: Animal = { uid: this.uid++, sp, x, z, heading: this.rnd() * 6.28, speed: 0, hp: sp.hp, state: 'graze', timer: this.rnd() * 5, angryUntil: 0, attackCd: 0, deadAt: 0, butchered: false };
-      this.animals.push(a);
-      return a;
+  private okAt(x: number, z: number) { return this.region.inBounds(x, z, 200) && !this.region.waterAt(x, z) && this.region.slopeAt(x, z) < 0.8; }
+
+  private spawnIn(x0: number, z0: number, sp: SpeciesDef, avoid?: { x: number; z: number }) {
+    for (let t = 0; t < 30; t++) {
+      const x = x0 + this.rnd() * CELL, z = z0 + this.rnd() * CELL;
+      if (!this.okAt(x, z)) continue;
+      if (avoid && Math.hypot(x - avoid.x, z - avoid.z) < 45) continue;
+      return this.add(sp, x, z);
     }
     return null;
+  }
+  private add(sp: SpeciesDef, x: number, z: number) {
+    const a: Animal = { uid: this.uid++, sp, x, z, heading: this.rnd() * 6.28, speed: 0, hp: sp.hp, state: 'graze', timer: this.rnd() * 5, angryUntil: 0, attackCd: 0, deadAt: 0, butchered: false };
+    this.animals.push(a);
+    return a;
+  }
+  private spawn(sp: SpeciesDef, near: { x: number; z: number }) {
+    for (let t = 0; t < 30; t++) {
+      const x = near.x + (this.rnd() - 0.5) * 20, z = near.z + (this.rnd() - 0.5) * 20;
+      if (this.okAt(x, z)) return this.add(sp, x, z);
+    }
+    return null;
+  }
+
+  // 保存・再開
+  save() { return { uid: this.uid, dayAcc: this.dayAcc, visited: [...this.visited], carrying: Object.fromEntries(this.carrying), animals: this.animals.map(a => ({ ...a, sp: a.sp.id })) }; }
+  load(s: ReturnType<Ecology['save']>) {
+    this.uid = s.uid; this.dayAcc = s.dayAcc; this.visited = new Set(s.visited); this.carrying = new Map(Object.entries(s.carrying));
+    this.animals = s.animals.map(a => ({ ...a, sp: speciesById(a.sp) }));
   }
 
   living(spId?: string) { return this.animals.filter(a => a.state !== 'dead' && (!spId || a.sp.id === spId)); }
@@ -71,6 +106,7 @@ export class Ecology {
     const ev: EcoEvent[] = [];
     for (const a of this.animals) {
       if (a.state === 'dead') continue;
+      if (Math.abs(a.x - p.x) > ACTIVE_RADIUS || Math.abs(a.z - p.z) > ACTIVE_RADIUS) continue;
       const dx = p.x - a.x, dz = p.z - a.z, d = Math.hypot(dx, dz);
       const sees = p.alive && d < this.detectRange(a, p, night);
       const hurtRatio = a.hp / a.sp.hp;
@@ -103,7 +139,7 @@ export class Ecology {
       a.speed += (target - a.speed) * Math.min(1, dt * 3);
       // 移動（水と地域の縁を避ける）
       const nx = a.x + Math.cos(a.heading) * a.speed * dt, nz = a.z + Math.sin(a.heading) * a.speed * dt;
-      if (this.region.inBounds(nx, nz, 8) && !this.region.waterAt(nx, nz)) { a.x = nx; a.z = nz; }
+      if (this.okAt(nx, nz)) { a.x = nx; a.z = nz; }
       else { a.heading += Math.PI * (0.6 + this.rnd() * 0.8); a.speed *= 0.3; }
     }
     // 1日ごと：出生（ロジスティック）、捕食、亡がらの分解
@@ -130,12 +166,11 @@ export class Ecology {
     }
     // オオヤマネコはウサギを狩る（1頭あたり2日に1回ほど）
     for (const lynx of this.living('lynx')) {
-      const prey = this.living('rabbit');
+      const prey = this.living('rabbit').filter(r => Math.hypot(r.x - lynx.x, r.z - lynx.z) < 1500);
       if (prey.length && this.rnd() < 0.5) {
         const r = prey[Math.floor(this.rnd() * prey.length)];
         r.state = 'dead'; r.hp = 0; r.deadAt = now; r.butchered = true; // 食べられた（肉は残らない）
         ev.push({ type: 'predation', uid: r.uid, sp: 'rabbit' });
-        void lynx;
       }
     }
     // 亡がら：ゲーム内2日で分解されて消える

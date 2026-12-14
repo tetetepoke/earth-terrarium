@@ -5,19 +5,20 @@ import { View } from './view';
 import { Atlas } from './atlas';
 import { ITEMS, SPECIES, type ItemId } from './data';
 import { MAX_KCAL, MAX_WATER } from './survival';
-import type { EnvSnapshot } from './world';
+import { regionFromBuffers, type EnvSnapshot } from './world';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const params = new URLSearchParams(location.search);
 
 async function boot() {
   const env: EnvSnapshot = await (await fetch('play/env-snapshot.json')).json();
+  const [hb, wb] = await Promise.all(['region-height.bin', 'region-water-rock.bin'].map(f => fetch('play/' + f).then(r => { if (!r.ok) throw new Error(f); return r.arrayBuffer(); })));
   const atlas = new Atlas('play/atlas/');
   await atlas.load(params.get('atlas'));
-  const game = new Game(env, Number(params.get('seed') ?? 1));
+  const game = new Game(env, regionFromBuffers(env, hb, wb), Number(params.get('seed') ?? 1));
   const view = new View($('stage'), game, atlas);
   await view.loadModels();
-  setupIntro(env, atlas, view);
+  setupIntro(env, atlas, view, game);
   const input = setupInput(view);
   setupHud(game, view);
   let last = performance.now();
@@ -35,13 +36,20 @@ async function boot() {
         const ang = view.camYaw + Math.atan2(mx, mz);
         const tired = game.body.fatigue > 85 ? 0.7 : 1;
         const heavy = game.inv.mass() > 20 ? 0.8 : 1;
-        const speed = (P.running ? 5.2 : P.crouch ? 0.9 : 1.6) * tired * heavy * (0.4 + 0.6 * mag);
+        const speed = (P.swimming ? (P.running ? 1.3 : 0.8) : P.running ? 5.2 : P.crouch ? 0.9 : 1.6) * tired * heavy * (0.4 + 0.6 * mag);
         const nx = P.x + Math.sin(ang) * speed * dt, nz = P.z + Math.cos(ang) * speed * dt;
         const target = turnTo(P.facing, ang, dt * 10); P.facing = target;
         move(game, nx, nz);
       }
-      P.y += (game.region.heightAt(P.x, P.z) - P.y) * Math.min(1, dt * 20);
+      // 泳ぐ：水深 1.1 m を超えると泳ぎになる（息を使う。息が切れると体力が減る）
+      const depth = game.region.depthAt(P.x, P.z);
+      P.swimming = depth > 1.1;
+      const ground = game.region.heightAt(P.x, P.z);
+      const yWant = P.swimming ? game.region.waterSurfaceAt(P.x, P.z)! - 1.05 : ground;
+      P.y += (yWant - P.y) * Math.min(1, dt * 12);
+      if (P.swimming && game.body.stamina < 1) game.body.hurt(dt * 1.5);
       game.step(dt);
+      saveTimer += dt; if (saveTimer > 20) { saveTimer = 0; saveGame(game); }
     }
     view.frame(dt);
     hud(game, view);
@@ -56,28 +64,43 @@ function turnTo(h: number, t: number, k: number) { const d = ((t - h + Math.PI *
 /** 木・岩にめり込まない・池に入らない（小川は浅いので歩ける）・地域の外に出ない */
 function move(game: Game, nx: number, nz: number) {
   const r = game.region;
-  if (!r.inBounds(nx, nz, 3)) return;
-  if (r.waterAt(nx, nz) === 'pond') return;
-  for (const n of r.nodes) {
+  if (!r.inBounds(nx, nz, 300)) return;
+  for (const n of r.nodesNear(nx, nz, 3)) {
     if (!n.r) continue;
-    const dx = nx - n.x, dz = nz - n.z; if (Math.abs(dx) > 3 || Math.abs(dz) > 3) continue;
+    const dx = nx - n.x, dz = nz - n.z;
     const d = Math.hypot(dx, dz), min = n.r * n.scale + 0.3;
     if (d < min) { nx = n.x + dx / (d || 1) * min; nz = n.z + dz / (d || 1) * min; }
   }
   game.player.x = nx; game.player.z = nz;
 }
 
+// ---------- 保存・再開（遊びの進み具合だけ。地球のシミュレーションのデータは保存しない） ----------
+const SAVE_KEY = 'earthTerrarium.g1.play.v1';
+let saveTimer = 0;
+function saveGame(game: Game) { try { if (game.body.alive) localStorage.setItem(SAVE_KEY, JSON.stringify(game.save())); } catch { /* 保存できない環境（プライベートブラウズなど） */ } }
+function loadSave() { try { const s = localStorage.getItem(SAVE_KEY); return s ? JSON.parse(s) : null; } catch { return null; } }
+
 let started = false;
-function setupIntro(env: EnvSnapshot, atlas: Atlas, view: View) {
-  $('envNote').textContent = `この地域の環境は、科学エンジン（${env.engineVersion}）の「${env.preset.name}」プリセットから作ったスナップショットです（緯度 ${env.lat.toFixed(1)}°・標高 ${Math.round(env.elevation)} m・平均気温 ${env.surfaceTemperatureC.toFixed(1)} ℃・年降水量 約${Math.round(env.precipitationMmPerYear)} mm）。生命や人類が自然に発生した結果ではありません。`;
+function setupIntro(env: EnvSnapshot, atlas: Atlas, view: View, game: Game) {
+  const km = Math.round(env.region.spacing * (env.region.size - 1) / 1000);
+  $('envNote').textContent = `フィールドは EARTH TERRARIUM の地球です。科学エンジン（${env.engineVersion}）の「${env.preset.name}」プリセットで生成した地球の1セル（約${km} km 四方、緯度 ${env.lat.toFixed(1)}°・経度 ${env.lon.toFixed(1)}°）の地形・標高・海・川・岩石を、地球シミュレーターの地域の地形（generateRegion）からそのまま使っています。平均気温 ${env.surfaceTemperatureC.toFixed(1)} ℃・年降水量 約${Math.round(env.precipitationMmPerYear)} mm・川の流量 約${Math.round(env.region.river?.discharge ?? 0)} m³/s。この環境は比較・検証用のプリセットで、生命や人類が自然に発生した結果ではありません。木・草・動物の配置はまだ生態系エンジンと同期していない推定です。`;
+  const save = loadSave();
+  if (save) {
+    $('resumeBtn').hidden = false;
+    $('resumeBtn').textContent = `続きから（${new Date(save.savedAt).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })} の保存）`;
+    $('startBtn').textContent = '最初から降り立つ';
+    $('resumeBtn').onclick = () => { if (!game.load(save)) game.say('保存した地球と今の地球が違うため、最初から始めます'); $('intro').hidden = true; started = true; };
+  }
+  addEventListener('visibilitychange', () => { if (document.hidden && started) saveGame(game); });
+  addEventListener('pagehide', () => { if (started) saveGame(game); });
   const rows = ['HERO', ...SPECIES.map(s => s.atlasId)].map(id => {
     const e = atlas.entries[id];
     const ph = view.placeholderIds.has(id);
-    return `<li><b>${id}</b> ${e?.name ?? ''}：${ph ? '<span class="ph">仮モデル（図鑑のGLB待ち）</span>' : e?.status === 'design-approved' ? '承認済みデザイン（C案ベース）から作ったモデル' : '図鑑のモデル'}</li>`;
+    return `<li><b>${id}</b> ${e?.name ?? ''}：${ph ? '<span class="ph">仮モデル（図鑑のGLB待ち）</span>' : id === 'HERO' ? 'C（冒険者）原始時代の姿・全10動作（制作室の正式データ）' : '図鑑のモデル'}</li>`;
   });
   $('assetList').innerHTML = rows.join('') + (atlas.official ? `<li>図鑑 atlas：${atlas.official}</li>` : '');
-  $('startBtn').onclick = () => { $('intro').hidden = true; started = true; };
-  $('infoBtn').onclick = () => { $('intro').hidden = false; $('startBtn').textContent = 'つづける'; started = false; };
+  $('startBtn').onclick = () => { if (save && !confirm('保存した続きを消して、最初から始めますか？')) return; try { localStorage.removeItem(SAVE_KEY); } catch { /* */ } $('intro').hidden = true; started = true; saveGame(game); };
+  $('infoBtn').onclick = () => { saveGame(game); $('intro').hidden = false; $('resumeBtn').hidden = true; $('startBtn').textContent = 'つづける'; $('startBtn').onclick = () => { $('intro').hidden = true; started = true; }; started = false; };
 }
 
 interface InputState { moveX: number; moveZ: number; run: boolean; touchRun: boolean }
@@ -151,7 +174,7 @@ function setupHud(game: Game, view: View) {
   $('crouchBtn').onclick = () => { game.player.crouch = !game.player.crouch; $('crouchBtn').classList.toggle('on', game.player.crouch); };
   $('bagBtn').onclick = () => { const b = $('bag'); b.hidden = !b.hidden; if (!b.hidden) renderBag(game); };
   $('bagClose').onclick = () => { $('bag').hidden = true; };
-  $('restartBtn').onclick = () => { game.restart(); $('dead').hidden = true; };
+  $('restartBtn').onclick = () => { game.restart(); $('dead').hidden = true; saveGame(game); };
   $('wakeBtn').onclick = () => game.wake('目を覚ました');
   void view;
 }

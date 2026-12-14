@@ -101,6 +101,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #9ccbe0; fon
     <ul>
       <li><b>スマホ</b>：左半分をなぞって移動（大きく倒すと走る）、右半分をなぞって視点、2本指で寄る・引く</li>
       <li><b>PC</b>：WASD で移動、Shift で走る、C でしゃがむ、E／スペースでアクション、F で攻撃、Tab で持ち物、マウスのドラッグで視点</li>
+      <li>深い川や海では<b>泳ぎ</b>ます（息を使います）。海の水は塩辛くて飲めないので、川の水を飲みましょう</li>
       <li><b>アクション</b>ボタンは、近くにある物に合わせて「拾う・摘む・飲む・解体・火をおこす・焼く・眠る」に変わります</li>
       <li>槍や石は、届かない距離の動物に向けて<b>投げ</b>られます。動物はしゃがんで背後から近づくと気づかれにくい</li>
     </ul>
@@ -114,8 +115,9 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #9ccbe0; fon
     <p class="muted" id="envNote"></p>
     <h2>3Dモデル（図鑑の共通ID）</h2>
     <ul id="assetList"></ul>
-    <p class="muted">保存はまだありません（ページを閉じると最初から）。死んでしまったら、同じ世界に次の人間として降り立てます。</p>
-    <button class="big" id="startBtn">地球に降り立つ</button>
+    <p class="muted">遊びの進み具合（位置・持ち物・体・焚き火・動物）は、この端末のブラウザに20秒ごとと画面を閉じるときに自動で保存され、次に開くと「続きから」遊べます。地球のシミュレーションのデータは保存しません。死んでしまったら、同じ世界に次の人間として降り立てます。</p>
+    <button class="big" id="resumeBtn" hidden>続きから</button>
+    <button class="big" id="startBtn" style="background:#5b7a6a">地球に降り立つ</button>
   </div>
 </div>
 

@@ -6,6 +6,7 @@
 // - ?atlas=URL で図鑑側の atlas.json（{ entries: { ID: { model | glb | url } } } か [{ id, glb }]）を読むと、そちらが優先される
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { clone as skeletonClone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 
 export interface AtlasEntry { name: string; kind: string; model: string | null; status: 'official' | 'placeholder' | 'candidate' | 'design-approved'; source?: string; heightM?: number; note?: string; base?: string }
 
@@ -46,7 +47,7 @@ export class Atlas {
     let proto: Promise<THREE.Object3D>;
     if (e?.model) {
       const url = (e.base ?? this.base) + e.model;
-      if (!cache.has(url)) cache.set(url, loader.loadAsync(url).then(g => { const s = g.scene; s.userData.atlasId = id; return s; }));
+      if (!cache.has(url)) cache.set(url, loader.loadAsync(url).then(g => { const s = g.scene; s.userData.atlasId = id; s.userData.animations = g.animations; return s; }));
       proto = cache.get(url)!.catch(() => placeholder(id));
     } else {
       const key = 'ph:' + id;
@@ -54,7 +55,7 @@ export class Atlas {
       proto = cache.get(key)!;
     }
     const src = await proto;
-    const obj = src.clone(true);
+    const obj = skeletonClone(src);
     // 大きさを実在の大きさにそろえる（図鑑のモデルは見た目の比率が違うので、全体の高さで合わせる）
     const box = new THREE.Box3().setFromObject(obj);
     const h = Math.max(1e-3, box.max.y - box.min.y);
@@ -62,7 +63,7 @@ export class Atlas {
     obj.scale.multiplyScalar(heightM / h);
     obj.position.y = -box.min.y * heightM / h;
     wrap.add(obj);
-    wrap.userData = { atlasId: id, placeholder: !!src.userData.placeholder };
+    wrap.userData = { atlasId: id, placeholder: !!src.userData.placeholder, animations: src.userData.animations ?? [] };
     obj.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh) { m.castShadow = false; m.frustumCulled = true; } });
     return wrap;
   }

@@ -23,7 +23,7 @@ with sync_playwright() as p:
     # 一連の操作をゲームの状態から行い、画面を確かめる
     res = pg.evaluate('''() => {
       const { game: g, view: v } = window.__g1;
-      const near = k => g.region.nodes.filter(n => n.kind === k).sort((a, b) => Math.hypot(a.x - g.player.x, a.z - g.player.z) - Math.hypot(b.x - g.player.x, b.z - g.player.z));
+      const near = k => g.region.nodesNear(g.player.x, g.player.z, 400).filter(n => n.kind === k).sort((a, b) => Math.hypot(a.x - g.player.x, a.z - g.player.z) - Math.hypot(b.x - g.player.x, b.z - g.player.z));
       const go = (x, z) => { g.player.x = x; g.player.z = z; g.player.y = g.region.heightAt(x, z); };
       const visit = (k, t) => { const l = near(k); for (let i = 0; i < t; i++) { const n = l[i % l.length]; go(n.x + 0.6, n.z); g.gather(n); } };
       g.weather.raining = false;

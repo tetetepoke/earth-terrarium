@@ -9,31 +9,56 @@
   "era": "現在（比較・検証用）"
  },
  "spinUp": {
-  "steps": 40,
+  "steps": 160,
   "dtSeconds": 21600
  },
- "cell": 18348,
- "lat": -2.0109847837608776,
- "lon": 17.574377320769152,
- "elevation": 702.4223575579622,
+ "cell": 18737,
+ "lat": 5.7567334320446335,
+ "lon": 24.6134924814536,
+ "elevation": 703.6874942767122,
  "neighborElevations": [
-  1397.7045841204622,
-  -1364.2591533673308,
-  732.1874942767122,
-  729.1425724017122
+  -1425.856933594992,
+  1481.1152286517122,
+  710.0859317767122,
+  1549.3598575579622
  ],
- "slope": 0.6023114323616028,
+ "slope": 0.6187892556190491,
  "rock": "花崗岩〜安山岩（大陸地殻）",
  "rockId": 1,
- "surfaceTemperatureC": 15.905309058328669,
- "precipitationMmPerYear": 1152.959014493817,
- "precipitationNote": "科学エンジンで10日進めた間の降水の平均を年あたりに換算（季節は含まない）",
- "soilWaterMm": 96.2041244506836,
- "riverDischargeM3s": 0,
+ "surfaceTemperatureC": 16.94228457322697,
+ "precipitationMmPerYear": 2262.242229983737,
+ "precipitationNote": "科学エンジンで40日進めた間の降水の平均を年あたりに換算（季節は含まない）",
+ "soilWaterMm": 150,
+ "riverDischargeM3s": 1283.392,
  "lakeDepthM": 0,
  "sedimentM": 0,
- "pressurePa": 100485.8515625,
- "windMs": 0.2275630556319518,
- "cloud": 0.785266637802124,
- "candidates": 1079
+ "pressurePa": 100422.75,
+ "windMs": 0.7297941609118259,
+ "cloud": 0.8081403374671936,
+ "candidates": 82,
+ "region": {
+  "size": 1025,
+  "spacing": 152.70299374405343,
+  "heightScale": 0.25,
+  "river": {
+   "discharge": 1283.392,
+   "width": 164.792520218607,
+   "depth": 4.728326908314577,
+   "sinuosity": 1.0000478920978368
+  },
+  "caves": [],
+  "meanHeight": 703.687495711191,
+  "waterCounts": {
+   "land": 927386,
+   "sea": 122151,
+   "lake": 0,
+   "river": 1088
+  },
+  "lakeLevel": null,
+  "files": {
+   "height": "region-height.bin",
+   "waterRock": "region-water-rock.bin"
+  },
+  "source": "src/sim/regional.ts generateRegion(world, cell, 1025)"
+ }
 }

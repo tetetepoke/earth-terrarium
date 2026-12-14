@@ -5,9 +5,12 @@ import { Game } from '../src/game/game';
 import { Body } from '../src/game/survival';
 import { RECIPES, SPECIES, ITEMS } from '../src/game/data';
 import { recipeById } from '../src/game/inventory';
-import type { EnvSnapshot } from '../src/game/world';
+import { regionFromBuffers, type EnvSnapshot } from '../src/game/world';
 
 const env: EnvSnapshot = JSON.parse(readFileSync(new URL('../public/play/env-snapshot.json', import.meta.url), 'utf8'));
+const buf = (f: string) => { const b = readFileSync(new URL(`../public/play/${f}`, import.meta.url)); return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength); };
+const H = buf('region-height.bin'), WR = buf('region-water-rock.bin');
+const newGame = (seed = 1) => new Game(env, regionFromBuffers(env, H, WR), seed);
 const walkTo = (g: Game, x: number, z: number) => { g.player.x = x; g.player.z = z; g.player.y = g.region.heightAt(x, z); };
 
 describe('G1 環境スナップショットと地域', () => {
@@ -16,19 +19,34 @@ describe('G1 環境スナップショットと地域', () => {
     expect(env.note).toContain('自然に発生した結果ではない');
     expect(env.surfaceTemperatureC).toBeGreaterThan(5);
   });
-  it('地域：降り立つ場所は乾いた陸で、水・石・フリント・木・繊維がある', () => {
-    const g = new Game(env);
-    const { region } = g;
-    expect(region.waterAt(region.spawn.x, region.spawn.z)).toBeNull();
-    const kinds = new Set(region.nodes.map(n => n.kind));
-    for (const k of ['tree', 'bush', 'nettle', 'grass', 'stone', 'flint']) expect(kinds.has(k as never)).toBe(true);
-    let water = 0; for (const w of region.water) if (w) water++;
-    expect(water).toBeGreaterThan(20);
+  it('フィールドは科学エンジンの地域の地形（generateRegion）そのもの：海・川・陸がある', () => {
+    expect((env as any).region.source).toContain('generateRegion');
+    const g = newGame(); const r = g.region;
+    let sea = 0, river = 0; for (const v of r.waterRock) { if ((v & 3) === 1) sea++; if ((v & 3) === 3) river++; }
+    expect(sea).toBeGreaterThan(1000); expect(river).toBeGreaterThan(100);
+    // 格子の点では、読み込んだ高さが科学エンジンの値（0.25 m 単位）と一致する
+    expect(r.heightAt(0, 0)).toBeCloseTo(r.gridHeight(r.half, r.half), 5);
   });
-  it('同じ種なら同じ地域になる', () => {
-    const a = new Game(env), b = new Game(env);
-    expect(a.region.nodes.length).toBe(b.region.nodes.length);
-    expect(a.region.height[500]).toBe(b.region.height[500]);
+  it('降り立つ場所は川（真水）のそばの乾いた陸で、まわりに木・石・繊維がある', () => {
+    const g = newGame(); const { region } = g;
+    expect(region.waterAt(region.spawn.x, region.spawn.z)).toBeNull();
+    expect(region.nearWater(region.spawn.x, region.spawn.z, region.step * 1.3)).toBe('river');
+    const kinds = new Set(region.nodesNear(region.spawn.x, region.spawn.z, 400).map(n => n.kind));
+    for (const k of ['tree', 'bush', 'nettle', 'grass', 'stone', 'flint']) expect(kinds.has(k as never), k).toBe(true);
+  });
+  it('同じ種なら同じ資源の配置になる（区画ごとに必要な時だけ作る）', () => {
+    const a = newGame(), b = newGame();
+    const na = a.region.nodesNear(100, 100, 300), nb = b.region.nodesNear(100, 100, 300);
+    expect(na.length).toBe(nb.length); expect(na[3]?.x).toBe(nb[3]?.x);
+  });
+  it('保存して再開すると、位置・持ち物・体・動物が戻る', () => {
+    const g = newGame(); g.inv.add('stone', 3); g.player.x += 20; g.body.kcal = 900;
+    const n = g.region.nodesNear(g.player.x, g.player.z, 200).find(o => o.kind === 'bush')!; g.gather(n);
+    const data = JSON.parse(JSON.stringify(g.save()));
+    const h = newGame(); expect(h.load(data)).toBe(true);
+    expect(h.player.x).toBe(g.player.x); expect(h.inv.count('stone')).toBe(3); expect(h.body.kcal).toBeCloseTo(g.body.kcal, 5);
+    expect(h.eco.animals.length).toBe(g.eco.animals.length);
+    expect(h.region.nodesNear(n.x, n.z, 1).find(o => o.id === n.id)!.stock.berries).toBe(n.stock.berries);
   });
 });
 
@@ -60,9 +78,9 @@ describe('G1 体', () => {
 
 describe('G1 一連の操作：採集 → 製作 → 狩猟 → 火 → 調理 → 食事 → 睡眠', () => {
   it('最後まで通して遊べる', () => {
-    const g = new Game(env, 3);
+    const g = newGame(3);
     const visit = (kind: string, times: number) => {
-      const nodes = g.region.nodes.filter(n => n.kind === kind).sort((a, b) => Math.hypot(a.x - g.player.x, a.z - g.player.z) - Math.hypot(b.x - g.player.x, b.z - g.player.z));
+      const nodes = g.region.nodesNear(g.player.x, g.player.z, 400).filter(n => n.kind === kind).sort((a, b) => Math.hypot(a.x - g.player.x, a.z - g.player.z) - Math.hypot(b.x - g.player.x, b.z - g.player.z));
       for (let i = 0; i < times; i++) { const n = nodes[i % nodes.length]; walkTo(g, n.x + 0.5, n.z); g.gather(n); }
     };
     expect(g.inv.list().length).toBe(0); // 何も持たずに降り立つ
@@ -105,23 +123,26 @@ describe('G1 一連の操作：採集 → 製作 → 狩猟 → 火 → 調理 �
     expect(g.weather.day).toBeGreaterThanOrEqual(day0);
   });
   it('動物は無限に湧かない：狩りつくすと増えない', () => {
-    const g = new Game(env, 5);
+    const g = newGame(5);
     for (const a of g.eco.living('boar')) g.eco.damage(a, 999, g.now);
+    const before = g.eco.animals.length;
     for (let d = 0; d < 30; d++) g.eco.daily(g.now);
     expect(g.eco.living('boar').length).toBe(0);
+    // 同じ場所に居続けても新しい区画は増えない（無限に湧かない）
+    g.step(1); expect(g.eco.animals.length).toBeLessThanOrEqual(before + 30);
     const deer = g.eco.living('deer').length;
     for (let d = 0; d < 60; d++) g.eco.daily(g.now);
     expect(g.eco.living('deer').length).toBeLessThanOrEqual(g.eco.carrying.get('deer')!);
     expect(deer).toBeGreaterThan(0);
   });
   it('しゃがむと気づかれにくく、走ると気づかれやすい', () => {
-    const g = new Game(env); const a = g.eco.living('deer')[0];
+    const g = newGame(); const a = g.eco.living('deer')[0];
     const p = { x: a.x + 10, z: a.z, crouch: false, running: false, alive: true, facing: 0 };
     const walk = g.eco.detectRange(a, p, false), crouch = g.eco.detectRange(a, { ...p, crouch: true }, false), run = g.eco.detectRange(a, { ...p, running: true }, false);
     expect(crouch).toBeLessThan(walk); expect(run).toBeGreaterThan(walk);
   });
   it('死んでも同じ世界で再スタートできる', () => {
-    const g = new Game(env); const fires = g.fires;
+    const g = newGame(); const fires = g.fires;
     g.body.hurt(1000); expect(g.body.alive).toBe(false);
     g.restart(); expect(g.body.alive).toBe(true); expect(g.fires).toBe(fires); expect(g.lives).toBe(2);
   });
