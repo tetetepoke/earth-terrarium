@@ -280,3 +280,140 @@ describe('S12.27：適用の途中の失敗での診断の値（チャッピー 
 });
 
 function cfg(seed: string): RunConfig { return { preset: 'prebiotic', seed, dtYears: 1e6, N: 8, lambda: 1e-14 }; }
+
+// S12.28（チャッピー S12.27 項目1）：途中の失敗の注入を、最後の updateTau だけでなく「最初の台帳の移動の直後」と「複数の貯蔵庫の移動の途中」でも行う。
+// 状態が実際に途中まで変わったこと（部分変更）・診断の値が前の成功のまま・保存（LongRun の checkpoint）の拒否・最後の正常な保存からの復元の一致を確かめる。
+// あわせて、診断の値が「どの交換のものか」の読み出し（exchangeDiagnostics）と、pScavenged が前の交換の値のまま残る既存の動作の明示を確かめる。
+type Ledger = { addOcean: (...a: unknown[]) => number; addSediment: (...a: unknown[]) => number; moveElement: (...a: unknown[]) => number; addReservoir: (...a: unknown[]) => unknown };
+const LEDGER_FNS = ['addOcean', 'addSediment', 'moveElement', 'addReservoir'] as const;
+/** 台帳を変える呼び出し（addOcean・addSediment・moveElement・addReservoir）を数え、pred が真になった呼び出しで例外を投げる（それまでの呼び出しは本当に反映される）。戻り値で元に戻す */
+function armLedgerFailure(sim: Simulation, pred: (fn: string, args: unknown[], n: number) => boolean, message = '注入した台帳の移動の失敗') {
+  const m = sim.minerals as unknown as Ledger, keep: Partial<Ledger> = {}, log: string[] = [];
+  let n = 0;
+  for (const k of LEDGER_FNS) {
+    const orig = m[k].bind(m) as (...a: unknown[]) => never;
+    keep[k] = m[k] as never;
+    (m as unknown as Record<string, unknown>)[k] = (...a: unknown[]) => { n++; if (pred(k, a, n)) { log.push(`${k}#${n}:throw`); throw new Error(message); } log.push(`${k}#${n}`); return orig(...a); };
+  }
+  return { log, restore: () => { for (const k of LEDGER_FNS) (m as unknown as Record<string, unknown>)[k] = keep[k]; } };
+}
+const fullEx = () => ({ co2: -2e10, h2: -2e8, p: 2e6, ch4: 2e8, n2: -2e9, o2: 2e7, orgC: 1e9, pyr: 2e6, feox: 2e7, bury: [2e9, 3.6e9, 4e8, 1e9, 2e7, 1e7, 0], crust: [2e6, 2e6], nchem: [2e5, 2e4, 2e4, 2e3] });
+
+describe('S12.28：台帳の移動の途中の失敗の注入（チャッピー S12.27 項目1）', () => {
+  const diag = (sim: Simulation) => {
+    const lb = sim.lastBury;
+    return { req: Array.from(lb.req), moved: Array.from(lb.moved), short: Array.from(lb.short), carbon: { ...lb.carbon }, ledgerReady: lb.ledgerReady, n2Short: sim.n2Shortfall, pScav: sim.pScavenged, pSeq: sim.pScavengedSeq };
+  };
+  const POINTS: [string, (fn: string, a: unknown[], n: number) => boolean, (log: string[]) => void][] = [
+    ['最初の台帳の移動の直後（2 回目の台帳の呼び出しで失敗）', (_f, _a, n) => n === 2, log => expect(log).toEqual(['addOcean#1', expect.stringMatching(/#2:throw$/)])],
+    ['複数の貯蔵庫の移動の途中（埋没の N：C・H を堆積物へ動かした後）', (f, a) => f === 'moveElement' && a[0] === EL.N && a[2] === RES.SEDIMENT && (a[1] as number) === RES.OCEAN && (a[3] as number) === 4e8 * 0.0140067,
+      log => { expect(log.filter(s => s.endsWith(':throw'))).toHaveLength(1); expect(log.length).toBeGreaterThan(5); }],
+  ];
+  for (const [name, pred, checkLog] of POINTS) it(`${name}：状態は途中まで変わり、診断の値は前の成功のまま、status は failed、exchangeDiagnostics は前回成功の値と示す`, () => {
+    const { sim } = setup('xval-mid-' + name.length);
+    const okSeq = sim.lastBury.appliedSeq, before = diag(sim), s0 = snapshot(sim);
+    expect(sim.exchangeDiagnostics().valuesFrom).toBe('latest');
+    const arm = armLedgerFailure(sim, pred);
+    let err: unknown;
+    try { sim.applyLifeExchange(fullEx(), 1); } catch (e) { err = e; } finally { arm.restore(); }
+    expect(err).toBeInstanceOf(LifeExchangeApplyFailed);
+    checkLog(arm.log);
+    // 部分変更：元素の台帳は途中まで変わっている（注入より前の移動は本当に反映された）
+    const s1 = snapshot(sim);
+    expect(s1.elements).not.toEqual(s0.elements);
+    expect(s1.carbon).not.toEqual(s0.carbon); // CO₂ は台帳の移動より前に反映される
+    // 診断の値は前の成功のまま
+    expect(sim.lastBury.status).toBe('failed'); expect(sim.lastBury.appliedSeq).toBe(okSeq); expect(sim.lastBury.seq).toBe(okSeq + 1);
+    expect(diag(sim)).toEqual(before);
+    const d = sim.exchangeDiagnostics();
+    expect(d.valuesFrom).toBe('previous-success');
+    expect(d.label).toMatch(new RegExp(`#${okSeq + 1}）は適用の途中で失敗。表示は前回成功した交換（#${okSeq}）の値`));
+  }, 120000);
+
+  it('LongRun：複数の貯蔵庫の移動の途中の失敗で broken、checkpoint を拒否。最後の正常な checkpoint から続けると注入しない対照と同じ', () => {
+    const c = cfg('xval-mid-lr');
+    const A = LongRun.create(c, 'test'); for (let i = 0; i < 4; i++) A.step();
+    const B = LongRun.create(c, 'test'); B.step(); B.step();
+    const ck = structuredClone(B.checkpoint());
+    // 3 刻み目の交換で、埋没の H（C の後）の移動の所で失敗させる
+    const sim = B.sim, orig = sim.applyLifeExchange.bind(sim);
+    let fired = 0, partial = false;
+    (sim as unknown as { applyLifeExchange: typeof orig }).applyLifeExchange = (f, dt) => {
+      const e0 = Array.from(sim.world.elements);
+      const arm = armLedgerFailure(sim, (fn, a) => fn === 'moveElement' && a[0] === EL.H && a[2] === RES.SEDIMENT);
+      try { return orig(f, dt); } catch (e) { if (arm.log.some(s => s.endsWith(':throw'))) { fired++; partial = Array.from(sim.world.elements).some((v, i) => v !== e0[i]); } throw e; } finally { arm.restore(); }
+    };
+    expect(() => B.step()).toThrow(LifeExchangeApplyFailed);
+    expect(fired).toBe(1); expect(partial).toBe(true);
+    expect(B.broken).toMatch(/注入した台帳の移動の失敗/);
+    expect(() => B.checkpoint()).toThrow(/保存できません/);
+    expect(() => B.step()).toThrow(/状態が壊れています/);
+    const C = LongRun.restore(ck, 'test'); C.step(); C.step();
+    expect(C.steps).toBe(A.steps);
+    expect(physicsHash(C.sim.world)).toBe(physicsHash(A.sim.world));
+    expect(JSON.stringify(C.checkpoint().life)).toBe(JSON.stringify(A.checkpoint().life));
+  }, 600000);
+
+  it('pScavenged：feox があり吸着が 0 の交換では前の値のまま残り、pScavengedSeq と exchangeDiagnostics で前の交換の値と分かる', () => {
+    const { sim } = setup('xval-pscav');
+    sim.applyLifeExchange({ ...base, feox: 1e7 }, 1);
+    const seq1 = sim.lastBury.appliedSeq, v1 = sim.pScavenged;
+    expect(v1).toBeGreaterThan(0);
+    expect(sim.pScavengedSeq).toBe(seq1);
+    expect(sim.exchangeDiagnostics().pScavengedFrom).toBe('this-exchange');
+    // 海のリンを 0 にして、feox はあるが吸着が 0 の交換（take = 0）
+    const pKg = sim.minerals.mass(EL.P, RES.OCEAN);
+    sim.minerals.moveElement(EL.P, RES.OCEAN, RES.SEDIMENT, pKg);
+    expect(sim.minerals.mass(EL.P, RES.OCEAN)).toBe(0);
+    sim.applyLifeExchange({ ...base, feox: 1e7 }, 1);
+    expect(sim.lastBury.appliedSeq).toBe(seq1 + 1);
+    expect(sim.pScavenged).toBe(v1);            // 既存の動作（数値は変えていない）
+    expect(sim.pScavengedSeq).toBe(seq1);       // その値は前の交換のもの
+    const d = sim.exchangeDiagnostics();
+    expect(d.valuesFrom).toBe('latest'); expect(d.pScavengedFrom).toBe('earlier-exchange');
+    expect(d.pLabel).toMatch(new RegExp(`交換 #${seq1} の値（その後の交換では吸着が 0`));
+    // feox の無い交換では 0 に決め直す（今回の値）
+    sim.applyLifeExchange({ ...base }, 1);
+    expect(sim.pScavenged).toBe(0); expect(sim.pScavengedSeq).toBe(seq1 + 2); expect(sim.exchangeDiagnostics().pScavengedFrom).toBe('this-exchange');
+  }, 120000);
+
+  it('拒否・成功前：exchangeDiagnostics の区別', () => {
+    const w = generateWorld('xval-diag0', { ...presetById('prebiotic')!.params, gridResolution: 8 }), sim = new Simulation(w);
+    expect(sim.exchangeDiagnostics().valuesFrom).toBe('none');
+    expect(() => sim.applyLifeExchange({ ...base, bury: [1, 1, 1] }, 1)).toThrow(InvalidLifeExchange);
+    expect(sim.exchangeDiagnostics().valuesFrom).toBe('none');
+    sim.applyLifeExchange({ ...base }, 1);
+    expect(sim.exchangeDiagnostics().valuesFrom).toBe('latest');
+    expect(() => sim.applyLifeExchange({ ...base, bury: [1, 1, 1] }, 1)).toThrow(InvalidLifeExchange);
+    const d = sim.exchangeDiagnostics();
+    expect(d.valuesFrom).toBe('previous-success'); expect(d.label).toMatch(/は拒否。表示は前回成功した交換/);
+  }, 120000);
+});
+
+describe('S12.28：例外の理由の文字列化の失敗（チャッピー S12.27 項目2）', () => {
+  const evil = () => { const e = new Error('x'); Object.defineProperty(e, 'message', { get() { throw new Error('getter の失敗'); } }); return e; };
+  it('failureReason：message の getter・toString が例外を投げても、空でない文字列を返し例外を出さない', async () => {
+    const { failureReason } = await import('../src/sim/failure-reason');
+    expect(failureReason(evil())).toMatch(/理由を文字列にできない例外（Error）/);
+    expect(failureReason(Object.create(null))).toMatch(/理由を文字列にできない例外（object）/);
+    expect(failureReason({ toString() { throw new Error('t'); } })).toMatch(/理由を文字列にできない例外/);
+    expect(failureReason(new Error(''))).toMatch(/理由の無い例外（Error）/);
+    expect(failureReason('  ')).toMatch(/理由の無い例外（string）/);
+    expect(failureReason(new Error('ふつう'))).toBe('ふつう');
+  });
+  it('LongRun：文字列化できない例外でも broken が立ち、続き・保存を拒否する', () => {
+    const run = LongRun.create(cfg('xval-lr-evil'), 'test');
+    (run.sim as unknown as { applyLifeExchange: () => void }).applyLifeExchange = () => { throw evil(); };
+    let threw = false; try { run.step(); } catch { threw = true; } // toThrow は message を読むので使わない
+    expect(threw).toBe(true);
+    expect(run.broken).toMatch(/理由を文字列にできない例外/);
+    expect(() => run.checkpoint()).toThrow(/状態が壊れています/);
+  }, 120000);
+  it('Simulation：文字列化できない例外でも status は failed、理由は空でない', () => {
+    const { sim } = setup('xval-sim-evil');
+    (sim.chemistry as unknown as { updateTau: () => void }).updateTau = () => { throw evil(); };
+    expect(() => sim.applyLifeExchange({ ...base }, 1)).toThrow(LifeExchangeApplyFailed);
+    expect(sim.lastBury.status).toBe('failed');
+    expect(sim.lastBury.rejected?.[0]).toMatch(/理由を文字列にできない例外/);
+  }, 120000);
+});

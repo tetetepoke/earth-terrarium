@@ -182,3 +182,67 @@ describe('失敗の注入：実際の PC 計算（S12.26）', () => {
     expect(res.life).toBe(ctrl.life);
   }, 600000);
 });
+
+// ───────── S12.28（チャッピー S12.27 項目2）：PC の失敗の全経路を同じガード（broken を先に立てる）で閉じる ─────────
+describe('PC 計算：健康診断の異常・保存の前の検査の異常・文字列化できない例外（S12.28）', () => {
+  const cfg: PcConfig = { appKey: 'test', deviceId: 'pc-fi2', cpuPercent: 100, memoryMB: 8192, autosaveMinutes: 1e9, snapshotEvery: 6, maxUnsavedMinutes: 60, jobs: [] };
+  const job = (seed: string, T: number): Job => ({ name: 'fi2', worldId: null, preset: 'prebiotic', seed, targetYears: T, speed: 'myr' });
+  const saves = () => { let it = 0; const at = new Set([2, 5]); return { next: () => { if (at.has(it)) { at.delete(it); return { type: 'save' as const }; } it++; return null; } }; };
+  async function latestTime(b: MemoryBackend, id: string) {
+    const viewer = new CloudSaveEngine({ deviceId: 'phone', deviceLabel: 'iPhone' });
+    viewer.setBackend(b);
+    return worldFromPayload((await viewer.openReadOnly(id)).payload).world.simTime;
+  }
+  /** n 回目の交換の後に、地表温度を NaN にする（数値の異常の注入。交換そのものは成功） */
+  function nanAfterExchange(n: number) {
+    const orig = Simulation.prototype.applyLifeExchange;
+    let calls = 0;
+    return vi.spyOn(Simulation.prototype, 'applyLifeExchange').mockImplementation(function (this: Simulation, ...a: Parameters<Simulation['applyLifeExchange']>) {
+      const r = orig.apply(this, a);
+      if (++calls === n) this.world.surfaceTemperature[0] = NaN;
+      return r;
+    });
+  }
+
+  it('約 20 刻みごとの健康診断の異常：broken を先に立ててから印を外す。close の中の保留中の保存（provider の呼び出し）も拒否され、close の失敗は知らせる。異常な状態は保存しない', async () => {
+    const b = new MemoryBackend(); let id = '';
+    nanAfterExchange(20); // 20 刻み目（健康診断の刻み）
+    const providerResults: string[] = [];
+    vi.spyOn(CloudSaveEngine.prototype, 'close').mockImplementationOnce(async function (this: CloudSaveEngine) {
+      // close が待つ保留中の保存が provider を呼ぶ場合の模擬（以前は broken が立っていないので異常な状態の payload が作られえた）
+      try { await (this as unknown as { provider: () => Promise<unknown> }).provider(); providerResults.push('payload を作った'); }
+      catch (e) { providerResults.push((e as Error).message); }
+      throw new Error('注入した印の解除の失敗');
+    });
+    const st = await runJob(job('fi-health', 6e6), cfg, b, () => {}, saves(), x => { id = x; });
+    expect(st.state).toBe('error');
+    expect(st.message).toMatch(/計算の異常のため安全に停止しました.*温度が数値でなくなりました/s);
+    expect(providerResults).toEqual([expect.stringMatching(/状態が壊れているので保存しません：温度が数値でなくなりました/)]);
+    expect(st.message).toMatch(/印（ロック）を外せたか確認できませんでした：注入した印の解除の失敗/);
+    expect(await latestTime(b, id)).toBe(1.25e6); // 5 刻み後の手動保存が最後（異常の後は保存していない）
+  }, 600000);
+
+  it('保存の前の検査の異常（手動保存の直前に温度が NaN）：保存せず broken にして、次の刻みの前に止める（最後の保存もしない）', async () => {
+    const b = new MemoryBackend(); let id = '';
+    nanAfterExchange(5); // 5 刻み目の後（その直後が 2 回目の手動保存）
+    const st = await runJob(job('fi-presave', 2e6), cfg, b, () => {}, saves(), x => { id = x; });
+    expect(st.state).toBe('error');
+    expect(st.message).toMatch(/計算の異常のため保存せずに停止しました.*保存の前の検査の異常：温度が数値でなくなりました/s);
+    expect(st.simTime).toBe(1.25e6);
+    expect(await latestTime(b, id)).toBe(5e5);
+  }, 600000);
+
+  it('理由を文字列にできない例外（message の getter が例外）でも止まり、保存しない', async () => {
+    const b = new MemoryBackend(); let id = '';
+    const orig = Simulation.prototype.applyLifeExchange;
+    let calls = 0;
+    vi.spyOn(Simulation.prototype, 'applyLifeExchange').mockImplementation(function (this: Simulation, ...a: Parameters<Simulation['applyLifeExchange']>) {
+      if (++calls === 4) { const e = new Error('x'); Object.defineProperty(e, 'message', { get() { throw new Error('getter の失敗'); } }); throw e; }
+      return orig.apply(this, a);
+    });
+    const st = await runJob(job('fi-evil', 2e6), cfg, b, () => {}, saves(), x => { id = x; });
+    expect(st.state).toBe('error');
+    expect(st.message).toMatch(/保存せずに停止しました.*理由を文字列にできない例外（Error）/s);
+    expect(await latestTime(b, id)).toBe(5e5);
+  }, 600000);
+});

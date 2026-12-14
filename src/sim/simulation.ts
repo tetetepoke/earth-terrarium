@@ -14,6 +14,7 @@ import { Plates } from './tectonics';
 import { ThermalModel } from './thermal';
 import type { WorldState } from './world';
 import { validateLifeExchange, InvalidLifeExchange, LifeExchangeApplyFailed, type LifeExchangeInput } from './life-exchange';
+import { failureReason } from './failure-reason';
 
 /**
  * 時間発展のまとめ役。天体（解析解）→ 日射量 → 大気（水蒸気・降水・潜熱）→ 熱収支 の順に進める。
@@ -313,30 +314,32 @@ export class Simulation {
     this.lastBury.status = 'applying';
     const st = this.exchangeStage;
     try {
-      const applied = this.applyLifeExchangeInner(f, dtYears, st);
+      const applied = this.applyLifeExchangeInner(f, dtYears, st, seq);
       const lb = this.lastBury;
       lb.req.set(st.req); lb.moved.set(st.moved); lb.short.set(st.short); lb.ledgerReady = st.ledgerReady; Object.assign(lb.carbon, st.carbon);
-      this.n2Shortfall = st.n2Shortfall; this.pScavenged = st.pScavenged;
+      this.n2Shortfall = st.n2Shortfall; this.pScavenged = st.pScavenged; this.pScavengedSeq = st.pScavengedSeq;
       lb.rejected = null; lb.invalid = 0; lb.status = 'applied'; lb.appliedSeq = seq;
       return applied;
     } catch (err) {
-      const m0 = err instanceof Error ? err.message : String(err), msg = m0 && m0.trim() ? m0 : `理由の無い例外（${err instanceof Error ? err.name : typeof err}）`;
-      this.lastBury.status = 'failed'; this.lastBury.rejected = [`適用の途中の例外（状態は途中まで変わっている）：${msg}`];
+      this.lastBury.status = 'failed'; // S12.28：理由の文字列化より先に失敗を確定する（文字列化が失敗しても成功の表示を残さない）
+      const msg = failureReason(err);
+      this.lastBury.rejected = [`適用の途中の例外（状態は途中まで変わっている）：${msg}`];
       throw new LifeExchangeApplyFailed(msg, err);
     }
   }
   /** S12.27：適用中の診断の値の置き場（成功したときだけ lastBury・n2Shortfall・pScavenged へ写す。保存しない） */
   private readonly exchangeStage = {
-    req: new Float64Array(7), moved: new Float64Array(7), short: new Float64Array(7), ledgerReady: false, n2Shortfall: 0, pScavenged: 0,
+    req: new Float64Array(7), moved: new Float64Array(7), short: new Float64Array(7), ledgerReady: false, n2Shortfall: 0, pScavenged: 0, pScavengedSeq: 0,
     carbon: { orgReq: 0, sidReq: 0, fromOcean: 0, fromAtm: 0, orgShortMin: 0, orgShortMax: 0, sidShortMin: 0, sidShortMax: 0, orgToChem: 0 },
   };
 
   /** 検証を通った交換を状態へ反映する（applyLifeExchange からだけ呼ぶ） */
-  private applyLifeExchangeInner(f: LifeExchangeInput, dtYears: number, lb: Simulation['exchangeStage']) {
+  private applyLifeExchangeInner(f: LifeExchangeInput, dtYears: number, lb: Simulation['exchangeStage'], seq: number) {
     const w = this.world;
     // buryC は実際に堆積物へ動いた炭素（S12.22。以前は要求の bury[0] をそのまま返していた）。buryReqC・buryShortC は要求と未充足（診断用）
     const applied = { co2: 0, h2: 0, p: 0, ch4: 0, n2: 0, buryC: 0, o2: 0, buryReqC: 0, buryShortC: 0 };
-    lb.n2Shortfall = 0; lb.pScavenged = this.pScavenged; // pScavenged は以前と同じく、feox があって吸着が 0 のときは前の値のまま
+    // pScavenged は以前と同じく、feox があって吸着が 0 のときは前の値のまま（S12.28：その値を計算した交換の番号 pScavengedSeq も前のまま。今回の値と取り違えない）
+    lb.n2Shortfall = 0; lb.pScavenged = this.pScavenged; lb.pScavengedSeq = this.pScavengedSeq;
     lb.req.fill(0); lb.moved.fill(0); lb.short.fill(0); lb.ledgerReady = this.minerals.initialized;
     const lc = lb.carbon; lc.orgReq = 0; lc.sidReq = 0; lc.fromOcean = 0; lc.fromAtm = 0; lc.orgShortMin = 0; lc.orgShortMax = 0; lc.orgToChem = 0; lc.sidShortMin = 0; lc.sidShortMax = 0;
     // CO₂ は交換できる炭素 R（大気＋海）との出入り。大気の量 carbon[0] は R × 大気の割合なので、割合をかけて足す（Phase 2-5 で修正：以前は 1/割合 倍に効いていた）
@@ -354,8 +357,8 @@ export class Simulation {
       const oceanKg = Math.max(1, (w.stats.oceanVolume ?? 0) * 1025);
       const pKg = this.minerals.mass(EL.P, RES.OCEAN), pM = pKg / 0.030974 / oceanKg; // mol/L（海水 1 kg ≈ 1 L）
       const take = Math.min(0.5 * pKg, f.feox * P_FE_KD * pM * 0.030974);
-      if (take > 0) { this.minerals.addOcean(EL.P, -take); this.minerals.addSediment(EL.P, take); lb.pScavenged = take / 0.030974 / Math.max(1e-9, dtYears); }
-    } else lb.pScavenged = 0;
+      if (take > 0) { this.minerals.addOcean(EL.P, -take); this.minerals.addSediment(EL.P, take); lb.pScavenged = take / 0.030974 / Math.max(1e-9, dtYears); lb.pScavengedSeq = seq; }
+    } else { lb.pScavenged = 0; lb.pScavengedSeq = seq; }
     // CH₄：大気の量に直接足さず、放出の速さとして光化学に渡す（大気の CH₄ は放出と分解が釣り合う濃さへ近づく。H₂ と同じく半分ずつ混ぜる）
     const src = dtYears > 0 ? (f.ch4 ?? 0) / dtYears : 0;
     this.chemistry.bioCH4Source = 0.5 * this.chemistry.bioCH4Source + 0.5 * src;
@@ -523,8 +526,31 @@ export class Simulation {
     carbon: { orgReq: 0, sidReq: 0, fromOcean: 0, fromAtm: 0, orgShortMin: 0, orgShortMax: 0, sidShortMin: 0, sidShortMax: 0, orgToChem: 0 },
   };
 
-  /** 直前の刻みに鉄の酸化物とともに沈んだリン [mol P/年]（表示用） */
+  /**
+   * 鉄の酸化物とともに沈んだリン [mol P/年]（表示用。物理には使わない）。
+   * 注意（S12.28 で意味を明記）：「直前の交換の値」ではなく「最後に値を決めた交換の値」。feox があって吸着が 0 の交換（take = 0）では
+   * 前の値のまま残る（以前からの動作。数値は変えていない）。どの交換の値かは pScavengedSeq（lastBury.seq の番号）で見る
+   */
   pScavenged = 0;
+  /** S12.28：pScavenged を決めた交換の番号（0 は未決定）。lastBury.appliedSeq と違えば、pScavenged は前の交換の値 */
+  pScavengedSeq = 0;
+
+  /**
+   * S12.28（チャッピー S12.27 項目1）：交換の診断の値が「どの交換のものか」を明示した読み出し（表示・報告用。状態を変えない）。
+   * valuesFrom：latest＝最新の交換（seq）が成功し、値はその交換のもの／previous-success＝最新の交換は拒否・失敗・適用中で、
+   * 値は前に成功した交換（appliedSeq）のもの／none＝成功した交換がまだ無い（値は初期値）。
+   * pScavengedFrom：this-exchange＝値を出す交換（appliedSeq）で決めた値／earlier-exchange＝それより前の交換の値が残っている（feox があり吸着が 0 のとき）／none
+   */
+  exchangeDiagnostics() {
+    const lb = this.lastBury;
+    const valuesFrom: 'latest' | 'previous-success' | 'none' = lb.appliedSeq === 0 ? 'none' : lb.status === 'applied' && lb.appliedSeq === lb.seq ? 'latest' : 'previous-success';
+    const pScavengedFrom: 'this-exchange' | 'earlier-exchange' | 'none' = this.pScavengedSeq === 0 ? 'none' : this.pScavengedSeq === lb.appliedSeq ? 'this-exchange' : 'earlier-exchange';
+    const label = valuesFrom === 'latest' ? `最新の交換（#${lb.seq}）の値`
+      : valuesFrom === 'none' ? 'まだ成功した交換がありません（値は初期値）'
+      : `最新の交換（#${lb.seq}）は${lb.status === 'failed' ? '適用の途中で失敗' : lb.status === 'rejected' ? '拒否' : lb.status === 'applying' ? '適用中' : '未確定'}。表示は前回成功した交換（#${lb.appliedSeq}）の値`;
+    const pLabel = pScavengedFrom === 'earlier-exchange' ? `リンの共沈は交換 #${this.pScavengedSeq} の値（その後の交換では吸着が 0 で、値を決め直していない）` : pScavengedFrom === 'none' ? 'リンの共沈はまだ決まっていない' : `リンの共沈は交換 #${this.pScavengedSeq} の値`;
+    return { status: lb.status, seq: lb.seq, appliedSeq: lb.appliedSeq, valuesFrom, label, pScavenged: this.pScavenged, pScavengedSeq: this.pScavengedSeq, pScavengedFrom, pLabel, rejected: lb.rejected };
+  }
 
   annualInsolation() {
     const f = luminosityFactor(this.world.params, (this.t ?? this.world.simTime * YEAR) / YEAR);

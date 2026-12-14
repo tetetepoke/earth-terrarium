@@ -22,6 +22,7 @@ import { Worker, isMainThread, parentPort, workerData } from 'node:worker_thread
 import { fileURLToPath } from 'node:url';
 import { generateWorld, type WorldState } from '../src/sim/world';
 import { PRESETS, presetById } from '../src/sim/planet';
+import { failureReason } from '../src/sim/failure-reason';
 import { Simulation, SPEEDS } from '../src/sim/simulation';
 import { newRecord, type HistoryEvent, type WorldlineRecord } from '../src/sim/history';
 import { YEAR } from '../src/sim/constants';
@@ -103,11 +104,8 @@ export function healthCheck(sim: Simulation): string | null {
   return null;
 }
 
-/** S12.27：例外の理由（空にしない：空文字の理由で保存の禁止の判定をすり抜けないように） */
-export function failureReason(e: unknown): string {
-  const m = e instanceof Error ? e.message : String(e);
-  return m && m.trim() ? m : `理由の無い例外（${e instanceof Error ? e.name : typeof e}）`;
-}
+/** S12.27・S12.28：例外の理由（空にしない・文字列化の失敗でも例外を出さない）。実体は src/sim/failure-reason.ts（LongRun・Simulation と共通） */
+export { failureReason };
 
 export async function runJob(job: Job, cfg: PcConfig, auth: TokenSource | CloudBackend, onStatus: (s: JobStatus) => void, control: { next: () => Control | null }, onWorldId: (id: string) => void) {
   const tier = SPEEDS.find(s => s.id === job.speed) ?? SPEEDS.find(s => s.id === 'myr')!;
@@ -146,6 +144,19 @@ export async function runJob(job: Job, cfg: PcConfig, auth: TokenSource | CloudB
   });
   let saves = 0;
   // S12.27（チャッピー S12.26 項目1）：失敗で止まるときの close（保存先の印を外す）の失敗を黙って捨てない。印が残っているかもしれないことを知らせる
+  // S12.28（チャッピー S12.27 項目2）：失敗で止まる経路（刻みの例外・健康診断の異常・保存の前の検査の異常）はすべて stopBroken を通す。
+  // broken は理由を作る前に（固定の文字列で）立て、理由の文字列化・記録・知らせ・close（印の解除）・保留中の保存の provider の呼び出しの
+  // どれが失敗しても、以後の保存（provider・save）は拒否される。印の取り上げ（takeOver）は自動では行わない
+  const stopBroken = async (why: () => string, head: string) => {
+    broken = '計算の異常（理由を確定する前）';
+    let r: string;
+    try { r = why(); } catch (e) { r = `理由を確定できない異常（${failureReason(e)}）`; }
+    broken = r && r.trim() ? r : '理由の無い異常';
+    try { log(`停止：${job.name} ${world.simTime} 年 ${broken}`); } catch { /* 記録の失敗でも止める */ }
+    emit({ state: 'error', message: `${head}（Dropbox の最後の保存は正常な状態です）：${broken}` });
+    await closeAfterFailure();
+    return st;
+  };
   const closeAfterFailure = async () => {
     try { await engine.close(); }
     catch (e) {
@@ -159,7 +170,8 @@ export async function runJob(job: Job, cfg: PcConfig, auth: TokenSource | CloudB
     if (broken !== null) throw new Error(`状態が壊れているので保存しません：${broken}`);
     const lifeErr = Math.max(life.conservationError(), life.bio.conservationError());
     const bad = healthCheck(sim) ?? (lifeErr > 1e-6 ? `生命エンジンの元素の保存の誤差 ${lifeErr.toExponential(1)}` : null);
-    if (bad) throw new Error(`異常な状態なので保存しません：${bad}`);
+    // S12.28（チャッピー S12.27 項目2）：保存の前の検査で見つかった異常も broken にする（以後の保存・続きの計算をしない。刻みの繰り返しの先頭で止める）
+    if (bad) { broken = `保存の前の検査の異常：${bad}`; throw new Error(`異常な状態なので保存しません：${bad}`); }
     emit({ state: 'saving', message: 'Dropbox に保存しています' });
     engine.markDirty();
     await engine.save(kind, label);
@@ -177,6 +189,7 @@ export async function runJob(job: Job, cfg: PcConfig, auth: TokenSource | CloudB
   const duty = Math.min(1, Math.max(0.01, cfg.cpuPercent / 100));
   emit({ state: 'running', message: '計算しています', simTime: world.simTime });
   while (!quit && world.simTime < job.targetYears) {
+    if (broken !== null) { const b = broken; return stopBroken(() => b, '計算の異常のため保存せずに停止しました'); }
     for (let c = control.next(); c; c = control.next()) {
       if (c.type === 'pause') { paused = true; emit({ state: 'paused', message: '一時停止中（p で再開）' }); }
       else if (c.type === 'resume') { paused = false; emit({ state: 'running', message: '計算しています' }); }
@@ -184,6 +197,8 @@ export async function runJob(job: Job, cfg: PcConfig, auth: TokenSource | CloudB
       else if (c.type === 'quit') quit = true;
     }
     if (quit) break;
+    // S12.28：操作（手動保存）の保存の前の検査で異常が見つかったら、次の刻みへ進まずに止める
+    if (broken !== null) { const b = broken; return stopBroken(() => b, '計算の異常のため保存せずに停止しました'); }
     if (paused) { await sleep(400); continue; }
     // 計算（1刻み）と休み（CPU の上限）
     const t0 = performance.now();
@@ -193,11 +208,7 @@ export async function runJob(job: Job, cfg: PcConfig, auth: TokenSource | CloudB
     try { coupledStep(sim, life, tier.dt, !!tier.geo); }
     catch (e) {
       // S12.27（チャッピー S12.26 項目1）：理由が空の例外（message = ''）でも保存を禁止する（以前は if (broken) で判定していたので、空文字だと保存できた）
-      broken = failureReason(e);
-      log(`刻みの失敗：${job.name} ${world.simTime} 年 ${broken}`);
-      emit({ state: 'error', message: `計算の途中で失敗したため、保存せずに停止しました（Dropbox の最後の保存は正常な状態です）：${broken}` });
-      await closeAfterFailure();
-      return st;
+      return stopBroken(() => failureReason(e), '計算の途中で失敗したため、保存せずに停止しました');
     }
     if (tier.geo) events.push(...sim.plates.events);
     events.push(...sim.disasters.drainEvents());
@@ -214,14 +225,11 @@ export async function runJob(job: Job, cfg: PcConfig, auth: TokenSource | CloudB
     }
     // 健康診断（約20刻みごと）
     if (Math.round(world.simTime / stepYears) % 20 === 0) {
-      const bad = healthCheck(sim);
-      if (bad) {
-        log(`異常：${job.name} ${world.simTime} 年 ${bad}`);
-        // 異常な状態は保存しない（Dropbox には最後に正常だった保存が残る）
-        emit({ state: 'error', message: `計算の異常のため安全に停止しました（Dropbox の最後の保存は正常な状態です）：${bad}` });
-        await closeAfterFailure();
-        return st;
-      }
+      // S12.28（チャッピー S12.27 項目2）：以前は broken を立てずに close していた（close が保留中の保存を待つ間に provider が呼ばれると異常な状態を保存しえた）。
+      // 健康診断そのものの例外も同じ経路で止める
+      let bad: string | null;
+      try { bad = healthCheck(sim); } catch (e) { bad = `健康診断の例外：${failureReason(e)}`; }
+      if (bad) { const b = bad; return stopBroken(() => b, '計算の異常のため安全に停止しました'); }
       st.checks = `正常（${new Date().toLocaleTimeString()}）`;
     }
     // メモリ
@@ -247,18 +255,20 @@ export async function runJob(job: Job, cfg: PcConfig, auth: TokenSource | CloudB
         if (unsavedMin > cfg.maxUnsavedMinutes) {
           emit({ state: 'waiting-save', message: `Dropbox に ${Math.round(unsavedMin)} 分保存できていないため、計算を止めて保存を待っています：${(e as Error).message}` });
           // 保存できるまで計算しない（未保存の計算が増えすぎないように）
-          while (!quit) {
+          while (!quit && broken === null) {
             await sleep(60000);
             try { await save('auto'); unsavedSince = null; lastSave = Date.now(); break; } catch { /* 次の1分 */ }
             const c = control.next(); if (c?.type === 'quit') quit = true;
           }
-          emit({ state: 'running', message: '保存できたので計算を再開しました' });
+          if (broken === null) emit({ state: 'running', message: '保存できたので計算を再開しました' });
         } else emit({ state: 'running', message: `保存できませんでした（1分後に再試行）：${(e as Error).message}` });
       }
     }
     emit({ simTime: world.simTime });
   }
-  try { await save('manual', world.simTime >= job.targetYears ? '目標の年代まで計算しました' : 'PC 計算を終了'); } catch (e) { emit({ message: '最後の保存に失敗しました：' + (e as Error).message }); }
+  if (broken !== null) { const b = broken; return stopBroken(() => b, '計算の異常のため保存せずに停止しました'); }
+  try { await save('manual', world.simTime >= job.targetYears ? '目標の年代まで計算しました' : 'PC 計算を終了'); } catch (e) { emit({ message: '最後の保存に失敗しました：' + failureReason(e) }); }
+  if (broken !== null) { const b = broken; return stopBroken(() => b, '最後の保存の前の検査で異常が見つかったため、保存せずに停止しました'); }
   await engine.close().catch(() => {});
   emit({ state: 'done', message: world.simTime >= job.targetYears ? '目標の年代まで計算しました' : '終了しました' });
   return st;

@@ -1,5 +1,17 @@
 # CHANGELOG
 
+## 0.30.29 — 2026-12-14（台帳の移動の途中の失敗の注入・診断の値の出どころの明示・PC の失敗の全経路で保存を禁止・理由の文字列化の失敗でも止める。環境エンジン 1.29.0・科学計算 S12.3 のまま＝正常な交換の科学計算の式は変えない）
+
+### 安全（チャッピーの「S12.27 中間レビュー」項目1・2）
+- 🧪 途中の失敗の注入を、最後の updateTau だけでなく「最初の台帳の移動の直後（2 回目の台帳の呼び出し）」と「複数の貯蔵庫の移動の途中（埋没の C・H を動かした後の N、LongRun では H）」でも実施（tests/life-exchange-validate.test.ts）。元素の台帳・w.carbon が実際に途中まで変わったこと、診断の値が前の成功のまま・status = failed、LongRun の checkpoint・続きの拒否、最後の正常な checkpoint から続けると注入しない対照と物理のハッシュ・生命の保存が同じことを確認
+- 🛡️ `Simulation.exchangeDiagnostics()`：診断の値がどの交換のものかを返す（latest＝最新の交換の値／previous-success＝最新の交換は拒否・失敗で、値は前回成功した交換（appliedSeq）のもの／none）。日本語の説明（label）つき
+- 🛡️ pScavenged（リンの鉄の酸化物との共沈、表示用・物理には使わない）は、feox があって吸着が 0 の交換では前の値のまま残る（以前からの動作。数値は変えない）。その値を決めた交換の番号 `pScavengedSeq` を新設し、exchangeDiagnostics の pScavengedFrom（this-exchange／earlier-exchange）で今回の値と取り違えないようにした（回帰 +1）
+- 🐛 PC 計算（pc/earth-pc-dropbox.ts）：約 20 刻みごとの健康診断の異常の経路は broken を立てずに close（印の解除）していた。失敗で止まる経路（刻みの例外・健康診断の異常・健康診断そのものの例外・保存の前の検査の異常）をすべて `stopBroken` に通し、broken を理由を作る前に固定の文字列で立ててから、記録・知らせ・close をする。close の中の保留中の保存の provider の呼び出しも拒否されることを注入で確認。保存の前の検査の異常（手動保存・自動保存・最後の保存）も broken にして、次の刻みへ進まずに止める（以前は保存を断るだけで計算を続けた）。印の取り上げは自動で行わない
+- 🛡️ 例外の理由の文字列化（message の getter・toString）そのものが例外を投げても、必ず空でない理由を返す共通の関数 `src/sim/failure-reason.ts`（PC・LongRun・Simulation・Worker で共通）。LongRun・Simulation・Worker は理由を作る前に broken・status = failed・lifeBroken を立てる
+- 🧪 tests/exchange-failure-injection.test.ts：PC の健康診断の異常（close の失敗・保留中の provider の呼び出しの注入つき）、保存の前の検査の異常、文字列化できない例外（+3 件）。tests/life-exchange-validate.test.ts：+8 件
+- ✅ 正常な入力の結果は変わらない：tests/science-fingerprint.test.ts（科学計算 S12.3 の指紋）は一致のまま
+- ⚠️ 画面（DOM）には lastBury・pScavenged の診断の値の表示がもともと無い（専門表示にも出していない）。exchangeDiagnostics の label は表示を作るときに使う。画面の常時の警告・DOM の保存操作・ローカル PC・A→B→A の比較は未着手
+
 ## 0.30.28 — 2026-12-14（適用の途中の失敗での診断の値の確定・途中の失敗の注入（Worker・PC）・空の理由でも保存禁止・印の解除の失敗の通知。環境エンジン 1.29.0・科学計算 S12.3 のまま＝正常な交換の科学計算の式は変えない）
 
 ### 安全（チャッピーの「S12.26 中間レビュー」項目1）

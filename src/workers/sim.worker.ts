@@ -6,6 +6,7 @@ import { samplePoint } from '../sim/timeline';
 /// <reference lib="webworker" />
 import { encodeFields, type WorldlineRecord } from '../sim/history';
 import { SPEEDS, type Simulation } from '../sim/simulation';
+import { failureReason } from '../sim/failure-reason';
 import { restoreWorkerWorld } from './world-init';
 import { interiorAt } from '../sim/interior';
 
@@ -38,10 +39,11 @@ let lifeExpected = false;
 function lifeTry<T>(f: () => T, fallback: T): T {
   if (lifeBroken) return fallback;
   try { return f(); } catch (e) {
-    lifeBroken = true;
-    const err = e as Error;
-    console.error('生命エンジンのエラー', err);
-    post({ type: 'error', where: 'life', message: `${err?.message ?? String(e)}\n${(err?.stack ?? '').split('\n').slice(0, 4).join('\n')}` });
+    lifeBroken = true; // S12.28：理由の文字列化・知らせより先に立てる（それらが失敗しても生命は止まり、保存は lifeLost で拒否される）
+    let stack = '';
+    try { stack = String((e as Error)?.stack ?? '').split('\n').slice(0, 4).join('\n'); } catch { /* 取れない */ }
+    try { console.error('生命エンジンのエラー', e); } catch { /* 記録の失敗でも止める */ }
+    post({ type: 'error', where: 'life', message: `${failureReason(e)}\n${stack}` });
     return fallback;
   }
 }
