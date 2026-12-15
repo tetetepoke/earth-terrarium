@@ -28,4 +28,28 @@ describe('S12.37 独立台帳（炭素）', () => {
     expect(() => carbonResidual(S(), S({ biosphere: -1 }), F0)).toThrow(/負/);
     expect(() => carbonResidual(S(), S(), { ...F0, weathering: -1 })).toThrow(/流れ/);
   });
+  // S12.38（チャッピー S12.37 項目4）：初期在庫の検査の欠陥（{...s0,...s} で s0 が上書きされていた）の回帰
+  it('初期の在庫の非有限・負を、現在の在庫が正常でも拒否する', () => {
+    expect(() => carbonResidual(S({ oceanC: NaN }), S(), F0)).toThrow(/初期の在庫 の oceanC が非有限/);
+    expect(() => carbonResidual(S({ biosphere: -1 }), S(), F0)).toThrow(/初期の在庫 の biosphere が負/);
+    expect(() => carbonResidual(S({ atmCO2: Infinity }), S(), F0)).toThrow(/初期の在庫/);
+  });
+  it('欠損キー・未知のキーを拒否する', () => {
+    const { atmCO: _drop, ...rest } = S();
+    expect(() => carbonResidual(rest as CStocks, S(), F0)).toThrow(/atmCO が欠損/);
+    expect(() => carbonResidual(S(), rest as CStocks, F0)).toThrow(/在庫 のキー atmCO が欠損/);
+    expect(() => carbonResidual(S(), { ...S(), extra: 1 } as CStocks, F0)).toThrow(/未知のキー extra/);
+    const { siderite: _s, ...f } = F0;
+    expect(() => carbonResidual(S(), S(), f as typeof F0)).toThrow(/siderite が欠損/);
+  });
+  it('合計の overflow を拒否する', () => {
+    expect(() => carbonResidual(S({ atmCO2: 1.5e308, oceanC: 1.5e308 }), S(), F0)).toThrow(/overflow/);
+    expect(() => carbonResidual(S(), S(), { ...F0, volcanic: 1.7e308, abioticCH4: 1.7e308 })).toThrow(/overflow/);
+  });
+  it('初期の在庫の合計が 0 なら相対残差は定義しない（絶対残差で見る）', () => {
+    const Z = S({ atmCO2: 0, oceanC: 0, atmCH4: 0 });
+    const r = carbonResidual(Z, S({ atmCO2: 0, oceanC: 0, atmCH4: 0, biosphere: 2 }), F0);
+    expect(r.relDefined).toBe(false); expect(r.rel).toBeNull(); expect(r.abs).toBe(2);
+    expect(carbonResidual(S(), S(), F0).relDefined).toBe(true);
+  });
 });

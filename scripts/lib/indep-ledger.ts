@@ -31,12 +31,37 @@ export const sumStocks = (s: CStocks) => s.atmCO2 + s.oceanC + s.atmCH4 + s.atmC
 /** 外との正味の累積（入 − 出） */
 export const netFlow = (f: CFlows) => f.volcanic + f.abioticCH4 - f.weathering - f.siderite;
 
-/** 炭素の残差（mol）と相対残差（初期の在庫の合計に対して）。在庫・流れの非有限・負は例外 */
+export const STOCK_KEYS = ['atmCO2', 'oceanC', 'atmCH4', 'atmCO', 'sedOrgC', 'lifeEngine', 'biosphere', 'ch4InFlight'] as const;
+export const FLOW_KEYS = ['volcanic', 'weathering', 'abioticCH4', 'siderite'] as const;
+
+/**
+ * S12.38（チャッピー S12.37 項目4）：在庫・流れの検査。S12.37 の版は {...s0, ...s} で同じキーの s0 を s で上書きして
+ * s0 の非有限・負を見逃し、負も s だけを見ていた。ここでは初期・現在・流れを別々に、欠損キー・余分なキー・非有限・負を判定する。
+ */
+function checkRecord(label: string, rec: object, keys: readonly string[]) {
+  const r = rec as Record<string, unknown>;
+  for (const k of keys) {
+    if (!(k in r)) throw new Error(`${label} のキー ${k} が欠損`);
+    const v = r[k];
+    if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(`${label} の ${k} が非有限（${String(v)}）`);
+    if (v < 0) throw new Error(`${label} の ${k} が負（${v}）`);
+  }
+  for (const k of Object.keys(r)) if (!keys.includes(k)) throw new Error(`${label} に未知のキー ${k}`);
+}
+
+/**
+ * 炭素の残差（mol）と相対残差（初期の在庫の合計に対して）。在庫・流れの欠損・非有限・負と、合計の overflow は例外。
+ * 初期の在庫の合計が 0 のときは相対残差を定義しない（rel = null、relDefined = false。絶対残差 abs で判定する）。
+ */
 export function carbonResidual(s0: CStocks, s: CStocks, flows: CFlows) {
-  for (const [k, v] of Object.entries({ ...s0, ...s })) if (!Number.isFinite(v)) throw new Error(`在庫 ${k} が非有限`);
-  for (const [k, v] of Object.entries(s)) if (v < 0) throw new Error(`在庫 ${k} が負（${v}）`);
-  for (const [k, v] of Object.entries(flows)) if (!Number.isFinite(v) || v < 0) throw new Error(`累積の流れ ${k} が非有限か負（${v}）`);
-  const T0 = sumStocks(s0), T = sumStocks(s), expect = T0 + netFlow(flows);
+  checkRecord('初期の在庫', s0, STOCK_KEYS);
+  checkRecord('在庫', s, STOCK_KEYS);
+  checkRecord('累積の流れ', flows, FLOW_KEYS);
+  const T0 = sumStocks(s0), T = sumStocks(s), net = netFlow(flows), expect = T0 + net;
+  for (const [k, v] of [['初期の在庫の合計', T0], ['在庫の合計', T], ['正味の流れ', net], ['期待値', expect]] as const)
+    if (!Number.isFinite(v)) throw new Error(`${k} が overflow（${v}）`);
   const abs = T - expect;
-  return { total0: T0, total: T, expected: expect, abs, rel: T0 > 0 ? abs / T0 : NaN };
+  if (!Number.isFinite(abs)) throw new Error(`残差が overflow（${abs}）`);
+  const relDefined = T0 > 0;
+  return { total0: T0, total: T, expected: expect, abs, rel: relDefined ? abs / T0 : null, relDefined };
 }
