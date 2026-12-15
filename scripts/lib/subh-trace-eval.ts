@@ -89,7 +89,12 @@ export function checkFiles(files: Record<string, TraceFile>, manifest: { control
     if (f.config.steps !== manifest.steps || JSON.stringify(f.config.subH) !== JSON.stringify(manifest.subH)) throw new Error(`${ctl}：steps・subH が事前登録と違う`);
     if (JSON.stringify(f.config.seeds) !== JSON.stringify(manifest.seeds)) throw new Error(`${ctl}：種が事前登録と違う`);
     for (const k of ['preset', 'N', 'dtYears', 'lambda'] as const) if (f.config[k] !== ctx.expected[k]) throw new Error(`${ctl}：${k} が事前登録と違う（${String(f.config[k])} ≠ ${String(ctx.expected[k])}）`);
-    if (JSON.stringify(f.config.diag) !== JSON.stringify(EXPECTED_DIAG[ctl])) throw new Error(`${ctl}：diag が事前登録の対照の定義と違う（${JSON.stringify(f.config.diag)}）`);
+    // S12.39：diag.originOrder（S12.4 の創始の順序。S12.36 の生データには無い＝before）は対照の定義の外として分けて照合し、ファイルの間で同じことを求める
+    const { originOrder, ...dg } = (f.config.diag ?? {}) as Record<string, unknown>;
+    if (JSON.stringify(dg) !== JSON.stringify(EXPECTED_DIAG[ctl])) throw new Error(`${ctl}：diag が事前登録の対照の定義と違う（${JSON.stringify(f.config.diag)}）`);
+    if (originOrder !== undefined && originOrder !== 'after' && originOrder !== 'before') throw new Error(`${ctl}：diag.originOrder が不明（${String(originOrder)}）`);
+    const o0 = ((f0.config.diag ?? {}) as Record<string, unknown>).originOrder;
+    if (originOrder !== o0) throw new Error(`${ctl}：diag.originOrder がファイルの間で違う（${String(originOrder)} ≠ ${String(o0)}）`);
     if (ctl === 'fixedOrigin') {
       if (f.format === 4) {
         if (typeof f.replaySourceHash !== 'string') throw new Error('fixedOrigin：format 4 なのに再生元の hash が無い');

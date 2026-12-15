@@ -18,6 +18,16 @@
  *   npx vite-node scripts/subh-trace.mts -- analyze
  *     → docs/data/subh-trace-S12.37-summary.json（S12.37 版の判定：S12.36 の基準にチャッピー S12.36 項目3・4 の修正を加えた別版。
  *       S12.36 の判定 subh-trace-S12.36-summary.json は上書きしない。判定は scripts/lib/subh-trace-eval.ts）
+ *
+ * S12.39（チャッピー S12.38 項目2）：科学計算 S12.4（発生の創始を bio.step の後：BIO_DIAG.originOrder = 'after'）での再実行。
+ *  - 生データの版の印 TAG を引数で選ぶ（既定 S12.39）。S12.36 の生データ（S12.3、originOrder 'before' 相当）は上書きしない
+ *  - 事前登録は同じ（docs/data/subh-prereg-S12.36.json）。config.diag.originOrder に順序を明記。fixedOrigin の再生元（同じ TAG の normal）と
+ *    その科学計算の版、fixedInitial のスナップショット（同じ TAG・版の h の normal の計算から作る）の由来を config に記録する
+ *  - compare：S12.36（before）と S12.39（after）の生データを、誕生より前の絶滅・生物圏の Fe・生物量・系統数・最大途中残差で比べる
+ *
+ *   TAG=S12.39 npx vite-node scripts/subh-trace.mts -- run <control> [steps] [seeds]   （TAG を省くと S12.39）
+ *   TAG=S12.39 npx vite-node scripts/subh-trace.mts -- analyze  → docs/data/subh-trace-S12.39-summary.json
+ *   npx vite-node scripts/subh-trace.mts -- compare S12.36 S12.39 → docs/data/subh-trace-compare-S12.36-S12.39.json
  */
 import fs from 'node:fs';
 import os from 'node:os';
@@ -32,10 +42,13 @@ import { evaluateTrace, PREREG_FILE, type TraceFile } from './lib/subh-trace-eva
 const N = 8, dtYears = 250000, lambda = 1e-14, preset = 'prebiotic';
 const H0 = BIO_PARAMS.SUB_H;
 const SUBS = [H0, H0 / 2, H0 / 4, H0 / 8, H0 / 16];
-const TAG = 'S12.36';
-const OUT = (p: string) => `docs/data/subh-trace-${TAG}-${p}.json`;
-/** S12.37（チャッピー S12.36 項目3・4）：判定の修正は別版に書く（S12.36 の判定は上書きしない） */
-const EVAL_TAG = 'S12.37';
+/** 生データの版の印（S12.39：環境変数 TAG。S12.36 は S12.3 の生データ） */
+const TAG = process.env.TAG ?? 'S12.39';
+if (!/^S12\.\d+$/.test(TAG)) throw new Error(`TAG が S12.n の形でない（${TAG}）`);
+const OUTT = (tag: string, p: string) => `docs/data/subh-trace-${tag}-${p}.json`;
+const OUT = (p: string) => OUTT(TAG, p);
+/** S12.37（チャッピー S12.36 項目3・4）：判定の修正は別版に書く（S12.36 の判定は上書きしない）。S12.39 の生データの判定は S12.39 の版 */
+const EVAL_TAG = TAG === 'S12.36' ? 'S12.37' : TAG;
 const EVAL_OUT = `docs/data/subh-trace-${EVAL_TAG}-summary.json`;
 const CONTROLS = ['normal', 'fixedInitial', 'fixedOrigin'] as const;
 type Control = typeof CONTROLS[number];
@@ -125,13 +138,18 @@ if (cmd === 'run') {
   const steps = Number(stepsS), seeds = seedsS.split(',').filter(Boolean);
   const results = [];
   const snaps: Record<string, { k: number; firstOrigin: OriginEvent }> = {};
-  let replayFrom: string | null = null, replaySourceHash: string | null = null;
+  let replayFrom: string | null = null, replaySourceHash: string | null = null, replaySourceMeta: { gitSha: string; scienceVersion: string; originOrder: string | null } | null = null;
   for (const seed of seeds) {
     let opts: Parameters<typeof runOne>[4] = {};
     if (control === 'fixedOrigin') {
       const nf = OUT('normal'); replayFrom = nf;
       const raw = fs.readFileSync(nf); replaySourceHash = sha256(raw); // 再生元のデータの hash（S12.36 項目4）
       const nd = JSON.parse(raw.toString('utf8')) as TraceFile;
+      // S12.39：再生元の版を記録し、今の計算と科学計算の版・順序が違う列は使わない（版をまたいだ再生を防ぐ）
+      const ndo = (nd as unknown as { config: { diag?: { originOrder?: string } } }).config.diag?.originOrder ?? null;
+      replaySourceMeta = { gitSha: nd.gitSha, scienceVersion: nd.scienceVersion, originOrder: ndo };
+      if (nd.scienceVersion !== SCIENCE_VERSION) throw new Error(`再生元 ${nf} の科学計算の版 ${nd.scienceVersion} ≠ 今の ${SCIENCE_VERSION}`);
+      if ((ndo ?? 'before') !== BIO_DIAG.originOrder) throw new Error(`再生元 ${nf} の originOrder ${ndo} ≠ 今の ${BIO_DIAG.originOrder}`);
       const r0 = nd.results.find(r => r.seed === seed && r.subH === H0);
       if (!r0) throw new Error(`${seed}：normal の h の実行が無い（${nf}）`);
       opts = { replay: r0.origins.map(o => ({ t: o.t, cell: o.cell, hyp: o.hyp, metabolism: o.metabolism, vesicle: o.vesicle, b0: o.b0 })) };
@@ -145,8 +163,9 @@ if (cmd === 'run') {
       console.log(JSON.stringify({ control, seed, subH: h, ms: r.ms, status: r.status, fail: r.nFailures, biomass: r.series.biomass.at(-1), lineages: r.series.lineages.at(-1), origins: r.origins.length, maxP: r.maxResidual.P, maxFe: r.maxResidual.Fe }));
     }
   }
-  const config = { preset, N, dtYears, lambda, steps, endYears: steps * dtYears, seeds, subH: SUBS, control, diag: { mutation: 'off', drift: 'off', origin: control === 'fixedOrigin' ? 'replay' : control === 'fixedInitial' ? 'normal→off' : 'normal' }, ...(replayFrom ? { replayFrom } : {}), ...(control === 'fixedInitial' ? { snapshots: snaps } : {}) };
+  const config = { preset, N, dtYears, lambda, steps, endYears: steps * dtYears, seeds, subH: SUBS, control, diag: { mutation: 'off', drift: 'off', origin: control === 'fixedOrigin' ? 'replay' : control === 'fixedInitial' ? 'normal→off' : 'normal', originOrder: BIO_DIAG.originOrder }, ...(replayFrom ? { replayFrom, replaySource: replaySourceMeta } : {}), ...(control === 'fixedInitial' ? { snapshots: snaps, snapshotSource: { tag: TAG, scienceVersion: SCIENCE_VERSION, originOrder: BIO_DIAG.originOrder, subH: H0, note: '同じ版の h の normal の計算（発生は現行の判定）から k*−1 の終わりで作る' } } : {}) };
   fs.mkdirSync('docs/data', { recursive: true });
+  if (fs.existsSync(OUT(control))) throw new Error(`${OUT(control)} がすでにあります（上書きしない）`);
   fs.writeFileSync(OUT(control), JSON.stringify({ format: 4, note: `${TAG} A_trace（${control}）`, command: `npx vite-node scripts/subh-trace.mts -- run ${control} ${steps} ${seeds.join(',')}`, gitSha: gitSha(), scienceVersion: SCIENCE_VERSION, ...(replaySourceHash ? { replaySourceHash } : {}), ...provenance(config), config, results }));
   console.log('書き出し：', OUT(control));
 } else if (cmd === 'analyze') {
@@ -157,8 +176,38 @@ if (cmd === 'run') {
   const okSha = (sha: string) => /^[0-9a-f]{40}$/.test(sha);
   const srcTreeOf = (sha: string) => { if (!okSha(sha)) return null; try { return `src:${git('rev-parse', `${sha}:src`)} scripts:${git('rev-parse', `${sha}:scripts`)}`; } catch { return null; } };
   const fileHashOf = (sha: string, path: string) => { if (!okSha(sha)) return null; try { return sha256(gitBuf('show', `${sha}:${path}`)); } catch { return null; } };
-  const out = evaluateTrace(files, prereg, { srcTreeOf, fileHashOf }, { preregHashNow: sha256(preregRaw), rawHash });
+  const out0 = evaluateTrace(files, prereg, { srcTreeOf, fileHashOf }, { preregHashNow: sha256(preregRaw), rawHash });
+  const order = (files.normal as unknown as { config: { diag?: { originOrder?: string } } } | undefined)?.config.diag?.originOrder ?? 'before（S12.3 まで：記録なし）';
+  const out = TAG === 'S12.36' ? out0 : { ...out0, note: `${EVAL_TAG} 版の A_trace の判定（生データ ${TAG}、科学計算 ${files.normal?.scienceVersion}、originOrder ${order}）。判定の基準は S12.37 版と同じ（事前登録 ${PREREG_FILE}・scripts/lib/subh-trace-eval.ts）。S12.36・S12.37 の生データと判定は上書きしない`,
+    audit: { ...out0.audit, note: `originOrder ${order}：${order === 'after' ? '発生は bio.step の後に刻みの終わりの時刻 t で創始する（S12.4）。誕生より前の絶滅は起こらないはず' : '発生は bio.step の前に創始（S12.3 まで）'}` } };
+  if (fs.existsSync(EVAL_OUT) && TAG !== 'S12.36') throw new Error(`${EVAL_OUT} がすでにあります（上書きしない）`);
   fs.writeFileSync(EVAL_OUT, JSON.stringify(out, null, 1));
   console.log('書き出し：', EVAL_OUT);
   console.log(JSON.stringify(out.decision, null, 1));
-} else throw new Error('使い方：run <normal|fixedInitial|fixedOrigin> … ／ analyze');
+} else if (cmd === 'compare') {
+  // S12.39：2 つの版の生データを比べる（ctl = 旧の TAG、stepsS の位置 = 新の TAG）
+  const [ta, tb] = [ctl ?? 'S12.36', process.argv.slice(2).filter(a => a !== '--')[2] ?? 'S12.39'];
+  const rows: Record<string, unknown>[] = [];
+  const meta: Record<string, unknown> = {};
+  for (const c of CONTROLS) {
+    const fa = OUTT(ta, c), fb = OUTT(tb, c);
+    if (!fs.existsSync(fa) || !fs.existsSync(fb)) continue;
+    const A = JSON.parse(fs.readFileSync(fa, 'utf8')) as TraceFile & { config: { diag?: { originOrder?: string } } }, B = JSON.parse(fs.readFileSync(fb, 'utf8')) as typeof A;
+    meta[c] = { [ta]: { file: fa, sha256: sha256(fs.readFileSync(fa)), gitSha: A.gitSha, scienceVersion: A.scienceVersion, originOrder: A.config.diag?.originOrder ?? 'before（記録なし）' }, [tb]: { file: fb, sha256: sha256(fs.readFileSync(fb)), gitSha: B.gitSha, scienceVersion: B.scienceVersion, originOrder: B.config.diag?.originOrder ?? 'before（記録なし）' } };
+    for (const ra of A.results) {
+      const rb = B.results.find(x => x.seed === ra.seed && x.subH === ra.subH);
+      if (!rb) continue;
+      const pick = (r: typeof ra) => {
+        const lin = r.lineages as Lin[];
+        const ebb = lin.filter(x => x.extinct !== null && x.extinct < x.born).length;
+        const el = r.elements as Record<string, Record<string, number>>;
+        return { status: r.status, biomassEnd: r.series.biomass.at(-1) ?? null, lineagesEnd: r.series.lineages.at(-1) ?? null, origins: r.origins.length, born: lin.length, extinctBeforeBirth: ebb, feBiosphere: el.Fe?.biosphere ?? null, maxResidualP: r.maxResidual.P, maxResidualFe: r.maxResidual.Fe, nFailures: r.nFailures };
+      };
+      rows.push({ control: c, seed: ra.seed, subH: ra.subH, [ta]: pick(ra), [tb]: pick(rb) });
+    }
+  }
+  const OUTC = `docs/data/subh-trace-compare-${ta}-${tb}.json`;
+  if (fs.existsSync(OUTC)) throw new Error(`${OUTC} がすでにあります（上書きしない）`);
+  fs.writeFileSync(OUTC, JSON.stringify({ note: `A_trace の生データ ${ta} と ${tb} の比較（判定はしない：誕生より前の絶滅・生物圏の Fe・生物量・系統数・最大途中残差）`, gitSha: gitSha(), meta, rows }, null, 1));
+  console.log('書き出し：', OUTC, rows.length, '行');
+} else throw new Error('使い方：run <normal|fixedInitial|fixedOrigin> … ／ analyze ／ compare <旧TAG> <新TAG>');

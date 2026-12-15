@@ -160,6 +160,10 @@ describe('S12.37 出どころの照合（チャッピー S12.36 項目4）', () 
     expect(() => evaluateTrace({ normal: file('normal', rs(), {}, { lambda: 1e-13 }) }, prereg(), git, ctx)).toThrow(/lambda/);
     expect(() => evaluateTrace({ normal: file('normal', rs(), {}, { diag: { mutation: 'normal', drift: 'off', origin: 'normal' } }) }, prereg(), git, ctx)).toThrow(/diag/);
     expect(() => evaluateTrace({ normal: file('normal', rs(), {}, { seeds: ['t'] }) }, prereg(), git, ctx)).toThrow(/種が事前登録/);
+    // S12.39：originOrder は対照の定義の外で照合（after/before のどちらか、ファイルの間で同じ）
+    expect(() => evaluateTrace({ normal: file('normal', rs(), {}, { diag: { mutation: 'off', drift: 'off', origin: 'normal', originOrder: 'after' } }) }, prereg(), git, ctx)).not.toThrow();
+    expect(() => evaluateTrace({ normal: file('normal', rs(), {}, { diag: { mutation: 'off', drift: 'off', origin: 'normal', originOrder: 'middle' } }) }, prereg(), git, ctx)).toThrow(/originOrder が不明/);
+    expect(() => evaluateTrace({ normal: file('normal', rs(), {}, { diag: { mutation: 'off', drift: 'off', origin: 'normal', originOrder: 'after' } }), fixedInitial: file('fixedInitial', rs()) }, prereg(), git, ctx)).toThrow(/originOrder がファイルの間で違う/);
     const p = prereg(); p.A_trace.design = 'preset prebiotic・N 16';
     expect(() => evaluateTrace({ normal: file('normal', rs()) }, p, git, ctx)).toThrow(/設計の文/);
   });
