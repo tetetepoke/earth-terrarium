@@ -1,5 +1,14 @@
 # CHANGELOG
 
+## 0.30.40 — 2026-12-15（終端創始の扱いの記録と回帰検査、A_trace の S12.4 での再実行、独立台帳〔炭素〕の検査の修正。環境エンジン 1.29.1・科学計算 S12.4 のまま＝科学計算の式は変えない）
+
+### 科学の検証（チャッピーの「S12.38 中間レビュー」項目1〜3）
+- 📝 docs/LIFE_ENGINE.md §49.1x（項目1）：終端創始は「始端の発生率・場所の重み × 終端の資源量」の一次近似と明記。終端での資源不足（創始の失敗・しきい値と乱数は消費・記録は途絶えた）、適性の消失（創始され次の刻みで絶滅しうる）、EV_MAX、固定再生の扱いを記録。区間内イベント方式と比べるまで確定しない
+- 🧪 tests/origin-after-regression.test.ts（新規 5 件）：発生を止めた計算と比べた全セルの B0 と有機物の収支（ほかのセルはビット一致）、複数創始、既存の生命がいる状態での創始、固定の発生列の再生のビット一致、誕生の直前・直後の保存・復元のビット一致
+- 🔬 A_trace の S12.4 での再実行（項目2、clean 87e1c7b、docs/data/subh-trace-S12.39-*.json・subh-trace-S12.39-summary.json・subh-trace-compare-S12.36-S12.39.json）：**誕生より前の絶滅 83 → 0 件**、判定は不合格 15 のまま（Fe の生物圏・種 a の系統数・種 b の生物量）＝創始の順序は非収束の主因ではない。scripts/subh-trace.mts に TAG・originOrder の記録・再生元/スナップショットの版の記録・版をまたぐ再生の拒否・上書きの拒否・compare、判定は originOrder を対照の定義の外で照合
+- 🛡️ scripts/lib/indep-ledger.ts・scripts/indep-ledger.mts（項目3）：相対残差の overflow・relDefined と値の整合・期待在庫が負を LedgerError で区別。状態 complete/anomalous/stopped/error/incomplete/invalid-tree（個別の負の流れは anomalous）、呼出しの有限性・符号・years の和、初期の検査を step の前、有効な行 0 の最大残差 null、入力ハッシュに tsconfig・vite 設定・Node の版・BIO_DIAG、実行の後の作業ツリーの照合、JSON の非有限を文字列で。再測定 docs/data/indep-ledger-C-S12.39-subh-b-120.json（最大 4.67%：未解決）
+- 🧪 tests/indep-ledger.test.ts（8 → 16 件）、tests/subh-trace-eval.test.ts（originOrder の照合）
+
 ## 0.30.39 — 2026-12-15（発生の創始を生物圏の積分の後へ〔科学計算 S12.4〕、独立台帳〔炭素〕の検査の修正。環境エンジン 1.29.1）
 
 ### 科学の検証（チャッピーの「S12.37 中間レビュー」項目1・4）

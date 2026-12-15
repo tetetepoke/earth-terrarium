@@ -1,0 +1,1361 @@
+{
+ "note": "A_trace の生データ S12.36 と S12.39 の比較（判定はしない：誕生より前の絶滅・生物圏の Fe・生物量・系統数・最大途中残差）",
+ "gitSha": "87e1c7b5555cd4bf2983a5f4e180d34f3882a6ae",
+ "meta": {
+  "normal": {
+   "S12.36": {
+    "file": "docs/data/subh-trace-S12.36-normal.json",
+    "sha256": "7a94c1e0ee9486b52fa7b6f13fe7b52358eb633f7360637f096f840cd9fa3f91",
+    "gitSha": "0149bd0413487b42ccc47c0208c0d18a29f0a74f",
+    "scienceVersion": "S12.3",
+    "originOrder": "before（記録なし）"
+   },
+   "S12.39": {
+    "file": "docs/data/subh-trace-S12.39-normal.json",
+    "sha256": "2da75a4a13ed22e8999063c517eb0946fc996b18afff17862117132af94acf71",
+    "gitSha": "87e1c7b5555cd4bf2983a5f4e180d34f3882a6ae",
+    "scienceVersion": "S12.4",
+    "originOrder": "after"
+   }
+  },
+  "fixedInitial": {
+   "S12.36": {
+    "file": "docs/data/subh-trace-S12.36-fixedInitial.json",
+    "sha256": "04e1aa83abd1daa80e050f0ae1de323b967ad1a6ef666c151d75631ce696ab41",
+    "gitSha": "0149bd0413487b42ccc47c0208c0d18a29f0a74f",
+    "scienceVersion": "S12.3",
+    "originOrder": "before（記録なし）"
+   },
+   "S12.39": {
+    "file": "docs/data/subh-trace-S12.39-fixedInitial.json",
+    "sha256": "2c331607268e7239bf553636d7d4f84cbe0732f15388995425ced8cc04ecb4bd",
+    "gitSha": "87e1c7b5555cd4bf2983a5f4e180d34f3882a6ae",
+    "scienceVersion": "S12.4",
+    "originOrder": "after"
+   }
+  },
+  "fixedOrigin": {
+   "S12.36": {
+    "file": "docs/data/subh-trace-S12.36-fixedOrigin.json",
+    "sha256": "c912a5cc02cf9cf1f6dcfc6de6eb611bdf9bb7b409fa3e4154c9074a85f5db01",
+    "gitSha": "0149bd0413487b42ccc47c0208c0d18a29f0a74f",
+    "scienceVersion": "S12.3",
+    "originOrder": "before（記録なし）"
+   },
+   "S12.39": {
+    "file": "docs/data/subh-trace-S12.39-fixedOrigin.json",
+    "sha256": "fe585d23b2c620015ffe6eed2de52bfac896c0dec66aaa58d114ebd065ce0b5e",
+    "gitSha": "87e1c7b5555cd4bf2983a5f4e180d34f3882a6ae",
+    "scienceVersion": "S12.4",
+    "originOrder": "after"
+   }
+  }
+ },
+ "rows": [
+  {
+   "control": "normal",
+   "seed": "subh-a",
+   "subH": 31250,
+   "S12.36": {
+    "status": "complete",
+    "biomassEnd": 169816032571.66306,
+    "lineagesEnd": 1,
+    "origins": 5,
+    "born": 5,
+    "extinctBeforeBirth": 2,
+    "feBiosphere": 46829076895819464,
+    "maxResidualP": 1.074231116405779e-15,
+    "maxResidualFe": 5.940345769191089e-16,
+    "nFailures": 0
+   },
+   "S12.39": {
+    "status": "complete",
+    "biomassEnd": 169738714697.19467,
+    "lineagesEnd": 1,
+    "origins": 5,
+    "born": 5,
+    "extinctBeforeBirth": 0,
+    "feBiosphere": 46829078479355300,
+    "maxResidualP": 7.161540776038527e-16,
+    "maxResidualFe": 1.3068760692220395e-15,
+    "nFailures": 0
+   }
+  },
+  {
+   "control": "normal",
+   "seed": "subh-a",
+   "subH": 15625,
+   "S12.36": {
+    "status": "complete",
+    "biomassEnd": 170496094095.55704,
+    "lineagesEnd": 1,
+    "origins": 5,
+    "born": 5,
+    "extinctBeforeBirth": 0,
+    "feBiosphere": 54420657735449080,
+    "maxResidualP": 1.074231116405779e-15,
+    "maxResidualFe": 5.940345769191089e-16,
+    "nFailures": 0
+   },
+   "S12.39": {
+    "status": "complete",
+    "biomassEnd": 170433024778.20117,
+    "lineagesEnd": 1,
+    "origins": 5,
+    "born": 5,
+    "extinctBeforeBirth": 0,
+    "feBiosphere": 54420644411588120,
+    "maxResidualP": 1.4323081552077054e-15,
+    "maxResidualFe": 5.940345769191089e-16,
+    "nFailures": 0
+   }
+  },
+  {
+   "control": "normal",
+   "seed": "subh-a",
+   "subH": 7812.5,
+   "S12.36": {
+    "status": "complete",
+    "biomassEnd": 170974112969.36423,
+    "lineagesEnd": 1,
+    "origins": 5,
+    "born": 5,
+    "extinctBeforeBirth": 0,
+    "feBiosphere": 58572600739839260,
+    "maxResidualP": 1.4323081552077054e-15,
+    "maxResidualFe": 7.128414923029307e-16,
+    "nFailures": 0
+   },
+   "S12.39": {
+    "status": "complete",
+    "biomassEnd": 170913437516.6392,
+    "lineagesEnd": 1,
+    "origins": 5,
+    "born": 5,
+    "extinctBeforeBirth": 0,
+    "feBiosphere": 58572590674865850,
+    "maxResidualP": 1.2532696358067422e-15,
+    "maxResidualFe": 7.128414923029307e-16,
+    "nFailures": 0
+   }
+  },
+  {
+   "control": "normal",
+   "seed": "subh-a",
+   "subH": 3906.25,
+   "S12.36": {
+    "status": "complete",
+    "biomassEnd": 171188217267.04,
+    "lineagesEnd": 1,
+    "origins": 5,
+    "born": 5,
+    "extinctBeforeBirth": 0,
+    "feBiosphere": 61973611465533384,
+    "maxResidualP": 1.6113466746086686e-15,
+    "maxResidualFe": 3.5642074615146535e-16,
+    "nFailures": 0
+   },
+   "S12.39": {
+    "status": "complete",
+    "biomassEnd": 171136320227.03812,
+    "lineagesEnd": 1,
+    "origins": 5,
+    "born": 5,
+    "extinctBeforeBirth": 0,
+    "feBiosphere": 61973641506531680,
+    "maxResidualP": 7.161540776038527e-16,
+    "maxResidualFe": 4.752276615352872e-16,
+    "nFailures": 0
+   }
+  },
+  {
+   "control": "normal",
+   "seed": "subh-a",
+   "subH": 1953.125,
+   "S12.36": {
+    "status": "complete",
+    "biomassEnd": 171340821184.0809,
+    "lineagesEnd": 1,
+    "origins": 5,
+    "born": 5,
+    "extinctBeforeBirth": 0,
+    "feBiosphere": 63537777258231850,
+    "maxResidualP": 7.161540776038527e-16,
+    "maxResidualFe": 4.752276615352872e-16,
+    "nFailures": 0
+   },
+   "S12.39": {
+    "status": "complete",
+    "biomassEnd": 171324155778.29886,
+    "lineagesEnd": 1,
+    "origins": 5,
+    "born": 5,
+    "extinctBeforeBirth": 0,
+    "feBiosphere": 63537750493719540,
+    "maxResidualP": 1.2532696358067422e-15,
+    "maxResidualFe": 5.940345769191089e-16,
+    "nFailures": 0
+   }
+  },
+  {
+   "control": "normal",
+   "seed": "subh-b",
+   "subH": 31250,
+   "S12.36": {
+    "status": "complete",
+    "biomassEnd": 244435059070.45215,
+    "lineagesEnd": 2,
+    "origins": 9,
+    "born": 9,
+    "extinctBeforeBirth": 3,
+    "feBiosphere": 48132701258449540,
+    "maxResidualP": 7.161540776038531e-16,
+    "maxResidualFe": 5.94034576919109e-16,
+    "nFailures": 0
+   },
+   "S12.39": {
+    "status": "complete",
+    "biomassEnd": 244460851185.94293,
+    "lineagesEnd": 2,
+    "origins": 9,
+    "born": 9,
+    "extinctBeforeBirth": 0,
+    "feBiosphere": 48173193275028670,
+    "maxResidualP": 5.371155582028898e-16,
+    "maxResidualFe": 8.316484076867526e-16,
+    "nFailures": 0
+   }
+  },
+  {
+   "control": "normal",
+   "seed": "subh-b",
+   "subH": 15625,
+   "S12.36": {
+    "status": "complete",
+    "biomassEnd": 245791821882.3225,
+    "lineagesEnd": 2,
+    "origins": 9,
+    "born": 9,
+    "extinctBeforeBirth": 3,
+    "feBiosphere": 54742931076528770,
+    "maxResidualP": 7.161540776038531e-16,
+    "maxResidualFe": 8.316484076867526e-16,
+    "nFailures": 0
+   },
+   "S12.39": {
+    "status": "complete",
+    "biomassEnd": 245871873952.67062,
+    "lineagesEnd": 2,
+    "origins": 9,
+    "born": 9,
+    "extinctBeforeBirth": 0,
+    "feBiosphere": 54729626155312104,
+    "maxResidualP": 8.951925970048164e-16,
+    "maxResidualFe": 5.94034576919109e-16,
+    "nFailures": 0
+   }
+  },
+  {
+   "control": "normal",
+   "seed": "subh-b",
+   "subH": 7812.5,
+   "S12.36": {
+    "status": "complete",
+    "biomassEnd": 306256244134.66876,
+    "lineagesEnd": 2,
+    "origins": 9,
+    "born": 9,
+    "extinctBeforeBirth": 6,
+    "feBiosphere": 59571969948366760,
+    "maxResidualP": 8.951925970048164e-16,
+    "maxResidualFe": 4.752276615352872e-16,
+    "nFailures": 0
+   },
+   "S12.39": {
+    "status": "complete",
+    "biomassEnd": 295765630362.3812,
+    "lineagesEnd": 2,
+    "origins": 9,
+    "born": 9,
+    "extinctBeforeBirth": 0,
+    "feBiosphere": 59838979385334680,
+    "maxResidualP": 8.951925970048164e-16,
+    "maxResidualFe": 3.564207461514654e-16,
+    "nFailures": 0
+   }
+  },
+  {
+   "control": "normal",
+   "seed": "subh-b",
+   "subH": 3906.25,
+   "S12.36": {
+    "status": "complete",
+    "biomassEnd": 200174108426.61237,
+    "lineagesEnd": 1,
+    "origins": 9,
+    "born": 9,
+    "extinctBeforeBirth": 7,
+    "feBiosphere": 62796051298871020,
+    "maxResidualP": 8.951925970048164e-16,
+    "maxResidualFe": 3.564207461514654e-16,
+    "nFailures": 0
+   },
+   "S12.39": {
+    "status": "complete",
+    "biomassEnd": 199010375346.0371,
+    "lineagesEnd": 1,
+    "origins": 9,
+    "born": 9,
+    "extinctBeforeBirth": 0,
+    "feBiosphere": 62790521067653680,
+    "maxResidualP": 8.951925970048164e-16,
+    "maxResidualFe": 1.188069153838218e-15,
+    "nFailures": 0
+   }
+  },
+  {
+   "control": "normal",
+   "seed": "subh-b",
+   "subH": 1953.125,
+   "S12.36": {
+    "status": "complete",
+    "biomassEnd": 200681230937.4098,
+    "lineagesEnd": 1,
+    "origins": 9,
+    "born": 9,
+    "extinctBeforeBirth": 7,
+    "feBiosphere": 64110062211618610,
+    "maxResidualP": 3.5807703880192656e-16,
+    "maxResidualFe": 8.316484076867526e-16,
+    "nFailures": 0
+   },
+   "S12.39": {
+    "status": "complete",
+    "biomassEnd": 201817803698.89072,
+    "lineagesEnd": 1,
+    "origins": 9,
+    "born": 9,
+    "extinctBeforeBirth": 0,
+    "feBiosphere": 64129722765375480,
+    "maxResidualP": 5.371155582028898e-16,
+    "maxResidualFe": 7.128414923029308e-16,
+    "nFailures": 0
+   }
+  },
+  {
+   "control": "normal",
+   "seed": "subh-c",
+   "subH": 31250,
+   "S12.36": {
+    "status": "complete",
+    "biomassEnd": 236299651658.85718,
+    "lineagesEnd": 1,
+    "origins": 4,
+    "born": 4,
+    "extinctBeforeBirth": 1,
+    "feBiosphere": 55370244075548660,
+    "maxResidualP": 8.95192597004816e-16,
+    "maxResidualFe": 3.5642074615146535e-16,
+    "nFailures": 0
+   },
+   "S12.39": {
+    "status": "complete",
+    "biomassEnd": 236233106637.00522,
+    "lineagesEnd": 1,
+    "origins": 4,
+    "born": 4,
+    "extinctBeforeBirth": 0,
+    "feBiosphere": 55370492020444270,
+    "maxResidualP": 1.0742311164057792e-15,
+    "maxResidualFe": 7.128414923029307e-16,
+    "nFailures": 0
+   }
+  },
+  {
+   "control": "normal",
+   "seed": "subh-c",
+   "subH": 15625,
+   "S12.36": {
+    "status": "complete",
+    "biomassEnd": 238054985286.0303,
+    "lineagesEnd": 1,
+    "origins": 4,
+    "born": 4,
+    "extinctBeforeBirth": 1,
+    "feBiosphere": 59582897806719656,
+    "maxResidualP": 3.580770388019264e-16,
+    "maxResidualFe": 9.504553230705743e-16,
+    "nFailures": 0
+   },
+   "S12.39": {
+    "status": "complete",
+    "biomassEnd": 237933867278.3448,
+    "lineagesEnd": 1,
+    "origins": 4,
+    "born": 4,
+    "extinctBeforeBirth": 0,
+    "feBiosphere": 59582915763504050,
+    "maxResidualP": 5.371155582028896e-16,
+    "maxResidualFe": 5.940345769191089e-16,
+    "nFailures": 0
+   }
+  },
+  {
+   "control": "normal",
+   "seed": "subh-c",
+   "subH": 7812.5,
+   "S12.36": {
+    "status": "complete",
+    "biomassEnd": 238858677014.2557,
+    "lineagesEnd": 1,
+    "origins": 4,
+    "born": 4,
+    "extinctBeforeBirth": 2,
+    "feBiosphere": 62360608005728780,
+    "maxResidualP": 5.371155582028896e-16,
+    "maxResidualFe": 5.940345769191089e-16,
+    "nFailures": 0
+   },
+   "S12.39": {
+    "status": "complete",
+    "biomassEnd": 238734542673.71146,
+    "lineagesEnd": 1,
+    "origins": 4,
+    "born": 4,
+    "extinctBeforeBirth": 0,
+    "feBiosphere": 62360584328048990,
+    "maxResidualP": 1.4323081552077056e-15,
+    "maxResidualFe": 7.128414923029307e-16,
+    "nFailures": 0
+   }
+  },
+  {
+   "control": "normal",
+   "seed": "subh-c",
+   "subH": 3906.25,
+   "S12.36": {
+    "status": "complete",
+    "biomassEnd": 239206840943.59677,
+    "lineagesEnd": 1,
+    "origins": 4,
+    "born": 4,
+    "extinctBeforeBirth": 3,
+    "feBiosphere": 64154782363218460,
+    "maxResidualP": 7.161540776038528e-16,
+    "maxResidualFe": 7.128414923029307e-16,
+    "nFailures": 0
+   },
+   "S12.39": {
+    "status": "complete",
+    "biomassEnd": 239082372360.37262,
+    "lineagesEnd": 1,
+    "origins": 4,
+    "born": 4,
+    "extinctBeforeBirth": 0,
+    "feBiosphere": 64154765067423040,
+    "maxResidualP": 5.371155582028896e-16,
+    "maxResidualFe": 5.940345769191089e-16,
+    "nFailures": 0
+   }
+  },
+  {
+   "control": "normal",
+   "seed": "subh-c",
+   "subH": 1953.125,
+   "S12.36": {
+    "status": "complete",
+    "biomassEnd": 239525942571.39688,
+    "lineagesEnd": 1,
+    "origins": 4,
+    "born": 4,
+    "extinctBeforeBirth": 3,
+    "feBiosphere": 65053358982728470,
+    "maxResidualP": 5.371155582028896e-16,
+    "maxResidualFe": 5.940345769191089e-16,
+    "nFailures": 0
+   },
+   "S12.39": {
+    "status": "complete",
+    "biomassEnd": 239397177595.10104,
+    "lineagesEnd": 1,
+    "origins": 4,
+    "born": 4,
+    "extinctBeforeBirth": 0,
+    "feBiosphere": 65053345723485440,
+    "maxResidualP": 8.95192597004816e-16,
+    "maxResidualFe": 8.316484076867525e-16,
+    "nFailures": 0
+   }
+  },
+  {
+   "control": "fixedInitial",
+   "seed": "subh-a",
+   "subH": 31250,
+   "S12.36": {
+    "status": "complete",
+    "biomassEnd": 148507181941.8571,
+    "lineagesEnd": 1,
+    "origins": 1,
+    "born": 1,
+    "extinctBeforeBirth": 0,
+    "feBiosphere": 46828342477066536,
+    "maxResidualP": 1.0742311164057786e-15,
+    "maxResidualFe": 5.94034576919109e-16,
+    "nFailures": 0
+   },
+   "S12.39": {
+    "status": "complete",
+    "biomassEnd": 148490262228.38068,
+    "lineagesEnd": 1,
+    "origins": 1,
+    "born": 1,
+    "extinctBeforeBirth": 0,
+    "feBiosphere": 46828301370132440,
+    "maxResidualP": 8.951925970048156e-16,
+    "maxResidualFe": 8.316484076867526e-16,
+    "nFailures": 0
+   }
+  },
+  {
+   "control": "fixedInitial",
+   "seed": "subh-a",
+   "subH": 15625,
+   "S12.36": {
+    "status": "complete",
+    "biomassEnd": 148908965036.67905,
+    "lineagesEnd": 1,
+    "origins": 1,
+    "born": 1,
+    "extinctBeforeBirth": 0,
+    "feBiosphere": 54419992015030904,
+    "maxResidualP": 1.0742311164057786e-15,
+    "maxResidualFe": 4.752276615352872e-16,
+    "nFailures": 0
+   },
+   "S12.39": {
+    "status": "complete",
+    "biomassEnd": 148889024753.33344,
+    "lineagesEnd": 1,
+    "origins": 1,
+    "born": 1,
+    "extinctBeforeBirth": 0,
+    "feBiosphere": 54419988936779240,
+    "maxResidualP": 7.161540776038524e-16,
+    "maxResidualFe": 7.128414923029308e-16,
+    "nFailures": 0
+   }
+  },
+  {
+   "control": "fixedInitial",
+   "seed": "subh-a",
+   "subH": 7812.5,
+   "S12.36": {
+    "status": "complete",
+    "biomassEnd": 149551945446.89,
+    "lineagesEnd": 1,
+    "origins": 1,
+    "born": 1,
+    "extinctBeforeBirth": 0,
+    "feBiosphere": 58572380520799070,
+    "maxResidualP": 7.161540776038524e-16,
+    "maxResidualFe": 7.128414923029308e-16,
+    "nFailures": 0
+   },
+   "S12.39": {
+    "status": "complete",
+    "biomassEnd": 149531709080.44733,
+    "lineagesEnd": 1,
+    "origins": 1,
+    "born": 1,
+    "extinctBeforeBirth": 0,
+    "feBiosphere": 58572360721771500,
+    "maxResidualP": 8.951925970048156e-16,
+    "maxResidualFe": 4.752276615352872e-16,
+    "nFailures": 0
+   }
+  },
+  {
+   "control": "fixedInitial",
+   "seed": "subh-a",
+   "subH": 3906.25,
+   "S12.36": {
+    "status": "complete",
+    "biomassEnd": 149958833635.55423,
+    "lineagesEnd": 1,
+    "origins": 1,
+    "born": 1,
+    "extinctBeforeBirth": 0,
+    "feBiosphere": 61973520525007060,
+    "maxResidualP": 5.371155582028893e-16,
+    "maxResidualFe": 3.564207461514654e-16,
+    "nFailures": 0
+   },
+   "S12.39": {
+    "status": "complete",
+    "biomassEnd": 149942977430.0181,
+    "lineagesEnd": 1,
+    "origins": 1,
+    "born": 1,
+    "extinctBeforeBirth": 0,
+    "feBiosphere": 61973551268732480,
+    "maxResidualP": 1.2532696358067418e-15,
+    "maxResidualFe": 5.94034576919109e-16,
+    "nFailures": 0
+   }
+  },
+  {
+   "control": "fixedInitial",
+   "seed": "subh-a",
+   "subH": 1953.125,
+   "S12.36": {
+    "status": "complete",
+    "biomassEnd": 150229924257.68976,
+    "lineagesEnd": 1,
+    "origins": 1,
+    "born": 1,
+    "extinctBeforeBirth": 0,
+    "feBiosphere": 63537728382193060,
+    "maxResidualP": 8.951925970048156e-16,
+    "maxResidualFe": 3.564207461514654e-16,
+    "nFailures": 0
+   },
+   "S12.39": {
+    "status": "complete",
+    "biomassEnd": 150211858868.7526,
+    "lineagesEnd": 1,
+    "origins": 1,
+    "born": 1,
+    "extinctBeforeBirth": 0,
+    "feBiosphere": 63537746519769800,
+    "maxResidualP": 5.371155582028893e-16,
+    "maxResidualFe": 5.94034576919109e-16,
+    "nFailures": 0
+   }
+  },
+  {
+   "control": "fixedInitial",
+   "seed": "subh-b",
+   "subH": 31250,
+   "S12.36": {
+    "status": "complete",
+    "biomassEnd": 0,
+    "lineagesEnd": 0,
+    "origins": 1,
+    "born": 1,
+    "extinctBeforeBirth": 1,
+    "feBiosphere": 48187232786456990,
+    "maxResidualP": 7.16154077603853e-16,
+    "maxResidualFe": 5.940345769191089e-16,
+    "nFailures": 0
+   },
+   "S12.39": {
+    "status": "complete",
+    "biomassEnd": 0,
+    "lineagesEnd": 0,
+    "origins": 1,
+    "born": 1,
+    "extinctBeforeBirth": 0,
+    "feBiosphere": 48187232786456990,
+    "maxResidualP": 5.371155582028897e-16,
+    "maxResidualFe": 5.940345769191089e-16,
+    "nFailures": 0
+   }
+  },
+  {
+   "control": "fixedInitial",
+   "seed": "subh-b",
+   "subH": 15625,
+   "S12.36": {
+    "status": "complete",
+    "biomassEnd": 0,
+    "lineagesEnd": 0,
+    "origins": 1,
+    "born": 1,
+    "extinctBeforeBirth": 1,
+    "feBiosphere": 54735654355126900,
+    "maxResidualP": 3.580770388019265e-16,
+    "maxResidualFe": 4.752276615352872e-16,
+    "nFailures": 0
+   },
+   "S12.39": {
+    "status": "complete",
+    "biomassEnd": 0,
+    "lineagesEnd": 0,
+    "origins": 1,
+    "born": 1,
+    "extinctBeforeBirth": 0,
+    "feBiosphere": 54735654355126900,
+    "maxResidualP": 5.371155582028897e-16,
+    "maxResidualFe": 4.752276615352872e-16,
+    "nFailures": 0
+   }
+  },
+  {
+   "control": "fixedInitial",
+   "seed": "subh-b",
+   "subH": 7812.5,
+   "S12.36": {
+    "status": "complete",
+    "biomassEnd": 0,
+    "lineagesEnd": 0,
+    "origins": 1,
+    "born": 1,
+    "extinctBeforeBirth": 1,
+    "feBiosphere": 59844057697201610,
+    "maxResidualP": 7.16154077603853e-16,
+    "maxResidualFe": 5.940345769191089e-16,
+    "nFailures": 0
+   },
+   "S12.39": {
+    "status": "complete",
+    "biomassEnd": 0,
+    "lineagesEnd": 0,
+    "origins": 1,
+    "born": 1,
+    "extinctBeforeBirth": 0,
+    "feBiosphere": 59844057697201610,
+    "maxResidualP": 7.16154077603853e-16,
+    "maxResidualFe": 5.940345769191089e-16,
+    "nFailures": 0
+   }
+  },
+  {
+   "control": "fixedInitial",
+   "seed": "subh-b",
+   "subH": 3906.25,
+   "S12.36": {
+    "status": "complete",
+    "biomassEnd": 0,
+    "lineagesEnd": 0,
+    "origins": 1,
+    "born": 1,
+    "extinctBeforeBirth": 1,
+    "feBiosphere": 62794242694048056,
+    "maxResidualP": 7.16154077603853e-16,
+    "maxResidualFe": 4.752276615352872e-16,
+    "nFailures": 0
+   },
+   "S12.39": {
+    "status": "complete",
+    "biomassEnd": 0,
+    "lineagesEnd": 0,
+    "origins": 1,
+    "born": 1,
+    "extinctBeforeBirth": 0,
+    "feBiosphere": 62794242694048056,
+    "maxResidualP": 1.0742311164057794e-15,
+    "maxResidualFe": 4.752276615352872e-16,
+    "nFailures": 0
+   }
+  },
+  {
+   "control": "fixedInitial",
+   "seed": "subh-b",
+   "subH": 1953.125,
+   "S12.36": {
+    "status": "complete",
+    "biomassEnd": 0,
+    "lineagesEnd": 0,
+    "origins": 1,
+    "born": 1,
+    "extinctBeforeBirth": 1,
+    "feBiosphere": 64103004299607280,
+    "maxResidualP": 5.371155582028897e-16,
+    "maxResidualFe": 5.940345769191089e-16,
+    "nFailures": 0
+   },
+   "S12.39": {
+    "status": "complete",
+    "biomassEnd": 0,
+    "lineagesEnd": 0,
+    "origins": 1,
+    "born": 1,
+    "extinctBeforeBirth": 0,
+    "feBiosphere": 64103004299607280,
+    "maxResidualP": 8.951925970048162e-16,
+    "maxResidualFe": 5.940345769191089e-16,
+    "nFailures": 0
+   }
+  },
+  {
+   "control": "fixedInitial",
+   "seed": "subh-c",
+   "subH": 31250,
+   "S12.36": {
+    "status": "complete",
+    "biomassEnd": 236298549005.08554,
+    "lineagesEnd": 1,
+    "origins": 1,
+    "born": 1,
+    "extinctBeforeBirth": 0,
+    "feBiosphere": 55370244065539816,
+    "maxResidualP": 1.2532696358067424e-15,
+    "maxResidualFe": 3.5642074615146535e-16,
+    "nFailures": 0
+   },
+   "S12.39": {
+    "status": "complete",
+    "biomassEnd": 236233121868.55267,
+    "lineagesEnd": 1,
+    "origins": 1,
+    "born": 1,
+    "extinctBeforeBirth": 0,
+    "feBiosphere": 55370492224751400,
+    "maxResidualP": 5.371155582028896e-16,
+    "maxResidualFe": 5.940345769191089e-16,
+    "nFailures": 0
+   }
+  },
+  {
+   "control": "fixedInitial",
+   "seed": "subh-c",
+   "subH": 15625,
+   "S12.36": {
+    "status": "complete",
+    "biomassEnd": 238053030537.31723,
+    "lineagesEnd": 1,
+    "origins": 1,
+    "born": 1,
+    "extinctBeforeBirth": 0,
+    "feBiosphere": 59582956650481050,
+    "maxResidualP": 7.161540776038528e-16,
+    "maxResidualFe": 3.5642074615146535e-16,
+    "nFailures": 0
+   },
+   "S12.39": {
+    "status": "complete",
+    "biomassEnd": 237932757709.27206,
+    "lineagesEnd": 1,
+    "origins": 1,
+    "born": 1,
+    "extinctBeforeBirth": 0,
+    "feBiosphere": 59582930021618070,
+    "maxResidualP": 7.161540776038528e-16,
+    "maxResidualFe": 3.5642074615146535e-16,
+    "nFailures": 0
+   }
+  },
+  {
+   "control": "fixedInitial",
+   "seed": "subh-c",
+   "subH": 7812.5,
+   "S12.36": {
+    "status": "complete",
+    "biomassEnd": 238857054870.6771,
+    "lineagesEnd": 1,
+    "origins": 1,
+    "born": 1,
+    "extinctBeforeBirth": 0,
+    "feBiosphere": 62360662099015040,
+    "maxResidualP": 7.161540776038528e-16,
+    "maxResidualFe": 5.940345769191089e-16,
+    "nFailures": 0
+   },
+   "S12.39": {
+    "status": "complete",
+    "biomassEnd": 238732867573.13794,
+    "lineagesEnd": 1,
+    "origins": 1,
+    "born": 1,
+    "extinctBeforeBirth": 0,
+    "feBiosphere": 62360611649226870,
+    "maxResidualP": 8.95192597004816e-16,
+    "maxResidualFe": 7.128414923029307e-16,
+    "nFailures": 0
+   }
+  },
+  {
+   "control": "fixedInitial",
+   "seed": "subh-c",
+   "subH": 3906.25,
+   "S12.36": {
+    "status": "complete",
+    "biomassEnd": 239205105468.72687,
+    "lineagesEnd": 1,
+    "origins": 1,
+    "born": 1,
+    "extinctBeforeBirth": 0,
+    "feBiosphere": 64154814177304610,
+    "maxResidualP": 3.580770388019264e-16,
+    "maxResidualFe": 5.940345769191089e-16,
+    "nFailures": 0
+   },
+   "S12.39": {
+    "status": "complete",
+    "biomassEnd": 239082887489.8401,
+    "lineagesEnd": 1,
+    "origins": 1,
+    "born": 1,
+    "extinctBeforeBirth": 0,
+    "feBiosphere": 64154784376947704,
+    "maxResidualP": 7.161540776038528e-16,
+    "maxResidualFe": 1.069262238454396e-15,
+    "nFailures": 0
+   }
+  },
+  {
+   "control": "fixedInitial",
+   "seed": "subh-c",
+   "subH": 1953.125,
+   "S12.36": {
+    "status": "complete",
+    "biomassEnd": 239525452760.1783,
+    "lineagesEnd": 1,
+    "origins": 1,
+    "born": 1,
+    "extinctBeforeBirth": 0,
+    "feBiosphere": 65053378216725590,
+    "maxResidualP": 1.2532696358067424e-15,
+    "maxResidualFe": 4.752276615352872e-16,
+    "nFailures": 0
+   },
+   "S12.39": {
+    "status": "complete",
+    "biomassEnd": 239398819715.15143,
+    "lineagesEnd": 1,
+    "origins": 1,
+    "born": 1,
+    "extinctBeforeBirth": 0,
+    "feBiosphere": 65053359595275816,
+    "maxResidualP": 8.95192597004816e-16,
+    "maxResidualFe": 3.5642074615146535e-16,
+    "nFailures": 0
+   }
+  },
+  {
+   "control": "fixedOrigin",
+   "seed": "subh-a",
+   "subH": 31250,
+   "S12.36": {
+    "status": "complete",
+    "biomassEnd": 169816032571.66306,
+    "lineagesEnd": 1,
+    "origins": 5,
+    "born": 5,
+    "extinctBeforeBirth": 2,
+    "feBiosphere": 46829076895819464,
+    "maxResidualP": 1.074231116405779e-15,
+    "maxResidualFe": 5.940345769191089e-16,
+    "nFailures": 0
+   },
+   "S12.39": {
+    "status": "complete",
+    "biomassEnd": 169738714697.19467,
+    "lineagesEnd": 1,
+    "origins": 5,
+    "born": 5,
+    "extinctBeforeBirth": 0,
+    "feBiosphere": 46829078479355300,
+    "maxResidualP": 7.161540776038527e-16,
+    "maxResidualFe": 1.3068760692220395e-15,
+    "nFailures": 0
+   }
+  },
+  {
+   "control": "fixedOrigin",
+   "seed": "subh-a",
+   "subH": 15625,
+   "S12.36": {
+    "status": "complete",
+    "biomassEnd": 170496085772.36395,
+    "lineagesEnd": 1,
+    "origins": 5,
+    "born": 5,
+    "extinctBeforeBirth": 0,
+    "feBiosphere": 54420657494541390,
+    "maxResidualP": 1.2532696358067422e-15,
+    "maxResidualFe": 5.940345769191089e-16,
+    "nFailures": 0
+   },
+   "S12.39": {
+    "status": "complete",
+    "biomassEnd": 170433031143.23807,
+    "lineagesEnd": 1,
+    "origins": 5,
+    "born": 5,
+    "extinctBeforeBirth": 0,
+    "feBiosphere": 54420643583286630,
+    "maxResidualP": 1.4323081552077054e-15,
+    "maxResidualFe": 7.128414923029307e-16,
+    "nFailures": 0
+   }
+  },
+  {
+   "control": "fixedOrigin",
+   "seed": "subh-a",
+   "subH": 7812.5,
+   "S12.36": {
+    "status": "complete",
+    "biomassEnd": 170973841921.499,
+    "lineagesEnd": 1,
+    "origins": 5,
+    "born": 5,
+    "extinctBeforeBirth": 0,
+    "feBiosphere": 58572600687611660,
+    "maxResidualP": 1.074231116405779e-15,
+    "maxResidualFe": 5.940345769191089e-16,
+    "nFailures": 0
+   },
+   "S12.39": {
+    "status": "complete",
+    "biomassEnd": 170913437379.89594,
+    "lineagesEnd": 1,
+    "origins": 5,
+    "born": 5,
+    "extinctBeforeBirth": 0,
+    "feBiosphere": 58572591170345090,
+    "maxResidualP": 1.2532696358067422e-15,
+    "maxResidualFe": 7.128414923029307e-16,
+    "nFailures": 0
+   }
+  },
+  {
+   "control": "fixedOrigin",
+   "seed": "subh-a",
+   "subH": 3906.25,
+   "S12.36": {
+    "status": "complete",
+    "biomassEnd": 171187804518.108,
+    "lineagesEnd": 1,
+    "origins": 5,
+    "born": 5,
+    "extinctBeforeBirth": 1,
+    "feBiosphere": 61973613326008920,
+    "maxResidualP": 1.074231116405779e-15,
+    "maxResidualFe": 3.5642074615146535e-16,
+    "nFailures": 0
+   },
+   "S12.39": {
+    "status": "complete",
+    "biomassEnd": 171136321307.38397,
+    "lineagesEnd": 1,
+    "origins": 5,
+    "born": 5,
+    "extinctBeforeBirth": 0,
+    "feBiosphere": 61973641655958180,
+    "maxResidualP": 8.951925970048158e-16,
+    "maxResidualFe": 5.940345769191089e-16,
+    "nFailures": 0
+   }
+  },
+  {
+   "control": "fixedOrigin",
+   "seed": "subh-a",
+   "subH": 1953.125,
+   "S12.36": {
+    "status": "complete",
+    "biomassEnd": 171340829938.0066,
+    "lineagesEnd": 1,
+    "origins": 5,
+    "born": 5,
+    "extinctBeforeBirth": 1,
+    "feBiosphere": 63537778589477100,
+    "maxResidualP": 7.161540776038527e-16,
+    "maxResidualFe": 4.752276615352872e-16,
+    "nFailures": 0
+   },
+   "S12.39": {
+    "status": "complete",
+    "biomassEnd": 171324860572.63345,
+    "lineagesEnd": 1,
+    "origins": 5,
+    "born": 5,
+    "extinctBeforeBirth": 0,
+    "feBiosphere": 63537751313862640,
+    "maxResidualP": 1.2532696358067422e-15,
+    "maxResidualFe": 5.940345769191089e-16,
+    "nFailures": 0
+   }
+  },
+  {
+   "control": "fixedOrigin",
+   "seed": "subh-b",
+   "subH": 31250,
+   "S12.36": {
+    "status": "complete",
+    "biomassEnd": 244435059070.45215,
+    "lineagesEnd": 2,
+    "origins": 9,
+    "born": 9,
+    "extinctBeforeBirth": 3,
+    "feBiosphere": 48132701258449540,
+    "maxResidualP": 7.161540776038531e-16,
+    "maxResidualFe": 5.94034576919109e-16,
+    "nFailures": 0
+   },
+   "S12.39": {
+    "status": "complete",
+    "biomassEnd": 244460851185.94293,
+    "lineagesEnd": 2,
+    "origins": 9,
+    "born": 9,
+    "extinctBeforeBirth": 0,
+    "feBiosphere": 48173193275028670,
+    "maxResidualP": 5.371155582028898e-16,
+    "maxResidualFe": 8.316484076867526e-16,
+    "nFailures": 0
+   }
+  },
+  {
+   "control": "fixedOrigin",
+   "seed": "subh-b",
+   "subH": 15625,
+   "S12.36": {
+    "status": "complete",
+    "biomassEnd": 245791821882.3225,
+    "lineagesEnd": 2,
+    "origins": 9,
+    "born": 9,
+    "extinctBeforeBirth": 3,
+    "feBiosphere": 54742931076528770,
+    "maxResidualP": 7.161540776038531e-16,
+    "maxResidualFe": 8.316484076867526e-16,
+    "nFailures": 0
+   },
+   "S12.39": {
+    "status": "complete",
+    "biomassEnd": 245871873952.67062,
+    "lineagesEnd": 2,
+    "origins": 9,
+    "born": 9,
+    "extinctBeforeBirth": 0,
+    "feBiosphere": 54729626155312104,
+    "maxResidualP": 8.951925970048164e-16,
+    "maxResidualFe": 5.94034576919109e-16,
+    "nFailures": 0
+   }
+  },
+  {
+   "control": "fixedOrigin",
+   "seed": "subh-b",
+   "subH": 7812.5,
+   "S12.36": {
+    "status": "complete",
+    "biomassEnd": 306256244134.66876,
+    "lineagesEnd": 2,
+    "origins": 9,
+    "born": 9,
+    "extinctBeforeBirth": 6,
+    "feBiosphere": 59571969948366760,
+    "maxResidualP": 8.951925970048164e-16,
+    "maxResidualFe": 4.752276615352872e-16,
+    "nFailures": 0
+   },
+   "S12.39": {
+    "status": "complete",
+    "biomassEnd": 295765630362.3812,
+    "lineagesEnd": 2,
+    "origins": 9,
+    "born": 9,
+    "extinctBeforeBirth": 0,
+    "feBiosphere": 59838979385334680,
+    "maxResidualP": 8.951925970048164e-16,
+    "maxResidualFe": 3.564207461514654e-16,
+    "nFailures": 0
+   }
+  },
+  {
+   "control": "fixedOrigin",
+   "seed": "subh-b",
+   "subH": 3906.25,
+   "S12.36": {
+    "status": "complete",
+    "biomassEnd": 200174108426.61237,
+    "lineagesEnd": 1,
+    "origins": 9,
+    "born": 9,
+    "extinctBeforeBirth": 7,
+    "feBiosphere": 62796051298871020,
+    "maxResidualP": 8.951925970048164e-16,
+    "maxResidualFe": 3.564207461514654e-16,
+    "nFailures": 0
+   },
+   "S12.39": {
+    "status": "complete",
+    "biomassEnd": 199010375346.0371,
+    "lineagesEnd": 1,
+    "origins": 9,
+    "born": 9,
+    "extinctBeforeBirth": 0,
+    "feBiosphere": 62790521067653680,
+    "maxResidualP": 8.951925970048164e-16,
+    "maxResidualFe": 1.188069153838218e-15,
+    "nFailures": 0
+   }
+  },
+  {
+   "control": "fixedOrigin",
+   "seed": "subh-b",
+   "subH": 1953.125,
+   "S12.36": {
+    "status": "complete",
+    "biomassEnd": 200681230937.4098,
+    "lineagesEnd": 1,
+    "origins": 9,
+    "born": 9,
+    "extinctBeforeBirth": 7,
+    "feBiosphere": 64110062211618610,
+    "maxResidualP": 3.5807703880192656e-16,
+    "maxResidualFe": 8.316484076867526e-16,
+    "nFailures": 0
+   },
+   "S12.39": {
+    "status": "complete",
+    "biomassEnd": 201817803698.89072,
+    "lineagesEnd": 1,
+    "origins": 9,
+    "born": 9,
+    "extinctBeforeBirth": 0,
+    "feBiosphere": 64129722765375480,
+    "maxResidualP": 5.371155582028898e-16,
+    "maxResidualFe": 7.128414923029308e-16,
+    "nFailures": 0
+   }
+  },
+  {
+   "control": "fixedOrigin",
+   "seed": "subh-c",
+   "subH": 31250,
+   "S12.36": {
+    "status": "complete",
+    "biomassEnd": 236299651658.85718,
+    "lineagesEnd": 1,
+    "origins": 4,
+    "born": 4,
+    "extinctBeforeBirth": 1,
+    "feBiosphere": 55370244075548660,
+    "maxResidualP": 8.95192597004816e-16,
+    "maxResidualFe": 3.5642074615146535e-16,
+    "nFailures": 0
+   },
+   "S12.39": {
+    "status": "complete",
+    "biomassEnd": 236233106637.00522,
+    "lineagesEnd": 1,
+    "origins": 4,
+    "born": 4,
+    "extinctBeforeBirth": 0,
+    "feBiosphere": 55370492020444270,
+    "maxResidualP": 1.0742311164057792e-15,
+    "maxResidualFe": 7.128414923029307e-16,
+    "nFailures": 0
+   }
+  },
+  {
+   "control": "fixedOrigin",
+   "seed": "subh-c",
+   "subH": 15625,
+   "S12.36": {
+    "status": "complete",
+    "biomassEnd": 238054985286.0303,
+    "lineagesEnd": 1,
+    "origins": 4,
+    "born": 4,
+    "extinctBeforeBirth": 1,
+    "feBiosphere": 59582897806719656,
+    "maxResidualP": 3.580770388019264e-16,
+    "maxResidualFe": 9.504553230705743e-16,
+    "nFailures": 0
+   },
+   "S12.39": {
+    "status": "complete",
+    "biomassEnd": 237933867278.3448,
+    "lineagesEnd": 1,
+    "origins": 4,
+    "born": 4,
+    "extinctBeforeBirth": 0,
+    "feBiosphere": 59582915763504050,
+    "maxResidualP": 5.371155582028896e-16,
+    "maxResidualFe": 5.940345769191089e-16,
+    "nFailures": 0
+   }
+  },
+  {
+   "control": "fixedOrigin",
+   "seed": "subh-c",
+   "subH": 7812.5,
+   "S12.36": {
+    "status": "complete",
+    "biomassEnd": 238858677014.2557,
+    "lineagesEnd": 1,
+    "origins": 4,
+    "born": 4,
+    "extinctBeforeBirth": 2,
+    "feBiosphere": 62360608005728780,
+    "maxResidualP": 5.371155582028896e-16,
+    "maxResidualFe": 5.940345769191089e-16,
+    "nFailures": 0
+   },
+   "S12.39": {
+    "status": "complete",
+    "biomassEnd": 238734542673.71146,
+    "lineagesEnd": 1,
+    "origins": 4,
+    "born": 4,
+    "extinctBeforeBirth": 0,
+    "feBiosphere": 62360584328048990,
+    "maxResidualP": 1.4323081552077056e-15,
+    "maxResidualFe": 7.128414923029307e-16,
+    "nFailures": 0
+   }
+  },
+  {
+   "control": "fixedOrigin",
+   "seed": "subh-c",
+   "subH": 3906.25,
+   "S12.36": {
+    "status": "complete",
+    "biomassEnd": 239206840943.59677,
+    "lineagesEnd": 1,
+    "origins": 4,
+    "born": 4,
+    "extinctBeforeBirth": 3,
+    "feBiosphere": 64154782363218460,
+    "maxResidualP": 7.161540776038528e-16,
+    "maxResidualFe": 7.128414923029307e-16,
+    "nFailures": 0
+   },
+   "S12.39": {
+    "status": "complete",
+    "biomassEnd": 239082372360.37262,
+    "lineagesEnd": 1,
+    "origins": 4,
+    "born": 4,
+    "extinctBeforeBirth": 0,
+    "feBiosphere": 64154765067423040,
+    "maxResidualP": 5.371155582028896e-16,
+    "maxResidualFe": 5.940345769191089e-16,
+    "nFailures": 0
+   }
+  },
+  {
+   "control": "fixedOrigin",
+   "seed": "subh-c",
+   "subH": 1953.125,
+   "S12.36": {
+    "status": "complete",
+    "biomassEnd": 239525942571.39688,
+    "lineagesEnd": 1,
+    "origins": 4,
+    "born": 4,
+    "extinctBeforeBirth": 3,
+    "feBiosphere": 65053358982728470,
+    "maxResidualP": 5.371155582028896e-16,
+    "maxResidualFe": 5.940345769191089e-16,
+    "nFailures": 0
+   },
+   "S12.39": {
+    "status": "complete",
+    "biomassEnd": 239397177595.10104,
+    "lineagesEnd": 1,
+    "origins": 4,
+    "born": 4,
+    "extinctBeforeBirth": 0,
+    "feBiosphere": 65053345723485440,
+    "maxResidualP": 8.95192597004816e-16,
+    "maxResidualFe": 8.316484076867525e-16,
+    "nFailures": 0
+   }
+  }
+ ]
+}
