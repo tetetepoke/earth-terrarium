@@ -18,7 +18,7 @@
  * S12.33 の生データ（docs/data/subh-isolate-S12.33-*.json）は記録として残し、集計には使わない。
  */
 import fs from 'node:fs';
-import { execSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { LongRun, type RunConfig } from '../src/runner/long-run';
 import { BIO_PARAMS, BIO_DIAG } from '../src/life/biosphere';
 import { SCIENCE_VERSION } from '../src/sim/version';
@@ -42,14 +42,16 @@ const PARTS: Record<string, Mode & { label: string; stochastic: boolean }> = {
   E: { mutation: 'indep', drift: 'off', label: '変異は現行の過程（専用の乱数）・浮動なし（浮動が小刻みごとの確率であることの影響の切り分け）', stochastic: true },
 };
 
-function sh(c: string) { return execSync(c).toString().trim(); }
-function dirty() { try { return !!sh('git status --porcelain src scripts package-lock.json'); } catch { return true; } }
-function gitSha() { try { return sh('git rev-parse HEAD') + (dirty() ? '+dirty' : ''); } catch { return 'unknown'; } }
+// git は引数の配列で呼ぶ（シェルを通さない：チャッピー S12.36 項目4）
+function git(...args: string[]) { return execFileSync('git', args).toString().trim(); }
+const okSha = (sha: string) => /^[0-9a-f]{40}$/.test(sha);
+function dirty() { try { return !!git('status', '--porcelain', '--', 'src', 'scripts', 'package-lock.json'); } catch { return true; } }
+function gitSha() { try { const h = git('rev-parse', 'HEAD'); return okSha(h) ? h + (dirty() ? '+dirty' : '') : 'unknown'; } catch { return 'unknown'; } }
 /** S12.34：入力の記録。ソースの木（src と scripts の git の木の ID。作業ツリーに変更があれば null）・lockfile の SHA-256・入力の SHA-256（設定＋木＋lockfile） */
 function provenance(config: unknown) {
   const lockHash = createHash('sha256').update(fs.readFileSync('package-lock.json')).digest('hex');
   let srcTree: string | null = null;
-  try { if (!dirty()) srcTree = `src:${sh('git rev-parse HEAD:src')} scripts:${sh('git rev-parse HEAD:scripts')}`; } catch { srcTree = null; }
+  try { if (!dirty()) srcTree = `src:${git('rev-parse', 'HEAD:src')} scripts:${git('rev-parse', 'HEAD:scripts')}`; } catch { srcTree = null; }
   const inputHash = createHash('sha256').update(JSON.stringify({ config, srcTree, lockHash })).digest('hex');
   return { srcTree, lockHash, inputHash };
 }
@@ -123,12 +125,12 @@ if (cmd === 'run') {
 
 // ───────── 比較（S12.34：結合の検査・除外の分類・対応のある比較は scripts/lib/subh-aggregate.ts） ─────────
 function analyze() {
-  const srcTreeOf = (sha: string) => { try { return `src:${sh(`git rev-parse ${sha}:src`)} scripts:${sh(`git rev-parse ${sha}:scripts`)}`; } catch { return null; } };
+  const srcTreeOf = (sha: string) => { if (!okSha(sha)) return null; try { return `src:${git('rev-parse', `${sha}:src`)} scripts:${git('rev-parse', `${sha}:scripts`)}`; } catch { return null; } };
   const out: Record<string, unknown> = {};
   for (const p of Object.keys(PARTS)) {
     const files = PART_FILES(p); if (!files.length) continue;
     // S12.36：S12.34 の記録（format なし・inputHash あり）は互換経路。対象 SHA の木と lockfile から独立に照合する
-    const lockOf = (sha: string) => { try { return createHash('sha256').update(execSync(`git show ${sha}:package-lock.json`)).digest('hex'); } catch { return null; } };
+    const lockOf = (sha: string) => { if (!okSha(sha)) return null; try { return createHash('sha256').update(execFileSync('git', ['show', `${sha}:package-lock.json`])).digest('hex'); } catch { return null; } };
     const M = mergePart(p, files.map(f => ({ name: f.replace('docs/data/', ''), ...JSON.parse(fs.readFileSync(f, 'utf8')) }) as PartFile), srcTreeOf, { allowCompat: true, lockOf });
     out[p] = { label: PARTS[p].label, provenance: M.provenance, config: M.config, ...summarize(M, PARTS[p].stochastic) };
   }

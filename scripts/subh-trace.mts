@@ -16,11 +16,12 @@
  *   npx vite-node scripts/subh-trace.mts -- run <normal|fixedInitial|fixedOrigin> [steps=120] [seeds=subh-a,subh-b,subh-c]
  *     → docs/data/subh-trace-S12.36-<control>.json（fixedOrigin は同じ種の normal のファイルの h の originLog を読む）
  *   npx vite-node scripts/subh-trace.mts -- analyze
- *     → docs/data/subh-trace-S12.36-summary.json（事前登録の合格の基準の判定は scripts/lib/subh-trace-eval.ts）
+ *     → docs/data/subh-trace-S12.37-summary.json（S12.37 版の判定：S12.36 の基準にチャッピー S12.36 項目3・4 の修正を加えた別版。
+ *       S12.36 の判定 subh-trace-S12.36-summary.json は上書きしない。判定は scripts/lib/subh-trace-eval.ts）
  */
 import fs from 'node:fs';
 import os from 'node:os';
-import { execSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { LongRun, type RunConfig, type Checkpoint } from '../src/runner/long-run';
 import { BIO_PARAMS, BIO_DIAG, type OriginEvent } from '../src/life/biosphere';
@@ -33,19 +34,24 @@ const H0 = BIO_PARAMS.SUB_H;
 const SUBS = [H0, H0 / 2, H0 / 4, H0 / 8, H0 / 16];
 const TAG = 'S12.36';
 const OUT = (p: string) => `docs/data/subh-trace-${TAG}-${p}.json`;
+/** S12.37（チャッピー S12.36 項目3・4）：判定の修正は別版に書く（S12.36 の判定は上書きしない） */
+const EVAL_TAG = 'S12.37';
+const EVAL_OUT = `docs/data/subh-trace-${EVAL_TAG}-summary.json`;
 const CONTROLS = ['normal', 'fixedInitial', 'fixedOrigin'] as const;
 type Control = typeof CONTROLS[number];
 
-function sh(c: string) { return execSync(c).toString().trim(); }
-function dirty() { try { return !!sh('git status --porcelain src scripts package-lock.json package.json tsconfig.json docs/data/subh-prereg-S12.36.json'); } catch { return true; } }
-function gitSha() { try { return sh('git rev-parse HEAD') + (dirty() ? '+dirty' : ''); } catch { return 'unknown'; } }
+// git は引数の配列で呼ぶ（文字列の補間でシェルを通さない：S12.36 項目4）
+function git(...args: string[]) { return execFileSync('git', args).toString().trim(); }
+function gitBuf(...args: string[]) { return execFileSync('git', args); }
+function dirty() { try { return !!git('status', '--porcelain', '--', 'src', 'scripts', 'package-lock.json', 'package.json', 'tsconfig.json', PREREG_FILE); } catch { return true; } }
+function gitSha() { try { const h = git('rev-parse', 'HEAD'); if (!/^[0-9a-f]{40}$/.test(h)) return 'unknown'; return h + (dirty() ? '+dirty' : ''); } catch { return 'unknown'; } }
 const sha256 = (x: string | Buffer) => createHash('sha256').update(x).digest('hex');
 /** 入力の記録（S12.35 項目3：設定ファイル・実行環境も） */
 function provenance(config: unknown) {
   const lockHash = sha256(fs.readFileSync('package-lock.json'));
   const settings = { packageJson: sha256(fs.readFileSync('package.json')), tsconfig: sha256(fs.readFileSync('tsconfig.json')), prereg: sha256(fs.readFileSync(PREREG_FILE)) };
   let srcTree: string | null = null;
-  try { if (!dirty()) srcTree = `src:${sh('git rev-parse HEAD:src')} scripts:${sh('git rev-parse HEAD:scripts')}`; } catch { srcTree = null; }
+  try { if (!dirty()) srcTree = `src:${git('rev-parse', 'HEAD:src')} scripts:${git('rev-parse', 'HEAD:scripts')}`; } catch { srcTree = null; }
   const env = { node: process.version, platform: process.platform, arch: process.arch, cpu: os.cpus()[0]?.model ?? 'unknown', nCpu: os.cpus().length };
   const inputHash = sha256(JSON.stringify({ config, srcTree, lockHash, settings }));
   return { srcTree, lockHash, settings, env, inputHash };
@@ -119,12 +125,13 @@ if (cmd === 'run') {
   const steps = Number(stepsS), seeds = seedsS.split(',').filter(Boolean);
   const results = [];
   const snaps: Record<string, { k: number; firstOrigin: OriginEvent }> = {};
-  let replayFrom: string | null = null;
+  let replayFrom: string | null = null, replaySourceHash: string | null = null;
   for (const seed of seeds) {
     let opts: Parameters<typeof runOne>[4] = {};
     if (control === 'fixedOrigin') {
       const nf = OUT('normal'); replayFrom = nf;
-      const nd = JSON.parse(fs.readFileSync(nf, 'utf8')) as TraceFile;
+      const raw = fs.readFileSync(nf); replaySourceHash = sha256(raw); // 再生元のデータの hash（S12.36 項目4）
+      const nd = JSON.parse(raw.toString('utf8')) as TraceFile;
       const r0 = nd.results.find(r => r.seed === seed && r.subH === H0);
       if (!r0) throw new Error(`${seed}：normal の h の実行が無い（${nf}）`);
       opts = { replay: r0.origins.map(o => ({ t: o.t, cell: o.cell, hyp: o.hyp, metabolism: o.metabolism, vesicle: o.vesicle, b0: o.b0 })) };
@@ -140,16 +147,18 @@ if (cmd === 'run') {
   }
   const config = { preset, N, dtYears, lambda, steps, endYears: steps * dtYears, seeds, subH: SUBS, control, diag: { mutation: 'off', drift: 'off', origin: control === 'fixedOrigin' ? 'replay' : control === 'fixedInitial' ? 'normal→off' : 'normal' }, ...(replayFrom ? { replayFrom } : {}), ...(control === 'fixedInitial' ? { snapshots: snaps } : {}) };
   fs.mkdirSync('docs/data', { recursive: true });
-  fs.writeFileSync(OUT(control), JSON.stringify({ format: 3, note: `${TAG} A_trace（${control}）`, command: `npx vite-node scripts/subh-trace.mts -- run ${control} ${steps} ${seeds.join(',')}`, gitSha: gitSha(), scienceVersion: SCIENCE_VERSION, ...provenance(config), config, results }));
+  fs.writeFileSync(OUT(control), JSON.stringify({ format: 4, note: `${TAG} A_trace（${control}）`, command: `npx vite-node scripts/subh-trace.mts -- run ${control} ${steps} ${seeds.join(',')}`, gitSha: gitSha(), scienceVersion: SCIENCE_VERSION, ...(replaySourceHash ? { replaySourceHash } : {}), ...provenance(config), config, results }));
   console.log('書き出し：', OUT(control));
 } else if (cmd === 'analyze') {
-  const files: Record<string, TraceFile> = {};
-  for (const c of CONTROLS) if (fs.existsSync(OUT(c))) files[c] = JSON.parse(fs.readFileSync(OUT(c), 'utf8'));
-  const prereg = JSON.parse(fs.readFileSync(PREREG_FILE, 'utf8'));
-  const srcTreeOf = (sha: string) => { try { return `src:${sh(`git rev-parse ${sha}:src`)} scripts:${sh(`git rev-parse ${sha}:scripts`)}`; } catch { return null; } };
-  const lockOf = (sha: string) => { try { return sha256(execSync(`git show ${sha}:package-lock.json`)); } catch { return null; } };
-  const out = evaluateTrace(files, prereg, { srcTreeOf, lockOf });
-  fs.writeFileSync(OUT('summary'), JSON.stringify(out, null, 1));
-  console.log('書き出し：', OUT('summary'));
+  const files: Record<string, TraceFile> = {}, rawHash: Record<string, string> = {};
+  for (const c of CONTROLS) if (fs.existsSync(OUT(c))) { const raw = fs.readFileSync(OUT(c)); rawHash[c] = sha256(raw); files[c] = JSON.parse(raw.toString('utf8')); }
+  const preregRaw = fs.readFileSync(PREREG_FILE);
+  const prereg = JSON.parse(preregRaw.toString('utf8'));
+  const okSha = (sha: string) => /^[0-9a-f]{40}$/.test(sha);
+  const srcTreeOf = (sha: string) => { if (!okSha(sha)) return null; try { return `src:${git('rev-parse', `${sha}:src`)} scripts:${git('rev-parse', `${sha}:scripts`)}`; } catch { return null; } };
+  const fileHashOf = (sha: string, path: string) => { if (!okSha(sha)) return null; try { return sha256(gitBuf('show', `${sha}:${path}`)); } catch { return null; } };
+  const out = evaluateTrace(files, prereg, { srcTreeOf, fileHashOf }, { preregHashNow: sha256(preregRaw), rawHash });
+  fs.writeFileSync(EVAL_OUT, JSON.stringify(out, null, 1));
+  console.log('書き出し：', EVAL_OUT);
   console.log(JSON.stringify(out.decision, null, 1));
 } else throw new Error('使い方：run <normal|fixedInitial|fixedOrigin> … ／ analyze');
