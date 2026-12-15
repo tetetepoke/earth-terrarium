@@ -324,6 +324,25 @@ body.pad :is(#bbOk, #bbCancel, #bbRotL, #bbRotR)::after { position: absolute; ri
 body.pad #bbOk::after { content: 'ZR'; } body.pad #bbCancel::after { content: 'B'; } body.pad #bbRotL::after { content: 'L'; } body.pad #bbRotR::after { content: 'R'; }
 body.pad #hotbar::before { content: 'L'; align-self: center; font: 800 12px system-ui; color: #fff; background: #2b2b2b; border-radius: 6px; padding: 2px 6px; margin-right: 4px; }
 body.pad #hotbar::after { content: 'R'; align-self: center; font: 800 12px system-ui; color: #fff; background: #2b2b2b; border-radius: 6px; padding: 2px 6px; margin-left: 4px; }
+
+/* ===== 共通デザイン（G1-alpha.12）：すべてのメニュー画面で同じ大きさ・同じ形・同じ状態の見せ方 =====
+   押せる物は 44pt 以上（iPhone のガイドライン）。主な操作は 48pt。できない操作は全画面で「薄くする」だけで表す。 */
+:root { --tap: 44px; --tap-main: 48px; --gold: #f2c24e; --ok: #7fe08a; --ng: #e0533a; }
+.phClose { width: var(--tap-main); height: var(--tap-main); font-size: 20px; flex-shrink: 0; }
+.pauseChip { flex-shrink: 0; display: inline-flex; flex-direction: column; align-items: center; justify-content: center; min-width: 44px; height: 44px; border-radius: 12px; background: rgba(255,255,255,.07); color: #f4ead6; font-size: 16px; line-height: 1; opacity: .75; pointer-events: none; }
+.pauseChip small { font-size: 9px; margin-top: 2px; }
+#phBtns button, #ckBtns button, #crBtns button, #buBtns button, .btnRow button { min-height: var(--tap-main); }
+#ckClear { min-height: var(--tap); padding: 6px 16px; }
+.zkTabs button { min-width: 56px; min-height: var(--tap-main); }
+.zoomBtns button { min-width: var(--tap-main); min-height: var(--tap-main); }
+#infoBtn { min-height: var(--tap); min-width: var(--tap); }
+#eqPick .make, #eqPick .off { min-height: var(--tap-main); }
+#eqPick .make small { display: block; font-size: 11px; font-weight: 700; opacity: .9; }
+#eqPick .make.lack, #phBtns button:disabled, #ckBtns button:disabled, #crBtns button:disabled, #buBtns button:disabled, .btnRow button:disabled { opacity: .4; filter: grayscale(.5); }
+.eq-col button img.sil { filter: brightness(0) opacity(.35); }
+#buList .cell img { width: 100%; height: 100%; object-fit: contain; display: block; }
+#hotbar button u { bottom: 1px; }
+#hotbar button small { margin-bottom: 3px; }
 </style>
 </head>
 <body>
@@ -386,7 +405,7 @@ body.pad #hotbar::after { content: 'R'; align-self: center; font: 800 12px syste
       <li>深い川や海では<b>泳ぎ</b>ます（息を使います）。海の水は塩辛くて飲めないので、川の水を飲みましょう</li>
       <li>木・石・草・動物・川・焚き火に近づくと、右下に<b>できること</b>が出ます。押すだけで使えます</li>
       <li>下に並ぶ<b>道具</b>をタップすると手に持てます（名前・使い方・条件が出ます）。槍を持って動物に近づくと自動でねらいを定め（白い丸と体力）、届く範囲に入ると丸が緑になって「投げる・突く」を押せます。投げた槍は 🔱 の目印の所で拾えます</li>
-      <li>上の黄色い帯が<b>次にやること</b>です。🎒<b>ポーチ</b>で持ち物を絵で確かめ、装備・食べる、左の列から🍳料理・🛠️製作ができます（開いている間は時間が止まります）。赤い数字は作れる物の数です</li>
+      <li>上の黄色い帯が<b>次にやること</b>です。🎒<b>ポーチ</b>で持ち物を絵で確かめ、装備・食べる、左の列から🍖料理・🛠️製作ができます（開いている間は時間が止まります）。赤い数字は作れる物の数です</li>
     </ul>
     <h2>はじめの一歩</h2>
     <ul>
@@ -411,7 +430,7 @@ body.pad #hotbar::after { content: 'R'; align-self: center; font: 800 12px syste
     <div class="ph-top">
       <div id="phTabs"></div>
       <div id="phMass"></div>
-      <button class="phClose" aria-label="閉じる">✕</button>
+      <span class="pauseChip" title="メニューを開いている間、ゲームの時間は止まっています">⏸<small>停止中</small></span><button class="phClose" aria-label="閉じる">✕</button>
     </div>
     <div class="ph-body">
       <div id="phGrid"></div>
@@ -423,7 +442,7 @@ body.pad #hotbar::after { content: 'R'; align-self: center; font: 800 12px syste
     </div>
   </div>
   <div id="scrCook" class="scr" hidden>
-    <div class="ph-top"><div class="scrTitle">🍳 料理 <small id="ckEra"></small></div><div id="ckFire"></div><button class="phClose" aria-label="閉じる">✕</button></div>
+    <div class="ph-top"><div class="scrTitle">🍖 料理 <small id="ckEra"></small></div><div id="ckFire"></div><span class="pauseChip" title="メニューを開いている間、ゲームの時間は止まっています">⏸<small>停止中</small></span><button class="phClose" aria-label="閉じる">✕</button></div>
     <div class="ck-body">
       <div class="ck-col"><div class="colTitle">🍎 食材</div><div id="ckIngr" class="grid"></div></div>
       <div class="ck-col ck-center">
@@ -442,7 +461,7 @@ body.pad #hotbar::after { content: 'R'; align-self: center; font: 800 12px syste
     </div>
   </div>
   <div id="scrCraft" class="scr" hidden>
-    <div class="ph-top"><div class="scrTitle">🛠️ 製作</div><button class="phClose" aria-label="閉じる">✕</button></div>
+    <div class="ph-top"><div class="scrTitle">🛠️ 製作</div><span class="pauseChip" title="メニューを開いている間、ゲームの時間は止まっています">⏸<small>停止中</small></span><button class="phClose" aria-label="閉じる">✕</button></div>
     <div class="ck-body cr-body">
       <div class="ck-col"><div class="colTitle">作れる物</div><div id="crList" class="grid"></div></div>
       <div class="ck-col"><div class="colTitle">必要な素材</div><div id="crNeed"></div></div>
@@ -450,7 +469,7 @@ body.pad #hotbar::after { content: 'R'; align-self: center; font: 800 12px syste
     </div>
   </div>
   <div id="scrEquip" class="scr" hidden>
-    <div class="ph-top"><div class="scrTitle">🧥 装備</div><div id="eqStats"></div><button class="phClose" aria-label="閉じる">✕</button></div>
+    <div class="ph-top"><div class="scrTitle">🧥 装備</div><div id="eqStats"></div><span class="pauseChip" title="メニューを開いている間、ゲームの時間は止まっています">⏸<small>停止中</small></span><button class="phClose" aria-label="閉じる">✕</button></div>
     <div class="eq-body">
       <div class="eq-col" id="eqLeft"></div>
       <div id="eqView" class="stageBox"></div>
@@ -459,7 +478,7 @@ body.pad #hotbar::after { content: 'R'; align-self: center; font: 800 12px syste
     </div>
   </div>
   <div id="scrBuild" class="scr" hidden>
-    <div class="ph-top"><div class="scrTitle">🏠 建築 <small>拠点を作る</small></div><button class="phClose" aria-label="閉じる">✕</button></div>
+    <div class="ph-top"><div class="scrTitle">🏠 建築 <small>拠点を作る</small></div><span class="pauseChip" title="メニューを開いている間、ゲームの時間は止まっています">⏸<small>停止中</small></span><button class="phClose" aria-label="閉じる">✕</button></div>
     <div class="ck-body cr-body">
       <div class="ck-col"><div class="colTitle">建てる物</div><div id="buList" class="grid"></div></div>
       <div class="ck-col"><div class="colTitle">必要な素材</div><div id="buNeed" class="needList"></div></div>
@@ -467,20 +486,19 @@ body.pad #hotbar::after { content: 'R'; align-self: center; font: 800 12px syste
     </div>
   </div>
   <div id="scrStore" class="scr" hidden>
-    <div class="ph-top"><div class="scrTitle">📦 物置 <small>タップで1つ移す</small></div><button class="phClose" aria-label="閉じる">✕</button></div>
+    <div class="ph-top"><div class="scrTitle">📦 物置 <small>タップで1つ移す</small></div><span class="pauseChip" title="メニューを開いている間、ゲームの時間は止まっています">⏸<small>停止中</small></span><button class="phClose" aria-label="閉じる">✕</button></div>
     <div class="st-body">
       <div class="ck-col"><div class="colTitle">🎒 持ち物 → しまう</div><div id="stInv" class="grid"></div></div>
       <div class="ck-col"><div class="colTitle">📦 物置 → 出す</div><div id="stBox" class="grid"></div></div>
     </div>
   </div>
   <div id="scrZukan" class="scr" hidden>
-    <div class="ph-top"><div class="scrTitle">📖 図鑑</div><div id="zkTabs" class="zkTabs"></div><div id="zkCount"></div><button class="phClose" aria-label="閉じる">✕</button></div>
+    <div class="ph-top"><div class="scrTitle">📖 図鑑</div><div id="zkTabs" class="zkTabs"></div><div id="zkCount"></div><span class="pauseChip" title="メニューを開いている間、ゲームの時間は止まっています">⏸<small>停止中</small></span><button class="phClose" aria-label="閉じる">✕</button></div>
     <div class="zk-body">
       <div id="zkGrid" class="grid"></div>
       <div class="ph-detail zk-detail"><div id="zkView" class="stageBox"><div class="zoomBtns"><button id="zkOut" aria-label="小さく">－</button><button id="zkIn" aria-label="大きく">＋</button></div></div><div id="zkInfo" class="infoBox"></div></div>
     </div>
   </div>
-  <div class="ph-paused">⏸ 時間停止中</div>
 </div>
 
 <div id="zukanToast" hidden><img alt=""><span></span></div>

@@ -6,13 +6,14 @@ import { ZCATS, zukanEntries, type ZCat } from './zukan';
 import type { Atlas } from './atlas';
 import { PouchStage } from './pouch-stage';
 import { CARRY_KG } from './inventory';
+import { buildMesh } from './structures';
 import { DISHES, ERAS, INGREDIENTS, MAX_SLOTS, METHODS, cookNutrition, eraIndex, methodById, resolveDish } from './cooking';
 
 export type Screen = 'pouch' | 'cook' | 'craft' | 'equip' | 'build' | 'zukan' | 'store';
 /** 左の列の画面（完成したものだけ並べる） */
 const SCREENS: { id: Screen; icon: string; name: string }[] = [
   { id: 'pouch', icon: '🎒', name: '持ち物' },
-  { id: 'cook', icon: '🍳', name: '料理' },
+  { id: 'cook', icon: '🍖', name: '料理' },
   { id: 'craft', icon: '🛠️', name: '製作' },
   { id: 'equip', icon: '🧥', name: '装備' },
   { id: 'build', icon: '🏠', name: '建築' },
@@ -20,6 +21,8 @@ const SCREENS: { id: Screen; icon: string; name: string }[] = [
 ];
 
 type Tab = Category | 'craft';
+/** 装備の空いている部位に、その部位の原始的な装備を影絵で出す（文字を読まなくても何を着る所か分かる） */
+const SLOT_SILHOUETTE: Record<Slot, string> = { head: 'G1-A001', body: 'G1-A002', legs: 'G1-A004', feet: 'G1-A006', rhand: 'G1-T001', lhand: 'G1-A007' };
 const PLACE_ICON: Record<string, string> = Object.fromEntries(Object.entries(BUILDS).map(([k, b]) => [k, b.icon]));
 const PLACE_NAME: Record<string, string> = Object.fromEntries(Object.entries(BUILDS).map(([k, b]) => [k, b.name]));
 const EMPTY_HINT: Record<Tab, string> = {
@@ -92,6 +95,12 @@ export class Pouch {
   private layout() { const v = this.viewEl(); this.stage.resize(v.clientWidth, v.clientHeight); }
   private railBadges() { const n = RECIPES.filter(r => !r.place && !this.game.inv.missing(r).length).length; const b = $('phRail').querySelector('[data-scr="craft"]'); if (b) { b.querySelector('b')?.remove(); if (n) b.insertAdjacentHTML('beforeend', `<b>${n}</b>`); } }
 
+  /** 建物の3D画像（フィールドと同じ形）を、ほかの持ち物と同じ光・角度で描いて入れる */
+  private async buildIconInto(el: HTMLElement, kind: BuildKind) {
+    const r = await this.stage.iconOf('build:' + kind, () => buildMesh(kind));
+    let img = el.querySelector('img'); if (!img) { el.querySelector('.em')?.remove(); img = document.createElement('img'); img.alt = ''; el.prepend(img); }
+    img.src = r.url;
+  }
   private async iconInto(el: HTMLElement, atlasId: string) {
     const r = await this.stage.icon(atlasId);
     const img = el.querySelector('img') as HTMLImageElement | null;
@@ -113,7 +122,7 @@ export class Pouch {
         const icon = PLACE_ICON[r.out] ?? '';
         return `<button data-id="${r.id}" class="cell ${ok ? '' : 'dim'} ${this.sel === r.id ? 'sel' : ''}">${icon ? `<span class="em">${icon}</span>` : '<img alt="">'}${ok ? '<i class="ok">✓</i>' : ''}${r.n > 1 ? `<i class="n">×${r.n}</i>` : ''}</button>`;
       }).join('');
-      RECIPES.forEach((r, i) => { if (!PLACE_ICON[r.out]) void this.iconInto(grid.children[i] as HTMLElement, ITEMS[r.out as ItemId].atlasId); });
+      RECIPES.forEach((r, i) => { if (PLACE_ICON[r.out]) void this.buildIconInto(grid.children[i] as HTMLElement, r.out as BuildKind); else void this.iconInto(grid.children[i] as HTMLElement, ITEMS[r.out as ItemId].atlasId); });
       if (!this.sel) this.sel = RECIPES.find(r => !g.inv.missing(r).length)?.id ?? RECIPES[0].id;
     } else {
       const list = this.items(this.tab);
@@ -179,7 +188,7 @@ export class Pouch {
   private renderRecipe(r: Recipe) {
     const g = this.game, info = $('phInfo'), btns = $('phBtns');
     const placed = !!PLACE_ICON[r.out];
-    if (placed) { $('phView').dataset.em = PLACE_ICON[r.out]; this.stage.clear(); }
+    if (placed) { $('phView').dataset.em = ''; this.stage.showObject('build:' + r.out, () => buildMesh(r.out as BuildKind)); }
     else { $('phView').dataset.em = ''; void this.stage.show(ITEMS[r.out as ItemId].atlasId); }
     const name = placed ? PLACE_NAME[r.out] : ITEMS[r.out as ItemId].name;
     const chips = Object.entries(r.need).map(([k, n]) => { const have = g.inv.count(k as ItemId); return `<em class="${have >= n! ? 'ok' : 'no'}">${ITEMS[k as ItemId].icon} ${ITEMS[k as ItemId].name} ${have}/${n}</em>`; });
@@ -218,12 +227,13 @@ export class Pouch {
       $('buBtns').addEventListener('click', e => { const b = (e.target as HTMLElement).closest('button'); if (!b || b.disabled) return; g.beginBuild(this.buildSel); this.hide(); });
     }
     const list = RECIPES.filter(r => r.place);
-    $('buList').innerHTML = list.map(r => { const miss = g.inv.missing(r).length; return `<button data-id="${r.id}" class="cell ${miss ? 'dim' : ''} ${this.buildSel === r.id ? 'sel' : ''}" aria-label="${BUILDS[r.out as BuildKind].name}"><span class="em">${BUILDS[r.out as BuildKind].icon}</span>${miss ? `<i class="miss">−${miss}</i>` : '<i class="ok">✓</i>'}</button>`; }).join('');
+    $('buList').innerHTML = list.map(r => { const miss = g.inv.missing(r).length; return `<button data-id="${r.id}" class="cell ${miss ? 'dim' : ''} ${this.buildSel === r.id ? 'sel' : ''}" aria-label="${BUILDS[r.out as BuildKind].name}"><img alt="">${miss ? `<i class="miss">−${miss}</i>` : '<i class="ok">✓</i>'}</button>`; }).join('');
+    list.forEach((x, i) => void this.buildIconInto($('buList').children[i] as HTMLElement, x.out as BuildKind));
     const r = list.find(x => x.id === this.buildSel) ?? list[0], bd = BUILDS[r.out as BuildKind];
     const rows: { id: ItemId; need: number; tool: boolean }[] = [...(Object.entries(r.need) as [ItemId, number][]).map(([id, n]) => ({ id, need: n, tool: false })), ...(r.tools ?? []).map(id => ({ id, need: 1, tool: true }))];
     $('buNeed').innerHTML = rows.map(x => { const have = g.inv.count(x.id), ok = have >= x.need; return `<div class="need ${ok ? '' : 'no'}"><div class="pic"><img alt="${ITEMS[x.id].icon}"></div><div><b>${ITEMS[x.id].name}${x.tool ? '<span class="tl">道具・なくならない</span>' : ''}</b><span class="cnt">${have} / ${x.need}</span>${ok ? '' : `<small>📍 ${ITEMS[x.id].source ?? '「製作」で作る'}</small>`}</div></div>`; }).join('');
     rows.forEach((x, i) => { const el = $('buNeed').children[i]?.querySelector('.pic') as HTMLElement; if (el) void this.stage.icon(ITEMS[x.id].atlasId).then(res => { const img = el.querySelector('img'); if (img) img.src = res.url; }); });
-    $('buView').dataset.em = bd.icon; this.stage.clear();
+    $('buView').dataset.em = ''; this.stage.showObject('build:' + r.out, () => buildMesh(r.out as BuildKind));
     const count = r.out === 'campfire' ? g.fires.length : g.placed.filter(p => p.kind === r.out).length;
     $('buInfo').innerHTML = `<h3>${bd.icon} ${bd.name}</h3><p>${bd.note}</p><p>📐 大きさ ${bd.w} × ${bd.d} m・置ける傾き（高さの差）${bd.maxRise} m まで${bd.solid ? '・通れない' : ''}</p><p>⏱️ ${r.minutes} 分　🏠 建てた数 ${count}</p><p style="opacity:.8">「配置する」を押すと、目の前に半透明の見本が出る。歩いて場所を決め、⟲⟳で向き、⬆⬇で距離。緑なら建てられる。</p>`;
     const miss = g.inv.missing(r);
@@ -300,13 +310,13 @@ export class Pouch {
       });
     }
     const worn = Object.fromEntries(SLOTS.map(s => [s.id, g.worn(s.id)])) as Record<Slot, ItemId | null>;
-    const slotBtn = (s: typeof SLOTS[number]) => { const id = worn[s.id]; return `<button data-slot="${s.id}" class="${this.eqSlot === s.id ? 'on' : ''} ${id ? 'worn' : ''}">${id ? '<img alt="">' : `<span class="ph">${s.icon}</span>`}<small>${s.name}${id ? '' : '（なし）'}</small></button>`; };
+    const slotBtn = (s: typeof SLOTS[number]) => { const id = worn[s.id]; return `<button data-slot="${s.id}" class="${this.eqSlot === s.id ? 'on' : ''} ${id ? 'worn' : ''}">${id ? '<img alt="">' : '<img class="sil" alt="">'}<small>${s.name}${id ? '' : '（なし）'}</small></button>`; };
     $('eqLeft').innerHTML = SLOTS.filter(s => ['head', 'body', 'legs', 'feet'].includes(s.id)).map(slotBtn).join('');
     $('eqRight').innerHTML = SLOTS.filter(s => ['rhand', 'lhand'].includes(s.id)).map(slotBtn).join('');
-    for (const col of ['eqLeft', 'eqRight']) for (const b of Array.from($(col).children) as HTMLElement[]) { const id = worn[b.dataset.slot as Slot]; if (id) void this.iconInto(b, ITEMS[id].atlasId); }
+    for (const col of ['eqLeft', 'eqRight']) for (const b of Array.from($(col).children) as HTMLElement[]) { const sl = b.dataset.slot as Slot, id = worn[sl]; void this.iconInto(b, id ? ITEMS[id].atlasId : SLOT_SILHOUETTE[sl]); }
     // 体温と防御
     const ins = g.insulation(), def = g.defense();
-    $('eqStats').innerHTML = `<span>🌡️ 保温 ${Math.round(ins / 0.9 * 100)}%</span><span>🛡️ 防御 ${def}（けが −${Math.round(Math.min(0.6, def * 0.06) * 100)}%）</span><span>体温 ${g.body.temp.toFixed(1)} ℃・気温 ${g.weather.airTemp(g.player.y).toFixed(0)} ℃</span>`;
+    $('eqStats').innerHTML = `<span title="保温（服の暖かさ）">🧣 ${Math.round(ins / 0.9 * 100)}%</span><span title="防御（動物の攻撃のけがを減らす）">🛡️ ${def}<small>（けが −${Math.round(Math.min(0.6, def * 0.06) * 100)}%）</small></span><span title="体温 / 気温">🧍 ${g.body.temp.toFixed(1)}℃ <small>/ 🌳 ${g.weather.airTemp(g.player.y).toFixed(0)}℃</small></span>`;
     void this.stage.showHero(worn);
     // 選んだ部位に身につけられる物
     const slot = SLOTS.find(s => s.id === this.eqSlot)!;
@@ -317,7 +327,7 @@ export class Pouch {
       + cands.map(id => `<button class="opt ${worn[this.eqSlot] === id ? 'on' : ''}" data-wear="${id}"><img alt="${ITEMS[id].icon}"><span><b>${ITEMS[id].name}${worn[this.eqSlot] === id ? '（身につけている）' : ''}</b><small>${eff(id)}</small></span></button>`).join('')
       + (worn[this.eqSlot] ? '<button class="off" data-off="1">外す</button>' : '')
       + (!cands.length ? '<p>まだ持っていない。</p>' : '')
-      + recipes.slice(0, 3).map(r => { const miss = g.inv.missing(r).length; return `<button class="make" data-make="${r.id}">🛠️ ${ITEMS[r.out as ItemId].name}を作る${miss ? `（素材が${miss}種類たりない）` : ''}</button>`; }).join('<div style="height:6px"></div>');
+      + recipes.slice(0, 3).map(r => { const miss = g.inv.missing(r).length; return `<button class="make ${miss ? 'lack' : ''}" data-make="${r.id}">🛠️ ${ITEMS[r.out as ItemId].name}を作る${miss ? `<small>素材が ${miss} 種類たりない</small>` : ''}</button>`; }).join('<div style="height:6px"></div>');
     cands.forEach((id, i) => { const el = $('eqPick').querySelectorAll('.opt')[i] as HTMLElement; if (el) void this.stage.icon(ITEMS[id].atlasId).then(r => { const img = el.querySelector('img'); if (img) img.src = r.url; }); });
   }
 
@@ -345,7 +355,7 @@ export class Pouch {
     rows.forEach((x, i) => { const el = $('crNeed').children[i]?.querySelector('.pic') as HTMLElement; if (el) void this.stage.icon(ITEMS[x.id].atlasId).then(res => { const img = el.querySelector('img'); if (img) img.src = res.url; }); });
     // 完成品
     const placed = !!PLACE_ICON[r.out];
-    if (placed) { $('crView').dataset.em = PLACE_ICON[r.out]; this.stage.clear(); } else { $('crView').dataset.em = ''; void this.stage.show(ITEMS[r.out as ItemId].atlasId); }
+    if (placed) { $('crView').dataset.em = ''; this.stage.showObject('build:' + r.out, () => buildMesh(r.out as BuildKind)); } else { $('crView').dataset.em = ''; void this.stage.show(ITEMS[r.out as ItemId].atlasId); }
     const it = placed ? null : ITEMS[r.out as ItemId];
     const bar = (label: string, v: number, max: number, text: string) => `<div class="st"><span>${label}</span><i><b style="width:${Math.min(100, v / max * 100)}%"></b></i><em>${text}</em></div>`;
     const stats: string[] = [];
@@ -385,9 +395,9 @@ export class Pouch {
     const res = resolveDish(this.slots, this.method);
     const info = $('ckInfo'), btn = $('ckBtns');
     if (!res) {
-      this.stage.clear(); $('ckView').dataset.em = '🍳';
+      $('ckView').dataset.em = ''; this.stage.showObject('build:campfire', () => buildMesh('campfire'));
       info.innerHTML = `<h3>${m.icon} ${m.name}</h3><p>${m.note}</p><p class="prob">左の食材をタップして調理台にのせる</p>`;
-      btn.innerHTML = '<button disabled>🍳 料理する</button>'; return;
+      btn.innerHTML = '<button disabled>🔥 料理する</button>'; return;
     }
     $('ckView').dataset.em = '';
     void this.stage.show(ITEMS[res.dish].atlasId);
@@ -403,7 +413,7 @@ export class Pouch {
       ${risk ? '<p>✅ 火を通すので、生のときの食あたりの危険がなくなる</p>' : ''}
       <p style="opacity:.75;font-size:11px">白い線は生のときの量。${m.note}</p>
       ${prob ? `<p class="prob">⚠️ ${prob}</p>` : ''}`;
-    btn.innerHTML = `<button ${prob ? 'disabled' : ''}>🍳 料理する</button>`;
+    btn.innerHTML = `<button ${prob ? 'disabled' : ''}>🔥 料理する</button>`;
   }
 
   frame(dt: number) { if (this.open) this.stage.frame(dt); }
