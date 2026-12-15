@@ -62,9 +62,13 @@ export class PouchStage {
   /** 図鑑ID のアイコン画像（data URL）。一度描いたら覚えておく */
   icon(atlasId: string): Promise<{ url: string; placeholder: boolean }> {
     const key = atlasId + ':' + (this.atlas.entries[atlasId]?.model ?? '');
+    return this.iconOf(key, () => this.atlas.model(atlasId, 1));
+  }
+  /** 図鑑に無い物（建物など）を、同じ光・同じ角度で描いた画像。key ごとに一度だけ描く */
+  iconOf(key: string, make: () => Promise<THREE.Object3D> | THREE.Object3D): Promise<{ url: string; placeholder: boolean }> {
     let p = this.icons.get(key);
     if (!p) {
-      p = this.atlas.model(atlasId, 1).then(obj => {
+      p = Promise.resolve(make()).then(obj => {
         const prev = this.current; if (prev) this.holder.remove(prev);
         const o = obj.clone(true); this.fit(o); this.holder.add(o);
         this.renderer.setSize(ICON, ICON, false); this.camera.aspect = 1; this.camera.updateProjectionMatrix();
@@ -78,6 +82,16 @@ export class PouchStage {
       this.icons.set(key, p);
     }
     return p;
+  }
+
+  /** 図鑑に無い物（建物など）を大きなプレビューに出す */
+  showObject(key: string, make: () => THREE.Object3D) {
+    if (key === this.currentId) return;
+    this.currentId = key;
+    if (this.current) this.holder.remove(this.current);
+    const o = make(); this.fit(o);
+    this.current = o; this.holder.add(o);
+    this.yaw = 0.6; this.pitch = 0.3; this.spin = true; this.dist = 2.2;
   }
 
   /** 主人公の全身（身につけた物・手に持った物つき）。装備が変わったときだけ作り直す */

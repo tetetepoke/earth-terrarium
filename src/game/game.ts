@@ -190,7 +190,7 @@ export class Game {
       if (!fire.lit) out.push(this.inv.count('hand_drill')
         ? { id: 'ignite', icon: '🔥', label: '火きり棒で火をおこす', note: this.weather.raining && !this.underShelter() ? '雨だとつきにくい' : '何回か試すとつく', at: fat, run: () => this.ignite(fire) }
         : { id: 'ignite', icon: '🔥', label: '火をおこす', disabled: '火きり棒が必要（枯れ枝2本・石の刃で作る）', at: fat, run: () => this.ignite(fire) });
-      if (fire.lit) out.push({ id: 'cookmenu', icon: '🍳', label: '料理する', note: '食材を組み合わせる', at: fat, run: () => this.onOpenCooking?.() });
+      if (fire.lit) out.push({ id: 'cookmenu', icon: '🍖', label: '料理する', note: '食材を組み合わせる', at: fat, run: () => this.onOpenCooking?.() });
       if (fire.cooked > 0) out.push({ id: 'take', icon: '🍖', label: '焼けた肉を取る', at: fat, run: () => this.takeCooked(fire) });
       if (fire.lit && this.inv.count('raw_meat') > 0) out.push({ id: 'cook', icon: '🥩', label: '肉を焼く', note: '15分で焼ける・焼くと安全', at: fat, run: () => this.cook(fire) });
       if (fire.lit && this.inv.count('dry_branch') > 0 && fire.fuel < 180) out.push({ id: 'feed', icon: '🪵', label: 'たきぎをくべる', note: `あと約${Math.round(fire.fuel)}分燃える`, at: fat, run: () => this.feed(fire) });
@@ -229,7 +229,7 @@ export class Game {
     const dead = this.eco.animals.find(a => a.state === 'dead' && !a.butchered && Math.hypot(a.x - this.player.x, a.z - this.player.z) < 40);
     if (dead) return this.inv.hasBlade() ? `🔪 倒した${dead.sp.name}に近づいて「解体する」` : `🔪 倒した${dead.sp.name}を解体するには石の刃が必要`;
     if (!this.inv.count('spear') && this.thrown.some(t => t.item === 'spear')) return '🔱 投げた石槍を拾いに行こう（地面の目印）';
-    if (this.litFireNear() && (inv.count('raw_meat') || inv.count('berries') || inv.count('walnut'))) return '🍳 焚き火のそばで「料理する」：食材を組み合わせてみよう';
+    if (this.litFireNear() && (inv.count('raw_meat') || inv.count('berries') || inv.count('walnut'))) return '🍖 焚き火のそばで「料理する」：食材を組み合わせてみよう';
     if (b.water < 0.8) return '💧 のどが渇いた。川の水を飲もう（川の岸でアクション）';
     if (b.kcal < 600) return '🍖 おなかがすいた。木の実を摘むか、焼いた肉を食べよう';
     if (b.temp < 35.6) return '🥶 体が冷えている。焚き火のそばへ行こう';
