@@ -101,6 +101,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #9ccbe0; fon
 @media (max-height: 430px) { .bar { height: 14px; font-size: 10px; } .bars { gap: 3px; width: min(190px, 30vw); } #hotbar button { width: 46px; height: 46px; font-size: 19px; } #actions button.main { padding: 8px 12px; } }
 
 /* ---------- ポーチ（持ち物） ---------- */
+#pouch { grid-template-columns: 62px 1fr !important; grid-template-rows: 1fr !important; gap: 8px; }
 #pouch { position: fixed; inset: 0; z-index: 30; background: radial-gradient(ellipse at 70% 30%, rgba(48, 58, 46, .985), rgba(16, 20, 16, .99)); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); color: #f4ead6; display: grid; grid-template-rows: auto 1fr; padding: calc(6px + var(--sa-t)) calc(10px + var(--sa-r)) calc(6px + var(--sa-b)) calc(10px + var(--sa-l)); -webkit-user-select: none; user-select: none; }
 #pouch[hidden] { display: none; }
 .ph-top { display: flex; align-items: center; gap: 8px; }
@@ -112,7 +113,53 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #9ccbe0; fon
 #phTabs button.none { opacity: .45; }
 #phTabs button b { position: absolute; right: 2px; top: 1px; background: #e0533a; color: #fff; border-radius: 9px; font-size: 10px; padding: 0 5px; }
 #phMass { font-size: 11px; opacity: .8; white-space: nowrap; }
-#phClose { border: 0; width: 40px; height: 40px; border-radius: 50%; background: rgba(255,255,255,.12); color: #fff; font-size: 18px; }
+.scr { display: grid; grid-template-rows: auto 1fr; min-height: 0; min-width: 0; }
+.scr[hidden] { display: none; }
+#phRail { display: flex; flex-direction: column; gap: 6px; overflow-y: auto; }
+#phRail button { border: 0; border-radius: 14px; background: rgba(255,255,255,.07); color: #f4ead6; padding: 6px 0 4px; border-left: 3px solid transparent; }
+#phRail button span { display: block; font-size: 24px; line-height: 1.1; }
+#phRail button small { font-size: 10px; }
+#phRail button.on { background: rgba(255, 214, 120, .2); border-left-color: #f2c24e; }
+#phRail button.soon { opacity: .35; }
+.scrTitle { font-size: 17px; font-weight: 800; color: #ffe39a; flex: 1; }
+.scrTitle small { font-size: 11px; color: #f4ead6; opacity: .8; font-weight: 600; }
+.colTitle { font-size: 11px; opacity: .75; margin: 2px 2px 4px; }
+.ck-body { display: grid; grid-template-columns: 30% 1fr 38%; gap: 8px; min-height: 0; margin-top: 6px; }
+.ck-col { min-height: 0; overflow-y: auto; background: rgba(255,255,255,.04); border-radius: 14px; padding: 6px; touch-action: pan-y; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); grid-auto-rows: 66px; gap: 6px; }
+.grid .cell, #ckSlots .cell, #ckBook .cell { position: relative; border: 2px solid rgba(255,255,255,.12); border-radius: 14px; background: radial-gradient(circle at 50% 40%, rgba(255,255,255,.16), rgba(255,255,255,.04)); padding: 0; overflow: hidden; color: #fff; }
+.grid .cell img, #ckSlots .cell img, #ckBook .cell img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.grid .cell .n { position: absolute; right: 5px; bottom: 3px; font-style: normal; font-weight: 800; font-size: 14px; text-shadow: 0 1px 3px #000; }
+.grid .cell.dim { opacity: .35; }
+#ckMethods { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+#ckMethods button { flex: 1; min-width: 64px; border: 2px solid rgba(255,255,255,.12); border-radius: 14px; background: rgba(255,255,255,.07); color: #f4ead6; padding: 6px 2px; }
+#ckMethods button span { display: block; font-size: 24px; }
+#ckMethods button small { font-size: 10px; }
+#ckMethods button.on { border-color: #f2c24e; background: rgba(242,194,78,.22); }
+#ckMethods button.lock { opacity: .4; }
+#ckSlots { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; padding: 10px; border-radius: 50%/30%; background: radial-gradient(ellipse at 50% 60%, rgba(120, 90, 60, .55), rgba(60, 45, 30, .35)); min-height: 84px; align-items: center; }
+#ckSlots .cell { height: 62px; }
+#ckSlots .cell.empty { border-style: dashed; background: transparent; opacity: .5; font-size: 20px; }
+#ckClear { margin: 6px auto; display: block; border: 0; border-radius: 10px; background: rgba(255,255,255,.1); color: #fff; padding: 6px 14px; }
+#ckBook { display: grid; grid-template-columns: repeat(auto-fill, minmax(48px, 1fr)); grid-auto-rows: 50px; gap: 5px; }
+#ckBook .cell.unknown { opacity: .35; filter: grayscale(1) brightness(.4); }
+#ckFire { font-size: 12px; padding: 4px 10px; border-radius: 10px; background: rgba(255,255,255,.08); }
+#ckFire.ok { background: rgba(255, 140, 60, .3); }
+#ckInfo { overflow-y: auto; padding: 2px 6px; font-size: 12px; touch-action: pan-y; }
+#ckInfo h3 { margin: 2px 0; font-size: 16px; color: #ffe39a; }
+#ckInfo .st { display: grid; grid-template-columns: 82px 1fr auto; gap: 6px; align-items: center; margin: 3px 0; }
+#ckInfo .st i { height: 7px; background: rgba(255,255,255,.12); border-radius: 4px; overflow: hidden; position: relative; }
+#ckInfo .st i b { display: block; height: 100%; background: #f2c24e; }
+#ckInfo .st i u { position: absolute; top: 0; height: 100%; border-right: 2px solid #fff; }
+#ckInfo .st em { font-style: normal; font-weight: 700; white-space: nowrap; }
+#ckInfo .st em small { font-weight: 500; opacity: .75; }
+#ckInfo .badge { display: inline-block; font-size: 10px; border-radius: 8px; padding: 1px 6px; margin-left: 6px; background: #7fe08a; color: #133; }
+#ckInfo .badge.mix { background: #e2953a; }
+#ckInfo .prob { color: #ffb08a; margin: 4px 0; font-weight: 700; }
+#ckBtns { display: flex; gap: 6px; padding-top: 4px; }
+#ckBtns button { flex: 1; border: 0; border-radius: 12px; padding: 12px 6px; font-size: 15px; font-weight: 800; background: #f2c24e; color: #3a2a10; }
+#ckBtns button:disabled { opacity: .4; }
+.phClose { border: 0; width: 40px; height: 40px; border-radius: 50%; background: rgba(255,255,255,.12); color: #fff; font-size: 18px; }
 .ph-body { display: grid; grid-template-columns: 1fr 44%; gap: 10px; min-height: 0; margin-top: 6px; }
 #phGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(70px, 1fr)); grid-auto-rows: 74px; gap: 8px; overflow-y: auto; align-content: start; padding: 4px; touch-action: pan-y; }
 #phGrid .cell { position: relative; border: 2px solid rgba(255,255,255,.12); border-radius: 14px; background: radial-gradient(circle at 50% 40%, rgba(255,255,255,.16), rgba(255,255,255,.04)); padding: 0; overflow: hidden; }
@@ -129,10 +176,10 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #9ccbe0; fon
 #phGrid .empty { grid-column: 1 / -1; text-align: center; font-size: 15px; opacity: .8; margin-top: 30px; }
 #phGrid .empty small { font-size: 12px; opacity: .8; }
 .ph-detail { display: grid; grid-template-rows: 44% 1fr auto; min-height: 0; background: rgba(255,255,255,.05); border-radius: 16px; padding: 6px; }
-#phView { position: relative; min-height: 0; border-radius: 12px; background: radial-gradient(circle at 50% 55%, rgba(255, 236, 190, .28), rgba(255,255,255,0) 70%); }
-#phView canvas { width: 100%; height: 100%; display: block; cursor: grab; }
-#phView[data-em]:not([data-em=""])::after { content: attr(data-em); position: absolute; inset: 0; display: grid; place-items: center; font-size: 64px; pointer-events: none; }
-#phView.blank canvas { visibility: hidden; }
+.stageBox { position: relative; min-height: 0; border-radius: 12px; background: radial-gradient(circle at 50% 55%, rgba(255, 236, 190, .28), rgba(255,255,255,0) 70%); }
+.stageBox canvas { width: 100%; height: 100%; display: block; cursor: grab; }
+.stageBox[data-em]:not([data-em=""])::after { content: attr(data-em); position: absolute; inset: 0; display: grid; place-items: center; font-size: 64px; pointer-events: none; }
+.stageBox.blank canvas { visibility: hidden; }
 #phInfo { overflow-y: auto; padding: 2px 6px; font-size: 12px; touch-action: pan-y; -webkit-user-select: text; user-select: text; }
 #phInfo h3 { margin: 2px 0; font-size: 16px; color: #ffe39a; }
 #phInfo .phl { font-size: 10px; color: #f2c24e; border: 1px solid #f2c24e; border-radius: 6px; padding: 0 4px; margin-left: 6px; font-weight: 600; }
@@ -155,7 +202,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #9ccbe0; fon
 #phBtns button.main { background: #f2c24e; color: #3a2a10; }
 #phBtns button:disabled { opacity: .4; }
 .ph-paused { position: fixed; left: 50%; bottom: calc(4px + var(--sa-b)); transform: translateX(-50%); font-size: 10px; opacity: .6; pointer-events: none; }
-@media (orientation: portrait) { .ph-body { grid-template-columns: 1fr; grid-template-rows: 45% 1fr; } }
+@media (orientation: portrait) { .ck-body { grid-template-columns: 1fr 1fr; } .ph-body { grid-template-columns: 1fr; grid-template-rows: 45% 1fr; } }
 #hotbar button img { width: 34px; height: 34px; display: block; margin: 0 auto; }
 @media (max-height: 430px) { #hotbar button img { width: 28px; height: 28px; } }
 </style>
@@ -225,17 +272,39 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #9ccbe0; fon
 </div>
 
 <div id="pouch" hidden>
-  <div class="ph-top">
-    <div id="phTabs"></div>
-    <div id="phMass"></div>
-    <button id="phClose" aria-label="閉じる">✕</button>
+  <nav id="phRail"></nav>
+  <div id="scrPouch" class="scr">
+    <div class="ph-top">
+      <div id="phTabs"></div>
+      <div id="phMass"></div>
+      <button class="phClose" aria-label="閉じる">✕</button>
+    </div>
+    <div class="ph-body">
+      <div id="phGrid"></div>
+      <div class="ph-detail">
+        <div id="phView" class="stageBox"></div>
+        <div id="phInfo"></div>
+        <div id="phBtns"></div>
+      </div>
+    </div>
   </div>
-  <div class="ph-body">
-    <div id="phGrid"></div>
-    <div class="ph-detail">
-      <div id="phView"></div>
-      <div id="phInfo"></div>
-      <div id="phBtns"></div>
+  <div id="scrCook" class="scr" hidden>
+    <div class="ph-top"><div class="scrTitle">🍳 料理 <small id="ckEra"></small></div><div id="ckFire"></div><button class="phClose" aria-label="閉じる">✕</button></div>
+    <div class="ck-body">
+      <div class="ck-col"><div class="colTitle">🍎 食材</div><div id="ckIngr" class="grid"></div></div>
+      <div class="ck-col ck-center">
+        <div class="colTitle">調理のしかた</div>
+        <div id="ckMethods"></div>
+        <div id="ckSlots"></div>
+        <button id="ckClear">↺ 空にする</button>
+        <div class="colTitle">知っている料理</div>
+        <div id="ckBook"></div>
+      </div>
+      <div class="ph-detail">
+        <div id="ckView" class="stageBox"></div>
+        <div id="ckInfo"></div>
+        <div id="ckBtns"></div>
+      </div>
     </div>
   </div>
   <div class="ph-paused">⏸ 時間停止中</div>

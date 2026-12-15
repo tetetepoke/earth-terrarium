@@ -244,6 +244,21 @@ export function itemPlaceholder(id: string): THREE.Object3D {
     case 'G1-T001': { cyl(g, WOOD, 0, 0.45, 0, 0.04, 0.05, 1.0, 0, 0.25); const h = ball(g, STONE, -0.1, 0.85, 0, 0.22, 0.13, 0.1, 0); h.rotation.z = 0.25; cyl(g, CORD, -0.12, 0.85, 0, 0.065, 0.065, 0.16, 0, 0.25, 6); break; } // 石斧
     case 'G1-T002': { cyl(g, WOOD, 0, 0.75, 0, 0.03, 0.035, 1.5, 0, 0); const tip = cone(g, 0x5b6d90, 0, 1.62, 0, 0.07, 0.28); tip.scale.z = 0.4; cyl(g, CORD, 0, 1.47, 0, 0.045, 0.045, 0.1, 0, 0, 6); break; } // 石槍
     case 'G1-T004': { box(g, DRY, 0, 0.05, 0, 0.7, 0.06, 0.16); cyl(g, DRY, 0.1, 0.45, 0, 0.025, 0.025, 0.8, 0, 0); ball(g, 0x3a2a20, 0.1, 0.09, 0, 0.04, 0.02, 0.04, 0); break; } // 火きり棒
+    // 料理：木の葉の皿（共通）に盛る
+    case 'G1-F006': { cyl(g, WOOD, 0, 0.32, 0, 0.025, 0.025, 1.0, 0, Math.PI / 2.2); for (const x of [-0.2, 0.08, 0.34]) { const m = ball(g, 0x8a4a24, x, 0.34, 0, 0.13, 0.11, 0.11, 0); m.rotation.y = x; } break; } // 肉の串焼き
+    case 'G1-F007': case 'G1-F008': case 'G1-F009': case 'G1-F010': case 'G1-F011': case 'G1-F012': {
+      const leaf = ball(g, 0x5a9a48, 0, 0.05, 0, 0.55, 0.04, 0.42, 0); leaf.rotation.y = 0.3;
+      const meat = (x: number, z: number) => { const m = ball(g, 0x8a4a24, x, 0.2, z, 0.25, 0.13, 0.18, 1); m.rotation.y = x * 3; };
+      const berries = (x: number, z: number, cooked: boolean) => { for (let i = 0; i < 5; i++) ball(g, cooked ? 0x4a2f6a : 0x3b4fa8, x + Math.cos(i * 1.3) * 0.08, 0.14 + (i % 2) * 0.05, z + Math.sin(i * 1.3) * 0.08, 0.06, 0.06, 0.06, 0); };
+      const nuts = (x: number, z: number) => { for (let i = 0; i < 4; i++) ball(g, 0x8a5a2a, x + Math.cos(i * 1.6) * 0.09, 0.13, z + Math.sin(i * 1.6) * 0.09, 0.07, 0.06, 0.06, 0); };
+      if (id === 'G1-F007') { meat(0, 0); berries(0.05, 0.02, true); }
+      if (id === 'G1-F008') { meat(0, 0); for (let i = 0; i < 6; i++) ball(g, 0xc89a5a, Math.cos(i) * 0.15, 0.31, Math.sin(i) * 0.1, 0.035, 0.02, 0.035, 0); }
+      if (id === 'G1-F009') { meat(-0.15, 0); berries(0.25, 0.15, true); nuts(0.25, -0.15); }
+      if (id === 'G1-F010') { nuts(0, 0); nuts(0.12, 0.1); }
+      if (id === 'G1-F011') { berries(0, 0, true); berries(0.12, 0.08, true); }
+      if (id === 'G1-F012') { meat(-0.12, 0.05); berries(0.2, -0.05, true); nuts(0.05, -0.2); ball(g, 0x6a4a2a, 0.15, 0.2, 0.15, 0.12, 0.08, 0.1, 0); }
+      break;
+    }
     default: ball(g, 0xb0aaa0, 0, 0.3, 0, 0.3, 0.3, 0.3, 1);
   }
   g.userData.placeholder = true;

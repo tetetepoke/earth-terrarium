@@ -23,6 +23,7 @@ async function boot() {
   setupIntro(env, atlas, view, game);
   const input = setupInput(view);
   pouch = new Pouch(game, atlas);
+  game.onOpenCooking = () => pouch.openCooking(() => { hudT = -1; hotbarKey = ''; });
   setupHud(game, view);
   let last = performance.now();
   const P = game.player;
@@ -109,6 +110,7 @@ function setupIntro(env: EnvSnapshot, atlas: Atlas, view: View, game: Game) {
     return `<li><b>${id}</b> ${e?.name ?? ''}：${ph ? '<span class="ph">仮モデル（図鑑のGLB待ち）</span>' : id === 'HERO' ? 'C（冒険者）原始時代の姿・全10動作（制作室の正式データ）' : '図鑑のモデル'}</li>`;
   });
   $('assetList').innerHTML = rows.join('') + (atlas.official ? `<li>図鑑 atlas：${atlas.official}</li>` : '');
+  setTimeout(() => { $('moveHint').hidden = true; }, 12000);
   $('startBtn').onclick = () => { if (save && !confirm('保存した続きを消して、最初から始めますか？')) return; try { localStorage.removeItem(SAVE_KEY); } catch { /* */ } $('intro').hidden = true; started = true; saveGame(game); };
   $('infoBtn').onclick = () => { saveGame(game); $('intro').hidden = false; $('resumeBtn').hidden = true; $('startBtn').textContent = 'つづける'; $('startBtn').onclick = () => { $('intro').hidden = true; started = true; }; started = false; };
 }
@@ -129,6 +131,7 @@ function setupInput(view: View): InputState {
     if (/^Digit[0-9]$/.test(e.code)) (document.querySelectorAll('#hotbar button')[Number(e.code.slice(5))] as HTMLElement | undefined)?.click();
     if (e.code === 'KeyC' || e.code === 'ControlLeft') $('crouchBtn').click();
     if (e.code === 'Tab' || e.code === 'KeyI') { $('bagBtn').click(); e.preventDefault(); }
+    if (e.code === 'Escape' && pouch?.open) pouch.hide();
   });
   window.addEventListener('keyup', (e: KeyboardEvent) => { keys.delete(e.code); upd(); });
   // マウス：ドラッグでカメラ、ホイールで距離
