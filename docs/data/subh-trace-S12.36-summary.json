@@ -1,0 +1,5188 @@
+{
+ "note": "S12.36 A_trace の判定（事前登録 docs/data/subh-prereg-S12.36.json）。合格は 3 対照 × 3 種 × 5 主要評価量・時系列 L1・保存の全部。次数 p は診断だけ。C/H/N/O/S の保存は未判定（独立台帳の前）",
+ "prereg": "docs/data/subh-prereg-S12.36.json",
+ "provenance": {
+  "gitSha": [
+   "0149bd0413487b42ccc47c0208c0d18a29f0a74f"
+  ],
+  "srcTree": "src:b7f7bf833b57b82daea344b4fd45842d345e4c07 scripts:b3f9d1143ab9263e58ee85489d63997db14a8394",
+  "lockHash": "6a369300a1a36ecd86f7d18eae92cef799aee8349f43698cbb03aef658bf9545",
+  "settings": {
+   "packageJson": "8ceba3d2b8b0416952aa0fbe1a5c0e70ab75e279a75611658f06702152614a5f",
+   "tsconfig": "0cfff55c214cdfd94c880b661e548ff14049905c07e49247acc9531e3671c776",
+   "prereg": "b7f09958448bde992ebcc6a98c9fb4ad187b093d7f1cfe37ed3412500611fd83"
+  },
+  "env": {
+   "node": "v22.23.5",
+   "platform": "linux",
+   "arch": "x64",
+   "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+   "nCpu": 2
+  },
+  "inputHashes": {
+   "normal": "753fa926c01457acf15fb46e4358d24e0f1be0a05b2b588d77136ce5ad0befd1",
+   "fixedInitial": "e06c1143a1120464dd351dcd0ba4f46ccc8e63d6886907c2650e98e3b96a35b6",
+   "fixedOrigin": "47fdf8e0ee746508ebfefc2235193c9106ce4869b40a8cdab82ce9b647e4d267"
+  }
+ },
+ "decision": {
+  "converged": false,
+  "nFail": 15,
+  "fails": [
+   "normal|subh-a|Fe_biosphere：r(h/8,h/16) = 0.0246",
+   "normal|subh-a|lineages_meanLast2_3：r(h/8,h/16) = 0.0583",
+   "normal|subh-b|Fe_biosphere：r(h/8,h/16) = 0.0205",
+   "normal|subh-b|biomass_meanLast3rd：r(h/8,h/16) = 0.0155",
+   "normal|subh-b|biomass_series：L1 = 0.0442",
+   "normal|subh-c|Fe_biosphere：r(h/8,h/16) = 0.0138",
+   "fixedInitial|subh-a|Fe_biosphere：r(h/8,h/16) = 0.0246",
+   "fixedInitial|subh-b|Fe_biosphere：r(h/8,h/16) = 0.0204",
+   "fixedInitial|subh-c|Fe_biosphere：r(h/8,h/16) = 0.0138",
+   "fixedOrigin|subh-a|Fe_biosphere：r(h/8,h/16) = 0.0246",
+   "fixedOrigin|subh-a|lineages_meanLast2_3：r(h/8,h/16) = 0.0625",
+   "fixedOrigin|subh-b|Fe_biosphere：r(h/8,h/16) = 0.0205",
+   "fixedOrigin|subh-b|biomass_meanLast3rd：r(h/8,h/16) = 0.0155",
+   "fixedOrigin|subh-b|biomass_series：L1 = 0.0442",
+   "fixedOrigin|subh-c|Fe_biosphere：r(h/8,h/16) = 0.0138"
+  ],
+  "invalid": [],
+  "missing": []
+ },
+ "replaySelfCheck": [
+  {
+   "seed": "subh-a",
+   "identical": true
+  },
+  {
+   "seed": "subh-b",
+   "identical": true
+  },
+  {
+   "seed": "subh-c",
+   "identical": true
+  }
+ ],
+ "results": [
+  {
+   "control": "normal",
+   "seed": "subh-a",
+   "endpoints": {
+    "biomass": {
+     "unit": "mol C",
+     "values": [
+      169816032571.66306,
+      170496094095.55704,
+      170974112969.36423,
+      171188217267.04,
+      171340821184.0809
+     ],
+     "tol": 171.3408211840809,
+     "absDiffs": [
+      680061523.8939819,
+      478018873.80718994,
+      214104297.67578125,
+      152603917.04089355
+     ],
+     "relDiffs": [
+      0.003988722014434134,
+      0.0027958552643162016,
+      0.0012506952937175319,
+      0.0008906454164646657
+     ],
+     "rel_h8_h16": 0.0008906454164646657,
+     "withinAbsTol": false,
+     "pass": true,
+     "order": {
+      "p": 0.4885217611859476,
+      "cls": "漸近域でない可能性"
+     }
+    },
+    "C_biosphere": {
+     "unit": "mol C",
+     "values": [
+      6979547770990990000,
+      7087944400559263000,
+      7158380904710120000,
+      7193601525965294000,
+      7212424550998469000
+     ],
+     "tol": 7212424550.998469,
+     "absDiffs": [
+      108396629568272380,
+      70436504150857730,
+      35220621255173120,
+      18823025033175040
+     ],
+     "relDiffs": [
+      0.015293098173811793,
+      0.009839725643058675,
+      0.0048961040068794945,
+      0.0026098054683385535
+     ],
+     "rel_h8_h16": 0.0026098054683385535,
+     "withinAbsTol": false,
+     "pass": true,
+     "order": {
+      "p": 0.9039218559797582,
+      "cls": "1 次に近い"
+     }
+    },
+    "Fe_biosphere": {
+     "unit": "mol Fe",
+     "values": [
+      46829076895819464,
+      54420657735449080,
+      58572600739839260,
+      61973611465533384,
+      63537777258231850
+     ],
+     "tol": 63537777.25823185,
+     "absDiffs": [
+      7591580839629616,
+      4151943004390184,
+      3401010725694120,
+      1564165792698464
+     ],
+     "relDiffs": [
+      0.13949814565884114,
+      0.0708854131786257,
+      0.054878369119824355,
+      0.024617886558123393
+     ],
+     "rel_h8_h16": 0.024617886558123393,
+     "withinAbsTol": false,
+     "pass": false,
+     "order": {
+      "p": 1.1205701176110754,
+      "cls": "1 次に近い"
+     }
+    },
+    "lineages_meanLast2_3": {
+     "unit": "系統",
+     "values": [
+      1.6625,
+      1.625,
+      1.4,
+      1.2875,
+      1.2125
+     ],
+     "tol": 0.01,
+     "absDiffs": [
+      0.03750000000000009,
+      0.2250000000000001,
+      0.11249999999999982,
+      0.07500000000000018
+     ],
+     "relDiffs": [
+      0.02255639097744366,
+      0.13846153846153852,
+      0.08035714285714274,
+      0.05825242718446615
+     ],
+     "rel_h8_h16": 0.05825242718446615,
+     "withinAbsTol": false,
+     "pass": false,
+     "order": {
+      "p": 0.5849625007211504,
+      "cls": "漸近域でない可能性"
+     }
+    },
+    "biomass_meanLast3rd": {
+     "unit": "mol C",
+     "values": [
+      161519228431.7019,
+      162447180751.45087,
+      163187486932.79633,
+      163571559191.37476,
+      163748481703.6197
+     ],
+     "tol": 163.7484817036197,
+     "absDiffs": [
+      927952319.7489624,
+      740306181.345459,
+      384072258.5784302,
+      176922512.24493408
+     ],
+     "relDiffs": [
+      0.005712332559151997,
+      0.004536537667562287,
+      0.002348038133750837,
+      0.0010804528408706654
+     ],
+     "rel_h8_h16": 0.0010804528408706654,
+     "withinAbsTol": false,
+     "pass": true,
+     "order": {
+      "p": 1.1182601288934888,
+      "cls": "1 次に近い"
+     }
+    }
+   },
+   "series": {
+    "h8_h16": {
+     "n": 120,
+     "L1": 0.003073541568998191,
+     "nearZero": false,
+     "maxRelPerStep": 0.10190481774329266,
+     "maxRelAtStep": 6
+    },
+    "h4_h8": {
+     "n": 120,
+     "L1": 0.009134709104384688,
+     "nearZero": false,
+     "maxRelPerStep": 0.2901654207641133,
+     "maxRelAtStep": 64
+    },
+    "pass": true
+   },
+   "conservation": [
+    {
+     "subH": 31250,
+     "P": 1.074231116405779e-15,
+     "Fe": 5.940345769191089e-16,
+     "nFailures": 0,
+     "pass": true
+    },
+    {
+     "subH": 15625,
+     "P": 1.074231116405779e-15,
+     "Fe": 5.940345769191089e-16,
+     "nFailures": 0,
+     "pass": true
+    },
+    {
+     "subH": 7812.5,
+     "P": 1.4323081552077054e-15,
+     "Fe": 7.128414923029307e-16,
+     "nFailures": 0,
+     "pass": true
+    },
+    {
+     "subH": 3906.25,
+     "P": 1.6113466746086686e-15,
+     "Fe": 3.5642074615146535e-16,
+     "nFailures": 0,
+     "pass": true
+    },
+    {
+     "subH": 1953.125,
+     "P": 7.161540776038527e-16,
+     "Fe": 4.752276615352872e-16,
+     "nFailures": 0,
+     "pass": true
+    }
+   ],
+   "originsIdenticalAcrossH": false,
+   "originCount": [
+    5,
+    5,
+    5,
+    5,
+    5
+   ],
+   "lineageTrace": [
+    {
+     "subH": 31250,
+     "lineages": [
+      {
+       "id": 1,
+       "parent": 0,
+       "born": 1250000,
+       "extinct": 20031250,
+       "cause": 1,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 756,
+        "mol": 1.6832373837986128e-14
+       }
+      },
+      {
+       "id": 2,
+       "parent": 0,
+       "born": 4250000,
+       "extinct": 19031250,
+       "cause": 1,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 193,
+        "mol": 4.1590479475512424e-15
+       }
+      },
+      {
+       "id": 3,
+       "parent": 0,
+       "born": 11750000,
+       "extinct": 11531250,
+       "cause": 7,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 0,
+        "mol": 0
+       }
+      },
+      {
+       "id": 4,
+       "parent": 0,
+       "born": 13500000,
+       "extinct": 13281250,
+       "cause": 7,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 0,
+        "mol": 0
+       }
+      },
+      {
+       "id": 5,
+       "parent": 0,
+       "born": 16000000,
+       "extinct": null,
+       "cause": 0,
+       "abundance": 169816032571.66306,
+       "cells": 169,
+       "alive": true,
+       "n1": {
+        "count": 4237,
+        "mol": 1.0651044896110261e-13
+       }
+      }
+     ],
+     "n1KillsTotal": 5186,
+     "n1KillMolTotal": 1.2750187074663998e-13
+    },
+    {
+     "subH": 15625,
+     "lineages": [
+      {
+       "id": 1,
+       "parent": 0,
+       "born": 1250000,
+       "extinct": 18703125,
+       "cause": 1,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 832,
+        "mol": 1.833443072306875e-14
+       }
+      },
+      {
+       "id": 2,
+       "parent": 0,
+       "born": 4250000,
+       "extinct": 6250000,
+       "cause": 1,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 0,
+        "mol": 0
+       }
+      },
+      {
+       "id": 3,
+       "parent": 0,
+       "born": 11750000,
+       "extinct": 17421875,
+       "cause": 2,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 333,
+        "mol": 1.1613516030764457e-14
+       }
+      },
+      {
+       "id": 4,
+       "parent": 0,
+       "born": 13750000,
+       "extinct": 17562500,
+       "cause": 2,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 203,
+        "mol": 4.627143701377793e-15
+       }
+      },
+      {
+       "id": 5,
+       "parent": 0,
+       "born": 16000000,
+       "extinct": null,
+       "cause": 0,
+       "abundance": 170496094095.55704,
+       "cells": 169,
+       "alive": true,
+       "n1": {
+        "count": 9309,
+        "mol": 2.279595789130695e-13
+       }
+      }
+     ],
+     "n1KillsTotal": 10677,
+     "n1KillMolTotal": 2.625346693682805e-13
+    },
+    {
+     "subH": 7812.5,
+     "lineages": [
+      {
+       "id": 1,
+       "parent": 0,
+       "born": 1250000,
+       "extinct": 18070312.5,
+       "cause": 1,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 1018,
+        "mol": 2.2195344320767566e-14
+       }
+      },
+      {
+       "id": 2,
+       "parent": 0,
+       "born": 4250000,
+       "extinct": 5726562.5,
+       "cause": 1,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 0,
+        "mol": 0
+       }
+      },
+      {
+       "id": 3,
+       "parent": 0,
+       "born": 11750000,
+       "extinct": 14390625,
+       "cause": 1,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 1089,
+        "mol": 2.443303184342451e-14
+       }
+      },
+      {
+       "id": 4,
+       "parent": 0,
+       "born": 13750000,
+       "extinct": 16523437.5,
+       "cause": 1,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 1153,
+        "mol": 2.7620113601077018e-14
+       }
+      },
+      {
+       "id": 5,
+       "parent": 0,
+       "born": 16000000,
+       "extinct": null,
+       "cause": 0,
+       "abundance": 170974112969.36423,
+       "cells": 169,
+       "alive": true,
+       "n1": {
+        "count": 19625,
+        "mol": 4.855546494743184e-13
+       }
+      }
+     ],
+     "n1KillsTotal": 22885,
+     "n1KillMolTotal": 5.598031392395875e-13
+    },
+    {
+     "subH": 3906.25,
+     "lineages": [
+      {
+       "id": 1,
+       "parent": 0,
+       "born": 1250000,
+       "extinct": 17664062.5,
+       "cause": 1,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 1158,
+        "mol": 2.6004823265984023e-14
+       }
+      },
+      {
+       "id": 2,
+       "parent": 0,
+       "born": 4250000,
+       "extinct": 4792968.75,
+       "cause": 1,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 9,
+        "mol": 4.938988945348217e-16
+       }
+      },
+      {
+       "id": 3,
+       "parent": 0,
+       "born": 12000000,
+       "extinct": 13738281.25,
+       "cause": 1,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 1825,
+        "mol": 2.9121006997670293e-14
+       }
+      },
+      {
+       "id": 4,
+       "parent": 0,
+       "born": 13750000,
+       "extinct": 15964843.75,
+       "cause": 1,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 3191,
+        "mol": 7.252644160015752e-14
+       }
+      },
+      {
+       "id": 5,
+       "parent": 0,
+       "born": 16000000,
+       "extinct": null,
+       "cause": 0,
+       "abundance": 171188217267.04,
+       "cells": 169,
+       "alive": true,
+       "n1": {
+        "count": 40240,
+        "mol": 9.942860422908634e-13
+       }
+      }
+     ],
+     "n1KillsTotal": 46423,
+     "n1KillMolTotal": 1.1224322130492101e-12
+    },
+    {
+     "subH": 1953.125,
+     "lineages": [
+      {
+       "id": 1,
+       "parent": 0,
+       "born": 1250000,
+       "extinct": 17384765.625,
+       "cause": 1,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 1804,
+        "mol": 3.754600949662264e-14
+       }
+      },
+      {
+       "id": 2,
+       "parent": 0,
+       "born": 4250000,
+       "extinct": 4396484.375,
+       "cause": 1,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 24,
+        "mol": 1.8683306938108597e-22
+       }
+      },
+      {
+       "id": 3,
+       "parent": 0,
+       "born": 12000000,
+       "extinct": 13566406.25,
+       "cause": 1,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 7594,
+        "mol": 1.7970351778650987e-13
+       }
+      },
+      {
+       "id": 4,
+       "parent": 0,
+       "born": 13750000,
+       "extinct": 14642578.125,
+       "cause": 1,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 3480,
+        "mol": 7.800749411699725e-14
+       }
+      },
+      {
+       "id": 5,
+       "parent": 0,
+       "born": 16000000,
+       "extinct": null,
+       "cause": 0,
+       "abundance": 171340821184.0809,
+       "cells": 170,
+       "alive": true,
+       "n1": {
+        "count": 80981,
+        "mol": 2.010730009526617e-12
+       }
+      }
+     ],
+     "n1KillsTotal": 93883,
+     "n1KillMolTotal": 2.3059870311135815e-12
+    }
+   ]
+  },
+  {
+   "control": "normal",
+   "seed": "subh-b",
+   "endpoints": {
+    "biomass": {
+     "unit": "mol C",
+     "values": [
+      244435059070.45215,
+      245791821882.3225,
+      306256244134.66876,
+      200174108426.61237,
+      200681230937.4098
+     ],
+     "tol": 306.2562441346688,
+     "absDiffs": [
+      1356762811.8703613,
+      60464422252.34625,
+      106082135708.0564,
+      507122510.7974243
+     ],
+     "relDiffs": [
+      0.005519967269374557,
+      0.19743082275167748,
+      0.34638358479120296,
+      0.0025270051834373596
+     ],
+     "rel_h8_h16": 0.0025270051834373596,
+     "withinAbsTol": false,
+     "pass": true,
+     "order": {
+      "p": 7.708631694700319,
+      "cls": "高次（またはたまたま小さい）"
+     }
+    },
+    "C_biosphere": {
+     "unit": "mol C",
+     "values": [
+      11465951573257742000,
+      11675143283891470000,
+      12151459672866114000,
+      11434110835519707000,
+      11518693842025343000
+     ],
+     "tol": 12151459672.866114,
+     "absDiffs": [
+      209191710633728000,
+      476316388974643200,
+      717348837346406400,
+      84583006505635840
+     ],
+     "relDiffs": [
+      0.017917699641627163,
+      0.039198285786048,
+      0.0590339643679374,
+      0.007343107444790244
+     ],
+     "rel_h8_h16": 0.007343107444790244,
+     "withinAbsTol": false,
+     "pass": true,
+     "order": {
+      "p": 3.0842351062388746,
+      "cls": "高次（またはたまたま小さい）"
+     }
+    },
+    "Fe_biosphere": {
+     "unit": "mol Fe",
+     "values": [
+      48132701258449540,
+      54742931076528770,
+      59571969948366760,
+      62796051298871020,
+      64110062211618610
+     ],
+     "tol": 64110062.21161861,
+     "absDiffs": [
+      6610229818079232,
+      4829038871837992,
+      3224081350504264,
+      1314010912747584
+     ],
+     "relDiffs": [
+      0.12075038161252918,
+      0.08106226596205396,
+      0.05134210326632796,
+      0.020496172791257206
+     ],
+     "rel_h8_h16": 0.020496172791257206,
+     "withinAbsTol": false,
+     "pass": false,
+     "order": {
+      "p": 1.2949108894546326,
+      "cls": "1 次に近い"
+     }
+    },
+    "lineages_meanLast2_3": {
+     "unit": "系統",
+     "values": [
+      1.8625,
+      1.6625,
+      1.625,
+      1.4125,
+      1.4125
+     ],
+     "tol": 0.01,
+     "absDiffs": [
+      0.19999999999999996,
+      0.03750000000000009,
+      0.2124999999999999,
+      0
+     ],
+     "relDiffs": [
+      0.10738255033557044,
+      0.02255639097744366,
+      0.13076923076923072,
+      0
+     ],
+     "rel_h8_h16": 0,
+     "withinAbsTol": true,
+     "pass": true,
+     "order": {
+      "p": null,
+      "cls": "定義できない（d(h/8,h/16) = 0）"
+     }
+    },
+    "biomass_meanLast3rd": {
+     "unit": "mol C",
+     "values": [
+      225149276388.53888,
+      231923816509.48193,
+      236987157926.41763,
+      225675068503.14984,
+      229223765805.80338
+     ],
+     "tol": 236.98715792641764,
+     "absDiffs": [
+      6774540120.943054,
+      5063341416.935699,
+      11312089423.267792,
+      3548697302.653534
+     ],
+     "relDiffs": [
+      0.029210195929429632,
+      0.021365467484562268,
+      0.047732921573666424,
+      0.015481367257791076
+     ],
+     "rel_h8_h16": 0.015481367257791076,
+     "withinAbsTol": false,
+     "pass": false,
+     "order": {
+      "p": 1.6725040044337882,
+      "cls": "高次（またはたまたま小さい）"
+     }
+    }
+   },
+   "series": {
+    "h8_h16": {
+     "n": 120,
+     "L1": 0.04418558530949021,
+     "nearZero": false,
+     "maxRelPerStep": 0.5854916277358035,
+     "maxRelAtStep": 23
+    },
+    "h4_h8": {
+     "n": 120,
+     "L1": 0.05103550359759409,
+     "nearZero": false,
+     "maxRelPerStep": 0.5857157251718171,
+     "maxRelAtStep": 22
+    },
+    "pass": false
+   },
+   "conservation": [
+    {
+     "subH": 31250,
+     "P": 7.161540776038531e-16,
+     "Fe": 5.94034576919109e-16,
+     "nFailures": 0,
+     "pass": true
+    },
+    {
+     "subH": 15625,
+     "P": 7.161540776038531e-16,
+     "Fe": 8.316484076867526e-16,
+     "nFailures": 0,
+     "pass": true
+    },
+    {
+     "subH": 7812.5,
+     "P": 8.951925970048164e-16,
+     "Fe": 4.752276615352872e-16,
+     "nFailures": 0,
+     "pass": true
+    },
+    {
+     "subH": 3906.25,
+     "P": 8.951925970048164e-16,
+     "Fe": 3.564207461514654e-16,
+     "nFailures": 0,
+     "pass": true
+    },
+    {
+     "subH": 1953.125,
+     "P": 3.5807703880192656e-16,
+     "Fe": 8.316484076867526e-16,
+     "nFailures": 0,
+     "pass": true
+    }
+   ],
+   "originsIdenticalAcrossH": true,
+   "originCount": [
+    9,
+    9,
+    9,
+    9,
+    9
+   ],
+   "lineageTrace": [
+    {
+     "subH": 31250,
+     "lineages": [
+      {
+       "id": 1,
+       "parent": 0,
+       "born": 3000000,
+       "extinct": 2781250,
+       "cause": 2,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 0,
+        "mol": 0
+       }
+      },
+      {
+       "id": 2,
+       "parent": 0,
+       "born": 5500000,
+       "extinct": null,
+       "cause": 0,
+       "abundance": 173132885066.07416,
+       "cells": 84,
+       "alive": true,
+       "n1": {
+        "count": 7285,
+        "mol": 1.6105193897755113e-13
+       }
+      },
+      {
+       "id": 3,
+       "parent": 0,
+       "born": 8500000,
+       "extinct": 9125000,
+       "cause": 1,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 202,
+        "mol": 5.651855488558263e-15
+       }
+      },
+      {
+       "id": 4,
+       "parent": 0,
+       "born": 10500000,
+       "extinct": 11093750,
+       "cause": 1,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 263,
+        "mol": 6.305066657616549e-15
+       }
+      },
+      {
+       "id": 5,
+       "parent": 0,
+       "born": 11250000,
+       "extinct": 11031250,
+       "cause": 2,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 0,
+        "mol": 0
+       }
+      },
+      {
+       "id": 6,
+       "parent": 0,
+       "born": 17750000,
+       "extinct": 18125000,
+       "cause": 1,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 263,
+        "mol": 5.938493977181404e-15
+       }
+      },
+      {
+       "id": 7,
+       "parent": 0,
+       "born": 18000000,
+       "extinct": null,
+       "cause": 0,
+       "abundance": 71302174004.378,
+       "cells": 129,
+       "alive": true,
+       "n1": {
+        "count": 3855,
+        "mol": 8.453775398653653e-14
+       }
+      },
+      {
+       "id": 8,
+       "parent": 0,
+       "born": 22000000,
+       "extinct": 21781250,
+       "cause": 2,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 0,
+        "mol": 0
+       }
+      },
+      {
+       "id": 9,
+       "parent": 0,
+       "born": 22250000,
+       "extinct": 26000000,
+       "cause": 2,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 551,
+        "mol": 1.3554188818402258e-14
+       }
+      }
+     ],
+     "n1KillsTotal": 12419,
+     "n1KillMolTotal": 2.770392979058461e-13
+    },
+    {
+     "subH": 15625,
+     "lineages": [
+      {
+       "id": 1,
+       "parent": 0,
+       "born": 3000000,
+       "extinct": 2765625,
+       "cause": 2,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 0,
+        "mol": 0
+       }
+      },
+      {
+       "id": 2,
+       "parent": 0,
+       "born": 5500000,
+       "extinct": null,
+       "cause": 0,
+       "abundance": 174125757250.6063,
+       "cells": 82,
+       "alive": true,
+       "n1": {
+        "count": 14362,
+        "mol": 3.1455660497448016e-13
+       }
+      },
+      {
+       "id": 3,
+       "parent": 0,
+       "born": 8500000,
+       "extinct": 8687500,
+       "cause": 1,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 202,
+        "mol": 5.575450213505118e-15
+       }
+      },
+      {
+       "id": 4,
+       "parent": 0,
+       "born": 10500000,
+       "extinct": 10796875,
+       "cause": 1,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 329,
+        "mol": 8.15729872724422e-15
+       }
+      },
+      {
+       "id": 5,
+       "parent": 0,
+       "born": 11250000,
+       "extinct": 11015625,
+       "cause": 2,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 0,
+        "mol": 0
+       }
+      },
+      {
+       "id": 6,
+       "parent": 0,
+       "born": 17750000,
+       "extinct": 17812500,
+       "cause": 1,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 257,
+        "mol": 5.464003043192541e-15
+       }
+      },
+      {
+       "id": 7,
+       "parent": 0,
+       "born": 18000000,
+       "extinct": null,
+       "cause": 0,
+       "abundance": 71666064631.7162,
+       "cells": 142,
+       "alive": true,
+       "n1": {
+        "count": 7731,
+        "mol": 1.6869409207712728e-13
+       }
+      },
+      {
+       "id": 8,
+       "parent": 0,
+       "born": 22000000,
+       "extinct": 21765625,
+       "cause": 2,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 0,
+        "mol": 0
+       }
+      },
+      {
+       "id": 9,
+       "parent": 0,
+       "born": 22250000,
+       "extinct": 22296875,
+       "cause": 2,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 24,
+        "mol": 3.9504186685800854e-16
+       }
+      }
+     ],
+     "n1KillsTotal": 22905,
+     "n1KillMolTotal": 5.028424909024074e-13
+    },
+    {
+     "subH": 7812.5,
+     "lineages": [
+      {
+       "id": 1,
+       "parent": 0,
+       "born": 3000000,
+       "extinct": 2757812.5,
+       "cause": 2,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 0,
+        "mol": 0
+       }
+      },
+      {
+       "id": 2,
+       "parent": 0,
+       "born": 5500000,
+       "extinct": null,
+       "cause": 0,
+       "abundance": 170523221136.9231,
+       "cells": 76,
+       "alive": true,
+       "n1": {
+        "count": 28186,
+        "mol": 6.297788434863731e-13
+       }
+      },
+      {
+       "id": 3,
+       "parent": 0,
+       "born": 8500000,
+       "extinct": 8468750,
+       "cause": 1,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 202,
+        "mol": 5.669105706080599e-15
+       }
+      },
+      {
+       "id": 4,
+       "parent": 0,
+       "born": 10500000,
+       "extinct": 10531250,
+       "cause": 1,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 336,
+        "mol": 8.108181470765196e-15
+       }
+      },
+      {
+       "id": 5,
+       "parent": 0,
+       "born": 11250000,
+       "extinct": 11007812.5,
+       "cause": 2,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 0,
+        "mol": 0
+       }
+      },
+      {
+       "id": 6,
+       "parent": 0,
+       "born": 17750000,
+       "extinct": 17656250,
+       "cause": 1,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 253,
+        "mol": 5.3444451843494576e-15
+       }
+      },
+      {
+       "id": 7,
+       "parent": 0,
+       "born": 18000000,
+       "extinct": null,
+       "cause": 0,
+       "abundance": 135733022997.74567,
+       "cells": 160,
+       "alive": true,
+       "n1": {
+        "count": 15317,
+        "mol": 2.943504313321596e-13
+       }
+      },
+      {
+       "id": 8,
+       "parent": 0,
+       "born": 22000000,
+       "extinct": 21757812.5,
+       "cause": 2,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 0,
+        "mol": 0
+       }
+      },
+      {
+       "id": 9,
+       "parent": 0,
+       "born": 22250000,
+       "extinct": 22132812.5,
+       "cause": 2,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 0,
+        "mol": 0
+       }
+      }
+     ],
+     "n1KillsTotal": 44294,
+     "n1KillMolTotal": 9.43251007179728e-13
+    },
+    {
+     "subH": 3906.25,
+     "lineages": [
+      {
+       "id": 1,
+       "parent": 0,
+       "born": 3000000,
+       "extinct": 2753906.25,
+       "cause": 2,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 0,
+        "mol": 0
+       }
+      },
+      {
+       "id": 2,
+       "parent": 0,
+       "born": 5500000,
+       "extinct": null,
+       "cause": 0,
+       "abundance": 200174108426.61237,
+       "cells": 93,
+       "alive": true,
+       "n1": {
+        "count": 57382,
+        "mol": 1.2845483501397734e-12
+       }
+      },
+      {
+       "id": 3,
+       "parent": 0,
+       "born": 8500000,
+       "extinct": 8359375,
+       "cause": 1,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 202,
+        "mol": 5.676891420563454e-15
+       }
+      },
+      {
+       "id": 4,
+       "parent": 0,
+       "born": 10500000,
+       "extinct": 10390625,
+       "cause": 1,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 338,
+        "mol": 8.231497695338749e-15
+       }
+      },
+      {
+       "id": 5,
+       "parent": 0,
+       "born": 11250000,
+       "extinct": 11003906.25,
+       "cause": 2,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 0,
+        "mol": 0
+       }
+      },
+      {
+       "id": 6,
+       "parent": 0,
+       "born": 17750000,
+       "extinct": 17578125,
+       "cause": 1,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 253,
+        "mol": 5.3484291999032274e-15
+       }
+      },
+      {
+       "id": 7,
+       "parent": 0,
+       "born": 18000000,
+       "extinct": 26156250,
+       "cause": 2,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 20040,
+        "mol": 3.283460714446075e-13
+       }
+      },
+      {
+       "id": 8,
+       "parent": 0,
+       "born": 22000000,
+       "extinct": 21753906.25,
+       "cause": 2,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 0,
+        "mol": 0
+       }
+      },
+      {
+       "id": 9,
+       "parent": 0,
+       "born": 22250000,
+       "extinct": 22066406.25,
+       "cause": 2,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 0,
+        "mol": 0
+       }
+      }
+     ],
+     "n1KillsTotal": 78215,
+     "n1KillMolTotal": 1.632151239900187e-12
+    },
+    {
+     "subH": 1953.125,
+     "lineages": [
+      {
+       "id": 1,
+       "parent": 0,
+       "born": 3000000,
+       "extinct": 2751953.125,
+       "cause": 2,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 0,
+        "mol": 0
+       }
+      },
+      {
+       "id": 2,
+       "parent": 0,
+       "born": 5500000,
+       "extinct": null,
+       "cause": 0,
+       "abundance": 200681230937.4098,
+       "cells": 93,
+       "alive": true,
+       "n1": {
+        "count": 112964,
+        "mol": 2.438863586366242e-12
+       }
+      },
+      {
+       "id": 3,
+       "parent": 0,
+       "born": 8500000,
+       "extinct": 8304687.5,
+       "cause": 1,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 203,
+        "mol": 5.6281054558333494e-15
+       }
+      },
+      {
+       "id": 4,
+       "parent": 0,
+       "born": 10500000,
+       "extinct": 10318359.375,
+       "cause": 1,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 329,
+        "mol": 7.644421370160265e-15
+       }
+      },
+      {
+       "id": 5,
+       "parent": 0,
+       "born": 11250000,
+       "extinct": 11001953.125,
+       "cause": 2,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 0,
+        "mol": 0
+       }
+      },
+      {
+       "id": 6,
+       "parent": 0,
+       "born": 17750000,
+       "extinct": 17539062.5,
+       "cause": 1,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 253,
+        "mol": 5.393515531951705e-15
+       }
+      },
+      {
+       "id": 7,
+       "parent": 0,
+       "born": 18000000,
+       "extinct": 26001953.125,
+       "cause": 2,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 41059,
+        "mol": 7.164073337191375e-13
+       }
+      },
+      {
+       "id": 8,
+       "parent": 0,
+       "born": 22000000,
+       "extinct": 21751953.125,
+       "cause": 2,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 0,
+        "mol": 0
+       }
+      },
+      {
+       "id": 9,
+       "parent": 0,
+       "born": 22250000,
+       "extinct": 22031250,
+       "cause": 2,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 0,
+        "mol": 0
+       }
+      }
+     ],
+     "n1KillsTotal": 154808,
+     "n1KillMolTotal": 3.173936962443326e-12
+    }
+   ]
+  },
+  {
+   "control": "normal",
+   "seed": "subh-c",
+   "endpoints": {
+    "biomass": {
+     "unit": "mol C",
+     "values": [
+      236299651658.85718,
+      238054985286.0303,
+      238858677014.2557,
+      239206840943.59677,
+      239525942571.39688
+     ],
+     "tol": 239.52594257139688,
+     "absDiffs": [
+      1755333627.1731262,
+      803691728.2254028,
+      348163929.34106445,
+      319101627.80010986
+     ],
+     "relDiffs": [
+      0.007373647836293113,
+      0.003364716485377822,
+      0.0014554931956279585,
+      0.0013322215722206933
+     ],
+     "rel_h8_h16": 0.0013322215722206933,
+     "withinAbsTol": false,
+     "pass": true,
+     "order": {
+      "p": 0.12575077578860622,
+      "cls": "漸近域でない可能性"
+     }
+    },
+    "C_biosphere": {
+     "unit": "mol C",
+     "values": [
+      10705947308537532000,
+      11253098723999142000,
+      11505932976758016000,
+      11616265739671183000,
+      11688157822195806000
+     ],
+     "tol": 11688157822.195807,
+     "absDiffs": [
+      547151415461609500,
+      252834252758874100,
+      110332762913167360,
+      71892082524622850
+     ],
+     "relDiffs": [
+      0.048622288747428855,
+      0.021974250438412887,
+      0.00949812662569912,
+      0.006150848030824825
+     ],
+     "rel_h8_h16": 0.006150848030824825,
+     "withinAbsTol": false,
+     "pass": true,
+     "order": {
+      "p": 0.6179564570860431,
+      "cls": "漸近域でない可能性"
+     }
+    },
+    "Fe_biosphere": {
+     "unit": "mol Fe",
+     "values": [
+      55370244075548660,
+      59582897806719656,
+      62360608005728780,
+      64154782363218460,
+      65053358982728470
+     ],
+     "tol": 65053358.982728474,
+     "absDiffs": [
+      4212653731171000,
+      2777710199009128,
+      1794174357489680,
+      898576619510008
+     ],
+     "relDiffs": [
+      0.07070239760470166,
+      0.04454270552900883,
+      0.027966338461438298,
+      0.013812916558983191
+     ],
+     "rel_h8_h16": 0.013812916558983191,
+     "withinAbsTol": false,
+     "pass": false,
+     "order": {
+      "p": 0.9976066685751566,
+      "cls": "1 次に近い"
+     }
+    },
+    "lineages_meanLast2_3": {
+     "unit": "系統",
+     "values": [
+      1.0375,
+      1.0125,
+      1,
+      1,
+      1
+     ],
+     "tol": 0.01,
+     "absDiffs": [
+      0.025000000000000133,
+      0.012499999999999956,
+      0,
+      0
+     ],
+     "relDiffs": [
+      0.0240963855421688,
+      0.012345679012345635,
+      0,
+      0
+     ],
+     "rel_h8_h16": 0,
+     "withinAbsTol": true,
+     "pass": true,
+     "order": {
+      "p": null,
+      "cls": "絶対許容値の内"
+     }
+    },
+    "biomass_meanLast3rd": {
+     "unit": "mol C",
+     "values": [
+      228322039915.94687,
+      234794660209.1898,
+      235849129307.03256,
+      236184935843.74982,
+      236419790032.25488
+     ],
+     "tol": 236.4197900322549,
+     "absDiffs": [
+      6472620293.24292,
+      1054469097.8427734,
+      335806536.71725464,
+      234854188.50506592
+     ],
+     "relDiffs": [
+      0.027567152879354892,
+      0.004470947596630925,
+      0.0014217948977889529,
+      0.000993377874470765
+     ],
+     "rel_h8_h16": 0.000993377874470765,
+     "withinAbsTol": false,
+     "pass": true,
+     "order": {
+      "p": 0.5158649900934855,
+      "cls": "漸近域でない可能性"
+     }
+    }
+   },
+   "series": {
+    "h8_h16": {
+     "n": 120,
+     "L1": 0.007987700254977855,
+     "nearZero": false,
+     "maxRelPerStep": 0.23012812767790736,
+     "maxRelAtStep": 57
+    },
+    "h4_h8": {
+     "n": 120,
+     "L1": 0.00980021308532576,
+     "nearZero": false,
+     "maxRelPerStep": 0.26179066526671224,
+     "maxRelAtStep": 57
+    },
+    "pass": true
+   },
+   "conservation": [
+    {
+     "subH": 31250,
+     "P": 8.95192597004816e-16,
+     "Fe": 3.5642074615146535e-16,
+     "nFailures": 0,
+     "pass": true
+    },
+    {
+     "subH": 15625,
+     "P": 3.580770388019264e-16,
+     "Fe": 9.504553230705743e-16,
+     "nFailures": 0,
+     "pass": true
+    },
+    {
+     "subH": 7812.5,
+     "P": 5.371155582028896e-16,
+     "Fe": 5.940345769191089e-16,
+     "nFailures": 0,
+     "pass": true
+    },
+    {
+     "subH": 3906.25,
+     "P": 7.161540776038528e-16,
+     "Fe": 7.128414923029307e-16,
+     "nFailures": 0,
+     "pass": true
+    },
+    {
+     "subH": 1953.125,
+     "P": 5.371155582028896e-16,
+     "Fe": 5.940345769191089e-16,
+     "nFailures": 0,
+     "pass": true
+    }
+   ],
+   "originsIdenticalAcrossH": true,
+   "originCount": [
+    4,
+    4,
+    4,
+    4,
+    4
+   ],
+   "lineageTrace": [
+    {
+     "subH": 31250,
+     "lineages": [
+      {
+       "id": 1,
+       "parent": 0,
+       "born": 4750000,
+       "extinct": null,
+       "cause": 0,
+       "abundance": 236299651658.85718,
+       "cells": 138,
+       "alive": true,
+       "n1": {
+        "count": 9603,
+        "mol": 2.3510751173593984e-13
+       }
+      },
+      {
+       "id": 2,
+       "parent": 0,
+       "born": 7250000,
+       "extinct": 8062500,
+       "cause": 1,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 124,
+        "mol": 3.215223414375849e-15
+       }
+      },
+      {
+       "id": 3,
+       "parent": 0,
+       "born": 9250000,
+       "extinct": 9031250,
+       "cause": 2,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 0,
+        "mol": 0
+       }
+      },
+      {
+       "id": 4,
+       "parent": 0,
+       "born": 21750000,
+       "extinct": 22312500,
+       "cause": 2,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 357,
+        "mol": 7.920240128114941e-15
+       }
+      }
+     ],
+     "n1KillsTotal": 10084,
+     "n1KillMolTotal": 2.462429752784307e-13
+    },
+    {
+     "subH": 15625,
+     "lineages": [
+      {
+       "id": 1,
+       "parent": 0,
+       "born": 4750000,
+       "extinct": null,
+       "cause": 0,
+       "abundance": 238054985286.0303,
+       "cells": 138,
+       "alive": true,
+       "n1": {
+        "count": 20099,
+        "mol": 4.794229653428295e-13
+       }
+      },
+      {
+       "id": 2,
+       "parent": 0,
+       "born": 7250000,
+       "extinct": 7531250,
+       "cause": 1,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 125,
+        "mol": 3.2606708024232786e-15
+       }
+      },
+      {
+       "id": 3,
+       "parent": 0,
+       "born": 9250000,
+       "extinct": 9015625,
+       "cause": 2,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 0,
+        "mol": 0
+       }
+      },
+      {
+       "id": 4,
+       "parent": 0,
+       "born": 21750000,
+       "extinct": 21906250,
+       "cause": 2,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 360,
+        "mol": 7.85066041505144e-15
+       }
+      }
+     ],
+     "n1KillsTotal": 20584,
+     "n1KillMolTotal": 4.905342965603043e-13
+    },
+    {
+     "subH": 7812.5,
+     "lineages": [
+      {
+       "id": 1,
+       "parent": 0,
+       "born": 4750000,
+       "extinct": null,
+       "cause": 0,
+       "abundance": 238858677014.2557,
+       "cells": 138,
+       "alive": true,
+       "n1": {
+        "count": 41132,
+        "mol": 9.829078477405778e-13
+       }
+      },
+      {
+       "id": 2,
+       "parent": 0,
+       "born": 7250000,
+       "extinct": 7265625,
+       "cause": 1,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 125,
+        "mol": 3.241798061674317e-15
+       }
+      },
+      {
+       "id": 3,
+       "parent": 0,
+       "born": 9250000,
+       "extinct": 9007812.5,
+       "cause": 2,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 0,
+        "mol": 0
+       }
+      },
+      {
+       "id": 4,
+       "parent": 0,
+       "born": 21750000,
+       "extinct": 21710937.5,
+       "cause": 1,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 366,
+        "mol": 8.07209039586332e-15
+       }
+      }
+     ],
+     "n1KillsTotal": 41623,
+     "n1KillMolTotal": 9.942217361981156e-13
+    },
+    {
+     "subH": 3906.25,
+     "lineages": [
+      {
+       "id": 1,
+       "parent": 0,
+       "born": 4750000,
+       "extinct": null,
+       "cause": 0,
+       "abundance": 239206840943.59677,
+       "cells": 140,
+       "alive": true,
+       "n1": {
+        "count": 83397,
+        "mol": 1.9575371237760826e-12
+       }
+      },
+      {
+       "id": 2,
+       "parent": 0,
+       "born": 7250000,
+       "extinct": 7132812.5,
+       "cause": 1,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 125,
+        "mol": 3.2437671167347698e-15
+       }
+      },
+      {
+       "id": 3,
+       "parent": 0,
+       "born": 9250000,
+       "extinct": 9003906.25,
+       "cause": 2,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 0,
+        "mol": 0
+       }
+      },
+      {
+       "id": 4,
+       "parent": 0,
+       "born": 21750000,
+       "extinct": 21605468.75,
+       "cause": 1,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 366,
+        "mol": 8.130159584964545e-15
+       }
+      }
+     ],
+     "n1KillsTotal": 83888,
+     "n1KillMolTotal": 1.968911050477782e-12
+    },
+    {
+     "subH": 1953.125,
+     "lineages": [
+      {
+       "id": 1,
+       "parent": 0,
+       "born": 4750000,
+       "extinct": null,
+       "cause": 0,
+       "abundance": 239525942571.39688,
+       "cells": 142,
+       "alive": true,
+       "n1": {
+        "count": 169418,
+        "mol": 3.974526559138533e-12
+       }
+      },
+      {
+       "id": 2,
+       "parent": 0,
+       "born": 7250000,
+       "extinct": 7066406.25,
+       "cause": 1,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 125,
+        "mol": 3.245816685527836e-15
+       }
+      },
+      {
+       "id": 3,
+       "parent": 0,
+       "born": 9250000,
+       "extinct": 9001953.125,
+       "cause": 2,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 0,
+        "mol": 0
+       }
+      },
+      {
+       "id": 4,
+       "parent": 0,
+       "born": 21750000,
+       "extinct": 21552734.375,
+       "cause": 1,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 369,
+        "mol": 8.169417588701843e-15
+       }
+      }
+     ],
+     "n1KillsTotal": 169912,
+     "n1KillMolTotal": 3.985941793412762e-12
+    }
+   ]
+  },
+  {
+   "control": "fixedInitial",
+   "seed": "subh-a",
+   "endpoints": {
+    "biomass": {
+     "unit": "mol C",
+     "values": [
+      148507181941.8571,
+      148908965036.67905,
+      149551945446.89,
+      149958833635.55423,
+      150229924257.68976
+     ],
+     "tol": 150.22992425768976,
+     "absDiffs": [
+      401783094.82196045,
+      642980410.210968,
+      406888188.6642151,
+      271090622.13552856
+     ],
+     "relDiffs": [
+      0.002698179352216932,
+      0.004299378441982943,
+      0.0027133325780132277,
+      0.0018045048180316337
+     ],
+     "rel_h8_h16": 0.0018045048180316337,
+     "withinAbsTol": false,
+     "pass": true,
+     "order": {
+      "p": 0.585857195062457,
+      "cls": "漸近域でない可能性"
+     }
+    },
+    "C_biosphere": {
+     "unit": "mol C",
+     "values": [
+      6815885170965844000,
+      6853088184154491000,
+      6973193150263038000,
+      7056557891827249000,
+      7106505843024229000
+     ],
+     "tol": 7106505843.02423,
+     "absDiffs": [
+      37203013188646910,
+      120104966108547070,
+      83364741564211200,
+      49947951196980220
+     ],
+     "relDiffs": [
+      0.005428649418909657,
+      0.017223811748856628,
+      0.011813796874076866,
+      0.007028482393497123
+     ],
+     "rel_h8_h16": 0.007028482393497123,
+     "withinAbsTol": false,
+     "pass": true,
+     "order": {
+      "p": 0.7390118349273217,
+      "cls": "1 次に近い"
+     }
+    },
+    "Fe_biosphere": {
+     "unit": "mol Fe",
+     "values": [
+      46828342477066536,
+      54419992015030904,
+      58572380520799070,
+      61973520525007060,
+      63537728382193060
+     ],
+     "tol": 63537728.38219306,
+     "absDiffs": [
+      7591649537964368,
+      4152388505768168,
+      3401140004207984,
+      1564207857186000
+     ],
+     "relDiffs": [
+      0.1395011145144516,
+      0.07089328568938143,
+      0.054880535677097504,
+      0.02461856753481891
+     ],
+     "rel_h8_h16": 0.02461856753481891,
+     "withinAbsTol": false,
+     "pass": false,
+     "order": {
+      "p": 1.1205861586919879,
+      "cls": "1 次に近い"
+     }
+    },
+    "lineages_meanLast2_3": {
+     "unit": "系統",
+     "values": [
+      1,
+      1,
+      1,
+      1,
+      1
+     ],
+     "tol": 0.01,
+     "absDiffs": [
+      0,
+      0,
+      0,
+      0
+     ],
+     "relDiffs": [
+      0,
+      0,
+      0,
+      0
+     ],
+     "rel_h8_h16": 0,
+     "withinAbsTol": true,
+     "pass": true,
+     "order": {
+      "p": null,
+      "cls": "絶対許容値の内"
+     }
+    },
+    "biomass_meanLast3rd": {
+     "unit": "mol C",
+     "values": [
+      121630500277.2917,
+      122127385732.03084,
+      122837198815.43576,
+      123373017181.53052,
+      123663187785.49905
+     ],
+     "tol": 123.66318778549906,
+     "absDiffs": [
+      496885454.73913574,
+      709813083.4049225,
+      535818366.0947571,
+      290170603.9685364
+     ],
+     "relDiffs": [
+      0.004068583403802573,
+      0.005778486405176208,
+      0.004343075806489812,
+      0.002346459032512198
+     ],
+     "rel_h8_h16": 0.002346459032512198,
+     "withinAbsTol": false,
+     "pass": true,
+     "order": {
+      "p": 0.8848426597757361,
+      "cls": "1 次に近い"
+     }
+    }
+   },
+   "series": {
+    "h8_h16": {
+     "n": 116,
+     "L1": 0.007568450438512646,
+     "nearZero": false,
+     "maxRelPerStep": 0.23306910067901165,
+     "maxRelAtStep": 72
+    },
+    "h4_h8": {
+     "n": 116,
+     "L1": 0.017867760618803866,
+     "nearZero": false,
+     "maxRelPerStep": 0.3525597746941956,
+     "maxRelAtStep": 74
+    },
+    "pass": true
+   },
+   "conservation": [
+    {
+     "subH": 31250,
+     "P": 1.0742311164057786e-15,
+     "Fe": 5.94034576919109e-16,
+     "nFailures": 0,
+     "pass": true
+    },
+    {
+     "subH": 15625,
+     "P": 1.0742311164057786e-15,
+     "Fe": 4.752276615352872e-16,
+     "nFailures": 0,
+     "pass": true
+    },
+    {
+     "subH": 7812.5,
+     "P": 7.161540776038524e-16,
+     "Fe": 7.128414923029308e-16,
+     "nFailures": 0,
+     "pass": true
+    },
+    {
+     "subH": 3906.25,
+     "P": 5.371155582028893e-16,
+     "Fe": 3.564207461514654e-16,
+     "nFailures": 0,
+     "pass": true
+    },
+    {
+     "subH": 1953.125,
+     "P": 8.951925970048156e-16,
+     "Fe": 3.564207461514654e-16,
+     "nFailures": 0,
+     "pass": true
+    }
+   ],
+   "originsIdenticalAcrossH": true,
+   "originCount": [
+    1,
+    1,
+    1,
+    1,
+    1
+   ],
+   "lineageTrace": [
+    {
+     "subH": 31250,
+     "lineages": [
+      {
+       "id": 1,
+       "parent": 0,
+       "born": 1250000,
+       "extinct": null,
+       "cause": 0,
+       "abundance": 148507181941.8571,
+       "cells": 161,
+       "alive": true,
+       "n1": {
+        "count": 3603,
+        "mol": 8.095257919748847e-14
+       }
+      }
+     ],
+     "n1KillsTotal": 3603,
+     "n1KillMolTotal": 8.095257919748847e-14
+    },
+    {
+     "subH": 15625,
+     "lineages": [
+      {
+       "id": 1,
+       "parent": 0,
+       "born": 1250000,
+       "extinct": null,
+       "cause": 0,
+       "abundance": 148908965036.67905,
+       "cells": 160,
+       "alive": true,
+       "n1": {
+        "count": 7586,
+        "mol": 1.56835420213932e-13
+       }
+      }
+     ],
+     "n1KillsTotal": 7586,
+     "n1KillMolTotal": 1.56835420213932e-13
+    },
+    {
+     "subH": 7812.5,
+     "lineages": [
+      {
+       "id": 1,
+       "parent": 0,
+       "born": 1250000,
+       "extinct": null,
+       "cause": 0,
+       "abundance": 149551945446.89,
+       "cells": 160,
+       "alive": true,
+       "n1": {
+        "count": 15802,
+        "mol": 3.2649319169779527e-13
+       }
+      }
+     ],
+     "n1KillsTotal": 15802,
+     "n1KillMolTotal": 3.2649319169779527e-13
+    },
+    {
+     "subH": 3906.25,
+     "lineages": [
+      {
+       "id": 1,
+       "parent": 0,
+       "born": 1250000,
+       "extinct": null,
+       "cause": 0,
+       "abundance": 149958833635.55423,
+       "cells": 160,
+       "alive": true,
+       "n1": {
+        "count": 32553,
+        "mol": 6.586765409135485e-13
+       }
+      }
+     ],
+     "n1KillsTotal": 32553,
+     "n1KillMolTotal": 6.586765409135485e-13
+    },
+    {
+     "subH": 1953.125,
+     "lineages": [
+      {
+       "id": 1,
+       "parent": 0,
+       "born": 1250000,
+       "extinct": null,
+       "cause": 0,
+       "abundance": 150229924257.68976,
+       "cells": 160,
+       "alive": true,
+       "n1": {
+        "count": 67995,
+        "mol": 1.3369095217888141e-12
+       }
+      }
+     ],
+     "n1KillsTotal": 67995,
+     "n1KillMolTotal": 1.3369095217888141e-12
+    }
+   ]
+  },
+  {
+   "control": "fixedInitial",
+   "seed": "subh-b",
+   "endpoints": {
+    "biomass": {
+     "unit": "mol C",
+     "values": [
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "tol": 1,
+     "absDiffs": [
+      0,
+      0,
+      0,
+      0
+     ],
+     "relDiffs": [
+      0,
+      0,
+      0,
+      0
+     ],
+     "rel_h8_h16": 0,
+     "withinAbsTol": true,
+     "pass": true,
+     "order": {
+      "p": null,
+      "cls": "絶対許容値の内"
+     }
+    },
+    "C_biosphere": {
+     "unit": "mol C",
+     "values": [
+      1064930305681326.1,
+      1065067702211838.8,
+      1065131557085978.9,
+      1065457477596767.9,
+      1066692366182232
+     ],
+     "tol": 1066692.366182232,
+     "absDiffs": [
+      137396530512.625,
+      63854874140.125,
+      325920510789,
+      1234888585464.125
+     ],
+     "relDiffs": [
+      0.00012900262605587605,
+      0.00005995022278264031,
+      0.0003058972484984967,
+      0.0011576801565421147
+     ],
+     "rel_h8_h16": 0.0011576801565421147,
+     "withinAbsTol": false,
+     "pass": true,
+     "order": {
+      "p": -1.9217888328104589,
+      "cls": "漸近域でない可能性"
+     }
+    },
+    "Fe_biosphere": {
+     "unit": "mol Fe",
+     "values": [
+      48187232786456990,
+      54735654355126900,
+      59844057697201610,
+      62794242694048056,
+      64103004299607280
+     ],
+     "tol": 64103004.299607284,
+     "absDiffs": [
+      6548421568669904,
+      5108403342074712,
+      2950184996846448,
+      1308761605559224
+     ],
+     "relDiffs": [
+      0.11963722085395215,
+      0.0853619145934616,
+      0.046981775243641576,
+      0.020416540844829672
+     ],
+     "rel_h8_h16": 0.020416540844829672,
+     "withinAbsTol": false,
+     "pass": false,
+     "order": {
+      "p": 1.1726030937527299,
+      "cls": "1 次に近い"
+     }
+    },
+    "lineages_meanLast2_3": {
+     "unit": "系統",
+     "values": [
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "tol": 0.01,
+     "absDiffs": [
+      0,
+      0,
+      0,
+      0
+     ],
+     "relDiffs": [
+      0,
+      0,
+      0,
+      0
+     ],
+     "rel_h8_h16": 0,
+     "withinAbsTol": true,
+     "pass": true,
+     "order": {
+      "p": null,
+      "cls": "絶対許容値の内"
+     }
+    },
+    "biomass_meanLast3rd": {
+     "unit": "mol C",
+     "values": [
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "tol": 1,
+     "absDiffs": [
+      0,
+      0,
+      0,
+      0
+     ],
+     "relDiffs": [
+      0,
+      0,
+      0,
+      0
+     ],
+     "rel_h8_h16": 0,
+     "withinAbsTol": true,
+     "pass": true,
+     "order": {
+      "p": null,
+      "cls": "絶対許容値の内"
+     }
+    }
+   },
+   "series": {
+    "h8_h16": {
+     "n": 109,
+     "L1": 0,
+     "nearZero": true,
+     "maxRelPerStep": 0,
+     "maxRelAtStep": -1
+    },
+    "h4_h8": {
+     "n": 109,
+     "L1": 0,
+     "nearZero": true,
+     "maxRelPerStep": 0,
+     "maxRelAtStep": -1
+    },
+    "pass": true
+   },
+   "conservation": [
+    {
+     "subH": 31250,
+     "P": 7.16154077603853e-16,
+     "Fe": 5.940345769191089e-16,
+     "nFailures": 0,
+     "pass": true
+    },
+    {
+     "subH": 15625,
+     "P": 3.580770388019265e-16,
+     "Fe": 4.752276615352872e-16,
+     "nFailures": 0,
+     "pass": true
+    },
+    {
+     "subH": 7812.5,
+     "P": 7.16154077603853e-16,
+     "Fe": 5.940345769191089e-16,
+     "nFailures": 0,
+     "pass": true
+    },
+    {
+     "subH": 3906.25,
+     "P": 7.16154077603853e-16,
+     "Fe": 4.752276615352872e-16,
+     "nFailures": 0,
+     "pass": true
+    },
+    {
+     "subH": 1953.125,
+     "P": 5.371155582028897e-16,
+     "Fe": 5.940345769191089e-16,
+     "nFailures": 0,
+     "pass": true
+    }
+   ],
+   "originsIdenticalAcrossH": true,
+   "originCount": [
+    1,
+    1,
+    1,
+    1,
+    1
+   ],
+   "lineageTrace": [
+    {
+     "subH": 31250,
+     "lineages": [
+      {
+       "id": 1,
+       "parent": 0,
+       "born": 3000000,
+       "extinct": 2781250,
+       "cause": 2,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 0,
+        "mol": 0
+       }
+      }
+     ],
+     "n1KillsTotal": 0,
+     "n1KillMolTotal": 0
+    },
+    {
+     "subH": 15625,
+     "lineages": [
+      {
+       "id": 1,
+       "parent": 0,
+       "born": 3000000,
+       "extinct": 2765625,
+       "cause": 2,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 0,
+        "mol": 0
+       }
+      }
+     ],
+     "n1KillsTotal": 0,
+     "n1KillMolTotal": 0
+    },
+    {
+     "subH": 7812.5,
+     "lineages": [
+      {
+       "id": 1,
+       "parent": 0,
+       "born": 3000000,
+       "extinct": 2757812.5,
+       "cause": 2,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 0,
+        "mol": 0
+       }
+      }
+     ],
+     "n1KillsTotal": 0,
+     "n1KillMolTotal": 0
+    },
+    {
+     "subH": 3906.25,
+     "lineages": [
+      {
+       "id": 1,
+       "parent": 0,
+       "born": 3000000,
+       "extinct": 2753906.25,
+       "cause": 2,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 0,
+        "mol": 0
+       }
+      }
+     ],
+     "n1KillsTotal": 0,
+     "n1KillMolTotal": 0
+    },
+    {
+     "subH": 1953.125,
+     "lineages": [
+      {
+       "id": 1,
+       "parent": 0,
+       "born": 3000000,
+       "extinct": 2751953.125,
+       "cause": 2,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 0,
+        "mol": 0
+       }
+      }
+     ],
+     "n1KillsTotal": 0,
+     "n1KillMolTotal": 0
+    }
+   ]
+  },
+  {
+   "control": "fixedInitial",
+   "seed": "subh-c",
+   "endpoints": {
+    "biomass": {
+     "unit": "mol C",
+     "values": [
+      236298549005.08554,
+      238053030537.31723,
+      238857054870.6771,
+      239205105468.72687,
+      239525452760.1783
+     ],
+     "tol": 239.52545276017833,
+     "absDiffs": [
+      1754481532.2316895,
+      804024333.3598633,
+      348050598.04977417,
+      320347291.45144653
+     ],
+     "relDiffs": [
+      0.007370128950980343,
+      0.0033661318222113273,
+      0.0014550299725742163,
+      0.0013374248446664664
+     ],
+     "rel_h8_h16": 0.0013374248446664664,
+     "withinAbsTol": false,
+     "pass": true,
+     "order": {
+      "p": 0.11966026140432708,
+      "cls": "漸近域でない可能性"
+     }
+    },
+    "C_biosphere": {
+     "unit": "mol C",
+     "values": [
+      10705946123160005000,
+      11252729084041796000,
+      11505673650476073000,
+      11616084520062749000,
+      11688044291069247000
+     ],
+     "tol": 11688044291.069248,
+     "absDiffs": [
+      546782960881791000,
+      252944566434277380,
+      110410869586675710,
+      71959771006498820
+     ],
+     "relDiffs": [
+      0.04859114236183099,
+      0.021984333479144982,
+      0.009504998814013389,
+      0.0061566990348832585
+     ],
+     "rel_h8_h16": 0.0061566990348832585,
+     "withinAbsTol": false,
+     "pass": true,
+     "order": {
+      "p": 0.617619706982908,
+      "cls": "漸近域でない可能性"
+     }
+    },
+    "Fe_biosphere": {
+     "unit": "mol Fe",
+     "values": [
+      55370244065539816,
+      59582956650481050,
+      62360662099015040,
+      64154814177304610,
+      65053378216725590
+     ],
+     "tol": 65053378.216725595,
+     "absDiffs": [
+      4212712584941232,
+      2777705448533992,
+      1794152078289568,
+      898564039420984
+     ],
+     "relDiffs": [
+      0.07070331554127769,
+      0.044542590714056335,
+      0.027965977320596257,
+      0.013812719093963335
+     ],
+     "rel_h8_h16": 0.013812719093963335,
+     "withinAbsTol": false,
+     "pass": false,
+     "order": {
+      "p": 0.9976089516642811,
+      "cls": "1 次に近い"
+     }
+    },
+    "lineages_meanLast2_3": {
+     "unit": "系統",
+     "values": [
+      1,
+      1,
+      1,
+      1,
+      1
+     ],
+     "tol": 0.01,
+     "absDiffs": [
+      0,
+      0,
+      0,
+      0
+     ],
+     "relDiffs": [
+      0,
+      0,
+      0,
+      0
+     ],
+     "rel_h8_h16": 0,
+     "withinAbsTol": true,
+     "pass": true,
+     "order": {
+      "p": null,
+      "cls": "絶対許容値の内"
+     }
+    },
+    "biomass_meanLast3rd": {
+     "unit": "mol C",
+     "values": [
+      228321906691.82928,
+      234767250963.9908,
+      235816117592.99146,
+      236152770328.92496,
+      236416838914.50073
+     ],
+     "tol": 236.41683891450074,
+     "absDiffs": [
+      6445344272.16153,
+      1048866629.0006409,
+      336652735.9335022,
+      264068585.57577515
+     ],
+     "relDiffs": [
+      0.027454188119066626,
+      0.00444781569515507,
+      0.0014255718256643614,
+      0.0011169618322799527
+     ],
+     "rel_h8_h16": 0.0011169618322799527,
+     "withinAbsTol": false,
+     "pass": true,
+     "order": {
+      "p": 0.35034850527156153,
+      "cls": "漸近域でない可能性"
+     }
+    }
+   },
+   "series": {
+    "h8_h16": {
+     "n": 102,
+     "L1": 0.007920272146620961,
+     "nearZero": false,
+     "maxRelPerStep": 0.23016251362490572,
+     "maxRelAtStep": 57
+    },
+    "h4_h8": {
+     "n": 102,
+     "L1": 0.009789057907142927,
+     "nearZero": false,
+     "maxRelPerStep": 0.2617981831569259,
+     "maxRelAtStep": 57
+    },
+    "pass": true
+   },
+   "conservation": [
+    {
+     "subH": 31250,
+     "P": 1.2532696358067424e-15,
+     "Fe": 3.5642074615146535e-16,
+     "nFailures": 0,
+     "pass": true
+    },
+    {
+     "subH": 15625,
+     "P": 7.161540776038528e-16,
+     "Fe": 3.5642074615146535e-16,
+     "nFailures": 0,
+     "pass": true
+    },
+    {
+     "subH": 7812.5,
+     "P": 7.161540776038528e-16,
+     "Fe": 5.940345769191089e-16,
+     "nFailures": 0,
+     "pass": true
+    },
+    {
+     "subH": 3906.25,
+     "P": 3.580770388019264e-16,
+     "Fe": 5.940345769191089e-16,
+     "nFailures": 0,
+     "pass": true
+    },
+    {
+     "subH": 1953.125,
+     "P": 1.2532696358067424e-15,
+     "Fe": 4.752276615352872e-16,
+     "nFailures": 0,
+     "pass": true
+    }
+   ],
+   "originsIdenticalAcrossH": true,
+   "originCount": [
+    1,
+    1,
+    1,
+    1,
+    1
+   ],
+   "lineageTrace": [
+    {
+     "subH": 31250,
+     "lineages": [
+      {
+       "id": 1,
+       "parent": 0,
+       "born": 4750000,
+       "extinct": null,
+       "cause": 0,
+       "abundance": 236298549005.08554,
+       "cells": 138,
+       "alive": true,
+       "n1": {
+        "count": 9611,
+        "mol": 2.3536115182472173e-13
+       }
+      }
+     ],
+     "n1KillsTotal": 9611,
+     "n1KillMolTotal": 2.3536115182472173e-13
+    },
+    {
+     "subH": 15625,
+     "lineages": [
+      {
+       "id": 1,
+       "parent": 0,
+       "born": 4750000,
+       "extinct": null,
+       "cause": 0,
+       "abundance": 238053030537.31723,
+       "cells": 138,
+       "alive": true,
+       "n1": {
+        "count": 20089,
+        "mol": 4.792235728764829e-13
+       }
+      }
+     ],
+     "n1KillsTotal": 20089,
+     "n1KillMolTotal": 4.792235728764829e-13
+    },
+    {
+     "subH": 7812.5,
+     "lineages": [
+      {
+       "id": 1,
+       "parent": 0,
+       "born": 4750000,
+       "extinct": null,
+       "cause": 0,
+       "abundance": 238857054870.6771,
+       "cells": 138,
+       "alive": true,
+       "n1": {
+        "count": 41150,
+        "mol": 9.810616912116915e-13
+       }
+      }
+     ],
+     "n1KillsTotal": 41150,
+     "n1KillMolTotal": 9.810616912116915e-13
+    },
+    {
+     "subH": 3906.25,
+     "lineages": [
+      {
+       "id": 1,
+       "parent": 0,
+       "born": 4750000,
+       "extinct": null,
+       "cause": 0,
+       "abundance": 239205105468.72687,
+       "cells": 140,
+       "alive": true,
+       "n1": {
+        "count": 83411,
+        "mol": 1.95864187045552e-12
+       }
+      }
+     ],
+     "n1KillsTotal": 83411,
+     "n1KillMolTotal": 1.95864187045552e-12
+    },
+    {
+     "subH": 1953.125,
+     "lineages": [
+      {
+       "id": 1,
+       "parent": 0,
+       "born": 4750000,
+       "extinct": null,
+       "cause": 0,
+       "abundance": 239525452760.1783,
+       "cells": 142,
+       "alive": true,
+       "n1": {
+        "count": 169424,
+        "mol": 3.968360343760859e-12
+       }
+      }
+     ],
+     "n1KillsTotal": 169424,
+     "n1KillMolTotal": 3.968360343760859e-12
+    }
+   ]
+  },
+  {
+   "control": "fixedOrigin",
+   "seed": "subh-a",
+   "endpoints": {
+    "biomass": {
+     "unit": "mol C",
+     "values": [
+      169816032571.66306,
+      170496085772.36395,
+      170973841921.499,
+      171187804518.108,
+      171340829938.0066
+     ],
+     "tol": 171.3408299380066,
+     "absDiffs": [
+      680053200.7008972,
+      477756149.1350403,
+      213962596.6090088,
+      153025419.8985901
+     ],
+     "relDiffs": [
+      0.0039886733916511315,
+      0.002794323059982459,
+      0.001249870557142265,
+      0.0008931053967344313
+     ],
+     "rel_h8_h16": 0.0008931053967344313,
+     "withinAbsTol": false,
+     "pass": true,
+     "order": {
+      "p": 0.48358729029778696,
+      "cls": "漸近域でない可能性"
+     }
+    },
+    "C_biosphere": {
+     "unit": "mol C",
+     "values": [
+      6979547770990990000,
+      7087944388588361000,
+      7158380897436413000,
+      7193601462263622000,
+      7212424552454665000
+     ],
+     "tol": 7212424552.454666,
+     "absDiffs": [
+      108396617597370370,
+      70436508848052220,
+      35220564827208704,
+      18823090191043584
+     ],
+     "relDiffs": [
+      0.015293096510730202,
+      0.009839726309238059,
+      0.004896096206047783,
+      0.0026098145019260357
+     ],
+     "rel_h8_h16": 0.0026098145019260357,
+     "withinAbsTol": false,
+     "pass": true,
+     "order": {
+      "p": 0.9039145505638975,
+      "cls": "1 次に近い"
+     }
+    },
+    "Fe_biosphere": {
+     "unit": "mol Fe",
+     "values": [
+      46829076895819464,
+      54420657494541390,
+      58572600687611660,
+      61973613326008920,
+      63537778589477100
+     ],
+     "tol": 63537778.58947711,
+     "absDiffs": [
+      7591580598721928,
+      4151943193070272,
+      3401012638397256,
+      1564165263468184
+     ],
+     "relDiffs": [
+      0.13949814184959808,
+      0.0708854164631352,
+      0.05487839833553691,
+      0.024617877712949116
+     ],
+     "rel_h8_h16": 0.024617877712949116,
+     "withinAbsTol": false,
+     "pass": false,
+     "order": {
+      "p": 1.1205714171029466,
+      "cls": "1 次に近い"
+     }
+    },
+    "lineages_meanLast2_3": {
+     "unit": "系統",
+     "values": [
+      1.6625,
+      1.6375,
+      1.4,
+      1.2,
+      1.125
+     ],
+     "tol": 0.01,
+     "absDiffs": [
+      0.025000000000000133,
+      0.23750000000000004,
+      0.19999999999999996,
+      0.07499999999999996
+     ],
+     "relDiffs": [
+      0.015037593984962485,
+      0.14503816793893132,
+      0.14285714285714282,
+      0.062499999999999965
+     ],
+     "rel_h8_h16": 0.062499999999999965,
+     "withinAbsTol": false,
+     "pass": false,
+     "order": {
+      "p": 1.4150374992788444,
+      "cls": "高次（またはたまたま小さい）"
+     }
+    },
+    "biomass_meanLast3rd": {
+     "unit": "mol C",
+     "values": [
+      161519228431.7019,
+      162447170939.84476,
+      163187177289.5385,
+      163571090187.79608,
+      163748497104.2221
+     ],
+     "tol": 163.7484971042221,
+     "absDiffs": [
+      927942508.1428528,
+      740006349.6937561,
+      383912898.25756836,
+      177406916.4260254
+     ],
+     "relDiffs": [
+      0.005712272505419475,
+      0.00453470892741029,
+      0.0023470706089737353,
+      0.0010834109598765356
+     ],
+     "rel_h8_h16": 0.0010834109598765356,
+     "withinAbsTol": false,
+     "pass": true,
+     "order": {
+      "p": 1.1137167750142056,
+      "cls": "1 次に近い"
+     }
+    }
+   },
+   "series": {
+    "h8_h16": {
+     "n": 120,
+     "L1": 0.003075178609231049,
+     "nearZero": false,
+     "maxRelPerStep": 0.10190481774329266,
+     "maxRelAtStep": 6
+    },
+    "h4_h8": {
+     "n": 120,
+     "L1": 0.009134192310469712,
+     "nearZero": false,
+     "maxRelPerStep": 0.2901654281639617,
+     "maxRelAtStep": 64
+    },
+    "pass": true
+   },
+   "conservation": [
+    {
+     "subH": 31250,
+     "P": 1.074231116405779e-15,
+     "Fe": 5.940345769191089e-16,
+     "nFailures": 0,
+     "pass": true
+    },
+    {
+     "subH": 15625,
+     "P": 1.2532696358067422e-15,
+     "Fe": 5.940345769191089e-16,
+     "nFailures": 0,
+     "pass": true
+    },
+    {
+     "subH": 7812.5,
+     "P": 1.074231116405779e-15,
+     "Fe": 5.940345769191089e-16,
+     "nFailures": 0,
+     "pass": true
+    },
+    {
+     "subH": 3906.25,
+     "P": 1.074231116405779e-15,
+     "Fe": 3.5642074615146535e-16,
+     "nFailures": 0,
+     "pass": true
+    },
+    {
+     "subH": 1953.125,
+     "P": 7.161540776038527e-16,
+     "Fe": 4.752276615352872e-16,
+     "nFailures": 0,
+     "pass": true
+    }
+   ],
+   "originsIdenticalAcrossH": true,
+   "originCount": [
+    5,
+    5,
+    5,
+    5,
+    5
+   ],
+   "originReplay": [
+    {
+     "subH": 31250,
+     "n": 5,
+     "maxTimeErr": 0,
+     "failedFounds": 0
+    },
+    {
+     "subH": 15625,
+     "n": 5,
+     "maxTimeErr": 0,
+     "failedFounds": 0
+    },
+    {
+     "subH": 7812.5,
+     "n": 5,
+     "maxTimeErr": 0,
+     "failedFounds": 0
+    },
+    {
+     "subH": 3906.25,
+     "n": 5,
+     "maxTimeErr": 0,
+     "failedFounds": 0
+    },
+    {
+     "subH": 1953.125,
+     "n": 5,
+     "maxTimeErr": 0,
+     "failedFounds": 0
+    }
+   ],
+   "lineageTrace": [
+    {
+     "subH": 31250,
+     "lineages": [
+      {
+       "id": 1,
+       "parent": 0,
+       "born": 1250000,
+       "extinct": 20031250,
+       "cause": 1,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 756,
+        "mol": 1.6832373837986128e-14
+       }
+      },
+      {
+       "id": 2,
+       "parent": 0,
+       "born": 4250000,
+       "extinct": 19031250,
+       "cause": 1,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 193,
+        "mol": 4.1590479475512424e-15
+       }
+      },
+      {
+       "id": 3,
+       "parent": 0,
+       "born": 11750000,
+       "extinct": 11531250,
+       "cause": 7,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 0,
+        "mol": 0
+       }
+      },
+      {
+       "id": 4,
+       "parent": 0,
+       "born": 13500000,
+       "extinct": 13281250,
+       "cause": 7,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 0,
+        "mol": 0
+       }
+      },
+      {
+       "id": 5,
+       "parent": 0,
+       "born": 16000000,
+       "extinct": null,
+       "cause": 0,
+       "abundance": 169816032571.66306,
+       "cells": 169,
+       "alive": true,
+       "n1": {
+        "count": 4237,
+        "mol": 1.0651044896110261e-13
+       }
+      }
+     ],
+     "n1KillsTotal": 5186,
+     "n1KillMolTotal": 1.2750187074663998e-13
+    },
+    {
+     "subH": 15625,
+     "lineages": [
+      {
+       "id": 1,
+       "parent": 0,
+       "born": 1250000,
+       "extinct": 18703125,
+       "cause": 1,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 832,
+        "mol": 1.8334607171595248e-14
+       }
+      },
+      {
+       "id": 2,
+       "parent": 0,
+       "born": 4250000,
+       "extinct": 6250000,
+       "cause": 1,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 0,
+        "mol": 0
+       }
+      },
+      {
+       "id": 3,
+       "parent": 0,
+       "born": 11750000,
+       "extinct": 17421875,
+       "cause": 2,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 333,
+        "mol": 1.1613516619140732e-14
+       }
+      },
+      {
+       "id": 4,
+       "parent": 0,
+       "born": 13500000,
+       "extinct": 17515625,
+       "cause": 2,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 223,
+        "mol": 5.901452823984772e-15
+       }
+      },
+      {
+       "id": 5,
+       "parent": 0,
+       "born": 16000000,
+       "extinct": null,
+       "cause": 0,
+       "abundance": 170496085772.36395,
+       "cells": 169,
+       "alive": true,
+       "n1": {
+        "count": 9309,
+        "mol": 2.2796047729462304e-13
+       }
+      }
+     ],
+     "n1KillsTotal": 10697,
+     "n1KillMolTotal": 2.638100539093438e-13
+    },
+    {
+     "subH": 7812.5,
+     "lineages": [
+      {
+       "id": 1,
+       "parent": 0,
+       "born": 1250000,
+       "extinct": 18070312.5,
+       "cause": 1,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 1018,
+        "mol": 2.2195317463745704e-14
+       }
+      },
+      {
+       "id": 2,
+       "parent": 0,
+       "born": 4250000,
+       "extinct": 5726562.5,
+       "cause": 1,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 0,
+        "mol": 0
+       }
+      },
+      {
+       "id": 3,
+       "parent": 0,
+       "born": 11750000,
+       "extinct": 14398437.5,
+       "cause": 1,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 1089,
+        "mol": 2.4431470083550035e-14
+       }
+      },
+      {
+       "id": 4,
+       "parent": 0,
+       "born": 13500000,
+       "extinct": 16476562.5,
+       "cause": 1,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 1539,
+        "mol": 3.707331246282104e-14
+       }
+      },
+      {
+       "id": 5,
+       "parent": 0,
+       "born": 16000000,
+       "extinct": null,
+       "cause": 0,
+       "abundance": 170973841921.499,
+       "cells": 169,
+       "alive": true,
+       "n1": {
+        "count": 19625,
+        "mol": 4.855677900109073e-13
+       }
+      }
+     ],
+     "n1KillsTotal": 23271,
+     "n1KillMolTotal": 5.692678900210241e-13
+    },
+    {
+     "subH": 3906.25,
+     "lineages": [
+      {
+       "id": 1,
+       "parent": 0,
+       "born": 1250000,
+       "extinct": 17664062.5,
+       "cause": 1,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 1158,
+        "mol": 2.6004460144498e-14
+       }
+      },
+      {
+       "id": 2,
+       "parent": 0,
+       "born": 4250000,
+       "extinct": 4792968.75,
+       "cause": 1,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 9,
+        "mol": 4.938988945348217e-16
+       }
+      },
+      {
+       "id": 3,
+       "parent": 0,
+       "born": 11750000,
+       "extinct": 11503906.25,
+       "cause": 7,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 0,
+        "mol": 0
+       }
+      },
+      {
+       "id": 4,
+       "parent": 0,
+       "born": 13500000,
+       "extinct": 15636718.75,
+       "cause": 1,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 3385,
+        "mol": 7.716461134564101e-14
+       }
+      },
+      {
+       "id": 5,
+       "parent": 0,
+       "born": 16000000,
+       "extinct": null,
+       "cause": 0,
+       "abundance": 171187804518.108,
+       "cells": 169,
+       "alive": true,
+       "n1": {
+        "count": 40240,
+        "mol": 9.943264297551865e-13
+       }
+      }
+     ],
+     "n1KillsTotal": 44792,
+     "n1KillMolTotal": 1.0979894001398599e-12
+    },
+    {
+     "subH": 1953.125,
+     "lineages": [
+      {
+       "id": 1,
+       "parent": 0,
+       "born": 1250000,
+       "extinct": 17384765.625,
+       "cause": 1,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 1804,
+        "mol": 3.754636979902567e-14
+       }
+      },
+      {
+       "id": 2,
+       "parent": 0,
+       "born": 4250000,
+       "extinct": 4396484.375,
+       "cause": 1,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 24,
+        "mol": 1.8683306938108597e-22
+       }
+      },
+      {
+       "id": 3,
+       "parent": 0,
+       "born": 11750000,
+       "extinct": 11501953.125,
+       "cause": 7,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 0,
+        "mol": 0
+       }
+      },
+      {
+       "id": 4,
+       "parent": 0,
+       "born": 13500000,
+       "extinct": 14306640.625,
+       "cause": 1,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 3149,
+        "mol": 7.323509373691866e-14
+       }
+      },
+      {
+       "id": 5,
+       "parent": 0,
+       "born": 16000000,
+       "extinct": null,
+       "cause": 0,
+       "abundance": 171340829938.0066,
+       "cells": 170,
+       "alive": true,
+       "n1": {
+        "count": 80981,
+        "mol": 2.0107284818418247e-12
+       }
+      }
+     ],
+     "n1KillsTotal": 85958,
+     "n1KillMolTotal": 2.121509945564602e-12
+    }
+   ]
+  },
+  {
+   "control": "fixedOrigin",
+   "seed": "subh-b",
+   "endpoints": {
+    "biomass": {
+     "unit": "mol C",
+     "values": [
+      244435059070.45215,
+      245791821882.3225,
+      306256244134.66876,
+      200174108426.61237,
+      200681230937.4098
+     ],
+     "tol": 306.2562441346688,
+     "absDiffs": [
+      1356762811.8703613,
+      60464422252.34625,
+      106082135708.0564,
+      507122510.7974243
+     ],
+     "relDiffs": [
+      0.005519967269374557,
+      0.19743082275167748,
+      0.34638358479120296,
+      0.0025270051834373596
+     ],
+     "rel_h8_h16": 0.0025270051834373596,
+     "withinAbsTol": false,
+     "pass": true,
+     "order": {
+      "p": 7.708631694700319,
+      "cls": "高次（またはたまたま小さい）"
+     }
+    },
+    "C_biosphere": {
+     "unit": "mol C",
+     "values": [
+      11465951573257742000,
+      11675143283891470000,
+      12151459672866114000,
+      11434110835519707000,
+      11518693842025343000
+     ],
+     "tol": 12151459672.866114,
+     "absDiffs": [
+      209191710633728000,
+      476316388974643200,
+      717348837346406400,
+      84583006505635840
+     ],
+     "relDiffs": [
+      0.017917699641627163,
+      0.039198285786048,
+      0.0590339643679374,
+      0.007343107444790244
+     ],
+     "rel_h8_h16": 0.007343107444790244,
+     "withinAbsTol": false,
+     "pass": true,
+     "order": {
+      "p": 3.0842351062388746,
+      "cls": "高次（またはたまたま小さい）"
+     }
+    },
+    "Fe_biosphere": {
+     "unit": "mol Fe",
+     "values": [
+      48132701258449540,
+      54742931076528770,
+      59571969948366760,
+      62796051298871020,
+      64110062211618610
+     ],
+     "tol": 64110062.21161861,
+     "absDiffs": [
+      6610229818079232,
+      4829038871837992,
+      3224081350504264,
+      1314010912747584
+     ],
+     "relDiffs": [
+      0.12075038161252918,
+      0.08106226596205396,
+      0.05134210326632796,
+      0.020496172791257206
+     ],
+     "rel_h8_h16": 0.020496172791257206,
+     "withinAbsTol": false,
+     "pass": false,
+     "order": {
+      "p": 1.2949108894546326,
+      "cls": "1 次に近い"
+     }
+    },
+    "lineages_meanLast2_3": {
+     "unit": "系統",
+     "values": [
+      1.8625,
+      1.6625,
+      1.625,
+      1.4125,
+      1.4125
+     ],
+     "tol": 0.01,
+     "absDiffs": [
+      0.19999999999999996,
+      0.03750000000000009,
+      0.2124999999999999,
+      0
+     ],
+     "relDiffs": [
+      0.10738255033557044,
+      0.02255639097744366,
+      0.13076923076923072,
+      0
+     ],
+     "rel_h8_h16": 0,
+     "withinAbsTol": true,
+     "pass": true,
+     "order": {
+      "p": null,
+      "cls": "定義できない（d(h/8,h/16) = 0）"
+     }
+    },
+    "biomass_meanLast3rd": {
+     "unit": "mol C",
+     "values": [
+      225149276388.53888,
+      231923816509.48193,
+      236987157926.41763,
+      225675068503.14984,
+      229223765805.80338
+     ],
+     "tol": 236.98715792641764,
+     "absDiffs": [
+      6774540120.943054,
+      5063341416.935699,
+      11312089423.267792,
+      3548697302.653534
+     ],
+     "relDiffs": [
+      0.029210195929429632,
+      0.021365467484562268,
+      0.047732921573666424,
+      0.015481367257791076
+     ],
+     "rel_h8_h16": 0.015481367257791076,
+     "withinAbsTol": false,
+     "pass": false,
+     "order": {
+      "p": 1.6725040044337882,
+      "cls": "高次（またはたまたま小さい）"
+     }
+    }
+   },
+   "series": {
+    "h8_h16": {
+     "n": 120,
+     "L1": 0.04418558530949021,
+     "nearZero": false,
+     "maxRelPerStep": 0.5854916277358035,
+     "maxRelAtStep": 23
+    },
+    "h4_h8": {
+     "n": 120,
+     "L1": 0.05103550359759409,
+     "nearZero": false,
+     "maxRelPerStep": 0.5857157251718171,
+     "maxRelAtStep": 22
+    },
+    "pass": false
+   },
+   "conservation": [
+    {
+     "subH": 31250,
+     "P": 7.161540776038531e-16,
+     "Fe": 5.94034576919109e-16,
+     "nFailures": 0,
+     "pass": true
+    },
+    {
+     "subH": 15625,
+     "P": 7.161540776038531e-16,
+     "Fe": 8.316484076867526e-16,
+     "nFailures": 0,
+     "pass": true
+    },
+    {
+     "subH": 7812.5,
+     "P": 8.951925970048164e-16,
+     "Fe": 4.752276615352872e-16,
+     "nFailures": 0,
+     "pass": true
+    },
+    {
+     "subH": 3906.25,
+     "P": 8.951925970048164e-16,
+     "Fe": 3.564207461514654e-16,
+     "nFailures": 0,
+     "pass": true
+    },
+    {
+     "subH": 1953.125,
+     "P": 3.5807703880192656e-16,
+     "Fe": 8.316484076867526e-16,
+     "nFailures": 0,
+     "pass": true
+    }
+   ],
+   "originsIdenticalAcrossH": true,
+   "originCount": [
+    9,
+    9,
+    9,
+    9,
+    9
+   ],
+   "originReplay": [
+    {
+     "subH": 31250,
+     "n": 9,
+     "maxTimeErr": 0,
+     "failedFounds": 0
+    },
+    {
+     "subH": 15625,
+     "n": 9,
+     "maxTimeErr": 0,
+     "failedFounds": 0
+    },
+    {
+     "subH": 7812.5,
+     "n": 9,
+     "maxTimeErr": 0,
+     "failedFounds": 0
+    },
+    {
+     "subH": 3906.25,
+     "n": 9,
+     "maxTimeErr": 0,
+     "failedFounds": 0
+    },
+    {
+     "subH": 1953.125,
+     "n": 9,
+     "maxTimeErr": 0,
+     "failedFounds": 0
+    }
+   ],
+   "lineageTrace": [
+    {
+     "subH": 31250,
+     "lineages": [
+      {
+       "id": 1,
+       "parent": 0,
+       "born": 3000000,
+       "extinct": 2781250,
+       "cause": 2,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 0,
+        "mol": 0
+       }
+      },
+      {
+       "id": 2,
+       "parent": 0,
+       "born": 5500000,
+       "extinct": null,
+       "cause": 0,
+       "abundance": 173132885066.07416,
+       "cells": 84,
+       "alive": true,
+       "n1": {
+        "count": 7285,
+        "mol": 1.6105193897755113e-13
+       }
+      },
+      {
+       "id": 3,
+       "parent": 0,
+       "born": 8500000,
+       "extinct": 9125000,
+       "cause": 1,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 202,
+        "mol": 5.651855488558263e-15
+       }
+      },
+      {
+       "id": 4,
+       "parent": 0,
+       "born": 10500000,
+       "extinct": 11093750,
+       "cause": 1,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 263,
+        "mol": 6.305066657616549e-15
+       }
+      },
+      {
+       "id": 5,
+       "parent": 0,
+       "born": 11250000,
+       "extinct": 11031250,
+       "cause": 2,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 0,
+        "mol": 0
+       }
+      },
+      {
+       "id": 6,
+       "parent": 0,
+       "born": 17750000,
+       "extinct": 18125000,
+       "cause": 1,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 263,
+        "mol": 5.938493977181404e-15
+       }
+      },
+      {
+       "id": 7,
+       "parent": 0,
+       "born": 18000000,
+       "extinct": null,
+       "cause": 0,
+       "abundance": 71302174004.378,
+       "cells": 129,
+       "alive": true,
+       "n1": {
+        "count": 3855,
+        "mol": 8.453775398653653e-14
+       }
+      },
+      {
+       "id": 8,
+       "parent": 0,
+       "born": 22000000,
+       "extinct": 21781250,
+       "cause": 2,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 0,
+        "mol": 0
+       }
+      },
+      {
+       "id": 9,
+       "parent": 0,
+       "born": 22250000,
+       "extinct": 26000000,
+       "cause": 2,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 551,
+        "mol": 1.3554188818402258e-14
+       }
+      }
+     ],
+     "n1KillsTotal": 12419,
+     "n1KillMolTotal": 2.770392979058461e-13
+    },
+    {
+     "subH": 15625,
+     "lineages": [
+      {
+       "id": 1,
+       "parent": 0,
+       "born": 3000000,
+       "extinct": 2765625,
+       "cause": 2,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 0,
+        "mol": 0
+       }
+      },
+      {
+       "id": 2,
+       "parent": 0,
+       "born": 5500000,
+       "extinct": null,
+       "cause": 0,
+       "abundance": 174125757250.6063,
+       "cells": 82,
+       "alive": true,
+       "n1": {
+        "count": 14362,
+        "mol": 3.1455660497448016e-13
+       }
+      },
+      {
+       "id": 3,
+       "parent": 0,
+       "born": 8500000,
+       "extinct": 8687500,
+       "cause": 1,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 202,
+        "mol": 5.575450213505118e-15
+       }
+      },
+      {
+       "id": 4,
+       "parent": 0,
+       "born": 10500000,
+       "extinct": 10796875,
+       "cause": 1,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 329,
+        "mol": 8.15729872724422e-15
+       }
+      },
+      {
+       "id": 5,
+       "parent": 0,
+       "born": 11250000,
+       "extinct": 11015625,
+       "cause": 2,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 0,
+        "mol": 0
+       }
+      },
+      {
+       "id": 6,
+       "parent": 0,
+       "born": 17750000,
+       "extinct": 17812500,
+       "cause": 1,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 257,
+        "mol": 5.464003043192541e-15
+       }
+      },
+      {
+       "id": 7,
+       "parent": 0,
+       "born": 18000000,
+       "extinct": null,
+       "cause": 0,
+       "abundance": 71666064631.7162,
+       "cells": 142,
+       "alive": true,
+       "n1": {
+        "count": 7731,
+        "mol": 1.6869409207712728e-13
+       }
+      },
+      {
+       "id": 8,
+       "parent": 0,
+       "born": 22000000,
+       "extinct": 21765625,
+       "cause": 2,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 0,
+        "mol": 0
+       }
+      },
+      {
+       "id": 9,
+       "parent": 0,
+       "born": 22250000,
+       "extinct": 22296875,
+       "cause": 2,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 24,
+        "mol": 3.9504186685800854e-16
+       }
+      }
+     ],
+     "n1KillsTotal": 22905,
+     "n1KillMolTotal": 5.028424909024074e-13
+    },
+    {
+     "subH": 7812.5,
+     "lineages": [
+      {
+       "id": 1,
+       "parent": 0,
+       "born": 3000000,
+       "extinct": 2757812.5,
+       "cause": 2,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 0,
+        "mol": 0
+       }
+      },
+      {
+       "id": 2,
+       "parent": 0,
+       "born": 5500000,
+       "extinct": null,
+       "cause": 0,
+       "abundance": 170523221136.9231,
+       "cells": 76,
+       "alive": true,
+       "n1": {
+        "count": 28186,
+        "mol": 6.297788434863731e-13
+       }
+      },
+      {
+       "id": 3,
+       "parent": 0,
+       "born": 8500000,
+       "extinct": 8468750,
+       "cause": 1,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 202,
+        "mol": 5.669105706080599e-15
+       }
+      },
+      {
+       "id": 4,
+       "parent": 0,
+       "born": 10500000,
+       "extinct": 10531250,
+       "cause": 1,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 336,
+        "mol": 8.108181470765196e-15
+       }
+      },
+      {
+       "id": 5,
+       "parent": 0,
+       "born": 11250000,
+       "extinct": 11007812.5,
+       "cause": 2,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 0,
+        "mol": 0
+       }
+      },
+      {
+       "id": 6,
+       "parent": 0,
+       "born": 17750000,
+       "extinct": 17656250,
+       "cause": 1,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 253,
+        "mol": 5.3444451843494576e-15
+       }
+      },
+      {
+       "id": 7,
+       "parent": 0,
+       "born": 18000000,
+       "extinct": null,
+       "cause": 0,
+       "abundance": 135733022997.74567,
+       "cells": 160,
+       "alive": true,
+       "n1": {
+        "count": 15317,
+        "mol": 2.943504313321596e-13
+       }
+      },
+      {
+       "id": 8,
+       "parent": 0,
+       "born": 22000000,
+       "extinct": 21757812.5,
+       "cause": 2,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 0,
+        "mol": 0
+       }
+      },
+      {
+       "id": 9,
+       "parent": 0,
+       "born": 22250000,
+       "extinct": 22132812.5,
+       "cause": 2,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 0,
+        "mol": 0
+       }
+      }
+     ],
+     "n1KillsTotal": 44294,
+     "n1KillMolTotal": 9.43251007179728e-13
+    },
+    {
+     "subH": 3906.25,
+     "lineages": [
+      {
+       "id": 1,
+       "parent": 0,
+       "born": 3000000,
+       "extinct": 2753906.25,
+       "cause": 2,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 0,
+        "mol": 0
+       }
+      },
+      {
+       "id": 2,
+       "parent": 0,
+       "born": 5500000,
+       "extinct": null,
+       "cause": 0,
+       "abundance": 200174108426.61237,
+       "cells": 93,
+       "alive": true,
+       "n1": {
+        "count": 57382,
+        "mol": 1.2845483501397734e-12
+       }
+      },
+      {
+       "id": 3,
+       "parent": 0,
+       "born": 8500000,
+       "extinct": 8359375,
+       "cause": 1,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 202,
+        "mol": 5.676891420563454e-15
+       }
+      },
+      {
+       "id": 4,
+       "parent": 0,
+       "born": 10500000,
+       "extinct": 10390625,
+       "cause": 1,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 338,
+        "mol": 8.231497695338749e-15
+       }
+      },
+      {
+       "id": 5,
+       "parent": 0,
+       "born": 11250000,
+       "extinct": 11003906.25,
+       "cause": 2,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 0,
+        "mol": 0
+       }
+      },
+      {
+       "id": 6,
+       "parent": 0,
+       "born": 17750000,
+       "extinct": 17578125,
+       "cause": 1,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 253,
+        "mol": 5.3484291999032274e-15
+       }
+      },
+      {
+       "id": 7,
+       "parent": 0,
+       "born": 18000000,
+       "extinct": 26156250,
+       "cause": 2,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 20040,
+        "mol": 3.283460714446075e-13
+       }
+      },
+      {
+       "id": 8,
+       "parent": 0,
+       "born": 22000000,
+       "extinct": 21753906.25,
+       "cause": 2,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 0,
+        "mol": 0
+       }
+      },
+      {
+       "id": 9,
+       "parent": 0,
+       "born": 22250000,
+       "extinct": 22066406.25,
+       "cause": 2,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 0,
+        "mol": 0
+       }
+      }
+     ],
+     "n1KillsTotal": 78215,
+     "n1KillMolTotal": 1.632151239900187e-12
+    },
+    {
+     "subH": 1953.125,
+     "lineages": [
+      {
+       "id": 1,
+       "parent": 0,
+       "born": 3000000,
+       "extinct": 2751953.125,
+       "cause": 2,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 0,
+        "mol": 0
+       }
+      },
+      {
+       "id": 2,
+       "parent": 0,
+       "born": 5500000,
+       "extinct": null,
+       "cause": 0,
+       "abundance": 200681230937.4098,
+       "cells": 93,
+       "alive": true,
+       "n1": {
+        "count": 112964,
+        "mol": 2.438863586366242e-12
+       }
+      },
+      {
+       "id": 3,
+       "parent": 0,
+       "born": 8500000,
+       "extinct": 8304687.5,
+       "cause": 1,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 203,
+        "mol": 5.6281054558333494e-15
+       }
+      },
+      {
+       "id": 4,
+       "parent": 0,
+       "born": 10500000,
+       "extinct": 10318359.375,
+       "cause": 1,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 329,
+        "mol": 7.644421370160265e-15
+       }
+      },
+      {
+       "id": 5,
+       "parent": 0,
+       "born": 11250000,
+       "extinct": 11001953.125,
+       "cause": 2,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 0,
+        "mol": 0
+       }
+      },
+      {
+       "id": 6,
+       "parent": 0,
+       "born": 17750000,
+       "extinct": 17539062.5,
+       "cause": 1,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 253,
+        "mol": 5.393515531951705e-15
+       }
+      },
+      {
+       "id": 7,
+       "parent": 0,
+       "born": 18000000,
+       "extinct": 26001953.125,
+       "cause": 2,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 41059,
+        "mol": 7.164073337191375e-13
+       }
+      },
+      {
+       "id": 8,
+       "parent": 0,
+       "born": 22000000,
+       "extinct": 21751953.125,
+       "cause": 2,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 0,
+        "mol": 0
+       }
+      },
+      {
+       "id": 9,
+       "parent": 0,
+       "born": 22250000,
+       "extinct": 22031250,
+       "cause": 2,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 0,
+        "mol": 0
+       }
+      }
+     ],
+     "n1KillsTotal": 154808,
+     "n1KillMolTotal": 3.173936962443326e-12
+    }
+   ]
+  },
+  {
+   "control": "fixedOrigin",
+   "seed": "subh-c",
+   "endpoints": {
+    "biomass": {
+     "unit": "mol C",
+     "values": [
+      236299651658.85718,
+      238054985286.0303,
+      238858677014.2557,
+      239206840943.59677,
+      239525942571.39688
+     ],
+     "tol": 239.52594257139688,
+     "absDiffs": [
+      1755333627.1731262,
+      803691728.2254028,
+      348163929.34106445,
+      319101627.80010986
+     ],
+     "relDiffs": [
+      0.007373647836293113,
+      0.003364716485377822,
+      0.0014554931956279585,
+      0.0013322215722206933
+     ],
+     "rel_h8_h16": 0.0013322215722206933,
+     "withinAbsTol": false,
+     "pass": true,
+     "order": {
+      "p": 0.12575077578860622,
+      "cls": "漸近域でない可能性"
+     }
+    },
+    "C_biosphere": {
+     "unit": "mol C",
+     "values": [
+      10705947308537532000,
+      11253098723999142000,
+      11505932976758016000,
+      11616265739671183000,
+      11688157822195806000
+     ],
+     "tol": 11688157822.195807,
+     "absDiffs": [
+      547151415461609500,
+      252834252758874100,
+      110332762913167360,
+      71892082524622850
+     ],
+     "relDiffs": [
+      0.048622288747428855,
+      0.021974250438412887,
+      0.00949812662569912,
+      0.006150848030824825
+     ],
+     "rel_h8_h16": 0.006150848030824825,
+     "withinAbsTol": false,
+     "pass": true,
+     "order": {
+      "p": 0.6179564570860431,
+      "cls": "漸近域でない可能性"
+     }
+    },
+    "Fe_biosphere": {
+     "unit": "mol Fe",
+     "values": [
+      55370244075548660,
+      59582897806719656,
+      62360608005728780,
+      64154782363218460,
+      65053358982728470
+     ],
+     "tol": 65053358.982728474,
+     "absDiffs": [
+      4212653731171000,
+      2777710199009128,
+      1794174357489680,
+      898576619510008
+     ],
+     "relDiffs": [
+      0.07070239760470166,
+      0.04454270552900883,
+      0.027966338461438298,
+      0.013812916558983191
+     ],
+     "rel_h8_h16": 0.013812916558983191,
+     "withinAbsTol": false,
+     "pass": false,
+     "order": {
+      "p": 0.9976066685751566,
+      "cls": "1 次に近い"
+     }
+    },
+    "lineages_meanLast2_3": {
+     "unit": "系統",
+     "values": [
+      1.0375,
+      1.0125,
+      1,
+      1,
+      1
+     ],
+     "tol": 0.01,
+     "absDiffs": [
+      0.025000000000000133,
+      0.012499999999999956,
+      0,
+      0
+     ],
+     "relDiffs": [
+      0.0240963855421688,
+      0.012345679012345635,
+      0,
+      0
+     ],
+     "rel_h8_h16": 0,
+     "withinAbsTol": true,
+     "pass": true,
+     "order": {
+      "p": null,
+      "cls": "絶対許容値の内"
+     }
+    },
+    "biomass_meanLast3rd": {
+     "unit": "mol C",
+     "values": [
+      228322039915.94687,
+      234794660209.1898,
+      235849129307.03256,
+      236184935843.74982,
+      236419790032.25488
+     ],
+     "tol": 236.4197900322549,
+     "absDiffs": [
+      6472620293.24292,
+      1054469097.8427734,
+      335806536.71725464,
+      234854188.50506592
+     ],
+     "relDiffs": [
+      0.027567152879354892,
+      0.004470947596630925,
+      0.0014217948977889529,
+      0.000993377874470765
+     ],
+     "rel_h8_h16": 0.000993377874470765,
+     "withinAbsTol": false,
+     "pass": true,
+     "order": {
+      "p": 0.5158649900934855,
+      "cls": "漸近域でない可能性"
+     }
+    }
+   },
+   "series": {
+    "h8_h16": {
+     "n": 120,
+     "L1": 0.007987700254977855,
+     "nearZero": false,
+     "maxRelPerStep": 0.23012812767790736,
+     "maxRelAtStep": 57
+    },
+    "h4_h8": {
+     "n": 120,
+     "L1": 0.00980021308532576,
+     "nearZero": false,
+     "maxRelPerStep": 0.26179066526671224,
+     "maxRelAtStep": 57
+    },
+    "pass": true
+   },
+   "conservation": [
+    {
+     "subH": 31250,
+     "P": 8.95192597004816e-16,
+     "Fe": 3.5642074615146535e-16,
+     "nFailures": 0,
+     "pass": true
+    },
+    {
+     "subH": 15625,
+     "P": 3.580770388019264e-16,
+     "Fe": 9.504553230705743e-16,
+     "nFailures": 0,
+     "pass": true
+    },
+    {
+     "subH": 7812.5,
+     "P": 5.371155582028896e-16,
+     "Fe": 5.940345769191089e-16,
+     "nFailures": 0,
+     "pass": true
+    },
+    {
+     "subH": 3906.25,
+     "P": 7.161540776038528e-16,
+     "Fe": 7.128414923029307e-16,
+     "nFailures": 0,
+     "pass": true
+    },
+    {
+     "subH": 1953.125,
+     "P": 5.371155582028896e-16,
+     "Fe": 5.940345769191089e-16,
+     "nFailures": 0,
+     "pass": true
+    }
+   ],
+   "originsIdenticalAcrossH": true,
+   "originCount": [
+    4,
+    4,
+    4,
+    4,
+    4
+   ],
+   "originReplay": [
+    {
+     "subH": 31250,
+     "n": 4,
+     "maxTimeErr": 0,
+     "failedFounds": 0
+    },
+    {
+     "subH": 15625,
+     "n": 4,
+     "maxTimeErr": 0,
+     "failedFounds": 0
+    },
+    {
+     "subH": 7812.5,
+     "n": 4,
+     "maxTimeErr": 0,
+     "failedFounds": 0
+    },
+    {
+     "subH": 3906.25,
+     "n": 4,
+     "maxTimeErr": 0,
+     "failedFounds": 0
+    },
+    {
+     "subH": 1953.125,
+     "n": 4,
+     "maxTimeErr": 0,
+     "failedFounds": 0
+    }
+   ],
+   "lineageTrace": [
+    {
+     "subH": 31250,
+     "lineages": [
+      {
+       "id": 1,
+       "parent": 0,
+       "born": 4750000,
+       "extinct": null,
+       "cause": 0,
+       "abundance": 236299651658.85718,
+       "cells": 138,
+       "alive": true,
+       "n1": {
+        "count": 9603,
+        "mol": 2.3510751173593984e-13
+       }
+      },
+      {
+       "id": 2,
+       "parent": 0,
+       "born": 7250000,
+       "extinct": 8062500,
+       "cause": 1,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 124,
+        "mol": 3.215223414375849e-15
+       }
+      },
+      {
+       "id": 3,
+       "parent": 0,
+       "born": 9250000,
+       "extinct": 9031250,
+       "cause": 2,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 0,
+        "mol": 0
+       }
+      },
+      {
+       "id": 4,
+       "parent": 0,
+       "born": 21750000,
+       "extinct": 22312500,
+       "cause": 2,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 357,
+        "mol": 7.920240128114941e-15
+       }
+      }
+     ],
+     "n1KillsTotal": 10084,
+     "n1KillMolTotal": 2.462429752784307e-13
+    },
+    {
+     "subH": 15625,
+     "lineages": [
+      {
+       "id": 1,
+       "parent": 0,
+       "born": 4750000,
+       "extinct": null,
+       "cause": 0,
+       "abundance": 238054985286.0303,
+       "cells": 138,
+       "alive": true,
+       "n1": {
+        "count": 20099,
+        "mol": 4.794229653428295e-13
+       }
+      },
+      {
+       "id": 2,
+       "parent": 0,
+       "born": 7250000,
+       "extinct": 7531250,
+       "cause": 1,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 125,
+        "mol": 3.2606708024232786e-15
+       }
+      },
+      {
+       "id": 3,
+       "parent": 0,
+       "born": 9250000,
+       "extinct": 9015625,
+       "cause": 2,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 0,
+        "mol": 0
+       }
+      },
+      {
+       "id": 4,
+       "parent": 0,
+       "born": 21750000,
+       "extinct": 21906250,
+       "cause": 2,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 360,
+        "mol": 7.85066041505144e-15
+       }
+      }
+     ],
+     "n1KillsTotal": 20584,
+     "n1KillMolTotal": 4.905342965603043e-13
+    },
+    {
+     "subH": 7812.5,
+     "lineages": [
+      {
+       "id": 1,
+       "parent": 0,
+       "born": 4750000,
+       "extinct": null,
+       "cause": 0,
+       "abundance": 238858677014.2557,
+       "cells": 138,
+       "alive": true,
+       "n1": {
+        "count": 41132,
+        "mol": 9.829078477405778e-13
+       }
+      },
+      {
+       "id": 2,
+       "parent": 0,
+       "born": 7250000,
+       "extinct": 7265625,
+       "cause": 1,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 125,
+        "mol": 3.241798061674317e-15
+       }
+      },
+      {
+       "id": 3,
+       "parent": 0,
+       "born": 9250000,
+       "extinct": 9007812.5,
+       "cause": 2,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 0,
+        "mol": 0
+       }
+      },
+      {
+       "id": 4,
+       "parent": 0,
+       "born": 21750000,
+       "extinct": 21710937.5,
+       "cause": 1,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 366,
+        "mol": 8.07209039586332e-15
+       }
+      }
+     ],
+     "n1KillsTotal": 41623,
+     "n1KillMolTotal": 9.942217361981156e-13
+    },
+    {
+     "subH": 3906.25,
+     "lineages": [
+      {
+       "id": 1,
+       "parent": 0,
+       "born": 4750000,
+       "extinct": null,
+       "cause": 0,
+       "abundance": 239206840943.59677,
+       "cells": 140,
+       "alive": true,
+       "n1": {
+        "count": 83397,
+        "mol": 1.9575371237760826e-12
+       }
+      },
+      {
+       "id": 2,
+       "parent": 0,
+       "born": 7250000,
+       "extinct": 7132812.5,
+       "cause": 1,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 125,
+        "mol": 3.2437671167347698e-15
+       }
+      },
+      {
+       "id": 3,
+       "parent": 0,
+       "born": 9250000,
+       "extinct": 9003906.25,
+       "cause": 2,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 0,
+        "mol": 0
+       }
+      },
+      {
+       "id": 4,
+       "parent": 0,
+       "born": 21750000,
+       "extinct": 21605468.75,
+       "cause": 1,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 366,
+        "mol": 8.130159584964545e-15
+       }
+      }
+     ],
+     "n1KillsTotal": 83888,
+     "n1KillMolTotal": 1.968911050477782e-12
+    },
+    {
+     "subH": 1953.125,
+     "lineages": [
+      {
+       "id": 1,
+       "parent": 0,
+       "born": 4750000,
+       "extinct": null,
+       "cause": 0,
+       "abundance": 239525942571.39688,
+       "cells": 142,
+       "alive": true,
+       "n1": {
+        "count": 169418,
+        "mol": 3.974526559138533e-12
+       }
+      },
+      {
+       "id": 2,
+       "parent": 0,
+       "born": 7250000,
+       "extinct": 7066406.25,
+       "cause": 1,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 125,
+        "mol": 3.245816685527836e-15
+       }
+      },
+      {
+       "id": 3,
+       "parent": 0,
+       "born": 9250000,
+       "extinct": 9001953.125,
+       "cause": 2,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 0,
+        "mol": 0
+       }
+      },
+      {
+       "id": 4,
+       "parent": 0,
+       "born": 21750000,
+       "extinct": 21552734.375,
+       "cause": 1,
+       "abundance": 0,
+       "cells": 0,
+       "alive": false,
+       "n1": {
+        "count": 369,
+        "mol": 8.169417588701843e-15
+       }
+      }
+     ],
+     "n1KillsTotal": 169912,
+     "n1KillMolTotal": 3.985941793412762e-12
+    }
+   ]
+  }
+ ]
+}
