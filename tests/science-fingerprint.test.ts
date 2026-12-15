@@ -24,7 +24,9 @@ const FINGERPRINTS: Record<string, { prebiotic: string; earlyOcean: string; app?
   'S12.1': { prebiotic: 'be788fa8:158829852924.06177', earlyOcean: '07e987bb:313377446218.7819' },
   'S12.2': { prebiotic: 'bf6d4cb2:158848106515.73026', earlyOcean: 'a8c2cb54:448537429632.2951' },
   // S12.3：LongRun の結果は S12.2 と同じ。アプリ（Worker）と PC 計算エンジンの結合の区切りが変わった（app の指紋を加えた）
-  'S12.3': { prebiotic: 'bf6d4cb2:158848106515.73026', earlyOcean: 'a8c2cb54:448537429632.2951', app: 'be44f397:f424bd4e:0' }
+  'S12.3': { prebiotic: 'bf6d4cb2:158848106515.73026', earlyOcean: 'a8c2cb54:448537429632.2951', app: 'be44f397:f424bd4e:0' },
+  // S12.4：発生の創始を bio.step の後（刻みの終わりの時刻 t）へ。app の指紋は短い計算で生命が生まれないので同じ
+  'S12.4': { prebiotic: '432d647d:183387233608.16852', earlyOcean: '5ef86698:658136277043.6414', app: 'be44f397:f424bd4e:0' }
 };
 
 describe('科学計算の指紋', () => {

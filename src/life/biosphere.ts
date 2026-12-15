@@ -237,6 +237,9 @@ export const BIO_DIAG = {
   fixedRate: 2e-6,
   salt: '',
   origin: 'normal' as 'normal' | 'off' | 'replay',
+  /** S12.38（チャッピー S12.37 項目1）：発生の創始の順序。既定 'after'＝bio.step の後に刻みの終わりの時刻 t で創始する（誕生前の区間を積分しない）。
+   *  'before'＝S12.37 までの順序（bio.step の前に創始して、誕生より前の区間 [t − dt, t] を積分する）。旧結果との比較専用 */
+  originOrder: 'after' as 'after' | 'before',
   originLog: null as OriginEvent[] | null,
   originApplied: [] as OriginEvent[],
   trace: false,

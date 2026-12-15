@@ -406,8 +406,17 @@ export class LifeEngine {
     }
     // Phase 2-3：生物圏（個体群・代謝・遺伝・移動）
     const env = this.bioEnv(inp, end, prodOrgC, prodN, prodS, years);
-    this.replicators(w.seed, w.simTime, env);
+    // S12.38（チャッピー S12.37 項目1）：1 刻みの順序。
+    //  1. 発生の起こりやすさ λ_h を刻みの始めの環境で求め、区間の積分 H_h += λ_h·dt に足す（上）
+    //  2. 生物圏が区間 [t − dt, t] を積分する（bio.step。資源の消費・増殖・絶滅）
+    //  3. H_h がしきい値を超えた発生を、刻みの終わりの時刻 t に、bio.step の後の環境（化学の量）で創始する（資源の消費は創始の B0 だけ）
+    //     固定の発生列の再生（BIO_DIAG.origin = 'replay'）も同じ位置。創始された系統は次の刻みから積分される（誕生前の増殖・消費・絶滅は 0）
+    //  4. 系統の生死の記録を更新する
+    // BIO_DIAG.originOrder = 'before' は S12.37 までの順序（旧結果との比較専用）
+    const before = BIO_DIAG.originOrder === 'before';
+    if (before) this.replicators(w.seed, w.simTime, env);
     this.bio.step(years, w.simTime, env);
+    if (!before) this.replicators(w.seed, w.simTime, env);
     this.updateClades(w.simTime);
     this.cache = null;
     this.record(w.simTime);

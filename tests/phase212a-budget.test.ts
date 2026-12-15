@@ -93,7 +93,9 @@ describe('S12.13：世界全体の元素の収支の検査', () => {
     expect(small.worst.P.relToLife).toBeGreaterThan(0.5);
   }, 300000);
   it('容量の停止：1 刻みも進まなければ失敗（status none）、途中なら部分検証（status partial）で完走と区別する', () => {
-    const none = runBudget(base({ reference: true, steps: 12, over: { refCapLimit: 1 } }));
+    // S12.4（創始を bio.step の後へ）から、最初の刻みで容量 1 を超えるのは同じ刻みに 2 つ以上の発生が起きるときだけ
+    // （以前は創始系統が同じ刻みで変異して超えた）。cap-z3 は最初の刻み（100 万年）に 2 つの発生が起きる種
+    const none = runBudget(base({ seed: 'cap-z3', reference: true, steps: 12, over: { refCapLimit: 1 } }));
     expect(none.status).toBe('none');
     expect(none.ranSteps).toBe(0);
     expect(none.ok).toBe(false);
