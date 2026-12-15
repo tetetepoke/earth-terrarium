@@ -136,6 +136,10 @@ export function evaluateTrace(files: Record<string, TraceFile>, prereg: { planne
     const cons = rs.map(r => ({ subH: r!.subH, P: r!.maxResidual.P, Fe: r!.maxResidual.Fe, nFailures: r!.nFailures, pass: r!.maxResidual.P <= 1e-12 && r!.maxResidual.Fe <= 1e-12 && r!.nFailures === 0 }));
     if (cons.some(x => !x.pass)) fails.push(`${c}|${s}：保存（P/Fe ≤ 1e-12）`);
     row.conservation = cons;
+    // 発生の列（時刻・セル・仮説）が h によらず同じか（S12.35 項目1：生命発生の時刻・適用の順の h 依存の照合）
+    const oKey = (r: TraceRun) => JSON.stringify(r.origins.map(o => [o.t, o.cell, o.hyp, o.metabolism, o.vesicle]));
+    row.originsIdenticalAcrossH = rs.every(r => oKey(r!) === oKey(rs[0]!));
+    row.originCount = rs.map(r => r!.origins.length);
     if (c === 'fixedOrigin') {
       row.originReplay = rs.map(r => ({ subH: r!.subH, n: r!.origins.length, maxTimeErr: Math.max(0, ...r!.origins.map(o => Math.abs((o.applied ?? NaN) - o.t))), failedFounds: r!.origins.filter(o => !o.id).length }));
     }

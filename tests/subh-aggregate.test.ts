@@ -4,7 +4,7 @@
  * 対応のある比較（McNemar・符号検定・信頼区間）、統計の部品の既知の値。
  */
 import { describe, it, expect } from 'vitest';
-import { mergePart, classifyRun, summarize, QTY, recomputeInputHash, commonHash, mcnemarExact, fisherExact, binomTwoSided, holm, wilson, t975, type PartFile, type RunRec } from '../scripts/lib/subh-aggregate';
+import { mergePart, classifyRun, summarize, QTY, recomputeInputHash, commonHash, mcnemarExact, fisherExact, binomTwoSided, holm, holmFixed, wilson, t975, runKey, type PartFile, type RunRec } from '../scripts/lib/subh-aggregate';
 
 const H = [100, 50, 25];
 function run(seed: string, subH: number, salt: string, o: Partial<RunRec> & { bio?: number[]; lin?: number[] } = {}): RunRec {
@@ -104,7 +104,7 @@ describe('S12.34 SUB_H の集計：対応のある比較', () => {
 });
 
 // ───────── S12.35（チャッピー S12.34 項目1）：新形式の厳密な検査 ─────────
-const FULL = () => Object.fromEntries(['step', 'biomass', 'lineages', 'driftKills', 'birthsMol', 'h2SupplyMol', 'h2AllocMol', 'h2ConsMol', 'co2StarvedSub', 'pLeftFrac', 'mutants', 'fixedEvents'].map(k => [k, [1, 2, 3]]));
+const FULL = () => Object.fromEntries(['step', 'biomass', 'lineages', 'driftKills', 'birthsMol', 'h2SupplyMol', 'h2AllocMol', 'h2ConsMol', 'co2StarvedSub', 'pLeftFrac', 'mutants', 'fixedEvents'].map(k => [k, k === 'pLeftFrac' ? [1, 0.5, 0.25] : [1, 2, 3]]));
 function v2run(seed: string, subH: number, salt: string, o: Partial<RunRec> = {}): RunRec { return run(seed, subH, salt, { series: FULL(), ...o }); }
 function v2file(name: string, results: RunRec[], o: Partial<PartFile> = {}, salts = [''], seeds?: string[]): PartFile {
   const f = file(name, results, { format: 2, ...o }, salts);
@@ -182,5 +182,48 @@ describe('S12.35 SUB_H の集計：検定不能', () => {
     const S2 = summarize(mergePart('D', [v2file('d', res2, {}, salts)]), true) as unknown as { rows: { qty: string; paired: Record<string, unknown>[] }[] };
     expect(S2.rows.find(x => x.qty === 'biomass')!.paired[0].signTest).toMatchObject({ pos: 0, neg: 0, p: 1, allTies: true });
     expect(S2.rows.find(x => x.qty === 'diversified')!.paired[0]).toMatchObject({ testable: true, allTies: true });
+  });
+});
+
+// ───────── S12.36（チャッピー S12.35 項目3・4） ─────────
+describe('S12.36 SUB_H の集計：形式・独立の予定・対象 SHA の照合・実行の検査・固定の族', () => {
+  it('未知の format を拒否し、format の無い inputHash だけの記録は互換経路だけ', () => {
+    const a = v2file('a', H.map(h => v2run('s', h, '')));
+    expect(() => mergePart('A', [{ ...a, format: 3 }])).toThrow(/未知の形式/);
+    const legacy = { ...a, format: undefined }; legacy.inputHash = recomputeInputHash(legacy);
+    expect(() => mergePart('A', [legacy])).toThrow(/互換経路/);
+    expect(mergePart('A', [legacy], () => null, { allowCompat: true }).provenance.compat).toBe(true);
+  });
+  it('事前登録の manifest と照合：分割ファイルが丸ごと無い欠落を欠測として出し、manifest にない実行は拒否', () => {
+    const d1 = v2file('d1', H.map(h => v2run('s', h, '#r0')), {}, ['#r0']);
+    const planned = ['#r0', '#r1'].flatMap(sl => H.map(h => runKey('D', { seed: 's', salt: sl, subH: h })));
+    const M = mergePart('D', [d1], () => null, { planned });
+    expect(M.provenance.plannedSource).toBe('manifest');
+    expect(summarize(M, true).exclusion).toMatchObject({ planned: 6, missing: 3 });
+    expect(() => mergePart('D', [d1], () => null, { planned: planned.slice(3) })).toThrow(/manifest にない/);
+  });
+  it('srcTree・lockHash を対象 SHA の木と lockfile から独立に照合する', () => {
+    const a = v2file('a', H.map(h => v2run('s', h, '')));
+    expect(() => mergePart('A', [a], () => 'T1', { lockOf: () => 'L1' })).not.toThrow();
+    expect(() => mergePart('A', [a], () => 'T9', { lockOf: () => 'L1' })).toThrow(/srcTree/);
+    expect(() => mergePart('A', [a], () => 'T1', { lockOf: () => 'L9' })).toThrow(/lockHash/);
+  });
+  it('step の順序・重複・範囲、負の物理量、整数でないカウント、オブジェクトでない maxResidual', () => {
+    expect(classifyRun(v2run('s', 100, '', { series: { ...FULL(), step: [1, 1, 3] } }), 3, true).cls).toBe('stepInvalid');
+    expect(classifyRun(v2run('s', 100, '', { series: { ...FULL(), step: [0, 1, 2] } }), 3, true).cls).toBe('stepInvalid');
+    expect(classifyRun(v2run('s', 100, '', { series: { ...FULL(), h2ConsMol: [1, -1, 1] } }), 3, true)).toMatchObject({ cls: 'negative', detail: 'h2ConsMol' });
+    expect(classifyRun(v2run('s', 100, '', { series: { ...FULL(), pLeftFrac: [1, 1.5, 1] } }), 3, true)).toMatchObject({ cls: 'negative', detail: 'pLeftFrac' });
+    expect(classifyRun(v2run('s', 100, '', { series: { ...FULL(), lineages: [1, 2.5, 3] } }), 3, true)).toMatchObject({ cls: 'notInteger', detail: 'lineages' });
+    for (const mr of [3, 'x', null, [1, 2]]) expect(classifyRun(v2run('s', 100, '', { maxResidual: mr as unknown as Record<string, number> }), 3, true).cls).toBe('residualInvalid');
+  });
+  it('固定の族の Holm：検定不能は補正の上で p = 1、表示は null。族の大きさは縮まない', () => {
+    expect(holmFixed([0.01, null], 2)).toEqual([0.02, null]);
+    const a = holmFixed([0.01], 14)[0]!; expect(a).toBeCloseTo(0.14, 12);
+    expect(() => holmFixed([0.1, 0.2, 0.3], 2)).toThrow(/族の大きさ/);
+    const salts = ['#r0', '#r1'];
+    const res = salts.flatMap(sl => H.map(h => v2run('s', h, sl, h === 25 ? { status: '停止' } : {})));
+    const S = summarize(mergePart('D', [v2file('d', res, {}, salts)]), true, { family: { size: 14, include: (_s, q) => q === 'biomass' || q === 'diversified' } }) as unknown as { family: { size: number; present: number; untestable: number }; rows: { qty: string; paired: Record<string, unknown>[] }[] };
+    expect(S.family).toMatchObject({ size: 14, present: 4, untestable: 4 });
+    expect(S.rows.find(x => x.qty === 'biomass')!.paired[0].familyHolmP).toBeNull();
   });
 });

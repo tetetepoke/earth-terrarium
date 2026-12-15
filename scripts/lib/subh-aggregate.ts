@@ -32,6 +32,18 @@
  *  - 予定の実行（各ファイルの seeds × salts × subH）の完全性：無いキーは**欠測**（exclusion.missingPlanned）として、除外とは別に出す。
  *  - 対応のある比較で組が 0（nPairs = 0）は **検定不能**（testable = false、p = null）とし、Holm の族に入れない。
  *    組はあるが全部が同点（不一致 0）のときは p = 1 と allTies を出す。
+ *
+ * S12.36（チャッピー S12.35 項目3・4）：
+ *  - 形式：format が明示されていて 2 でなければ拒否（未知の形式）。format が無く inputHash だけの記録（S12.34）は**互換経路**で、
+ *    MergeOptions.allowCompat を明示したときだけ結合する（provenance.compat = true）
+ *  - 予定の実行は、入力されたファイルの config の和ではなく、事前登録から作った**独立の予定 manifest**（MergeOptions.planned）と照合できる
+ *    （分割ファイルが丸ごと無い欠落を検出する）。manifest にないキーの実行は拒否
+ *  - 対象 SHA からの独立照合：MergeOptions.lockOf を渡すと、記録の lockHash が gitSha の package-lock.json の SHA-256 と一致するか、
+ *    srcTree が gitSha の git の木と一致するか（srcTreeOf）を確かめる（記録の中の hash の再計算だけでは実際の木との一致を保証しない）
+ *  - 実行の検査（新形式）：step が 1..steps の昇順で重複なし、非負の物理量（生物量・H₂・総生産・P の残りの割合 0〜1）、
+ *    整数のカウント（系統数・変異・浮動の除去・CO₂ 不足の小刻み・固定イベント）、maxResidual がオブジェクトでない場合も 'residualInvalid'
+ *  - Holm の族（SummarizeOptions.family）：事前登録の主要な検定（二値と連続量を合わせた 1 族）だけを族にし、族の大きさ m を固定する。
+ *    検定不能（組が 0）の検定は補正の上で p = 1 として数え、表示は null。族に入れない検定は holmP を出さない（探索的）
  */
 import { createHash } from 'node:crypto';
 
@@ -40,7 +52,19 @@ export const CLASS_REASON: Record<string, string> = {
   residual: 'P・Fe の最大途中残差 > 1e-9', nonFinite: '時系列に非有限値',
   seriesMissing: '必須系列が無い（新形式）', residualMissing: 'P・Fe の最大途中残差の記録が無い（新形式）', residualInvalid: '最大途中残差が非有限か負',
   failuresInvalid: 'nFailures が非負の整数でない',
+  stepInvalid: 'step が 1..steps の昇順・重複なしでない（新形式）', negative: '非負のはずの物理量が負（新形式）', notInteger: '整数のはずのカウントが非負の整数でない（新形式）',
 };
+/** 新形式：非負の物理量・整数のカウントの系列 */
+export const NONNEG_SERIES = ['biomass', 'birthsMol', 'h2SupplyMol', 'h2AllocMol', 'h2ConsMol', 'pLeftFrac'] as const;
+export const INT_SERIES = ['step', 'lineages', 'driftKills', 'co2StarvedSub', 'mutants', 'fixedEvents'] as const;
+export interface MergeOptions {
+  /** 事前登録から作った独立の予定のキー（runKey）。渡すと、ファイルの config の和の代わりにこれと照合する */
+  planned?: string[];
+  /** 対象 SHA の package-lock.json の SHA-256（独立照合） */
+  lockOf?: (sha: string) => string | null;
+  /** format の無い inputHash だけの記録（S12.34）を互換経路で結合する */
+  allowCompat?: boolean;
+}
 /** 新形式で必須の時系列（scripts/subh-isolate.mts の Series の全項目） */
 export const REQUIRED_SERIES = ['step', 'biomass', 'lineages', 'driftKills', 'birthsMol', 'h2SupplyMol', 'h2AllocMol', 'h2ConsMol', 'co2StarvedSub', 'pLeftFrac', 'mutants', 'fixedEvents'] as const;
 export const REQUIRED_RESIDUAL = ['P', 'Fe'] as const;
@@ -62,7 +86,7 @@ export interface PartFile {
 }
 export interface Merged {
   part: string; config: PartFile['config'] & { files: string[] };
-  provenance: { gitSha: string[]; srcTree: string; lockHash: string | null; scienceVersion: string; node: string[]; commands: string[]; commonHash?: string; inputHashes?: string[] };
+  provenance: { gitSha: string[]; srcTree: string; lockHash: string | null; scienceVersion: string; node: string[]; commands: string[]; commonHash?: string; inputHashes?: string[]; compat?: boolean; plannedSource?: 'manifest' | 'files'; verifiedAgainstSha?: boolean };
   /** 新形式（S12.34 以降）か */
   v2: boolean;
   /** 予定の実行のキー（各ファイルの seeds × salts × subH） */
@@ -86,8 +110,12 @@ const cfgKey = (c: PartFile['config']) => JSON.stringify({ preset: c.preset, N: 
 export const runKey = (part: string, r: Pick<RunRec, 'seed' | 'salt' | 'subH'>) => `${part}|${r.seed}|${r.salt}|${r.subH}`;
 
 /** 同じ部のファイルを結合する。srcTreeOf は gitSha（+dirty なし）からソースの木を返す（古い記録に srcTree が無いとき） */
-export function mergePart(part: string, files: PartFile[], srcTreeOf: (sha: string) => string | null = () => null): Merged {
+export function mergePart(part: string, files: PartFile[], srcTreeOf: (sha: string) => string | null = () => null, opt: MergeOptions = {}): Merged {
   if (!files.length) throw new Error(`${part}：ファイルが無い`);
+  for (const f of files) {
+    if (f.format !== undefined && f.format !== 2) throw new Error(`${part}：未知の形式 format=${String(f.format)}（${f.name}）`);
+    if (f.format === undefined && typeof f.inputHash === 'string' && !opt.allowCompat) throw new Error(`${part}：format の無い inputHash だけの記録（S12.34）は互換経路（allowCompat）だけで結合する（${f.name}）`);
+  }
   const k0 = cfgKey(files[0].config);
   const seen = new Map<string, string>();
   const tree = (f: PartFile) => {
@@ -106,6 +134,10 @@ export function mergePart(part: string, files: PartFile[], srcTreeOf: (sha: stri
     if (v2) {
       for (const k of ['node', 'srcTree', 'lockHash', 'inputHash'] as const) if (typeof f[k] !== 'string' || !f[k]) throw new Error(`${part}：新形式に必須の ${k} が無い（${f.name}）`);
       if (recomputeInputHash(f) !== f.inputHash) throw new Error(`${part}：inputHash の不一致（${f.name}）：記録の設定・ソースの木・lockfile から再計算した値と違う`);
+      if (opt.lockOf) {
+        const t = srcTreeOf(f.gitSha); if (t !== f.srcTree) throw new Error(`${part}：srcTree が対象 SHA ${f.gitSha} の木と一致しない（${f.name}）`);
+        const l = opt.lockOf(f.gitSha); if (l !== f.lockHash) throw new Error(`${part}：lockHash が対象 SHA の package-lock.json と一致しない（${f.name}）`);
+      }
       if (f.node !== files[0].node) throw new Error(`${part}：実行環境（node）の不一致（${f.name}：${f.node} ≠ ${files[0].node}）`);
       if (commonHash(f) !== ch0) throw new Error(`${part}：共通条件の指紋（commonHash）の不一致（${f.name}）`);
       M.provenance.inputHashes!.push(f.inputHash!);
@@ -134,7 +166,13 @@ export function mergePart(part: string, files: PartFile[], srcTreeOf: (sha: stri
     M.provenance.node = [...new Set([...M.provenance.node, f.node ?? '未記録'])];
     if (f.command) M.provenance.commands.push(f.command);
   }
-  M.planned = [...plannedSet];
+  if (opt.planned) {
+    const P = new Set(opt.planned);
+    for (const k of seen.keys()) if (!P.has(k)) throw new Error(`${part}：予定 manifest にない実行 ${k}`);
+    M.planned = [...P]; M.provenance.plannedSource = 'manifest';
+  } else { M.planned = [...plannedSet]; M.provenance.plannedSource = 'files'; }
+  if (v2 && files.some(f => f.format === undefined)) M.provenance.compat = true;
+  if (v2 && opt.lockOf) M.provenance.verifiedAgainstSha = true;
   return M;
 }
 
@@ -146,7 +184,15 @@ export function classifyRun(r: RunRec, steps: number, v2 = false): { cls: 'ok' |
   if (!Array.isArray(series.biomass)) return { cls: v2 ? 'seriesMissing' : 'short', detail: 'biomass' };
   if (typeof r.nFailures !== 'number' || !Number.isInteger(r.nFailures) || r.nFailures < 0) return { cls: 'failuresInvalid', detail: String(r.nFailures) };
   if (r.nFailures > 0) return { cls: 'failures', detail: String(r.nFailures) };
-  const res = r.maxResidual as Record<string, unknown> | undefined;
+  if (v2) {
+    const st = series.step as unknown[];
+    for (let i = 0; i < steps; i++) if (st[i] !== i + 1) return { cls: 'stepInvalid', detail: `${i}: ${String(st[i])}` };
+    for (const k of NONNEG_SERIES) if ((series[k] as unknown[]).some(x => typeof x === 'number' && Number.isFinite(x) && (x < 0 || (k === 'pLeftFrac' && x > 1)))) return { cls: 'negative', detail: k };
+    for (const k of INT_SERIES) if ((series[k] as unknown[]).some(x => typeof x === 'number' && Number.isFinite(x) && !(Number.isInteger(x) && x >= 0))) return { cls: 'notInteger', detail: k };
+  }
+  const res0 = r.maxResidual as unknown;
+  if (res0 !== undefined && (res0 === null || typeof res0 !== 'object' || Array.isArray(res0))) return { cls: 'residualInvalid', detail: `maxResidual がオブジェクトでない（${typeof res0}）` };
+  const res = res0 as Record<string, unknown> | undefined;
   if (v2) { if (!res) return { cls: 'residualMissing', detail: 'maxResidual' }; for (const el of REQUIRED_RESIDUAL) if (!(el in res)) return { cls: 'residualMissing', detail: el }; }
   if (res) for (const [el, v] of Object.entries(res)) {
     if (typeof v !== 'number' || !Number.isFinite(v) || v < 0) return { cls: 'residualInvalid', detail: `${el} ${v}` };
@@ -222,7 +268,18 @@ export function holm(ps: number[]): number[] {
 }
 
 // ───────── 集計 ─────────
-export function summarize(M: Merged, stochastic: boolean) {
+/** Holm（族の大きさを固定）：ps の null（検定不能）は補正の上で p = 1 として数え、結果は null。m は事前に固定した族の大きさ（ps.length 以上） */
+export function holmFixed(ps: (number | null)[], m: number): (number | null)[] {
+  if (m < ps.length) throw new Error(`族の大きさ m=${m} が検定の数 ${ps.length} より小さい`);
+  const full = [...ps.map(p => p ?? 1), ...Array(m - ps.length).fill(1)];
+  const adj = holm(full);
+  return ps.map((p, i) => p === null ? null : adj[i]);
+}
+export interface SummarizeOptions {
+  /** 事前登録の Holm の族：含める検定（種・量・比較の元の SUB_H）と固定の族の大きさ */
+  family?: { size: number; include: (seed: string, qty: string, from: number) => boolean };
+}
+export function summarize(M: Merged, stochastic: boolean, opt: SummarizeOptions = {}) {
   const steps = M.config.steps, SUBS = M.config.subH;
   const excluded: { key: string; cls: string; reason: string; detail?: string }[] = [];
   const ok = M.runs.filter(r => { const c = classifyRun(r, steps, M.v2); if (c.cls !== 'ok') excluded.push({ key: runKey(M.part, r), cls: c.cls, reason: CLASS_REASON[c.cls], detail: c.detail }); return c.cls === 'ok'; });
@@ -293,7 +350,23 @@ export function summarize(M: Merged, stochastic: boolean) {
     });
     rows.push({ seed, qty: k, perH, paired: comps });
   }
-  holm(mcP).forEach((p, i) => { mcAt[i].mcnemarHolmP = p; });
-  holm(signP).forEach((p, i) => { (signAt[i].signTest as Record<string, unknown>).holmP = p; });
-  return { kind: 'stochastic', reps: M.config.salts.length, nTests: { mcnemar: mcP.length, sign: signP.length }, exclusion, rows };
+  let family: Record<string, unknown> | null = null;
+  if (opt.family) {
+    // 事前登録の 1 族（二値と連続量を合わせる）。検定不能は p = 1 として数え、表示は null
+    const fam: { c: Record<string, unknown>; p: number | null; binary: boolean }[] = [];
+    for (const row of rows) for (const c of (row.paired as Record<string, unknown>[])) {
+      if (!opt.family.include(row.seed as string, row.qty as string, c.from as number)) continue;
+      const bin = BINARY.has(row.qty as string);
+      const p = !c.testable ? null : bin ? c.mcnemarExactP as number : (c.signTest as { p: number }).p;
+      fam.push({ c, p, binary: bin });
+    }
+    if (fam.length > opt.family.size) throw new Error(`族の検定の数 ${fam.length} が事前登録の大きさ ${opt.family.size} を超える`);
+    const adj = holmFixed(fam.map(x => x.p), opt.family.size);
+    fam.forEach((x, i) => { x.c.familyHolmP = adj[i]; });
+    family = { size: opt.family.size, present: fam.length, untestable: fam.filter(x => x.p === null).length, absent: opt.family.size - fam.length, note: '検定不能・欠けた検定は補正の上で p = 1。欠測のある比較は合格（差なし・差あり）を主張しない' };
+  } else {
+    holm(mcP).forEach((p, i) => { mcAt[i].mcnemarHolmP = p; });
+    holm(signP).forEach((p, i) => { (signAt[i].signTest as Record<string, unknown>).holmP = p; });
+  }
+  return { kind: 'stochastic', reps: M.config.salts.length, nTests: { mcnemar: mcP.length, sign: signP.length }, family, exclusion, rows };
 }

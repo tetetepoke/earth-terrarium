@@ -127,7 +127,9 @@ function analyze() {
   const out: Record<string, unknown> = {};
   for (const p of Object.keys(PARTS)) {
     const files = PART_FILES(p); if (!files.length) continue;
-    const M = mergePart(p, files.map(f => ({ name: f.replace('docs/data/', ''), ...JSON.parse(fs.readFileSync(f, 'utf8')) }) as PartFile), srcTreeOf);
+    // S12.36：S12.34 の記録（format なし・inputHash あり）は互換経路。対象 SHA の木と lockfile から独立に照合する
+    const lockOf = (sha: string) => { try { return createHash('sha256').update(execSync(`git show ${sha}:package-lock.json`)).digest('hex'); } catch { return null; } };
+    const M = mergePart(p, files.map(f => ({ name: f.replace('docs/data/', ''), ...JSON.parse(fs.readFileSync(f, 'utf8')) }) as PartFile), srcTreeOf, { allowCompat: true, lockOf });
     out[p] = { label: PARTS[p].label, provenance: M.provenance, config: M.config, ...summarize(M, PARTS[p].stochastic) };
   }
   fs.writeFileSync(OUT('summary'), JSON.stringify({ note: 'S12.34 SUB_H の切り分けの比較（analyze）。結合：設定・ソースの木・lockfile の一致と、部・種・salt・SUB_H のキーの重複なしを検査（不一致・重複は拒否）。除外：途中停止・時系列の長さ・行の検査の失敗・P/Fe の最大途中残差・非有限値（exclusion に数と理由）。量の状態：value・notOccurred（未発生）・missing（欠測）・nonFinite。決定論：隣り合う SUB_H の差・相対差 |a−b|/max(|a|,|b|)（両方が規模×1e-9 以下なら null）・比。確率的：同じ salt は対応のある組。連続量は対応のある差の平均・95% 区間（t）・符号検定、二値は対応表と正確 McNemar（Fisher は独立の仮定の参考）、Holm の補正。差が検出されないことは同等性の証明ではない', parts: out }, null, 1));
