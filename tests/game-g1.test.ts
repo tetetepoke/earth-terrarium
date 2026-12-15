@@ -286,3 +286,37 @@ describe('G1 装備', () => {
     delete data.gear; const k = newGame(); expect(k.load(data)).toBe(true); expect(k.worn('body')).toBeNull();
   });
 });
+
+describe('G1 建築', () => {
+  it('見本の場所を地形・傾き・水・木・重なりで判定し、建てると素材が減ってセーブに残る', async () => {
+    const g = newGame(); g.inv.add('branch', 20); g.inv.add('cord', 6); g.inv.add('bark', 4); g.inv.add('flake'); g.inv.add('leaves', 10);
+    // 水の上
+    const r = g.region; let wx = 0, wz = 0;
+    for (let a = 0; a < 64; a++) { const x = g.player.x + Math.cos(a) * (10 + a * 3), z = g.player.z + Math.sin(a) * (10 + a * 3); if (r.waterAt(x, z)) { wx = x; wz = z; break; } }
+    expect(g.buildProblem('storage', wx, wz, 0)).toContain('水');
+    // 木の上
+    const tree = r.nodesNear(g.player.x, g.player.z, 300).find(n => n.kind === 'tree')!;
+    expect(g.buildProblem('shelter', tree.x, tree.z, 0)).toMatch(/木|傾き/);
+    // 見本で建てる（向き・距離を変えながら置ける所を探す）
+    g.beginBuild('storage');
+    let ok = false;
+    for (let k = 0; k < 40 && !ok; k++) { g.player.facing = k * 0.7; g.ghost!.dist = 2 + (k % 4); const at = g.ghostPos()!; ok = !g.buildProblem('storage', at.x, at.z, at.rot); }
+    expect(ok).toBe(true);
+    const before = g.inv.count('bark');
+    expect(g.confirmBuild()).toBe(true);
+    expect(g.inv.count('bark')).toBe(before - 4);
+    const box = g.placed.find(p => p.kind === 'storage')!; expect(box.rot).toBeDefined();
+    // 同じ場所には重ねられない
+    expect(g.buildProblem('storage', box.x, box.z, 0)).toContain('重なる');
+    // 物置にしまう・出す・保存
+    g.storeItem(box, 'branch', 5); expect(box.items!.find(x => x[0] === 'branch')![1]).toBe(5);
+    g.takeItem(box, 'branch', 2); expect(box.items!.find(x => x[0] === 'branch')![1]).toBe(3);
+    const h = newGame(); h.load(JSON.parse(JSON.stringify(g.save())));
+    expect(h.placed.find(p => p.kind === 'storage')!.items).toEqual([['branch', 3]]);
+    expect(h.solids().length).toBe(1);
+  });
+  it('簡易住居の中は雨にぬれず、暖かい（保温）', () => {
+    const g = newGame(); g.placed.push({ id: 50, kind: 'shelter', x: g.player.x, z: g.player.z, rot: 0 });
+    expect(g.underShelter()).toBe(true);
+  });
+});

@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import type { Game } from './game';
 import type { NodeKind, ResourceNode, Region } from './world';
-import { SPECIES, ITEMS } from './data';
+import { SPECIES, ITEMS, BUILDS, RECIPES, type BuildKind } from './data';
 import type { Atlas } from './atlas';
 import { GearRig } from './gear';
 import type { Animal } from './ecology';
@@ -50,6 +50,8 @@ export class View {
   placeholderIds = new Set<string>();
   // 手に持った道具（主人公の右手に付いていく）
   private gear?: GearRig;
+  private ghostObj?: THREE.Object3D;
+  private ghostMat = new THREE.MeshBasicMaterial({ color: 0x6fe07a, transparent: true, opacity: 0.42, depthWrite: false });
   private heldObj?: THREE.Object3D; private heldId: string | null = null; private hand?: THREE.Object3D;
   // 狩りの見た目：届く範囲の輪、獲物への線、命中した動物の反応、飛んでいく槍
   private ring: THREE.Mesh;
@@ -323,17 +325,26 @@ export class View {
     if (lit) { this.fireLight.position.set(lit.x, r.heightAt(lit.x, lit.z) + 1, lit.z); this.fireLight.intensity = 6 + Math.sin(performance.now() / 90) * 0.8; } else this.fireLight.intensity = 0;
     for (const p of g.placed) {
       if (this.placedObjs.has(p.id)) continue;
-      const o = new THREE.Group();
-      if (p.kind === 'bed') {
-        const pad = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.18, 1.9), new THREE.MeshLambertMaterial({ color: 0xc08a3a, flatShading: true })); pad.position.y = 0.09; o.add(pad);
-        for (let i = 0; i < 8; i++) { const l = new THREE.Mesh(new THREE.IcosahedronGeometry(0.22, 0), new THREE.MeshLambertMaterial({ color: i % 2 ? 0xd9a040 : 0xb5642c, flatShading: true })); l.scale.y = 0.3; l.position.set(((i * 37) % 7 / 7 - 0.5) * 0.7, 0.2, ((i * 53) % 9 / 9 - 0.5) * 1.6); o.add(l); }
-      } else {
-        const geo = new THREE.CylinderGeometry(0.01, 1.6, 1.8, 3, 1, false); geo.rotateX(Math.PI / 2); geo.rotateZ(Math.PI);
-        const roof = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: 0x7a9a4a, flatShading: true, side: THREE.DoubleSide })); roof.position.y = 0.8; o.add(roof);
-      }
-      o.position.set(p.x, r.heightAt(p.x, p.z), p.z);
+      const o = buildMesh(p.kind);
+      o.position.set(p.x, r.heightAt(p.x, p.z), p.z); o.rotation.y = p.rot ?? 0;
       this.placedObjs.set(p.id, o); this.scene.add(o);
     }
+    // 建てる前の半透明の見本（置けるなら緑、置けないなら赤）
+    const gp = g.ghostPos();
+    if (g.ghost && gp) {
+      const kind = RECIPES.find(x => x.id === g.ghost!.recipe)!.out as BuildKind;
+      if (!this.ghostObj || this.ghostObj.userData.kind !== kind) {
+        if (this.ghostObj) this.scene.remove(this.ghostObj);
+        this.ghostObj = kind === 'campfire' ? campfireGhost() : buildMesh(kind);
+        this.ghostObj.userData.kind = kind;
+        this.ghostObj.traverse(m => { const mm = m as THREE.Mesh; if (mm.isMesh) mm.material = this.ghostMat; });
+        const pad = new THREE.Mesh(new THREE.PlaneGeometry(BUILDS[kind].w, BUILDS[kind].d), this.ghostMat); pad.rotation.x = -Math.PI / 2; pad.position.y = 0.05; this.ghostObj.add(pad);
+        this.scene.add(this.ghostObj);
+      }
+      const ok = !g.buildProblem(kind, gp.x, gp.z, gp.rot);
+      this.ghostMat.color.set(ok ? 0x6fe07a : 0xe0533a);
+      this.ghostObj.position.set(gp.x, r.heightAt(gp.x, gp.z), gp.z); this.ghostObj.rotation.y = gp.rot;
+    } else if (this.ghostObj) { this.scene.remove(this.ghostObj); this.ghostObj = undefined; }
     // 地面に落ちている物（投げた槍・置いた物）：図鑑の共通IDのモデル（無ければ仮モデル）を置く
     const keep = new Set<object>();
     for (const t of g.thrown) {
@@ -420,6 +431,38 @@ export class View {
       this.frames = this.slowFrames = 0;
     }
   }
+}
+
+/** 建物の形（ローポリ）。向きは +Z が正面 */
+const bm = (c: number) => new THREE.MeshLambertMaterial({ color: c, flatShading: true, side: THREE.DoubleSide });
+function buildMesh(kind: BuildKind): THREE.Object3D {
+  const o = new THREE.Group();
+  const add = (geo: THREE.BufferGeometry, c: number, x: number, y: number, z: number, rx = 0, ry = 0, rz = 0) => { const m = new THREE.Mesh(geo, bm(c)); m.position.set(x, y, z); m.rotation.set(rx, ry, rz); o.add(m); return m; };
+  if (kind === 'bed') {
+    add(new THREE.BoxGeometry(0.9, 0.18, 1.9), 0xc08a3a, 0, 0.09, 0);
+    for (let i = 0; i < 8; i++) { const l = add(new THREE.IcosahedronGeometry(0.22, 0), i % 2 ? 0xd9a040 : 0xb5642c, ((i * 37) % 7 / 7 - 0.5) * 0.7, 0.2, ((i * 53) % 9 / 9 - 0.5) * 1.6); l.scale.y = 0.3; }
+  } else if (kind === 'shelter') {
+    // 簡易住居：枝の骨組み＋葉でふいた円すいの屋根、入口が正面
+    const roof = new THREE.ConeGeometry(1.6, 2.4, 9, 1, true, Math.PI * 0.18, Math.PI * 1.64); add(roof, 0x7a9a4a, 0, 1.2, 0, 0, Math.PI, 0);
+    for (let i = 0; i < 9; i++) { const a = i / 9 * Math.PI * 2; add(new THREE.CylinderGeometry(0.035, 0.04, 2.7, 4), 0x7a5232, Math.sin(a) * 0.8, 1.25, Math.cos(a) * 0.8, Math.cos(a) * 0.62, 0, -Math.sin(a) * 0.62); }
+    add(new THREE.CylinderGeometry(1.5, 1.5, 0.05, 12), 0xb08a58, 0, 0.03, 0);
+  } else if (kind === 'storage') {
+    add(new THREE.BoxGeometry(1.1, 0.6, 0.8), 0x7a5232, 0, 0.36, 0);
+    add(new THREE.BoxGeometry(1.2, 0.08, 0.9), 0x6b4a2e, 0, 0.7, 0);
+    for (const x of [-0.5, 0.5]) for (const z of [-0.35, 0.35]) add(new THREE.CylinderGeometry(0.04, 0.04, 0.75, 5), 0x8a6038, x, 0.37, z);
+    add(new THREE.BoxGeometry(1.12, 0.05, 0.05), 0xc9b07a, 0, 0.45, 0.41);
+  } else if (kind === 'fence') {
+    for (const x of [-1, 0, 1]) add(new THREE.CylinderGeometry(0.05, 0.06, 1.1, 5), 0x7a5232, x, 0.55, 0);
+    for (const y of [0.35, 0.8]) add(new THREE.CylinderGeometry(0.035, 0.035, 2.1, 5), 0x8a6038, 0, y, 0, 0, 0, Math.PI / 2);
+    for (const x of [-1, 0, 1]) add(new THREE.TorusGeometry(0.06, 0.015, 4, 8), 0xc9b07a, x, 0.8, 0, Math.PI / 2);
+  }
+  return o;
+}
+function campfireGhost() {
+  const o = new THREE.Group();
+  for (let i = 0; i < 7; i++) { const s = new THREE.Mesh(new THREE.DodecahedronGeometry(0.16, 0)); const a = i / 7 * Math.PI * 2; s.position.set(Math.cos(a) * 0.45, 0.08, Math.sin(a) * 0.45); o.add(s); }
+  const f = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.5, 6)); f.position.y = 0.3; o.add(f);
+  return o;
 }
 
 export interface ScreenPoint { x: number; y: number; front: boolean; behind?: boolean; nx?: number }

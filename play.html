@@ -56,6 +56,15 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #9ccbe0; fon
 #craftBadge[hidden] { display: none; }
 #marker { position: fixed; left: 0; top: 0; pointer-events: none; transform: translate(-50%, -100%); display: none; }
 #marker span { display: block; background: #ffe9a8; border-radius: 50%; width: 34px; height: 34px; line-height: 34px; text-align: center; font-size: 19px; box-shadow: 0 2px 8px rgba(0,0,0,.3); animation: bob 1s ease-in-out infinite; }
+#buildBar { position: fixed; right: calc(12px + var(--sa-r)); bottom: calc(10px + var(--sa-b)); width: min(270px, 36vw); background: rgb(30, 40, 35); z-index: 30; border-radius: 18px; padding: 8px; color: #fff; display: grid; gap: 6px; }
+#buildBar[hidden] { display: none; }
+#bbName { font-weight: 800; font-size: 14px; text-align: center; }
+.bb-row { display: grid; grid-auto-flow: column; gap: 6px; }
+#buildBar button { border: 0; border-radius: 14px; min-height: 48px; font-size: 22px; background: rgba(251, 246, 234, .92); color: #2b2420; }
+#buildBar button.ok { background: #6fe07a; font-size: 16px; font-weight: 800; }
+#buildBar button.ok:disabled { background: #8a8178; color: #ddd; }
+#buildBar button.no { font-size: 15px; font-weight: 700; }
+#bbWhy { text-align: center; font-size: 11px; color: #ffb08a; min-height: 14px; }
 #lock { position: fixed; transform: translate(-50%, -100%); pointer-events: none; text-align: center; }
 #lockRet { width: 26px; height: 26px; margin: 0 auto 2px; border: 3px solid #fff; border-radius: 50%; box-shadow: 0 0 0 2px rgba(0,0,0,.25); }
 #lock.edge #lockRet { border: 0; background: rgba(255,233,168,.95); color: #4a3a20; font-size: 16px; line-height: 26px; box-shadow: 0 2px 6px rgba(0,0,0,.3); }
@@ -166,16 +175,16 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #9ccbe0; fon
 #crList .cell .miss { position: absolute; right: 3px; top: 3px; font-style: normal; font-size: 10px; font-weight: 800; background: #e0533a; color: #fff; border-radius: 8px; padding: 0 5px; }
 #crList .cell.sel { border-color: #fff; box-shadow: 0 0 0 3px rgba(255,255,255,.35); }
 #crList .cell .em { font-size: 34px; line-height: 62px; }
-#crNeed { display: grid; gap: 6px; }
-#crNeed .need { display: grid; grid-template-columns: 58px 1fr; gap: 8px; align-items: center; background: rgba(255,255,255,.06); border: 2px solid rgba(127, 224, 138, .5); border-radius: 14px; padding: 4px; }
-#crNeed .need.no { border-color: #e0533a; background: rgba(224, 83, 58, .15); }
-#crNeed .need .pic { width: 58px; height: 58px; border-radius: 10px; background: radial-gradient(circle at 50% 40%, rgba(255,255,255,.16), rgba(255,255,255,.04)); }
-#crNeed .need .pic img { width: 100%; height: 100%; object-fit: contain; }
-#crNeed .need b { font-size: 13px; display: block; }
-#crNeed .need .cnt { font-size: 18px; font-weight: 800; }
-#crNeed .need.no .cnt { color: #ffb08a; }
-#crNeed .need small { display: block; font-size: 10px; opacity: .8; }
-#crNeed .need .tl { font-size: 10px; background: rgba(255,255,255,.15); border-radius: 6px; padding: 0 4px; margin-left: 4px; }
+#crNeed, #buNeed { display: grid; gap: 6px; }
+:is(#crNeed, #buNeed) .need { display: grid; grid-template-columns: 58px 1fr; gap: 8px; align-items: center; background: rgba(255,255,255,.06); border: 2px solid rgba(127, 224, 138, .5); border-radius: 14px; padding: 4px; }
+:is(#crNeed, #buNeed) .need.no { border-color: #e0533a; background: rgba(224, 83, 58, .15); }
+:is(#crNeed, #buNeed) .need .pic { width: 58px; height: 58px; border-radius: 10px; background: radial-gradient(circle at 50% 40%, rgba(255,255,255,.16), rgba(255,255,255,.04)); }
+:is(#crNeed, #buNeed) .need .pic img { width: 100%; height: 100%; object-fit: contain; }
+:is(#crNeed, #buNeed) .need b { font-size: 13px; display: block; }
+:is(#crNeed, #buNeed) .need .cnt { font-size: 18px; font-weight: 800; }
+:is(#crNeed, #buNeed) .need.no .cnt { color: #ffb08a; }
+:is(#crNeed, #buNeed) .need small { display: block; font-size: 10px; opacity: .8; }
+:is(#crNeed, #buNeed) .need .tl { font-size: 10px; background: rgba(255,255,255,.15); border-radius: 6px; padding: 0 4px; margin-left: 4px; }
 #crInfo { overflow-y: auto; padding: 2px 6px; font-size: 12px; touch-action: pan-y; }
 #crInfo h3 { margin: 2px 0; font-size: 16px; color: #ffe39a; }
 #crInfo .st { display: grid; grid-template-columns: 82px 1fr auto; gap: 6px; align-items: center; margin: 3px 0; }
@@ -210,6 +219,14 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #9ccbe0; fon
 #eqPick .make { width: 100%; border: 0; border-radius: 12px; background: #f2c24e; color: #3a2a10; padding: 10px; font-weight: 800; }
 #eqPick p { font-size: 12px; opacity: .85; }
 @media (orientation: portrait) { .eq-body { grid-template-columns: 80px 1fr 80px; } #eqPick { grid-column: 1 / -1; } }
+.st-body { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; min-height: 0; margin-top: 6px; }
+#buList .cell { position: relative; } #buList .cell .em { font-size: 34px; line-height: 62px; }
+#buList .cell .ok { position: absolute; right: 4px; top: 3px; font-style: normal; color: #7fe08a; font-weight: 800; }
+#buList .cell .miss { position: absolute; right: 3px; top: 3px; font-style: normal; font-size: 10px; font-weight: 800; background: #e0533a; color: #fff; border-radius: 8px; padding: 0 5px; }
+#buList .cell.sel { border-color: #fff; box-shadow: 0 0 0 3px rgba(255,255,255,.35); }
+#buNeed { display: grid; gap: 6px; }
+.infoBox { overflow-y: auto; padding: 2px 6px; font-size: 12px; } .infoBox h3 { margin: 2px 0; font-size: 16px; color: #ffe39a; }
+.btnRow { display: flex; gap: 6px; padding-top: 4px; } .btnRow button { flex: 1; border: 0; border-radius: 12px; padding: 12px 6px; font-size: 15px; font-weight: 800; background: #f2c24e; color: #3a2a10; } .btnRow button:disabled { opacity: .4; }
 .phClose { border: 0; width: 40px; height: 40px; border-radius: 50%; background: rgba(255,255,255,.12); color: #fff; font-size: 18px; }
 .ph-body { display: grid; grid-template-columns: 1fr 44%; gap: 10px; min-height: 0; margin-top: 6px; }
 #phGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(70px, 1fr)); grid-auto-rows: 74px; gap: 8px; overflow-y: auto; align-content: start; padding: 4px; touch-action: pan-y; }
@@ -289,6 +306,20 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #9ccbe0; fon
   <button id="crouchBtn" aria-label="しゃがむ">🫥<small>しゃがむ</small></button>
 </div>
 <div id="actions"></div>
+<div id="buildBar" hidden>
+  <div id="bbName"></div>
+  <div class="bb-row">
+    <button id="bbRotL" aria-label="左に回す">⟲</button>
+    <button id="bbRotR" aria-label="右に回す">⟳</button>
+    <button id="bbNear" aria-label="近くに">⬇</button>
+    <button id="bbFar" aria-label="遠くに">⬆</button>
+  </div>
+  <div class="bb-row">
+    <button id="bbCancel" class="no">✕ やめる</button>
+    <button id="bbOk" class="ok">✓ 建てる</button>
+  </div>
+  <small id="bbWhy"></small>
+</div>
 <div id="toolInfo" hidden><b id="tiName"></b><span id="tiUse"></span><small id="tiCond"></small></div>
 <div id="hotbar"></div>
 
@@ -373,6 +404,21 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #9ccbe0; fon
       <div id="eqView" class="stageBox"></div>
       <div class="eq-col" id="eqRight"></div>
       <div class="ck-col" id="eqPick"></div>
+    </div>
+  </div>
+  <div id="scrBuild" class="scr" hidden>
+    <div class="ph-top"><div class="scrTitle">🏠 建築 <small>拠点を作る</small></div><button class="phClose" aria-label="閉じる">✕</button></div>
+    <div class="ck-body cr-body">
+      <div class="ck-col"><div class="colTitle">建てる物</div><div id="buList" class="grid"></div></div>
+      <div class="ck-col"><div class="colTitle">必要な素材</div><div id="buNeed" class="needList"></div></div>
+      <div class="ph-detail"><div id="buView" class="stageBox"></div><div id="buInfo" class="infoBox"></div><div id="buBtns" class="btnRow"></div></div>
+    </div>
+  </div>
+  <div id="scrStore" class="scr" hidden>
+    <div class="ph-top"><div class="scrTitle">📦 物置 <small>タップで1つ移す</small></div><button class="phClose" aria-label="閉じる">✕</button></div>
+    <div class="st-body">
+      <div class="ck-col"><div class="colTitle">🎒 持ち物 → しまう</div><div id="stInv" class="grid"></div></div>
+      <div class="ck-col"><div class="colTitle">📦 物置 → 出す</div><div id="stBox" class="grid"></div></div>
     </div>
   </div>
   <div class="ph-paused">⏸ 時間停止中</div>

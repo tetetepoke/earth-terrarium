@@ -86,7 +86,8 @@ export const ITEMS: Record<ItemId, ItemDef> = {
   hand_drill: { id: 'hand_drill', category: 'tool', durability: 12, holdM: 0.5,  name: '火きり棒', icon: '🥢', atlasId: 'G1-T004', use: '炉のそばで「火をおこす」（両手で回して摩擦で火種を作る）', cond: '持っていれば使える。雨の中ではつきにくい', massKg: 0.3, note: '乾いた棒を板にあてて両手で回し、摩擦熱で火種を作る（きりもみ式）' },
 };
 
-export interface Recipe { id: string; out: ItemId | 'campfire' | 'bed' | 'shelter'; n: number; need: Partial<Record<ItemId, number>>; tools?: ItemId[]; minutes: number; place?: boolean; note: string }
+export type BuildKind = 'campfire' | 'bed' | 'shelter' | 'storage' | 'fence';
+export interface Recipe { id: string; out: ItemId | BuildKind; n: number; need: Partial<Record<ItemId, number>>; tools?: ItemId[]; minutes: number; place?: boolean; note: string }
 
 export const RECIPES: Recipe[] = [
   { id: 'flake', out: 'flake', n: 2, need: { flint: 1 }, tools: ['stone'], minutes: 5, note: '石でチャートをたたいて割り、鋭い刃を作る' },
@@ -104,7 +105,9 @@ export const RECIPES: Recipe[] = [
   { id: 'bark_shield', out: 'bark_shield', n: 1, need: { bark: 3, cord: 1 }, tools: ['flake'], minutes: 20, note: '樹皮を重ねて縛る' },
   { id: 'campfire', out: 'campfire', n: 1, need: { stone: 3, dry_grass: 2, dry_branch: 3 }, minutes: 6, place: true, note: '石で囲んだ炉。火きり棒で火をつける' },
   { id: 'bed', out: 'bed', n: 1, need: { leaves: 5, branch: 2 }, minutes: 8, place: true, note: '枝の上に落ち葉を重ねた寝床' },
-  { id: 'shelter', out: 'shelter', n: 1, need: { branch: 8, leaves: 6, cord: 2 }, tools: ['flake'], minutes: 30, place: true, note: '枝を立てかけ葉でふいた小屋。雨と風をしのぐ' },
+  { id: 'shelter', out: 'shelter', n: 1, need: { branch: 8, leaves: 6, cord: 2 }, tools: ['flake'], minutes: 30, place: true, note: '枝を組んで葉でふいた簡易住居。雨と風をしのぎ、中は暖かい' },
+  { id: 'storage', out: 'storage', n: 1, need: { branch: 6, bark: 4, cord: 2 }, tools: ['flake'], minutes: 25, place: true, note: '枝の枠に樹皮を張った物置。持ち物をしまっておける' },
+  { id: 'fence', out: 'fence', n: 1, need: { branch: 4, cord: 1 }, minutes: 10, place: true, note: '杭を打ってひもで横木を結んだ柵（長さ約2 m）。人も動物も通れない' },
 ];
 
 export type Temperament = 'shy' | 'defensive' | 'predator';
@@ -137,3 +140,12 @@ export const speciesById = (id: string) => SPECIES.find(s => s.id === id)!;
 
 // 主人公（承認済みデザインが特定できるまで仮モデル。atlas の 'HERO' を差し替える）
 export const HERO_ATLAS_ID = 'HERO';
+
+/** 建てる物：名前・絵文字・足もと（当たりの大きさ m）・置ける傾き（足もとの高さの差 m） */
+export const BUILDS: Record<BuildKind, { name: string; icon: string; w: number; d: number; maxRise: number; solid: boolean; note: string }> = {
+  campfire: { name: '焚き火（炉）', icon: '🔥', w: 1.2, d: 1.2, maxRise: 0.5, solid: false, note: '暖をとり、料理する。火きり棒で火をつける' },
+  bed: { name: '寝床', icon: '🍂', w: 1.0, d: 2.0, maxRise: 0.4, solid: false, note: 'よく眠れて、疲れが早く取れる' },
+  shelter: { name: '簡易住居', icon: '🛖', w: 3.2, d: 3.2, maxRise: 0.8, solid: false, note: '雨と風をしのぐ。中は暖かい（保温）' },
+  storage: { name: '物置', icon: '📦', w: 1.2, d: 0.9, maxRise: 0.4, solid: true, note: '持ち物をしまっておける' },
+  fence: { name: '柵', icon: '🚧', w: 2.2, d: 0.3, maxRise: 0.9, solid: true, note: '通れない。拠点を囲う' },
+};

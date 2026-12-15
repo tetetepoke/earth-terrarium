@@ -8,12 +8,14 @@ import { Ecology, type Animal, type EcoEvent } from './ecology';
 import { Weather } from './weather';
 import { mulberry, hashStr } from './rng';
 import { cookNutrition, eraIndex, methodById, resolveDish, type EraId } from './cooking';
-import type { Nutrition, Slot } from './data';
+import { BUILDS, type BuildKind, type Nutrition, type Slot } from './data';
 
 export const GAME_MIN_PER_SEC = 1, SLEEP_MIN_PER_SEC = 30;
 
 export interface Campfire { id: number; x: number; z: number; lit: boolean; fuel: number; cooking: { done: number }[]; cooked: number }
-export interface Placed { id: number; kind: 'bed' | 'shelter'; x: number; z: number }
+export interface Placed { id: number; kind: Exclude<BuildKind, 'campfire'>; x: number; z: number; rot?: number; items?: [ItemId, number][] }
+/** 建てる前の半透明の見本：建てる物・向き・主人公からの距離 */
+export interface Ghost { recipe: string; rot: number; dist: number }
 export interface Thrown { item: ItemId; x: number; z: number }
 /** 画面右に出す「いまできること」。disabled があるときは押せず、理由を表示する */
 export interface GameAction { id: string; icon: string; label: string; note?: string; disabled?: string; at?: { x: number; z: number; h: number }; run: () => void }
@@ -92,7 +94,7 @@ export class Game {
     for (const o of list) { const d = Math.hypot(o.x - this.player.x, o.z - this.player.z); if (d < bd) { bd = d; best = o; } }
     return best;
   }
-  underShelter() { return !!this.placed.find(p => p.kind === 'shelter' && Math.hypot(p.x - this.player.x, p.z - this.player.z) < 2.2); }
+  underShelter() { return !!this.placed.find(p => p.kind === 'shelter' && Math.hypot(p.x - this.player.x, p.z - this.player.z) < 1.8); }
   onBed() { return !!this.placed.find(p => p.kind === 'bed' && Math.hypot(p.x - this.player.x, p.z - this.player.z) < 1.6); }
   nearNode(r = 2.2): ResourceNode | null {
     let best: ResourceNode | null = null, bd = r;
@@ -179,6 +181,8 @@ export class Game {
       if (fire.lit && this.inv.count('raw_meat') > 0) out.push({ id: 'cook', icon: '🥩', label: '肉を焼く', note: '15分で焼ける・焼くと安全', at: fat, run: () => this.cook(fire) });
       if (fire.lit && this.inv.count('dry_branch') > 0 && fire.fuel < 180) out.push({ id: 'feed', icon: '🪵', label: 'たきぎをくべる', note: `あと約${Math.round(fire.fuel)}分燃える`, at: fat, run: () => this.feed(fire) });
     }
+    const box = this.near(this.placed.filter(o => o.kind === 'storage'), 2);
+    if (box) out.push({ id: 'storage', icon: '📦', label: '物置を開く', note: `${box.items?.reduce((a, b) => a + b[1], 0) ?? 0} 個しまってある`, at: at(box.x, box.z, 1.1), run: () => this.onOpenStorage?.(box) });
     const water = this.region.nearWater(p.x, p.z, 3);
     if (water === 'sea') out.push({ id: 'sea', icon: '🌊', label: '海の水', disabled: '塩辛くて飲めない。川か湖の水を探そう', run: () => this.say('海の水は塩分が多く、飲むとかえってのどが渇く。川か湖の真水を探そう') });
     else if (water) {
@@ -222,12 +226,12 @@ export class Game {
     }
     if (!inv.count('cord') && !inv.count('spear') && inv.count('fiber') < 3) return '🌿 イラクサ（細長い草）から繊維を取ろう → ひもになる';
     if (!inv.count('spear')) return '🛠️ 「製作」で石槍を作ろう（生木の枝・石の刃・ひも）';
-    if (!this.fires.length) return '🔥 「製作」で炉を作ろう（石3・枯れ草2・枯れ枝3）';
+    if (!this.fires.length) return '🔥 🏠「建築」で焚き火を作ろう（石3・枯れ草2・枯れ枝3）';
     if (!this.fires.some(f => f.lit)) return inv.count('hand_drill') ? '🔥 炉のそばで火をおこそう' : '🛠️ 火きり棒を作ろう（枯れ枝2・石の刃）';
     if (!inv.count('raw_meat') && !inv.count('cooked_meat')) return '🦌 槍を持って、しゃがんで動物に近づこう（自動でねらう）';
     if (inv.count('raw_meat')) return '🥩 焚き火で肉を焼こう';
     if (inv.count('hide') && !this.worn('body') && inv.count('cord') >= 2) return '🧥 「製作」で毛皮の上着を作ろう（夜の寒さに強くなる）';
-    if (this.weather.night && !this.placed.some(p => p.kind === 'bed')) return '🍂 寝床を作って眠ろう（落ち葉5・生木の枝2）';
+    if (this.weather.night && !this.placed.some(p => p.kind === 'bed')) return '🍂 🏠「建築」で寝床を作って眠ろう（落ち葉5・生木の枝2）';
     return '';
   }
 
@@ -264,7 +268,7 @@ export class Game {
     this.work(2);
   }
 
-  craft(r: Recipe): boolean {
+  craft(r: Recipe, at?: { x: number; z: number; rot: number }): boolean {
     const miss = this.inv.missing(r);
     if (miss.length) { this.say(`足りない：${miss.join('、')}`); return false; }
     this.inv.craft(r);
@@ -272,9 +276,8 @@ export class Game {
     if (!r.place && HOTBAR.includes(r.out as ItemId) && r.out !== 'stone') this.equipped = r.out as ItemId;
     if (!r.place && ITEMS[r.out as ItemId].wear && !this.worn(ITEMS[r.out as ItemId].wear!.slot)) this.gear[ITEMS[r.out as ItemId].wear!.slot] = r.out as ItemId;
     const ahead = { x: this.player.x + Math.sin(this.player.facing) * 1.6, z: this.player.z + Math.cos(this.player.facing) * 1.6 };
-    if (r.out === 'campfire') this.fires.push({ id: this.nextId++, ...ahead, lit: false, fuel: 120, cooking: [], cooked: 0 });
-    else if (r.out === 'bed' || r.out === 'shelter') this.placed.push({ id: this.nextId++, kind: r.out, ...ahead });
-    const name = r.out === 'campfire' ? '炉' : r.out === 'bed' ? '寝床' : r.out === 'shelter' ? '小屋' : ITEMS[r.out as ItemId].name;
+    if (r.place) this.placeStructure(r.out as BuildKind, at?.x ?? ahead.x, at?.z ?? ahead.z, at?.rot ?? this.player.facing);
+    const name = r.place ? BUILDS[r.out as BuildKind].name : ITEMS[r.out as ItemId].name;
     this.say(`${name}を作った（${r.minutes}分）`);
     this.work(r.minutes);
     return true;
@@ -327,6 +330,70 @@ export class Game {
     this.say(`${a.sp.name}を解体した：${got.join(' ')}`);
     this.work(20);
   }
+
+  // ---------- 建築 ----------
+  ghost: Ghost | null = null;
+  private placeStructure(kind: BuildKind, x: number, z: number, rot: number) {
+    if (kind === 'campfire') this.fires.push({ id: this.nextId++, x, z, lit: false, fuel: 120, cooking: [], cooked: 0 });
+    else this.placed.push({ id: this.nextId++, kind, x, z, rot, ...(kind === 'storage' ? { items: [] } : {}) });
+  }
+  /** 建てる物の足もとの角（向きを入れて） */
+  footprint(kind: BuildKind, x: number, z: number, rot: number) {
+    const b = BUILDS[kind], c = Math.cos(rot), s = Math.sin(rot), pts: { x: number; z: number }[] = [];
+    for (const u of [-0.5, 0, 0.5]) for (const v of [-0.5, 0, 0.5]) { const lx = u * b.w, lz = v * b.d; pts.push({ x: x + lx * c + lz * s, z: z - lx * s + lz * c }); }
+    return pts;
+  }
+  /** ここに建てられるか。だめなら理由（日本語） */
+  buildProblem(kind: BuildKind, x: number, z: number, rot: number): string | null {
+    const r = this.region, pts = this.footprint(kind, x, z, rot), b = BUILDS[kind];
+    if (pts.some(q => !r.inBounds(q.x, q.z, 300))) return 'ここには建てられない（地域の端）';
+    if (pts.some(q => r.waterAt(q.x, q.z))) return '水の上には建てられない';
+    const hs = pts.map(q => r.heightAt(q.x, q.z));
+    if (Math.max(...hs) - Math.min(...hs) > b.maxRise) return `傾きが急すぎる（高さの差 ${(Math.max(...hs) - Math.min(...hs)).toFixed(1)} m）`;
+    const rad = Math.hypot(b.w, b.d) / 2;
+    for (const n of r.nodesNear(x, z, rad + 2)) if (n.r && Math.hypot(n.x - x, n.z - z) < rad * 0.7 + n.r * n.scale) return n.kind === 'boulder' ? '岩がじゃま' : '木がじゃま';
+    for (const o of [...this.placed, ...this.fires]) { const k: BuildKind = 'kind' in o ? o.kind : 'campfire'; const rr = Math.hypot(BUILDS[k].w, BUILDS[k].d) / 2; if (Math.hypot(o.x - x, o.z - z) < (rad + rr) * 0.6 && !(k === 'campfire' && kind === 'shelter') && !(k === 'shelter' && kind !== 'shelter' && kind !== 'fence')) return `${BUILDS[k].name}と重なる`; }
+    if (Math.hypot(this.player.x - x, this.player.z - z) < (b.solid ? rad + 0.5 : 0.2) && b.solid) return '自分の立っている所には建てられない';
+    return null;
+  }
+  ghostPos(): { x: number; z: number; rot: number } | null {
+    if (!this.ghost) return null;
+    const p = this.player;
+    return { x: p.x + Math.sin(p.facing) * this.ghost.dist, z: p.z + Math.cos(p.facing) * this.ghost.dist, rot: p.facing + this.ghost.rot };
+  }
+  beginBuild(recipeId: string) {
+    const r = RECIPES.find(x => x.id === recipeId); if (!r?.place) return;
+    const b = BUILDS[r.out as BuildKind];
+    this.ghost = { recipe: recipeId, rot: 0, dist: Math.max(2, Math.hypot(b.w, b.d) / 2 + 1.2) };
+  }
+  cancelBuild() { this.ghost = null; }
+  /** 見本の場所に建てる。建てたら true */
+  confirmBuild(): boolean {
+    const g = this.ghost, at = this.ghostPos(); if (!g || !at) return false;
+    const r = RECIPES.find(x => x.id === g.recipe)!;
+    const err = this.buildProblem(r.out as BuildKind, at.x, at.z, at.rot) ?? (this.inv.missing(r).length ? `素材が足りない：${this.inv.missing(r).join('、')}` : null);
+    if (err) { this.say(err); return false; }
+    this.craft(r, at);
+    if (this.inv.missing(r).length) this.ghost = null; // 続けて建てられる物（柵など）は見本を残す
+    return true;
+  }
+  /** 物置：しまう・出す */
+  storeItem(box: Placed, id: ItemId, n = 1) {
+    const k = Math.min(n, this.inv.count(id)); if (k < 1 || !box.items) return;
+    this.inv.remove(id, k);
+    const e = box.items.find(x => x[0] === id); if (e) e[1] += k; else box.items.push([id, k]);
+    if (this.inv.count(id) < 1) { if (this.equipped === id) this.equipped = null; for (const s of Object.keys(this.gear) as Slot[]) if (this.gear[s] === id) delete this.gear[s]; }
+  }
+  takeItem(box: Placed, id: ItemId, n = 1) {
+    const e = box.items?.find(x => x[0] === id); if (!e) return;
+    const k = this.inv.add(id, Math.min(n, e[1])); e[1] -= k;
+    if (e[1] <= 0) box.items = box.items!.filter(x => x !== e);
+    if (k < 1) this.say('荷物が重くて持てない');
+  }
+  /** 物置の画面を開く（描画側が設定する） */
+  onOpenStorage?: (box: Placed) => void;
+  /** 柵・物置などの通れない建物（当たり判定用） */
+  solids() { return this.placed.filter(p => BUILDS[p.kind].solid); }
 
   /** 身につけた物（持ち物に無くなった物は外れる） */
   worn(slot: Slot): ItemId | null { if (slot === 'rhand') return this.held(); const id = this.gear[slot]; return id && this.inv.count(id) > 0 ? id : null; }
