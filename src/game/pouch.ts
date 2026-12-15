@@ -1,24 +1,25 @@
 // ポーチ（持ち物の画面）：カテゴリー別のグリッド、選んだ物の大きな3Dプレビュー（指で回せる）、名前・説明・用途・性能・栄養、
 // 装備する／外す・食べる・捨てる・つくる。開いている間はゲームの時間を止める（main.ts）。
-import { CATEGORIES, ITEMS, RECIPES, SLOTS, type Category, type ItemId, type Recipe, type Slot } from './data';
-import { HOTBAR, type Game } from './game';
+import { BUILDS, CATEGORIES, ITEMS, RECIPES, SLOTS, type BuildKind, type Category, type ItemId, type Recipe, type Slot } from './data';
+import { HOTBAR, type Game, type Placed } from './game';
 import type { Atlas } from './atlas';
 import { PouchStage } from './pouch-stage';
 import { CARRY_KG } from './inventory';
 import { DISHES, ERAS, INGREDIENTS, MAX_SLOTS, METHODS, cookNutrition, eraIndex, methodById, resolveDish } from './cooking';
 
-export type Screen = 'pouch' | 'cook' | 'craft' | 'equip';
+export type Screen = 'pouch' | 'cook' | 'craft' | 'equip' | 'build' | 'store';
 /** 左の列の画面（完成したものだけ並べる） */
 const SCREENS: { id: Screen; icon: string; name: string }[] = [
   { id: 'pouch', icon: '🎒', name: '持ち物' },
   { id: 'cook', icon: '🍳', name: '料理' },
   { id: 'craft', icon: '🛠️', name: '製作' },
   { id: 'equip', icon: '🧥', name: '装備' },
+  { id: 'build', icon: '🏠', name: '建築' },
 ];
 
 type Tab = Category | 'craft';
-const PLACE_ICON: Record<string, string> = { campfire: '🔥', bed: '🍂', shelter: '🛖' };
-const PLACE_NAME: Record<string, string> = { campfire: '炉（焚き火）', bed: '寝床', shelter: '小屋' };
+const PLACE_ICON: Record<string, string> = Object.fromEntries(Object.entries(BUILDS).map(([k, b]) => [k, b.icon]));
+const PLACE_NAME: Record<string, string> = Object.fromEntries(Object.entries(BUILDS).map(([k, b]) => [k, b.name]));
 const EMPTY_HINT: Record<Tab, string> = {
   weapon: '「つくる」で石槍や石斧を作ると、ここに入る', tool: '「つくる」で石の刃や火きり棒を作ると、ここに入る',
   food: '木の実を摘んだり、狩りで肉を手に入れると、ここに入る', dish: '焚き火で肉を焼くと、ここに入る',
@@ -59,12 +60,12 @@ export class Pouch {
 
   go(scr: Screen) {
     this.screen = scr;
-    $('phRail').innerHTML = SCREENS.map(x => `<button data-scr="${x.id}" class="${x.id === scr ? 'on' : ''}"><span>${x.icon}</span><small>${x.name}</small></button>`).join('');
-    $('scrPouch').hidden = scr !== 'pouch'; $('scrCook').hidden = scr !== 'cook'; $('scrCraft').hidden = scr !== 'craft'; $('scrEquip').hidden = scr !== 'equip';
+    $('phRail').innerHTML = SCREENS.concat(scr === 'store' ? [{ id: 'store', icon: '📦', name: '物置' }] : []).map(x => `<button data-scr="${x.id}" class="${x.id === scr ? 'on' : ''}"><span>${x.icon}</span><small>${x.name}</small></button>`).join('');
+    $('scrPouch').hidden = scr !== 'pouch'; $('scrCook').hidden = scr !== 'cook'; $('scrCraft').hidden = scr !== 'craft'; $('scrEquip').hidden = scr !== 'equip'; $('scrBuild').hidden = scr !== 'build'; $('scrStore').hidden = scr !== 'store';
     // 3D表示の置き場所を、開いた画面に移す
     this.viewEl().append(this.stage.canvas);
     this.stage.clear();
-    if (scr === 'pouch') this.render(); else if (scr === 'cook') this.renderCook(); else if (scr === 'craft') this.renderCraft(); else this.renderEquip();
+    if (scr === 'pouch') this.render(); else if (scr === 'cook') this.renderCook(); else if (scr === 'craft') this.renderCraft(); else if (scr === 'equip') this.renderEquip(); else if (scr === 'build') this.renderBuild(); else this.renderStore();
     this.railBadges();
     this.layout();
   }
@@ -85,9 +86,9 @@ export class Pouch {
   private items(cat: Category): ItemId[] {
     return this.game.inv.list().map(([id]) => id).filter(id => ITEMS[id].category === cat);
   }
-  private viewEl() { return $(this.screen === 'cook' ? 'ckView' : this.screen === 'craft' ? 'crView' : this.screen === 'equip' ? 'eqView' : 'phView'); }
+  private viewEl() { return $(this.screen === 'cook' ? 'ckView' : this.screen === 'craft' ? 'crView' : this.screen === 'equip' ? 'eqView' : this.screen === 'build' ? 'buView' : 'phView'); }
   private layout() { const v = this.viewEl(); this.stage.resize(v.clientWidth, v.clientHeight); }
-  private railBadges() { const n = RECIPES.filter(r => !this.game.inv.missing(r).length).length; const b = $('phRail').querySelector('[data-scr="craft"]'); if (b) { b.querySelector('b')?.remove(); if (n) b.insertAdjacentHTML('beforeend', `<b>${n}</b>`); } }
+  private railBadges() { const n = RECIPES.filter(r => !r.place && !this.game.inv.missing(r).length).length; const b = $('phRail').querySelector('[data-scr="craft"]'); if (b) { b.querySelector('b')?.remove(); if (n) b.insertAdjacentHTML('beforeend', `<b>${n}</b>`); } }
 
   private async iconInto(el: HTMLElement, atlasId: string) {
     const r = await this.stage.icon(atlasId);
@@ -204,6 +205,48 @@ export class Pouch {
     this.render();
   }
 
+  // ---------- 建築 ----------
+  buildSel = 'campfire';
+  private buWired = false;
+  renderBuild() {
+    const g = this.game;
+    if (!this.buWired) {
+      this.buWired = true;
+      $('buList').addEventListener('click', e => { const b = (e.target as HTMLElement).closest('button'); if (!b) return; this.buildSel = b.dataset.id!; this.renderBuild(); });
+      $('buBtns').addEventListener('click', e => { const b = (e.target as HTMLElement).closest('button'); if (!b || b.disabled) return; g.beginBuild(this.buildSel); this.hide(); });
+    }
+    const list = RECIPES.filter(r => r.place);
+    $('buList').innerHTML = list.map(r => { const miss = g.inv.missing(r).length; return `<button data-id="${r.id}" class="cell ${miss ? 'dim' : ''} ${this.buildSel === r.id ? 'sel' : ''}" aria-label="${BUILDS[r.out as BuildKind].name}"><span class="em">${BUILDS[r.out as BuildKind].icon}</span>${miss ? `<i class="miss">−${miss}</i>` : '<i class="ok">✓</i>'}</button>`; }).join('');
+    const r = list.find(x => x.id === this.buildSel) ?? list[0], bd = BUILDS[r.out as BuildKind];
+    const rows: { id: ItemId; need: number; tool: boolean }[] = [...(Object.entries(r.need) as [ItemId, number][]).map(([id, n]) => ({ id, need: n, tool: false })), ...(r.tools ?? []).map(id => ({ id, need: 1, tool: true }))];
+    $('buNeed').innerHTML = rows.map(x => { const have = g.inv.count(x.id), ok = have >= x.need; return `<div class="need ${ok ? '' : 'no'}"><div class="pic"><img alt="${ITEMS[x.id].icon}"></div><div><b>${ITEMS[x.id].name}${x.tool ? '<span class="tl">道具・なくならない</span>' : ''}</b><span class="cnt">${have} / ${x.need}</span>${ok ? '' : `<small>📍 ${ITEMS[x.id].source ?? '「製作」で作る'}</small>`}</div></div>`; }).join('');
+    rows.forEach((x, i) => { const el = $('buNeed').children[i]?.querySelector('.pic') as HTMLElement; if (el) void this.stage.icon(ITEMS[x.id].atlasId).then(res => { const img = el.querySelector('img'); if (img) img.src = res.url; }); });
+    $('buView').dataset.em = bd.icon; this.stage.clear();
+    const count = r.out === 'campfire' ? g.fires.length : g.placed.filter(p => p.kind === r.out).length;
+    $('buInfo').innerHTML = `<h3>${bd.icon} ${bd.name}</h3><p>${bd.note}</p><p>📐 大きさ ${bd.w} × ${bd.d} m・置ける傾き（高さの差）${bd.maxRise} m まで${bd.solid ? '・通れない' : ''}</p><p>⏱️ ${r.minutes} 分　🏠 建てた数 ${count}</p><p style="opacity:.8">「配置する」を押すと、目の前に半透明の見本が出る。歩いて場所を決め、⟲⟳で向き、⬆⬇で距離。緑なら建てられる。</p>`;
+    const miss = g.inv.missing(r);
+    $('buBtns').innerHTML = `<button ${miss.length ? 'disabled' : ''}>${miss.length ? `素材が ${miss.length} 種類たりない` : '📐 配置する'}</button>`;
+  }
+
+  // ---------- 物置 ----------
+  box: Placed | null = null;
+  private stWired = false;
+  openStorage(box: Placed, onClose?: () => void) { this.box = box; this.show(onClose, 'store'); }
+  renderStore() {
+    const g = this.game, box = this.box; if (!box) return;
+    if (!this.stWired) {
+      this.stWired = true;
+      $('stInv').addEventListener('click', e => { const b = (e.target as HTMLElement).closest('button'); if (!b || !this.box) return; g.storeItem(this.box, b.dataset.id as ItemId); this.renderStore(); });
+      $('stBox').addEventListener('click', e => { const b = (e.target as HTMLElement).closest('button'); if (!b || !this.box) return; g.takeItem(this.box, b.dataset.id as ItemId); this.renderStore(); });
+    }
+    const inv = g.inv.list(), stored = box.items ?? [];
+    const cell = (id: ItemId, n: number) => `<button data-id="${id}" class="cell" aria-label="${ITEMS[id].name}"><img alt="${ITEMS[id].icon}"><i class="n">×${n}</i></button>`;
+    $('stInv').innerHTML = inv.map(([id, n]) => cell(id, n)).join('') || '<p class="empty">何も持っていない</p>';
+    $('stBox').innerHTML = stored.map(([id, n]) => cell(id, n)).join('') || '<p class="empty">空っぽ</p>';
+    inv.forEach(([id], i) => void this.iconInto($('stInv').children[i] as HTMLElement, ITEMS[id].atlasId));
+    stored.forEach(([id], i) => void this.iconInto($('stBox').children[i] as HTMLElement, ITEMS[id].atlasId));
+  }
+
   // ---------- 装備 ----------
   eqSlot: Slot = 'body';
   private eqWired = false;
@@ -254,13 +297,13 @@ export class Pouch {
       $('crBtns').addEventListener('click', e => { const b = (e.target as HTMLElement).closest('button'); if (!b || b.disabled) return; const r = RECIPES.find(x => x.id === this.craftSel)!; if (g.craft(r) && r.place) { this.hide(); return; } this.renderCraft(); this.railBadges(); });
     }
     // 作れる物を先に
-    const list = [...RECIPES].sort((a, b) => Number(!!g.inv.missing(a).length) - Number(!!g.inv.missing(b).length));
+    const list = RECIPES.filter(x => !x.place).sort((a, b) => Number(!!g.inv.missing(a).length) - Number(!!g.inv.missing(b).length));
     $('crList').innerHTML = list.map(r => {
       const miss = g.inv.missing(r).length, icon = PLACE_ICON[r.out];
       return `<button data-id="${r.id}" class="cell ${miss ? 'dim' : ''} ${this.craftSel === r.id ? 'sel' : ''}" aria-label="${icon ? PLACE_NAME[r.out] : ITEMS[r.out as ItemId].name}">${icon ? `<span class="em">${icon}</span>` : '<img alt="">'}${miss ? `<i class="miss">−${miss}</i>` : '<i class="ok">✓</i>'}${r.n > 1 ? `<i class="n">×${r.n}</i>` : ''}</button>`;
     }).join('');
     list.forEach((r, i) => { if (!PLACE_ICON[r.out]) void this.iconInto($('crList').children[i] as HTMLElement, ITEMS[r.out as ItemId].atlasId); });
-    const r = RECIPES.find(x => x.id === this.craftSel) ?? list[0];
+    const r = list.find(x => x.id === this.craftSel) ?? list[0];
     // 必要な素材（足りない物は赤い枠と、手に入る場所）
     const rows: { id: ItemId; need: number; tool: boolean }[] = [...(Object.entries(r.need) as [ItemId, number][]).map(([id, n]) => ({ id, need: n, tool: false })), ...(r.tools ?? []).map(id => ({ id, need: 1, tool: true }))];
     $('crNeed').innerHTML = rows.map(x => { const have = g.inv.count(x.id), ok = have >= x.need; return `<div class="need ${ok ? '' : 'no'}"><div class="pic"><img alt="${ITEMS[x.id].icon}"></div><div><b>${ITEMS[x.id].name}${x.tool ? '<span class="tl">道具・なくならない</span>' : ''}</b><span class="cnt">${have} / ${x.need}</span>${ok ? '' : `<small>📍 ${ITEMS[x.id].source ?? '「製作」で作る'}</small>`}</div></div>`; }).join('');

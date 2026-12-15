@@ -5,7 +5,7 @@ import { sfx, unlockAudio, buzz } from './sfx';
 import { Pouch } from './pouch';
 import { View } from './view';
 import { Atlas } from './atlas';
-import { ITEMS, SPECIES, type ItemId } from './data';
+import { ITEMS, SPECIES, BUILDS, RECIPES, type ItemId, type BuildKind } from './data';
 import { MAX_KCAL, MAX_WATER } from './survival';
 import { regionFromBuffers, type EnvSnapshot } from './world';
 
@@ -24,6 +24,14 @@ async function boot() {
   const input = setupInput(view);
   pouch = new Pouch(game, atlas);
   game.onOpenCooking = () => pouch.openCooking(() => { hudT = -1; hotbarKey = ''; });
+  game.onOpenStorage = box => pouch.openStorage(box, () => { hudT = -1; hotbarKey = ''; });
+  // 建築：見本の操作（向き・距離・建てる・やめる）
+  const rot = (d: number) => { if (game.ghost) game.ghost.rot += d; };
+  const dist = (d: number) => { if (game.ghost) game.ghost.dist = Math.max(1.5, Math.min(8, game.ghost.dist + d)); };
+  $('bbRotL').onclick = () => rot(Math.PI / 8); $('bbRotR').onclick = () => rot(-Math.PI / 8);
+  $('bbNear').onclick = () => dist(-0.5); $('bbFar').onclick = () => dist(0.5);
+  $('bbCancel').onclick = () => game.cancelBuild();
+  $('bbOk').onclick = () => { if (game.confirmBuild()) { sfx.butcher(); hudT = -1; } };
   setupHud(game, view);
   let last = performance.now();
   const P = game.player;
@@ -74,6 +82,16 @@ function turnTo(h: number, t: number, k: number) { const d = ((t - h + Math.PI *
 function move(game: Game, nx: number, nz: number) {
   const r = game.region;
   if (!r.inBounds(nx, nz, 300)) return;
+  // 柵・物置は通れない（向きのある長方形に押し戻す）
+  for (const o of game.solids()) {
+    const b = BUILDS[o.kind], rot = o.rot ?? 0, c = Math.cos(rot), s = Math.sin(rot);
+    const dx = nx - o.x, dz = nz - o.z; if (Math.abs(dx) > 3 || Math.abs(dz) > 3) continue;
+    let lx = dx * c - dz * s, lz = dx * s + dz * c; const hw = b.w / 2 + 0.3, hd = b.d / 2 + 0.3;
+    if (Math.abs(lx) < hw && Math.abs(lz) < hd) {
+      if (hw - Math.abs(lx) < hd - Math.abs(lz)) lx = Math.sign(lx || 1) * hw; else lz = Math.sign(lz || 1) * hd;
+      nx = o.x + lx * c + lz * s; nz = o.z - lx * s + lz * c;
+    }
+  }
   for (const n of r.nodesNear(nx, nz, 3)) {
     if (!n.r) continue;
     const dx = nx - n.x, dz = nz - n.z;
@@ -321,6 +339,14 @@ function hud(game: Game, view: View) {
     $('clock').textContent = `${w.clock()}　${w.night ? '🌙' : '☀️'}${w.raining ? '🌧️' : ''}　${w.airTemp(game.player.y).toFixed(1)} ℃`;
     const c = game.eco.counts();
     $('fauna').textContent = SPECIES.map(s => `${s.name}${c[s.id]}`).join(' ');
+    const building = !!game.ghost;
+    $('buildBar').hidden = !building; $('actions').hidden = building; $('toolInfo').hidden = building || $('toolInfo').hidden;
+    if (building) {
+      const r = RECIPES.find(x => x.id === game.ghost!.recipe)!, kind = r.out as BuildKind, gp = game.ghostPos()!;
+      const why = game.buildProblem(kind, gp.x, gp.z, gp.rot) ?? (game.inv.missing(r).length ? '素材が足りない' : '');
+      $('bbName').textContent = `${BUILDS[kind].icon} ${BUILDS[kind].name}を建てる`;
+      ($('bbOk') as HTMLButtonElement).disabled = !!why; $('bbWhy').textContent = why || '緑の場所に建てられる（歩いて動かせる）';
+    }
     renderActions(game, view);
     renderHotbar(game);
     $('goal').textContent = game.hint();

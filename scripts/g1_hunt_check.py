@@ -82,8 +82,14 @@ with sync_playwright() as p:
     release(); pg.wait_for_timeout(400)
     s = state(); log.append(f'after butcher meat={s["meat"]}')
     # 炉を作る（持ち物 → つくる）
-    pg.tap('#bagBtn'); pg.wait_for_timeout(300); pg.tap('#phRail [data-scr="craft"]'); pg.wait_for_timeout(300)
-    pg.tap('#crList [data-id="campfire"]'); pg.wait_for_timeout(200); pg.tap('#crBtns button'); pg.wait_for_timeout(500)
+    pg.tap('#bagBtn'); pg.wait_for_timeout(300); pg.tap('#phRail [data-scr="build"]'); pg.wait_for_timeout(300)
+    pg.tap('#buList [data-id="campfire"]'); pg.wait_for_timeout(200); pg.tap('#buBtns button'); pg.wait_for_timeout(600)
+    pg.screenshot(path='shots/build-01-ghost-campfire.png')
+    for k in range(12):
+        if not pg.evaluate("() => document.getElementById('bbOk').disabled"): break
+        pg.tap('#bbRotL' if k % 2 else '#bbFar'); pg.wait_for_timeout(250)
+    pg.tap('#bbOk'); pg.wait_for_timeout(500)
+    log.append(f'campfire built={pg.evaluate("() => window.__g1.game.fires.length")}')
     # 火をおこす（何回か）
     for i in range(25):
         if tap_action('ignite'): pg.wait_for_timeout(300)
