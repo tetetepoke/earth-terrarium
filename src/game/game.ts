@@ -1,5 +1,6 @@
 // Phase G1 のゲームの状態と操作（Three.js と DOM を使わない）。描画（src/game/view.ts）はこれを読むだけ。
 // 時間：実時間 1 秒 = ゲーム内 1 分（1日 = 24 分）。眠っている間は 1 秒 = 30 分。
+import { NODE_ATLAS } from './zukan';
 import { ITEMS, RECIPES, type ItemId, type Recipe } from './data';
 import { Body, type Activity } from './survival';
 import { Inventory } from './inventory';
@@ -61,6 +62,19 @@ export class Game {
   wear: Partial<Record<ItemId, number>> = {};
   /** 作ったことのある料理 */
   knownDishes: ItemId[] = ['cooked_meat'];
+  /** 図鑑に登録した共通ID（見かけた動物・近づいた植物や岩・手に入れた物） */
+  discovered = new Set<string>();
+  /** 新しく登録された項目（画面の知らせ用。表示側が取り出す） */
+  newlyFound: string[] = [];
+  private discoverAcc = 0;
+  discover(atlasId: string) { if (this.discovered.has(atlasId)) return false; this.discovered.add(atlasId); this.newlyFound.push(atlasId); return true; }
+  /** 周りを見て図鑑に登録する（動物は20 m、植物・岩は6 m、持ち物はすべて） */
+  scanDiscoveries() {
+    const { x, z } = this.player;
+    for (const a of this.eco.animals) if (Math.hypot(a.x - x, a.z - z) < 20) this.discover(a.sp.atlasId);
+    for (const n of this.region.nodesNear(x, z, 6)) if (Math.hypot(n.x - x, n.z - z) < 6 + n.r) this.discover(NODE_ATLAS[n.kind]);
+    for (const [id] of this.inv.items) this.discover(ITEMS[id].atlasId);
+  }
   /** 料理の画面を開く（描画側が設定する） */
   onOpenCooking?: () => void;
   private nextId = 1;
@@ -548,6 +562,7 @@ export class Game {
     const dtMin = dt * rate + extraMin;
     if (dtMin <= 0) return [];
     this.weather.advance(dtMin);
+    this.discoverAcc += dt; if (this.discoverAcc > 0.5) { this.discoverAcc = 0; this.scanDiscoveries(); }
     const shelter = this.underShelter();
     const wet = this.weather.raining && !shelter || this.player.swimming;
     const act: Activity = forced ?? (this.sleeping ? 'sleep' : this.player.swimming ? 'run' : !this.player.moving ? 'rest' : this.player.running ? 'run' : this.player.crouch ? 'crouch' : 'walk');
@@ -594,7 +609,7 @@ export class Game {
       body: { ...this.body, nutr: { ...this.body.nutr } }, inv: [...this.inv.items.entries()],
       player: { ...this.player }, weather: { minutes: this.weather.minutes, raining: this.weather.raining },
       fires: this.fires, placed: this.placed, thrown: this.thrown, lives: this.lives, nextId: this.nextId, lastDay: this.lastDay,
-      eco: this.eco.save(), stocks: this.region.changedStocks(), equipped: this.equipped as ItemId | null, wear: this.wear, gear: this.gear, era: this.era as EraId, dishFood: this.dishFood, knownDishes: this.knownDishes,
+      eco: this.eco.save(), stocks: this.region.changedStocks(), equipped: this.equipped as ItemId | null, wear: this.wear, gear: this.gear, era: this.era as EraId, dishFood: this.dishFood, knownDishes: this.knownDishes, discovered: [...this.discovered],
     };
   }
   load(s: ReturnType<Game['save']>) {
@@ -611,6 +626,10 @@ export class Game {
     this.gear = (s as { gear?: Game['gear'] }).gear ?? {};
     this.dishFood = (s as { dishFood?: Game['dishFood'] }).dishFood ?? {};
     this.knownDishes = (s as { knownDishes?: ItemId[] }).knownDishes ?? ['cooked_meat'];
+    // 以前の保存データには図鑑が無い：持ち物から登録し直す（知らせは出さない）
+    this.discovered = new Set((s as { discovered?: string[] }).discovered ?? []);
+    for (const [id] of this.inv.items) this.discovered.add(ITEMS[id].atlasId);
+    this.newlyFound = [];
     this.ecoCell = '';
     this.say('前回の続きから再開した');
     return true;

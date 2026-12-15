@@ -8,6 +8,9 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as skeletonClone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { clothingIcon } from './gear';
+import { nodeGeometry } from './node-geo';
+import { NODE_ATLAS } from './zukan';
+import type { NodeKind } from './world';
 import { ITEMS, type ItemId } from './data';
 
 export interface AtlasEntry { name: string; kind: string; model: string | null; status: 'official' | 'placeholder' | 'candidate' | 'design-approved'; source?: string; heightM?: number; note?: string; base?: string }
@@ -224,6 +227,8 @@ function box(g: THREE.Group, c: number, x: number, y: number, z: number, w: numb
   const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat(c)); m.position.set(x, y, z); m.rotation.set(0, ry, rz); g.add(m); return m;
 }
 export function itemPlaceholder(id: string): THREE.Object3D {
+  const node = (Object.entries(NODE_ATLAS) as [NodeKind, string][]).find(([k, a]) => a === id && (id.startsWith('G1-P') || id.startsWith('G1-R')));
+  if (node) { const m = new THREE.Mesh(nodeGeometry(node[0]), new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true })); const g = new THREE.Group(); g.add(m); g.userData.placeholder = true; return g; }
   if (id.startsWith('G1-A')) { const it = Object.values(ITEMS).find(x => x.atlasId === id); if (it) return clothingIcon(it.id as ItemId); }
   const g = new THREE.Group();
   const WOOD = 0x8a6038, DRY = 0xb08a58, CORD = 0xc9b07a, STONE = 0x9c968c, FLINT = 0x4a5a78;

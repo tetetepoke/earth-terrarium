@@ -20,6 +20,9 @@ export class PouchStage {
   private yaw = 0.6; private pitch = 0.25; private spin = true;
   private dragging = false;
   private w = 300; private h = 300;
+  private dist = 2.2;
+  private pinch = 0;
+  private pointers = new Map<number, { x: number; y: number }>();
 
   constructor(private atlas: Atlas) {
     this.canvas = document.createElement('canvas');
@@ -31,9 +34,14 @@ export class PouchStage {
     this.scene.add(this.holder);
     // 指（マウス）で回す
     let last = { x: 0, y: 0 };
-    this.canvas.addEventListener('pointerdown', e => { this.dragging = true; this.spin = false; last = { x: e.clientX, y: e.clientY }; this.canvas.setPointerCapture(e.pointerId); });
-    this.canvas.addEventListener('pointermove', e => { if (!this.dragging) return; this.yaw += (e.clientX - last.x) * 0.012; this.pitch = Math.max(-0.6, Math.min(1.1, this.pitch + (e.clientY - last.y) * 0.008)); last = { x: e.clientX, y: e.clientY }; });
-    const up = () => { this.dragging = false; };
+    const spread = () => { const p = [...this.pointers.values()]; return p.length < 2 ? 0 : Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y); };
+    this.canvas.addEventListener('pointerdown', e => { this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY }); this.pinch = spread(); this.dragging = true; this.spin = false; last = { x: e.clientX, y: e.clientY }; this.canvas.setPointerCapture(e.pointerId); });
+    this.canvas.addEventListener('wheel', e => { e.preventDefault(); this.zoomBy(e.deltaY > 0 ? 1.1 : 0.9); }, { passive: false });
+    this.canvas.addEventListener('pointermove', e => {
+      if (this.pointers.has(e.pointerId)) this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (this.pointers.size >= 2) { const d = spread(); if (this.pinch > 0 && d > 0) this.zoomBy(this.pinch / d); this.pinch = d; return; } // 2本指でつまんで拡大・縮小
+      if (!this.dragging) return; this.yaw += (e.clientX - last.x) * 0.012; this.pitch = Math.max(-0.6, Math.min(1.1, this.pitch + (e.clientY - last.y) * 0.008)); last = { x: e.clientX, y: e.clientY }; });
+    const up = (e: PointerEvent) => { this.pointers.delete(e.pointerId); this.pinch = spread(); if (!this.pointers.size) this.dragging = false; };
     this.canvas.addEventListener('pointerup', up); this.canvas.addEventListener('pointercancel', up);
     this.canvas.style.touchAction = 'none';
   }
@@ -93,8 +101,12 @@ export class PouchStage {
     if (this.currentId !== key) return;
     if (this.current) this.holder.remove(this.current);
     this.fit(g); this.current = g; this.holder.add(g);
-    this.yaw = 0.35; this.pitch = 0.12; this.spin = false;
+    this.yaw = 0.35; this.pitch = 0.12; this.spin = false; this.dist = 2.2;
   }
+
+  /** 拡大・縮小（k < 1 で近づく） */
+  zoomBy(k: number) { this.dist = Math.max(0.9, Math.min(4.5, this.dist * k)); }
+  entry(atlasId: string) { return this.atlas.entries[atlasId]; }
 
   clear() { if (this.current) this.holder.remove(this.current); this.current = undefined; this.currentId = ''; }
 
@@ -106,7 +118,7 @@ export class PouchStage {
     if (this.current) this.holder.remove(this.current);
     const o = obj.clone(true); this.fit(o);
     this.current = o; this.holder.add(o);
-    this.yaw = 0.6; this.pitch = 0.25; this.spin = true;
+    this.yaw = 0.6; this.pitch = 0.25; this.spin = true; this.dist = 2.2;
   }
 
   resize(w: number, h: number) {
@@ -116,7 +128,7 @@ export class PouchStage {
 
   frame(dt: number) {
     if (this.spin && !this.dragging) this.yaw += dt * 0.6;
-    this.place(2.2);
+    this.place(this.dist);
     this.renderer.render(this.scene, this.camera);
   }
 }

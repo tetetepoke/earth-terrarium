@@ -2,12 +2,13 @@
 // 装備する／外す・食べる・捨てる・つくる。開いている間はゲームの時間を止める（main.ts）。
 import { BUILDS, CATEGORIES, ITEMS, RECIPES, SLOTS, type BuildKind, type Category, type ItemId, type Recipe, type Slot } from './data';
 import { HOTBAR, type Game, type Placed } from './game';
+import { ZCATS, zukanEntries, type ZCat } from './zukan';
 import type { Atlas } from './atlas';
 import { PouchStage } from './pouch-stage';
 import { CARRY_KG } from './inventory';
 import { DISHES, ERAS, INGREDIENTS, MAX_SLOTS, METHODS, cookNutrition, eraIndex, methodById, resolveDish } from './cooking';
 
-export type Screen = 'pouch' | 'cook' | 'craft' | 'equip' | 'build' | 'store';
+export type Screen = 'pouch' | 'cook' | 'craft' | 'equip' | 'build' | 'zukan' | 'store';
 /** 左の列の画面（完成したものだけ並べる） */
 const SCREENS: { id: Screen; icon: string; name: string }[] = [
   { id: 'pouch', icon: '🎒', name: '持ち物' },
@@ -15,6 +16,7 @@ const SCREENS: { id: Screen; icon: string; name: string }[] = [
   { id: 'craft', icon: '🛠️', name: '製作' },
   { id: 'equip', icon: '🧥', name: '装備' },
   { id: 'build', icon: '🏠', name: '建築' },
+  { id: 'zukan', icon: '📖', name: '図鑑' },
 ];
 
 type Tab = Category | 'craft';
@@ -61,11 +63,11 @@ export class Pouch {
   go(scr: Screen) {
     this.screen = scr;
     $('phRail').innerHTML = SCREENS.concat(scr === 'store' ? [{ id: 'store', icon: '📦', name: '物置' }] : []).map(x => `<button data-scr="${x.id}" class="${x.id === scr ? 'on' : ''}"><span>${x.icon}</span><small>${x.name}</small></button>`).join('');
-    $('scrPouch').hidden = scr !== 'pouch'; $('scrCook').hidden = scr !== 'cook'; $('scrCraft').hidden = scr !== 'craft'; $('scrEquip').hidden = scr !== 'equip'; $('scrBuild').hidden = scr !== 'build'; $('scrStore').hidden = scr !== 'store';
+    $('scrPouch').hidden = scr !== 'pouch'; $('scrCook').hidden = scr !== 'cook'; $('scrCraft').hidden = scr !== 'craft'; $('scrEquip').hidden = scr !== 'equip'; $('scrBuild').hidden = scr !== 'build'; $('scrStore').hidden = scr !== 'store'; $('scrZukan').hidden = scr !== 'zukan';
     // 3D表示の置き場所を、開いた画面に移す
     this.viewEl().append(this.stage.canvas);
     this.stage.clear();
-    if (scr === 'pouch') this.render(); else if (scr === 'cook') this.renderCook(); else if (scr === 'craft') this.renderCraft(); else if (scr === 'equip') this.renderEquip(); else if (scr === 'build') this.renderBuild(); else this.renderStore();
+    if (scr === 'pouch') this.render(); else if (scr === 'cook') this.renderCook(); else if (scr === 'craft') this.renderCraft(); else if (scr === 'equip') this.renderEquip(); else if (scr === 'build') this.renderBuild(); else if (scr === 'zukan') this.renderZukan(); else this.renderStore();
     this.railBadges();
     this.layout();
   }
@@ -86,7 +88,7 @@ export class Pouch {
   private items(cat: Category): ItemId[] {
     return this.game.inv.list().map(([id]) => id).filter(id => ITEMS[id].category === cat);
   }
-  private viewEl() { return $(this.screen === 'cook' ? 'ckView' : this.screen === 'craft' ? 'crView' : this.screen === 'equip' ? 'eqView' : this.screen === 'build' ? 'buView' : 'phView'); }
+  private viewEl() { return $(this.screen === 'cook' ? 'ckView' : this.screen === 'craft' ? 'crView' : this.screen === 'equip' ? 'eqView' : this.screen === 'build' ? 'buView' : this.screen === 'zukan' ? 'zkView' : 'phView'); }
   private layout() { const v = this.viewEl(); this.stage.resize(v.clientWidth, v.clientHeight); }
   private railBadges() { const n = RECIPES.filter(r => !r.place && !this.game.inv.missing(r).length).length; const b = $('phRail').querySelector('[data-scr="craft"]'); if (b) { b.querySelector('b')?.remove(); if (n) b.insertAdjacentHTML('beforeend', `<b>${n}</b>`); } }
 
@@ -226,6 +228,39 @@ export class Pouch {
     $('buInfo').innerHTML = `<h3>${bd.icon} ${bd.name}</h3><p>${bd.note}</p><p>📐 大きさ ${bd.w} × ${bd.d} m・置ける傾き（高さの差）${bd.maxRise} m まで${bd.solid ? '・通れない' : ''}</p><p>⏱️ ${r.minutes} 分　🏠 建てた数 ${count}</p><p style="opacity:.8">「配置する」を押すと、目の前に半透明の見本が出る。歩いて場所を決め、⟲⟳で向き、⬆⬇で距離。緑なら建てられる。</p>`;
     const miss = g.inv.missing(r);
     $('buBtns').innerHTML = `<button ${miss.length ? 'disabled' : ''}>${miss.length ? `素材が ${miss.length} 種類たりない` : '📐 配置する'}</button>`;
+  }
+
+  // ---------- 図鑑 ----------
+  zkCat: ZCat = 'animal';
+  zkSel = '';
+  /** 図鑑で開いて見た項目（「NEW」印を消す。セーブには入れない） */
+  private zkSeen = new Set<string>();
+  private zkWired = false;
+  renderZukan() {
+    const g = this.game, all = zukanEntries();
+    if (!this.zkWired) {
+      this.zkWired = true;
+      $('zkTabs').addEventListener('click', e => { const b = (e.target as HTMLElement).closest('button'); if (!b) return; this.zkCat = b.dataset.cat as ZCat; this.zkSel = ''; this.renderZukan(); });
+      $('zkGrid').addEventListener('click', e => { const b = (e.target as HTMLElement).closest('button'); if (!b) return; this.zkSel = b.dataset.id!; this.renderZukan(); });
+      $('zkIn').addEventListener('click', () => this.stage.zoomBy(0.8));
+      $('zkOut').addEventListener('click', () => this.stage.zoomBy(1.25));
+    }
+    const found = all.filter(e => g.discovered.has(e.atlasId)).length;
+    $('zkCount').textContent = `📖 ${found} / ${all.length}`;
+    $('zkTabs').innerHTML = ZCATS.map(c => { const list = all.filter(e => e.cat === c.id); return `<button data-cat="${c.id}" class="${this.zkCat === c.id ? 'on' : ''}" aria-label="${c.name}">${c.icon}<small>${list.filter(e => g.discovered.has(e.atlasId)).length}/${list.length}</small></button>`; }).join('');
+    const list = all.filter(e => e.cat === this.zkCat);
+    if (!list.some(e => e.atlasId === this.zkSel)) this.zkSel = (list.find(e => g.discovered.has(e.atlasId)) ?? list[0])?.atlasId ?? '';
+    $('zkGrid').innerHTML = list.map(e => { const known = g.discovered.has(e.atlasId); const isNew = known && !this.zkSeen.has(e.atlasId); return `<button data-id="${e.atlasId}" class="cell ${known ? '' : 'unk'} ${this.zkSel === e.atlasId ? 'sel' : ''}" aria-label="${known ? e.name : '未発見'}"><img alt="">${isNew ? '<i class="new">NEW</i>' : ''}</button>`; }).join('');
+    list.forEach((e, i) => void this.iconInto($('zkGrid').children[i] as HTMLElement, e.atlasId));
+    const e = list.find(x => x.atlasId === this.zkSel);
+    if (!e) { $('zkInfo').innerHTML = ''; this.stage.clear(); return; }
+    const known = g.discovered.has(e.atlasId), entry = this.stage.entry(e.atlasId);
+    if (known) { this.zkSeen.add(e.atlasId); void this.stage.show(e.atlasId); }
+    else this.stage.clear();
+    $('zkInfo').innerHTML = known
+      ? `<h3>${e.name}<span class="tag ${entry?.status === 'official' ? 'off' : ''}">${entry?.status === 'official' ? '図鑑の正式モデル' : '仮モデル'}</span></h3><small style="opacity:.6">図鑑ID ${e.atlasId}</small>
+        <dl><dt>🏞️ すむ所・とれる所</dt><dd>${e.habitat}</dd><dt>🔎 特徴</dt><dd>${e.features}</dd><dt>🛠️ 使い道</dt><dd>${e.uses}</dd>${e.nutrition ? `<dt>🍽️ 栄養</dt><dd>${e.nutrition}</dd>` : ''}</dl>`
+      : `<h3>？？？</h3><p style="opacity:.85">まだ見つけていない。<br>ヒント：${e.how}と図鑑に登録される。</p>`;
   }
 
   // ---------- 物置 ----------

@@ -320,3 +320,30 @@ describe('G1 建築', () => {
     expect(g.underShelter()).toBe(true);
   });
 });
+
+describe('G1 立体図鑑', () => {
+  it('見かけた動物・近づいた植物・手に入れた物を共通IDで登録し、保存・再開で残る（古いセーブは持ち物から）', async () => {
+    const { zukanEntries } = await import('../src/game/zukan');
+    const atlas = JSON.parse(readFileSync('public/play/atlas/game-atlas.json', 'utf8'));
+    const all = zukanEntries();
+    // すべての項目が図鑑の対応表（game-atlas.json）にあり、IDの重複がない
+    for (const e of all) expect(atlas.entries[e.atlasId], e.atlasId).toBeDefined();
+    expect(new Set(all.map(e => e.atlasId)).size).toBe(all.length);
+    const g = newGame();
+    g.step(1);
+    const tree = g.region.nodesNear(g.player.x, g.player.z, 400).find(n => n.kind === 'tree')!;
+    g.player.x = tree.x + 2; g.player.z = tree.z; g.step(1);
+    expect(g.discovered.has('G1-P001')).toBe(true);
+    g.inv.add('walnut', 2); g.step(1);
+    expect(g.discovered.has('G1-F002')).toBe(true);
+    g.eco.ensureAround(g.player.x, g.player.z);
+    const a = g.eco.living()[0]; a.x = g.player.x + 5; a.z = g.player.z; g.step(1);
+    expect(g.discovered.has(a.sp.atlasId)).toBe(true);
+    expect(g.newlyFound.length).toBeGreaterThan(2);
+    const h = newGame(); h.load(JSON.parse(JSON.stringify(g.save())));
+    expect(h.discovered.has('G1-P001')).toBe(true); expect(h.newlyFound.length).toBe(0);
+    const old = JSON.parse(JSON.stringify(g.save())); delete old.discovered;
+    const k = newGame(); k.load(old);
+    expect(k.discovered.has('G1-F002')).toBe(true); expect(k.discovered.has('G1-P001')).toBe(false);
+  });
+});

@@ -1,5 +1,6 @@
 // EARTH TERRARIUM Phase G1「人類の始まり」先行プレイ版の入口（play.html）。
 // 科学シミュレーション（index.html）とは別ページ。科学エンジンの計算は書き換えず、作っておいた環境スナップショットを読むだけ。
+import { zukanEntries } from './zukan';
 import { Game, HOTBAR, type GameAction } from './game';
 import { sfx, unlockAudio, buzz } from './sfx';
 import { Pouch } from './pouch';
@@ -283,6 +284,7 @@ function huntHud(game: Game, view: View) {
 }
 
 let hudT = 0;
+let zkT = 0, zkLast = 0;
 let currentActions: GameAction[] = [];
 let actionsKey = '', hotbarKey = '';
 function renderActions(game: Game, view: View) {
@@ -339,6 +341,18 @@ function hud(game: Game, view: View) {
     $('clock').textContent = `${w.clock()}　${w.night ? '🌙' : '☀️'}${w.raining ? '🌧️' : ''}　${w.airTemp(game.player.y).toFixed(1)} ℃`;
     const c = game.eco.counts();
     $('fauna').textContent = SPECIES.map(s => `${s.name}${c[s.id]}`).join(' ');
+    // 図鑑に新しく登録されたら上に知らせる（1件ずつ 2.4 秒）
+    const nowT = performance.now() / 1000; zkT -= Math.min(0.5, nowT - (zkLast || nowT)); zkLast = nowT;
+    if (zkT <= 0 && game.newlyFound.length) {
+      const id = game.newlyFound.shift()!, e = zukanEntries().find(x => x.atlasId === id);
+      if (e) {
+        zkT = 2.4; const el = $('zukanToast'); el.hidden = false; (el.querySelector('span') as HTMLElement).textContent = `📖 図鑑に登録：${e.name}`;
+        const img = el.querySelector('img') as HTMLImageElement; img.removeAttribute('src');
+        void pouch.stage.icon(id).then(r => { img.src = r.url; });
+        sfx.pick();
+      }
+    }
+    if (zkT <= 0) $('zukanToast').hidden = true;
     const building = !!game.ghost;
     $('buildBar').hidden = !building; $('actions').hidden = building; $('toolInfo').hidden = building || $('toolInfo').hidden;
     if (building) {

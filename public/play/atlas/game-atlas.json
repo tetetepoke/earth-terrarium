@@ -1,300 +1,342 @@
 {
- "kind": "earth-terrarium/game-atlas",
- "version": 1,
- "note": "ゲームが使う3Dモデルの対応表。キーは EARTH TERRARIUM 立体図鑑の共通ID。model が null のものは図鑑のGLBがまだ届いていないので、ゲームが同じ見た目の基準で作る仮モデルを表示する（画面に『仮』と表示）。図鑑のGLBが追加されたら model にパスを書くだけで差し替わる。?atlas=URL で図鑑側の atlas.json を読むと、そちらのモデルが優先される。",
- "entries": {
-  "HERO": {
-   "name": "主人公 C（冒険者）原始時代の姿",
-   "kind": "hero",
-   "model": "models/HERO_C_primitive.glb",
-   "status": "official",
-   "heightM": 1.6,
-   "source": "earth-terrarium-assets references/humans @ 0c26098：C.glb のリグ・顔・髪・全10動作 ＋ A.glb の原始時代の服（Outfit・Belt・Torso・はだしの足）。ユーザーが C の原始時代版を正式採用し、本体での使用を許可（2026-12-14）",
-   "animations": [
-    "Idle",
-    "Walk",
-    "Run",
-    "Jump",
-    "Sit",
-    "Sleep",
-    "Eat",
-    "PickUp",
-    "Swing",
-    "Swim"
-   ]
-  },
-  "A00003": {
-   "name": "シカ",
-   "kind": "animal",
-   "model": null,
-   "status": "placeholder",
-   "source": "図鑑 A00003 Deer（GLB未入手）"
-  },
-  "A00025": {
-   "name": "ウサギ",
-   "kind": "animal",
-   "model": null,
-   "status": "placeholder",
-   "source": "図鑑 A00025 Rabbit（GLB未入手）"
-  },
-  "A00042": {
-   "name": "イノシシ",
-   "kind": "animal",
-   "model": null,
-   "status": "placeholder",
-   "source": "図鑑 A00042 Boar（GLB未入手）"
-  },
-  "A00128": {
-   "name": "オオヤマネコ",
-   "kind": "animal",
-   "model": "models/A00128_Lynx.glb",
-   "status": "official",
-   "source": "tetetepoke/earth-terrarium-assets references/Lynx.glb @ 54535183"
-  },
-  "G1-M001": {
-   "name": "石",
-   "kind": "item",
-   "model": null,
-   "status": "placeholder",
-   "source": "図鑑の食材・素材・道具の GLB 待ち（正式IDも未確認）。ゲームが図鑑の造形基準で作る仮モデル"
-  },
-  "G1-M002": {
-   "name": "チャート（火打ち石）",
-   "kind": "item",
-   "model": null,
-   "status": "placeholder",
-   "source": "図鑑の食材・素材・道具の GLB 待ち（正式IDも未確認）。ゲームが図鑑の造形基準で作る仮モデル"
-  },
-  "G1-M003": {
-   "name": "石の刃（剥片）",
-   "kind": "item",
-   "model": null,
-   "status": "placeholder",
-   "source": "図鑑の食材・素材・道具の GLB 待ち（正式IDも未確認）。ゲームが図鑑の造形基準で作る仮モデル"
-  },
-  "G1-M004": {
-   "name": "生木の枝",
-   "kind": "item",
-   "model": null,
-   "status": "placeholder",
-   "source": "図鑑の食材・素材・道具の GLB 待ち（正式IDも未確認）。ゲームが図鑑の造形基準で作る仮モデル"
-  },
-  "G1-M005": {
-   "name": "枯れ枝",
-   "kind": "item",
-   "model": null,
-   "status": "placeholder",
-   "source": "図鑑の食材・素材・道具の GLB 待ち（正式IDも未確認）。ゲームが図鑑の造形基準で作る仮モデル"
-  },
-  "G1-M006": {
-   "name": "植物の繊維",
-   "kind": "item",
-   "model": null,
-   "status": "placeholder",
-   "source": "図鑑の食材・素材・道具の GLB 待ち（正式IDも未確認）。ゲームが図鑑の造形基準で作る仮モデル"
-  },
-  "G1-M007": {
-   "name": "ひも",
-   "kind": "item",
-   "model": null,
-   "status": "placeholder",
-   "source": "図鑑の食材・素材・道具の GLB 待ち（正式IDも未確認）。ゲームが図鑑の造形基準で作る仮モデル"
-  },
-  "G1-M008": {
-   "name": "樹皮",
-   "kind": "item",
-   "model": null,
-   "status": "placeholder",
-   "source": "図鑑の食材・素材・道具の GLB 待ち（正式IDも未確認）。ゲームが図鑑の造形基準で作る仮モデル"
-  },
-  "G1-M009": {
-   "name": "枯れ草",
-   "kind": "item",
-   "model": null,
-   "status": "placeholder",
-   "source": "図鑑の食材・素材・道具の GLB 待ち（正式IDも未確認）。ゲームが図鑑の造形基準で作る仮モデル"
-  },
-  "G1-M010": {
-   "name": "落ち葉",
-   "kind": "item",
-   "model": null,
-   "status": "placeholder",
-   "source": "図鑑の食材・素材・道具の GLB 待ち（正式IDも未確認）。ゲームが図鑑の造形基準で作る仮モデル"
-  },
-  "G1-F001": {
-   "name": "木の実（ベリー）",
-   "kind": "item",
-   "model": null,
-   "status": "placeholder",
-   "source": "図鑑の食材・素材・道具の GLB 待ち（正式IDも未確認）。ゲームが図鑑の造形基準で作る仮モデル"
-  },
-  "G1-F002": {
-   "name": "クルミ",
-   "kind": "item",
-   "model": null,
-   "status": "placeholder",
-   "source": "図鑑の食材・素材・道具の GLB 待ち（正式IDも未確認）。ゲームが図鑑の造形基準で作る仮モデル"
-  },
-  "G1-F003": {
-   "name": "生肉",
-   "kind": "item",
-   "model": null,
-   "status": "placeholder",
-   "source": "図鑑の食材・素材・道具の GLB 待ち（正式IDも未確認）。ゲームが図鑑の造形基準で作る仮モデル"
-  },
-  "G1-F004": {
-   "name": "焼いた肉",
-   "kind": "item",
-   "model": null,
-   "status": "placeholder",
-   "source": "図鑑の食材・素材・道具の GLB 待ち（正式IDも未確認）。ゲームが図鑑の造形基準で作る仮モデル"
-  },
-  "G1-M011": {
-   "name": "毛皮",
-   "kind": "item",
-   "model": null,
-   "status": "placeholder",
-   "source": "図鑑の食材・素材・道具の GLB 待ち（正式IDも未確認）。ゲームが図鑑の造形基準で作る仮モデル"
-  },
-  "G1-M012": {
-   "name": "骨",
-   "kind": "item",
-   "model": null,
-   "status": "placeholder",
-   "source": "図鑑の食材・素材・道具の GLB 待ち（正式IDも未確認）。ゲームが図鑑の造形基準で作る仮モデル"
-  },
-  "G1-F005": {
-   "name": "水（樹皮の入れ物）",
-   "kind": "item",
-   "model": null,
-   "status": "placeholder",
-   "source": "図鑑の食材・素材・道具の GLB 待ち（正式IDも未確認）。ゲームが図鑑の造形基準で作る仮モデル"
-  },
-  "G1-T001": {
-   "name": "石斧",
-   "kind": "item",
-   "model": null,
-   "status": "placeholder",
-   "source": "図鑑の食材・素材・道具の GLB 待ち（正式IDも未確認）。ゲームが図鑑の造形基準で作る仮モデル"
-  },
-  "G1-T002": {
-   "name": "石槍",
-   "kind": "item",
-   "model": null,
-   "status": "placeholder",
-   "source": "図鑑の食材・素材・道具の GLB 待ち（正式IDも未確認）。ゲームが図鑑の造形基準で作る仮モデル"
-  },
-  "G1-T003": {
-   "name": "樹皮の入れ物",
-   "kind": "item",
-   "model": null,
-   "status": "placeholder",
-   "source": "図鑑の食材・素材・道具の GLB 待ち（正式IDも未確認）。ゲームが図鑑の造形基準で作る仮モデル"
-  },
-  "G1-T004": {
-   "name": "火きり棒",
-   "kind": "item",
-   "model": null,
-   "status": "placeholder",
-   "source": "図鑑の食材・素材・道具の GLB 待ち（正式IDも未確認）。ゲームが図鑑の造形基準で作る仮モデル"
-  },
-  "G1-F006": {
-   "name": "肉の串焼き",
-   "kind": "item",
-   "model": null,
-   "status": "placeholder",
-   "source": "図鑑の食材・素材・道具の GLB 待ち（正式IDも未確認）。ゲームが図鑑の造形基準で作る仮モデル"
-  },
-  "G1-F007": {
-   "name": "木の実ソースの焼き肉",
-   "kind": "item",
-   "model": null,
-   "status": "placeholder",
-   "source": "図鑑の食材・素材・道具の GLB 待ち（正式IDも未確認）。ゲームが図鑑の造形基準で作る仮モデル"
-  },
-  "G1-F008": {
-   "name": "クルミ焼き肉",
-   "kind": "item",
-   "model": null,
-   "status": "placeholder",
-   "source": "図鑑の食材・素材・道具の GLB 待ち（正式IDも未確認）。ゲームが図鑑の造形基準で作る仮モデル"
-  },
-  "G1-F009": {
-   "name": "森の焼き盛り",
-   "kind": "item",
-   "model": null,
-   "status": "placeholder",
-   "source": "図鑑の食材・素材・道具の GLB 待ち（正式IDも未確認）。ゲームが図鑑の造形基準で作る仮モデル"
-  },
-  "G1-F010": {
-   "name": "炒りクルミ",
-   "kind": "item",
-   "model": null,
-   "status": "placeholder",
-   "source": "図鑑の食材・素材・道具の GLB 待ち（正式IDも未確認）。ゲームが図鑑の造形基準で作る仮モデル"
-  },
-  "G1-F011": {
-   "name": "焼きベリー",
-   "kind": "item",
-   "model": null,
-   "status": "placeholder",
-   "source": "図鑑の食材・素材・道具の GLB 待ち（正式IDも未確認）。ゲームが図鑑の造形基準で作る仮モデル"
-  },
-  "G1-F012": {
-   "name": "ごちゃまぜ焼き",
-   "kind": "item",
-   "model": null,
-   "status": "placeholder",
-   "source": "図鑑の食材・素材・道具の GLB 待ち（正式IDも未確認）。ゲームが図鑑の造形基準で作る仮モデル"
-  },
-  "G1-A001": {
-   "name": "毛皮のずきん",
-   "kind": "item",
-   "model": null,
-   "status": "placeholder",
-   "source": "図鑑の衣服・食材・素材・道具の GLB 待ち（正式IDも未確認）。ゲームが図鑑の造形基準で作る仮モデル"
-  },
-  "G1-A002": {
-   "name": "毛皮の上着",
-   "kind": "item",
-   "model": null,
-   "status": "placeholder",
-   "source": "図鑑の衣服・食材・素材・道具の GLB 待ち（正式IDも未確認）。ゲームが図鑑の造形基準で作る仮モデル"
-  },
-  "G1-A003": {
-   "name": "繊維の衣",
-   "kind": "item",
-   "model": null,
-   "status": "placeholder",
-   "source": "図鑑の衣服・食材・素材・道具の GLB 待ち（正式IDも未確認）。ゲームが図鑑の造形基準で作る仮モデル"
-  },
-  "G1-A004": {
-   "name": "草の腰みの",
-   "kind": "item",
-   "model": null,
-   "status": "placeholder",
-   "source": "図鑑の衣服・食材・素材・道具の GLB 待ち（正式IDも未確認）。ゲームが図鑑の造形基準で作る仮モデル"
-  },
-  "G1-A005": {
-   "name": "毛皮の脚当て",
-   "kind": "item",
-   "model": null,
-   "status": "placeholder",
-   "source": "図鑑の衣服・食材・素材・道具の GLB 待ち（正式IDも未確認）。ゲームが図鑑の造形基準で作る仮モデル"
-  },
-  "G1-A006": {
-   "name": "毛皮の足包み",
-   "kind": "item",
-   "model": null,
-   "status": "placeholder",
-   "source": "図鑑の衣服・食材・素材・道具の GLB 待ち（正式IDも未確認）。ゲームが図鑑の造形基準で作る仮モデル"
-  },
-  "G1-A007": {
-   "name": "樹皮の盾",
-   "kind": "item",
-   "model": null,
-   "status": "placeholder",
-   "source": "図鑑の衣服・食材・素材・道具の GLB 待ち（正式IDも未確認）。ゲームが図鑑の造形基準で作る仮モデル"
+  "kind": "earth-terrarium/game-atlas",
+  "version": 1,
+  "note": "ゲームが使う3Dモデルの対応表。キーは EARTH TERRARIUM 立体図鑑の共通ID。model が null のものは図鑑のGLBがまだ届いていないので、ゲームが同じ見た目の基準で作る仮モデルを表示する（画面に『仮』と表示）。図鑑のGLBが追加されたら model にパスを書くだけで差し替わる。?atlas=URL で図鑑側の atlas.json を読むと、そちらのモデルが優先される。",
+  "entries": {
+    "HERO": {
+      "name": "主人公 C（冒険者）原始時代の姿",
+      "kind": "hero",
+      "model": "models/HERO_C_primitive.glb",
+      "status": "official",
+      "heightM": 1.6,
+      "source": "earth-terrarium-assets references/humans @ 0c26098：C.glb のリグ・顔・髪・全10動作 ＋ A.glb の原始時代の服（Outfit・Belt・Torso・はだしの足）。ユーザーが C の原始時代版を正式採用し、本体での使用を許可（2026-12-14）",
+      "animations": [
+        "Idle",
+        "Walk",
+        "Run",
+        "Jump",
+        "Sit",
+        "Sleep",
+        "Eat",
+        "PickUp",
+        "Swing",
+        "Swim"
+      ]
+    },
+    "A00003": {
+      "name": "シカ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00003 Deer（GLB未入手）"
+    },
+    "A00025": {
+      "name": "ウサギ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00025 Rabbit（GLB未入手）"
+    },
+    "A00042": {
+      "name": "イノシシ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00042 Boar（GLB未入手）"
+    },
+    "A00128": {
+      "name": "オオヤマネコ",
+      "kind": "animal",
+      "model": "models/A00128_Lynx.glb",
+      "status": "official",
+      "source": "tetetepoke/earth-terrarium-assets references/Lynx.glb @ 54535183"
+    },
+    "G1-M001": {
+      "name": "石",
+      "kind": "item",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑の食材・素材・道具の GLB 待ち（正式IDも未確認）。ゲームが図鑑の造形基準で作る仮モデル"
+    },
+    "G1-M002": {
+      "name": "チャート（火打ち石）",
+      "kind": "item",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑の食材・素材・道具の GLB 待ち（正式IDも未確認）。ゲームが図鑑の造形基準で作る仮モデル"
+    },
+    "G1-M003": {
+      "name": "石の刃（剥片）",
+      "kind": "item",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑の食材・素材・道具の GLB 待ち（正式IDも未確認）。ゲームが図鑑の造形基準で作る仮モデル"
+    },
+    "G1-M004": {
+      "name": "生木の枝",
+      "kind": "item",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑の食材・素材・道具の GLB 待ち（正式IDも未確認）。ゲームが図鑑の造形基準で作る仮モデル"
+    },
+    "G1-M005": {
+      "name": "枯れ枝",
+      "kind": "item",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑の食材・素材・道具の GLB 待ち（正式IDも未確認）。ゲームが図鑑の造形基準で作る仮モデル"
+    },
+    "G1-M006": {
+      "name": "植物の繊維",
+      "kind": "item",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑の食材・素材・道具の GLB 待ち（正式IDも未確認）。ゲームが図鑑の造形基準で作る仮モデル"
+    },
+    "G1-M007": {
+      "name": "ひも",
+      "kind": "item",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑の食材・素材・道具の GLB 待ち（正式IDも未確認）。ゲームが図鑑の造形基準で作る仮モデル"
+    },
+    "G1-M008": {
+      "name": "樹皮",
+      "kind": "item",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑の食材・素材・道具の GLB 待ち（正式IDも未確認）。ゲームが図鑑の造形基準で作る仮モデル"
+    },
+    "G1-M009": {
+      "name": "枯れ草",
+      "kind": "item",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑の食材・素材・道具の GLB 待ち（正式IDも未確認）。ゲームが図鑑の造形基準で作る仮モデル"
+    },
+    "G1-M010": {
+      "name": "落ち葉",
+      "kind": "item",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑の食材・素材・道具の GLB 待ち（正式IDも未確認）。ゲームが図鑑の造形基準で作る仮モデル"
+    },
+    "G1-F001": {
+      "name": "木の実（ベリー）",
+      "kind": "item",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑の食材・素材・道具の GLB 待ち（正式IDも未確認）。ゲームが図鑑の造形基準で作る仮モデル"
+    },
+    "G1-F002": {
+      "name": "クルミ",
+      "kind": "item",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑の食材・素材・道具の GLB 待ち（正式IDも未確認）。ゲームが図鑑の造形基準で作る仮モデル"
+    },
+    "G1-F003": {
+      "name": "生肉",
+      "kind": "item",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑の食材・素材・道具の GLB 待ち（正式IDも未確認）。ゲームが図鑑の造形基準で作る仮モデル"
+    },
+    "G1-F004": {
+      "name": "焼いた肉",
+      "kind": "item",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑の食材・素材・道具の GLB 待ち（正式IDも未確認）。ゲームが図鑑の造形基準で作る仮モデル"
+    },
+    "G1-M011": {
+      "name": "毛皮",
+      "kind": "item",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑の食材・素材・道具の GLB 待ち（正式IDも未確認）。ゲームが図鑑の造形基準で作る仮モデル"
+    },
+    "G1-M012": {
+      "name": "骨",
+      "kind": "item",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑の食材・素材・道具の GLB 待ち（正式IDも未確認）。ゲームが図鑑の造形基準で作る仮モデル"
+    },
+    "G1-F005": {
+      "name": "水（樹皮の入れ物）",
+      "kind": "item",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑の食材・素材・道具の GLB 待ち（正式IDも未確認）。ゲームが図鑑の造形基準で作る仮モデル"
+    },
+    "G1-T001": {
+      "name": "石斧",
+      "kind": "item",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑の食材・素材・道具の GLB 待ち（正式IDも未確認）。ゲームが図鑑の造形基準で作る仮モデル"
+    },
+    "G1-T002": {
+      "name": "石槍",
+      "kind": "item",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑の食材・素材・道具の GLB 待ち（正式IDも未確認）。ゲームが図鑑の造形基準で作る仮モデル"
+    },
+    "G1-T003": {
+      "name": "樹皮の入れ物",
+      "kind": "item",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑の食材・素材・道具の GLB 待ち（正式IDも未確認）。ゲームが図鑑の造形基準で作る仮モデル"
+    },
+    "G1-T004": {
+      "name": "火きり棒",
+      "kind": "item",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑の食材・素材・道具の GLB 待ち（正式IDも未確認）。ゲームが図鑑の造形基準で作る仮モデル"
+    },
+    "G1-F006": {
+      "name": "肉の串焼き",
+      "kind": "item",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑の食材・素材・道具の GLB 待ち（正式IDも未確認）。ゲームが図鑑の造形基準で作る仮モデル"
+    },
+    "G1-F007": {
+      "name": "木の実ソースの焼き肉",
+      "kind": "item",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑の食材・素材・道具の GLB 待ち（正式IDも未確認）。ゲームが図鑑の造形基準で作る仮モデル"
+    },
+    "G1-F008": {
+      "name": "クルミ焼き肉",
+      "kind": "item",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑の食材・素材・道具の GLB 待ち（正式IDも未確認）。ゲームが図鑑の造形基準で作る仮モデル"
+    },
+    "G1-F009": {
+      "name": "森の焼き盛り",
+      "kind": "item",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑の食材・素材・道具の GLB 待ち（正式IDも未確認）。ゲームが図鑑の造形基準で作る仮モデル"
+    },
+    "G1-F010": {
+      "name": "炒りクルミ",
+      "kind": "item",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑の食材・素材・道具の GLB 待ち（正式IDも未確認）。ゲームが図鑑の造形基準で作る仮モデル"
+    },
+    "G1-F011": {
+      "name": "焼きベリー",
+      "kind": "item",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑の食材・素材・道具の GLB 待ち（正式IDも未確認）。ゲームが図鑑の造形基準で作る仮モデル"
+    },
+    "G1-F012": {
+      "name": "ごちゃまぜ焼き",
+      "kind": "item",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑の食材・素材・道具の GLB 待ち（正式IDも未確認）。ゲームが図鑑の造形基準で作る仮モデル"
+    },
+    "G1-A001": {
+      "name": "毛皮のずきん",
+      "kind": "item",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑の衣服・食材・素材・道具の GLB 待ち（正式IDも未確認）。ゲームが図鑑の造形基準で作る仮モデル"
+    },
+    "G1-A002": {
+      "name": "毛皮の上着",
+      "kind": "item",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑の衣服・食材・素材・道具の GLB 待ち（正式IDも未確認）。ゲームが図鑑の造形基準で作る仮モデル"
+    },
+    "G1-A003": {
+      "name": "繊維の衣",
+      "kind": "item",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑の衣服・食材・素材・道具の GLB 待ち（正式IDも未確認）。ゲームが図鑑の造形基準で作る仮モデル"
+    },
+    "G1-A004": {
+      "name": "草の腰みの",
+      "kind": "item",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑の衣服・食材・素材・道具の GLB 待ち（正式IDも未確認）。ゲームが図鑑の造形基準で作る仮モデル"
+    },
+    "G1-A005": {
+      "name": "毛皮の脚当て",
+      "kind": "item",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑の衣服・食材・素材・道具の GLB 待ち（正式IDも未確認）。ゲームが図鑑の造形基準で作る仮モデル"
+    },
+    "G1-A006": {
+      "name": "毛皮の足包み",
+      "kind": "item",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑の衣服・食材・素材・道具の GLB 待ち（正式IDも未確認）。ゲームが図鑑の造形基準で作る仮モデル"
+    },
+    "G1-A007": {
+      "name": "樹皮の盾",
+      "kind": "item",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑の衣服・食材・素材・道具の GLB 待ち（正式IDも未確認）。ゲームが図鑑の造形基準で作る仮モデル"
+    },
+    "G1-P001": {
+      "name": "広葉樹",
+      "kind": "plant",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑の植物・岩の GLB 待ち（正式IDも未確認）。ゲームがフィールドと同じ形で作る仮モデル"
+    },
+    "G1-P002": {
+      "name": "クルミの木",
+      "kind": "plant",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑の植物・岩の GLB 待ち（正式IDも未確認）。ゲームがフィールドと同じ形で作る仮モデル"
+    },
+    "G1-P003": {
+      "name": "ベリーの低木",
+      "kind": "plant",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑の植物・岩の GLB 待ち（正式IDも未確認）。ゲームがフィールドと同じ形で作る仮モデル"
+    },
+    "G1-P004": {
+      "name": "イラクサ",
+      "kind": "plant",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑の植物・岩の GLB 待ち（正式IDも未確認）。ゲームがフィールドと同じ形で作る仮モデル"
+    },
+    "G1-P005": {
+      "name": "イネ科の草",
+      "kind": "plant",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑の植物・岩の GLB 待ち（正式IDも未確認）。ゲームがフィールドと同じ形で作る仮モデル"
+    },
+    "G1-R001": {
+      "name": "大岩",
+      "kind": "mineral",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑の植物・岩の GLB 待ち（正式IDも未確認）。ゲームがフィールドと同じ形で作る仮モデル"
+    }
   }
- }
 }

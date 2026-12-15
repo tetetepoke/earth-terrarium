@@ -44,7 +44,7 @@ with sync_playwright() as p:
     pg.screenshot(path='shots/pouch-04-axe-equipped.png')
     pg.tap('#phRail [data-scr="craft"]'); pg.wait_for_timeout(600); pg.tap('#crList [data-id="spear"]'); pg.wait_for_timeout(1500)
     pg.screenshot(path='shots/craft-01-spear.png')
-    pg.tap('#crList [data-id="shelter"]'); pg.wait_for_timeout(800); pg.screenshot(path='shots/craft-02-missing.png')
+    pg.tap('#crList [data-id="fur_vest"]'); pg.wait_for_timeout(800); pg.screenshot(path='shots/craft-02-missing.png')
     pg.tap('#crList [data-id="spear"]'); pg.wait_for_timeout(300); pg.tap('#crBtns button'); pg.wait_for_timeout(600)
     pg.tap('#phRail [data-scr="pouch"]'); pg.wait_for_timeout(300)
     out['spears_after_craft'] = pg.evaluate("() => window.__g1.game.inv.count('spear')")
