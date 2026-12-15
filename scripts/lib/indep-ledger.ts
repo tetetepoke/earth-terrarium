@@ -50,18 +50,73 @@ function checkRecord(label: string, rec: object, keys: readonly string[]) {
 }
 
 /**
- * 炭素の残差（mol）と相対残差（初期の在庫の合計に対して）。在庫・流れの欠損・非有限・負と、合計の overflow は例外。
+ * S12.39（チャッピー S12.38 項目3）：検査で見つかった異常の種類。入力の欠陥（欠損・未知のキー・非有限・負）・合計や残差の overflow・
+ * 期待在庫（初期 + 正味の流れ）が負（流れの数え過ぎか符号の誤り。在庫は負になれないので物理的にありえない）を区別する。
+ */
+export type LedgerFault = 'input' | 'overflow' | 'negative-expected';
+export class LedgerError extends Error {
+  constructor(readonly fault: LedgerFault, message: string) { super(message); this.name = 'LedgerError'; }
+}
+/**
+ * 炭素の残差（mol）と相対残差（初期の在庫の合計に対して）。在庫・流れの欠損・非有限・負と、合計・残差・相対残差の overflow、
+ * 期待在庫が負は LedgerError（fault で種類を区別）。
  * 初期の在庫の合計が 0 のときは相対残差を定義しない（rel = null、relDefined = false。絶対残差 abs で判定する）。
+ * relDefined = true なら rel は有限の数、false なら null（この整合を返す前に確かめる）。
  */
 export function carbonResidual(s0: CStocks, s: CStocks, flows: CFlows) {
-  checkRecord('初期の在庫', s0, STOCK_KEYS);
-  checkRecord('在庫', s, STOCK_KEYS);
-  checkRecord('累積の流れ', flows, FLOW_KEYS);
+  const chk = (label: string, rec: object, keys: readonly string[]) => {
+    try { checkRecord(label, rec, keys); } catch (e) { throw new LedgerError('input', (e as Error).message); }
+  };
+  chk('初期の在庫', s0, STOCK_KEYS);
+  chk('在庫', s, STOCK_KEYS);
+  chk('累積の流れ', flows, FLOW_KEYS);
   const T0 = sumStocks(s0), T = sumStocks(s), net = netFlow(flows), expect = T0 + net;
   for (const [k, v] of [['初期の在庫の合計', T0], ['在庫の合計', T], ['正味の流れ', net], ['期待値', expect]] as const)
-    if (!Number.isFinite(v)) throw new Error(`${k} が overflow（${v}）`);
+    if (!Number.isFinite(v)) throw new LedgerError('overflow', `${k} が overflow（${v}）`);
+  if (expect < 0) throw new LedgerError('negative-expected', `期待在庫が負（初期 ${T0} + 正味の流れ ${net} = ${expect} mol）：流れの数え過ぎか符号の誤り`);
   const abs = T - expect;
-  if (!Number.isFinite(abs)) throw new Error(`残差が overflow（${abs}）`);
+  if (!Number.isFinite(abs)) throw new LedgerError('overflow', `残差が overflow（${abs}）`);
   const relDefined = T0 > 0;
-  return { total0: T0, total: T, expected: expect, abs, rel: relDefined ? abs / T0 : null, relDefined };
+  const rel = relDefined ? abs / T0 : null;
+  if (relDefined && !Number.isFinite(rel)) throw new LedgerError('overflow', `相対残差が overflow（abs ${abs} / 初期の合計 ${T0}）`);
+  if (relDefined !== (rel !== null)) throw new LedgerError('input', `relDefined（${relDefined}）と rel（${rel}）が整合しない`);
+  return { total0: T0, total: T, expected: expect, abs, rel, relDefined };
+}
+
+/** JSON に書く前に非有限の数を文字列に置き換える（JSON.stringify は NaN・±Infinity を null にして区別を失うため） */
+export const finiteReplacer = (_k: string, v: unknown) => typeof v === 'number' && !Number.isFinite(v) ? `non-finite:${String(v)}` : v;
+
+/** Chemistry.step の 1 回の呼出しの記録（単位：years 年、weathering kg CO₂、abioticCH4 mol CH₄） */
+export interface LedgerCall { years: number; weathering: number; abioticCH4: number; photoActive: boolean }
+/**
+ * S12.39（チャッピー S12.38 項目3）：1 刻みの中の呼出しの検査。非有限・years ≤ 0 は停止の理由（文字列）、
+ * years の和が dtYears と合わないのは異常（刻みの長さの単位・回数の不一致）。負の積分量は止めずに件数を数える側（noteNeg）で扱う。
+ */
+export function checkCalls(calls: readonly LedgerCall[], dtYears: number): { error: string | null; yearsSum: number; mismatch: boolean } {
+  let error: string | null = null, yearsSum = 0;
+  calls.forEach((c, i) => {
+    for (const q of ['years', 'weathering', 'abioticCH4'] as const) if (!Number.isFinite(c[q])) error ??= `呼出し ${i} の ${q} が非有限（${c[q]}）`;
+    if (!(c.years > 0)) error ??= `呼出し ${i} の years が正でない（${c.years}）`;
+    yearsSum += c.years;
+  });
+  return { error, yearsSum, mismatch: error === null && Math.abs(yearsSum - dtYears) > 1e-9 * dtYears };
+}
+export type LedgerStatus = 'complete' | 'anomalous' | 'stopped' | 'error' | 'incomplete' | 'invalid-tree';
+/**
+ * 測定の終わりの状態。止まった（stopped・error）ならそのまま。予定の刻みに足りなければ incomplete。全部進んでも、個別の負の流れ・
+ * 異常が 1 件でもあれば anomalous（正の累積に負が隠れても complete にしない）。実行の後の照合に失敗すれば invalid-tree が優先。
+ */
+export function ledgerStatus(o: { halted: 'stopped' | 'error' | null; stepsDone: number; stepsPlanned: number; negativeCount: number; anomalyCount: number; treeOk: boolean }): LedgerStatus {
+  if (!o.treeOk) return 'invalid-tree';
+  if (o.halted) return o.halted;
+  if (o.stepsDone < o.stepsPlanned) return 'incomplete';
+  return o.negativeCount > 0 || o.anomalyCount > 0 ? 'anomalous' : 'complete';
+}
+/** 有効な行の最大の |残差|・|相対残差|。有効な行が 0 なら null（0 にしない）。相対残差は全行で定義されているときだけ */
+export function maxResiduals(res: readonly { abs: number; rel: number | null; relDefined: boolean }[]) {
+  return {
+    maxAbs: res.length ? Math.max(...res.map(r => Math.abs(r.abs))) : null,
+    maxAbsRel: res.length && res.every(r => r.relDefined) ? Math.max(...res.map(r => Math.abs(r.rel!))) : null,
+    validRows: res.length,
+  };
 }
