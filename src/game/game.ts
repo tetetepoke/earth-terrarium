@@ -301,6 +301,15 @@ export class Game {
     this.work(20);
   }
 
+  /** 1つ捨てる（足元に置く。あとで拾える） */
+  drop(id: ItemId) {
+    if (!this.inv.remove(id)) return;
+    const a = Math.random() * Math.PI * 2;
+    this.thrown.push({ item: id, x: this.player.x + Math.cos(a) * 0.6, z: this.player.z + Math.sin(a) * 0.6 });
+    if (this.inv.count(id) < 1 && this.equipped === id) this.equipped = null;
+    this.say(`${ITEMS[id].icon} ${ITEMS[id].name}を足元に置いた（拾い直せる）`);
+  }
+
   pickThrown(t: Thrown) { this.act('PickUp', 1.2); if (this.inv.add(t.item)) { this.thrown = this.thrown.filter(o => o !== t); if (!this.held() || t.item === 'spear') this.equipped = t.item; this.say(`${ITEMS[t.item].name}を拾った`); } }
 
   /** 攻撃：手に持った道具で。届く距離なら突く・たたく、石槍・石は投げる（スマホ向けに自動で狙いを補助する）。 */
