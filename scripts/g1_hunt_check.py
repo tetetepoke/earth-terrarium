@@ -43,9 +43,9 @@ with sync_playwright() as p:
         delta = math.atan2(dx, dz) - s['yaw']
         stick(math.sin(delta), math.cos(delta))
     def tap_action(aid):
-        el = pg.query_selector(f'#actions button[data-id="{aid}"]')
-        if not el: return False
-        el.tap(); pg.wait_for_timeout(250); return True
+        try: pg.tap(f'#actions button[data-id="{aid}"]', timeout=1500)
+        except Exception: return False
+        pg.wait_for_timeout(250); return True
     # 獲物：いちばん近いシカ
     pg.evaluate("""() => { const g = window.__g1.game; const d = g.eco.living('deer').sort((a, b) => Math.hypot(a.x - g.player.x, a.z - g.player.z) - Math.hypot(b.x - g.player.x, b.z - g.player.z))[0]; window.__prey = d.uid; g.targetUid = d.uid; }""")
     t0 = time.time(); throws = 0; shot_done = False
@@ -98,7 +98,7 @@ with sync_playwright() as p:
     kcal0 = s['kcal']
     pg.tap('#bagBtn'); pg.wait_for_timeout(300); pg.tap('#phTabs [data-tab="dish"]'); pg.wait_for_timeout(200)
     pg.tap('#phGrid [data-id="cooked_meat"]'); pg.wait_for_timeout(500); pg.screenshot(path='shots/hunt-06-pouch-dish.png')
-    pg.tap('#phBtns [data-act="eat"]'); pg.wait_for_timeout(300); pg.tap('#phClose')
+    pg.tap('#phBtns [data-act="eat"]'); pg.wait_for_timeout(300); pg.tap('#scrPouch .phClose')
     s = state(); log.append(f'ate: kcal {round(kcal0)} -> {round(s["kcal"])}')
     pg.wait_for_timeout(500); pg.screenshot(path='shots/hunt-06-eat.png')
     print(json.dumps({'log': log, 'errors': errors}, ensure_ascii=False, indent=1))

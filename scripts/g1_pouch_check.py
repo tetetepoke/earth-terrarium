@@ -45,7 +45,7 @@ with sync_playwright() as p:
     pg.tap('#phTabs [data-tab="craft"]'); pg.wait_for_timeout(300); pg.tap('#phGrid [data-id="spear"]'); pg.wait_for_timeout(300); pg.tap('#phBtns [data-act="craft"]'); pg.wait_for_timeout(600)
     out['spears_after_craft'] = pg.evaluate("() => window.__g1.game.inv.count('spear')")
     out['paused_minutes'] = round(pg.evaluate('() => window.__g1.game.weather.minutes') - t0, 2)
-    pg.tap('#phClose'); pg.wait_for_timeout(1500)
+    pg.tap('#scrPouch .phClose'); pg.wait_for_timeout(1500)
     out['running_after_close'] = round(pg.evaluate('() => window.__g1.game.weather.minutes') - t0, 2)
     out['hotbar_imgs'] = pg.evaluate("() => [...document.querySelectorAll('#hotbar img')].filter(i => i.src.startsWith('data:')).length")
     pg.screenshot(path='shots/pouch-05-after.png')
