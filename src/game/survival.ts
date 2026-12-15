@@ -53,8 +53,10 @@ export class Body {
     if (this.sick > 0) wLoss *= 2.2;
     this.water = Math.max(0, this.water - wLoss * dtMin);
     // 体温：熱の出入り（ニュートンの冷却の簡単な形）。服を着ていない人は 28℃ 前後が快適
-    const insulation = Math.min(0.9, env.clothing) + (env.shelter ? 0.35 : 0) + (env.bed && act === 'sleep' ? 0.25 : 0);
-    const comfort = 28 - (act === 'run' ? 12 : act === 'walk' || act === 'work' ? 6 : 0) - insulation * 18 - env.fireHeat * 16; // 服・小屋・寝床の保温（0.9 で快適な気温が約16 ℃下がる。ゲーム用の近似）
+    // 服（G1-alpha.8 で追加）は係数 18、小屋・寝床は追加前と同じ係数 10 のまま（衣服の追加で小屋・寝床の効きが変わらないように分ける）
+    const cloth = Math.min(0.9, env.clothing), cover = (env.shelter ? 0.35 : 0) + (env.bed && act === 'sleep' ? 0.25 : 0);
+    const insulation = cloth + cover;
+    const comfort = 28 - (act === 'run' ? 12 : act === 'walk' || act === 'work' ? 6 : 0) - cloth * 18 - cover * 10 - env.fireHeat * 16; // 保温で快適な気温が下がる（服0.9で約16 ℃。ゲーム用の近似で、生理学的な検証はしていない）
     let k = 0.004 * (env.wet ? 2.4 : 1) * (1 - Math.min(0.7, insulation));
     const target = 37 + (env.airC - comfort) * 0.12;
     this.temp += (Math.min(41, Math.max(32, target)) - this.temp) * Math.min(1, k * dtMin * 6);

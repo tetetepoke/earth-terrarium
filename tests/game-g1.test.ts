@@ -320,3 +320,55 @@ describe('G1 建築', () => {
     expect(g.underShelter()).toBe(true);
   });
 });
+
+describe('G1 立体図鑑', () => {
+  it('見かけた動物・近づいた植物・手に入れた物を共通IDで登録し、保存・再開で残る（古いセーブは持ち物から）', async () => {
+    const { zukanEntries } = await import('../src/game/zukan');
+    const atlas = JSON.parse(readFileSync('public/play/atlas/game-atlas.json', 'utf8'));
+    const all = zukanEntries();
+    // すべての項目が図鑑の対応表（game-atlas.json）にあり、IDの重複がない
+    for (const e of all) expect(atlas.entries[e.atlasId], e.atlasId).toBeDefined();
+    expect(new Set(all.map(e => e.atlasId)).size).toBe(all.length);
+    const g = newGame();
+    g.step(1);
+    const tree = g.region.nodesNear(g.player.x, g.player.z, 400).find(n => n.kind === 'tree')!;
+    g.player.x = tree.x + 2; g.player.z = tree.z; g.step(1);
+    expect(g.discovered.has('G1-P001')).toBe(true);
+    g.inv.add('walnut', 2); g.step(1);
+    expect(g.discovered.has('G1-F002')).toBe(true);
+    g.eco.ensureAround(g.player.x, g.player.z);
+    const a = g.eco.living()[0]; a.x = g.player.x + 5; a.z = g.player.z; g.step(1);
+    expect(g.discovered.has(a.sp.atlasId)).toBe(true);
+    expect(g.newlyFound.length).toBeGreaterThan(2);
+    const h = newGame(); h.load(JSON.parse(JSON.stringify(g.save())));
+    expect(h.discovered.has('G1-P001')).toBe(true); expect(h.newlyFound.length).toBe(0);
+    const old = JSON.parse(JSON.stringify(g.save())); delete old.discovered;
+    const k = newGame(); k.load(old);
+    expect(k.discovered.has('G1-F002')).toBe(true); expect(k.discovered.has('G1-P001')).toBe(false);
+  });
+});
+
+describe('G1 装備レビューの修正', () => {
+  it('壊れた・古い保存データの装備は外して読み込み、保温・防御が NaN にならない', () => {
+    const g = newGame(); g.inv.add('fur_vest'); g.inv.add('fur_hood');
+    const s = JSON.parse(JSON.stringify(g.save()));
+    s.gear = { body: 'fur_vest', head: 'no_such_item', legs: 'fur_hood', feet: 'fur_boots', lhand: 'berries' };
+    s.wear = { flake: 'x', spear: -3, stone_axe: 5, ghost_item: 2 };
+    s.equipped = 'spear';
+    const h = newGame(); expect(h.load(s)).toBe(true);
+    expect(h.gear).toEqual({ body: 'fur_vest' });
+    expect(h.equipped).toBeNull();
+    expect(h.wear).toEqual({ stone_axe: 5 });
+    expect(Number.isFinite(h.insulation())).toBe(true); expect(Number.isFinite(h.defense())).toBe(true);
+    const old = JSON.parse(JSON.stringify(g.save())); delete old.gear; delete old.wear; delete old.equipped;
+    const k = newGame(); expect(k.load(old)).toBe(true); expect(k.gear).toEqual({}); expect(k.insulation()).toBe(0);
+  });
+  it('小屋・寝床の保温は衣服の追加前と同じ効き、衣服はさらに上乗せ（寒さ・雨・睡眠・暑さで回帰）', () => {
+    const night = (clothing: number, shelter: boolean, bed: boolean, airC: number, wet: boolean) => { const b = new Body(); for (let i = 0; i < 480; i++) b.step(1, bed ? 'sleep' : 'rest', { airC, wet, fireHeat: 0, bed, shelter, clothing }); return b.temp; };
+    const bare = night(0, false, false, 8, true), hut = night(0, true, true, 8, false), dressed = night(0.6, true, true, 8, false);
+    expect(hut).toBeGreaterThan(bare); expect(dressed).toBeGreaterThan(hut);
+    // 小屋＋寝床（保温 0.6）での快適な気温の下がり方は 0.6×10 = 6 ℃ のまま
+    const hot = night(0.6, false, false, 34, false);
+    expect(hot).toBeGreaterThan(37); expect(hot).toBeLessThan(41);
+  });
+});

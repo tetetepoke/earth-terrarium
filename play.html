@@ -219,6 +219,28 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #9ccbe0; fon
 #eqPick .make { width: 100%; border: 0; border-radius: 12px; background: #f2c24e; color: #3a2a10; padding: 10px; font-weight: 800; }
 #eqPick p { font-size: 12px; opacity: .85; }
 @media (orientation: portrait) { .eq-body { grid-template-columns: 80px 1fr 80px; } #eqPick { grid-column: 1 / -1; } }
+.zk-body { display: grid; grid-template-columns: 1fr 46%; gap: 8px; min-height: 0; margin-top: 6px; }
+#zkGrid { overflow-y: auto; align-content: start; }
+#zkGrid .cell { position: relative; }
+#zkGrid .cell.unk img { filter: brightness(0) opacity(.4); }
+#zkGrid .cell.unk::after { content: '？'; position: absolute; inset: 0; display: grid; place-items: center; font-size: 26px; font-weight: 800; color: rgba(255,255,255,.55); }
+#zkGrid .cell .new { position: absolute; left: 3px; top: 3px; font-style: normal; font-size: 10px; font-weight: 800; background: #e0533a; color: #fff; border-radius: 8px; padding: 0 5px; }
+#zkGrid .cell .ph { position: absolute; right: 3px; bottom: 2px; font-style: normal; font-size: 9px; opacity: .7; }
+.zk-detail { grid-template-rows: 52% 1fr; }
+.zkTabs { display: flex; gap: 4px; flex: 1; justify-content: center; }
+.zkTabs button { border: 2px solid rgba(255,255,255,.14); border-radius: 12px; background: rgba(255,255,255,.06); color: #f4ead6; padding: 3px 8px; font-size: 18px; line-height: 1; min-width: 50px; }
+.zkTabs button small { display: block; font-size: 10px; margin-top: 2px; }
+.zkTabs button.on { border-color: #f2c24e; background: rgba(242,194,78,.18); }
+#zkCount { font-size: 12px; background: rgba(255,255,255,.08); border-radius: 10px; padding: 4px 8px; white-space: nowrap; }
+.zoomBtns { position: absolute; right: 6px; bottom: 6px; display: flex; gap: 6px; z-index: 2; }
+.zoomBtns button { width: 44px; height: 44px; border-radius: 50%; border: 0; background: rgba(0,0,0,.45); color: #fff; font-size: 22px; font-weight: 800; }
+#zkInfo dl { margin: 4px 0 0; display: grid; grid-template-columns: auto 1fr; gap: 3px 8px; font-size: 12px; }
+#zkInfo dt { opacity: .75; white-space: nowrap; } #zkInfo dd { margin: 0; }
+#zkInfo .tag { display: inline-block; font-size: 10px; border-radius: 8px; padding: 1px 6px; background: rgba(255,255,255,.12); margin-left: 6px; vertical-align: middle; }
+#zkInfo .tag.off { background: #3c7a4a; }
+#zukanToast { position: fixed; left: 50%; top: calc(54px + var(--sa-t, 0px)); transform: translateX(-50%); background: rgba(30,40,35,.92); color: #ffe39a; border: 2px solid #f2c24e; border-radius: 16px; padding: 6px 14px 6px 8px; display: flex; gap: 8px; align-items: center; font-weight: 800; font-size: 14px; pointer-events: none; z-index: 20; transition: opacity .3s; }
+#zukanToast img { width: 40px; height: 40px; object-fit: contain; }
+#zukanToast[hidden] { display: flex !important; opacity: 0; }
 .st-body { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; min-height: 0; margin-top: 6px; }
 #buList .cell { position: relative; } #buList .cell .em { font-size: 34px; line-height: 62px; }
 #buList .cell .ok { position: absolute; right: 4px; top: 3px; font-style: normal; color: #7fe08a; font-weight: 800; }
@@ -245,7 +267,8 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #9ccbe0; fon
 #phGrid .empty small { font-size: 12px; opacity: .8; }
 .ph-detail { display: grid; grid-template-rows: 44% 1fr auto; min-height: 0; background: rgba(255,255,255,.05); border-radius: 16px; padding: 6px; }
 .stageBox { position: relative; min-height: 0; border-radius: 12px; background: radial-gradient(circle at 50% 55%, rgba(255, 236, 190, .28), rgba(255,255,255,0) 70%); }
-.stageBox canvas { width: 100%; height: 100%; display: block; cursor: grab; }
+.stageBox canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; }
+.zk-body > * { min-width: 0; }
 .stageBox[data-em]:not([data-em=""])::after { content: attr(data-em); position: absolute; inset: 0; display: grid; place-items: center; font-size: 64px; pointer-events: none; }
 .stageBox.blank canvas { visibility: hidden; }
 #phInfo { overflow-y: auto; padding: 2px 6px; font-size: 12px; touch-action: pan-y; -webkit-user-select: text; user-select: text; }
@@ -273,6 +296,19 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #9ccbe0; fon
 @media (orientation: portrait) { .ck-body { grid-template-columns: 1fr 1fr; } .ph-body { grid-template-columns: 1fr; grid-template-rows: 45% 1fr; } }
 #hotbar button img { width: 34px; height: 34px; display: block; margin: 0 auto; }
 @media (max-height: 430px) { #hotbar button img { width: 28px; height: 28px; } }
+
+/* 縦画面：横にはみ出さないように折り返し、1列に並べる（横画面が最優先） */
+@media (orientation: portrait) {
+  .scr { min-width: 0; overflow-x: hidden; }
+  .ph-top { flex-wrap: wrap; position: relative; padding-right: 52px; }
+  .ph-top .phClose { position: absolute; right: 0; top: 0; }
+  #eqStats, .zkTabs { flex-wrap: wrap; justify-content: flex-start; }
+  .zkTabs { flex: 1 1 100%; order: 3; }
+  #eqStats span { white-space: normal; }
+  .zk-body, .ck-body, .st-body { grid-template-columns: minmax(0, 1fr) !important; overflow-y: auto; align-content: start; }
+  .zk-detail, .ck-body .ph-detail { min-height: 360px; }
+  .eq-body > * { min-width: 0; }
+}
 </style>
 </head>
 <body>
@@ -421,8 +457,17 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #9ccbe0; fon
       <div class="ck-col"><div class="colTitle">📦 物置 → 出す</div><div id="stBox" class="grid"></div></div>
     </div>
   </div>
+  <div id="scrZukan" class="scr" hidden>
+    <div class="ph-top"><div class="scrTitle">📖 図鑑</div><div id="zkTabs" class="zkTabs"></div><div id="zkCount"></div><button class="phClose" aria-label="閉じる">✕</button></div>
+    <div class="zk-body">
+      <div id="zkGrid" class="grid"></div>
+      <div class="ph-detail zk-detail"><div id="zkView" class="stageBox"><div class="zoomBtns"><button id="zkOut" aria-label="小さく">－</button><button id="zkIn" aria-label="大きく">＋</button></div></div><div id="zkInfo" class="infoBox"></div></div>
+    </div>
+  </div>
   <div class="ph-paused">⏸ 時間停止中</div>
 </div>
+
+<div id="zukanToast" hidden><img alt=""><span></span></div>
 
 <div id="sleepOv" hidden><div>💤 眠っています…<br><small style="font-size:13px">時間が早く進みます</small><br><button id="wakeBtn">起きる</button></div></div>
 

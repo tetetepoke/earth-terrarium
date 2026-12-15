@@ -36,5 +36,28 @@ with sync_playwright() as p:
     pg.tap('#scrEquip .phClose'); pg.wait_for_timeout(500)
     pg.evaluate("() => { const { game: g, view: v } = window.__g1; v.camYaw = g.player.facing + Math.PI; v.camDist = 3.2; v.camPitch = 0.15; }")
     pg.wait_for_timeout(1500); pg.screenshot(path='shots/equip-03-world.png')
+    # 歩く・走る・しゃがむ：盾と足包みが手・足のボーンについていく（ボーンからの距離が待機時と大きく変わらない）
+    out['follow'] = pg.evaluate("""async () => { const { game: g, view: v } = window.__g1; const P = v.hero.position.constructor;
+      const dist = (boneName, item) => { const b = v.hero.getObjectByName(boneName); const o = v.scene.children.find(c => c.userData.item === item && c.visible); if (!b || !o) return -1; return b.getWorldPosition(new P()).distanceTo(o.getWorldPosition(new P())); };
+      const sample = () => [dist('LeftHand', 'bark_shield'), dist('LeftFoot', 'fur_boots')];
+      const out = { idle: sample() };
+      for (const [k, set] of [['run', () => { g.player.moving = true; g.player.running = true; }], ['crouch', () => { g.player.moving = false; g.player.running = false; g.player.crouch = true; }]]) {
+        set(); let mx = [0, 0]; for (let i = 0; i < 12; i++) { await new Promise(r => setTimeout(r, 120)); const s = sample(); mx = mx.map((m, j) => Math.max(m, s[j])); } out[k] = mx; }
+      g.player.crouch = false; g.player.moving = false; return out; }""")
+    # 着替えを20回くり返しても、形のデータ（geometry）が増え続けない
+    out['geom'] = pg.evaluate("""async () => { const { game: g, view: v } = window.__g1; const n0 = v.renderer.info.memory.geometries;
+      for (let i = 0; i < 20; i++) { g.unwear('legs'); g.unwear('lhand'); await new Promise(r => setTimeout(r, 60)); g.wearItem('fur_leggings'); g.wearItem('bark_shield'); await new Promise(r => setTimeout(r, 60)); }
+      return [n0, v.renderer.info.memory.geometries]; }""")
     print(json.dumps({'out': out, 'errors': errors}, ensure_ascii=False, indent=1))
+    fails = []
+    if errors: fails.append('ページのエラー')
+    if any(x is None for x in out['worn'][:5]): fails.append('頭・胴・脚・足・左手のどれかを身につけていない')
+    if not (out['ins_def'][0] > 0 and out['ins_def'][1] > 0): fails.append('保温・防御が0')
+    if out['legs_after_off'] is not None: fails.append('脚を外せない')
+    f = out['follow']
+    if min(f['idle']) < 0: fails.append('盾・足包みが見えない')
+    elif max(f['run'][0], f['crouch'][0]) > f['idle'][0] + 0.12 or max(f['run'][1], f['crouch'][1]) > f['idle'][1] + 0.12: fails.append(f'装備がボーンについていかない {f}')
+    if out['geom'][1] > out['geom'][0] + 8: fails.append(f'着替えで geometry が増え続ける {out["geom"]}')
+    print('FAIL: ' + ' / '.join(fails) if fails else 'OK')
     b.close()
+    sys.exit(1 if fails else 0)
