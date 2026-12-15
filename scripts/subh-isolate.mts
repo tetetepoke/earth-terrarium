@@ -114,7 +114,7 @@ if (cmd === 'run') {
   }
   fs.mkdirSync('docs/data', { recursive: true });
   const config = { preset, N, dtYears, lambda, steps, endYears: steps * dtYears, seeds, salts, subH: SUBS, diag: { mutation: P.mutation, drift: P.drift, fixedRate: BIO_DIAG.fixedRate } };
-  fs.writeFileSync(OUT(tag), JSON.stringify({ note: `${TAG} SUB_H の切り分け：${P.label}`, command: `npx vite-node scripts/subh-isolate.mts -- run ${part} ${steps} ${seeds.join(',')} ${reps} ${repStart}`, gitSha: gitSha(), scienceVersion: SCIENCE_VERSION, node: process.version,
+  fs.writeFileSync(OUT(tag), JSON.stringify({ format: 2, note: `${TAG} SUB_H の切り分け：${P.label}`, command: `npx vite-node scripts/subh-isolate.mts -- run ${part} ${steps} ${seeds.join(',')} ${reps} ${repStart}`, gitSha: gitSha(), scienceVersion: SCIENCE_VERSION, node: process.version,
     ...provenance(config), config, results }));
   console.log('書き出し：', OUT(tag));
 } else if (cmd === 'analyze') {

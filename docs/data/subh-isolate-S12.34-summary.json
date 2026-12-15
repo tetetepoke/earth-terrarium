@@ -15,6 +15,10 @@
     ],
     "commands": [
      "npx vite-node scripts/subh-isolate.mts -- run A 120 subh-a,subh-b,subh-c 8 0"
+    ],
+    "commonHash": "f764997887f7fa8b68ea37ad9939e42753bcc2cdc40c05c830828418ae0da1a7",
+    "inputHashes": [
+     "7ec932d8bc79009946607ff919923fef51cb59e71601ea50e1bcde04b5416d0b"
     ]
    },
    "config": {
@@ -49,6 +53,9 @@
    },
    "kind": "deterministic",
    "exclusion": {
+    "planned": 12,
+    "missing": 0,
+    "missingPlanned": [],
     "total": 12,
     "used": 12,
     "excluded": 0,
@@ -57,7 +64,11 @@
      "short": 0,
      "failures": 0,
      "residual": 0,
-     "nonFinite": 0
+     "nonFinite": 0,
+     "seriesMissing": 0,
+     "residualMissing": 0,
+     "residualInvalid": 0,
+     "failuresInvalid": 0
     },
     "list": []
    },
@@ -4284,6 +4295,10 @@
     ],
     "commands": [
      "npx vite-node scripts/subh-isolate.mts -- run B 120 subh-a,subh-b,subh-c 8 0"
+    ],
+    "commonHash": "6ee1b72543f7b710a3857db3ad9044d8086fc84ba01425da056d37277f07c8fb",
+    "inputHashes": [
+     "b4b9499392e38c38ed72d728dccf99d5261399b15aa6acc472a6f045d7020f5e"
     ]
    },
    "config": {
@@ -4326,9 +4341,12 @@
    "reps": 8,
    "nTests": {
     "mcnemar": 12,
-    "sign": 144
+    "sign": 132
    },
    "exclusion": {
+    "planned": 72,
+    "missing": 0,
+    "missingPlanned": [],
     "total": 72,
     "used": 72,
     "excluded": 0,
@@ -4337,7 +4355,11 @@
      "short": 0,
      "failures": 0,
      "residual": 0,
-     "nonFinite": 0
+     "nonFinite": 0,
+     "seriesMissing": 0,
+     "residualMissing": 0,
+     "residualInvalid": 0,
+     "failuresInvalid": 0
     },
     "list": []
    },
@@ -4394,6 +4416,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -1158080407.3441658,
        "ci95": [
         -1158080430.1498466,
@@ -4412,6 +4435,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -478018883.45018387,
        "ci95": [
         -478018906.2558645,
@@ -4480,6 +4504,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 0,
        "ci95": [
         0,
@@ -4491,6 +4516,7 @@
         "neg": 0,
         "ties": 8,
         "p": 1,
+        "allTies": true,
         "holmP": 1
        }
       },
@@ -4498,6 +4524,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 0,
        "ci95": [
         0,
@@ -4509,6 +4536,7 @@
         "neg": 0,
         "ties": 8,
         "p": 1,
+        "allTies": true,
         "holmP": 1
        }
       }
@@ -4566,6 +4594,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -1668258704.066269,
        "ci95": [
         -1668259184.0946884,
@@ -4584,6 +4613,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -740306384.3173065,
        "ci95": [
         -740306864.3457259,
@@ -4652,6 +4682,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 0.24062500000000003,
        "ci95": [
         0.2357867002149239,
@@ -4670,6 +4701,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 0.2250000000000001,
        "ci95": [
         0.2250000000000001,
@@ -4738,6 +4770,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -1197173896780936700,
        "ci95": [
         -1197173901568178700,
@@ -4756,6 +4789,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -500016692078999040,
        "ci95": [
         -500016696866240960,
@@ -4824,6 +4858,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 1604249979112718800,
        "ci95": [
         1604249974368132400,
@@ -4842,6 +4877,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 238353467881619970,
        "ci95": [
         238353463137033540,
@@ -4910,6 +4946,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -4622242850185392,
        "ci95": [
         -4622242973740976,
@@ -4928,6 +4965,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -2059895911335728,
        "ci95": [
         -2059896034891312.2,
@@ -4996,6 +5034,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 0,
        "ci95": [
         0,
@@ -5007,6 +5046,7 @@
         "neg": 0,
         "ties": 8,
         "p": 1,
+        "allTies": true,
         "holmP": 1
        }
       },
@@ -5014,6 +5054,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 0,
        "ci95": [
         0,
@@ -5025,6 +5066,7 @@
         "neg": 0,
         "ties": 8,
         "p": 1,
+        "allTies": true,
         "holmP": 1
        }
       }
@@ -5082,6 +5124,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -6968.875,
        "ci95": [
         -7014.4356534550125,
@@ -5100,6 +5143,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -4606.125,
        "ci95": [
         -4654.1156010369805,
@@ -5168,6 +5212,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -18997099885870424,
        "ci95": [
         -18997100187503604,
@@ -5186,6 +5231,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -8021885564162712,
        "ci95": [
         -8021885865795890,
@@ -5254,6 +5300,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -74196955353512.75,
        "ci95": [
         -74196963104105.53,
@@ -5272,6 +5319,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -33278301854704.75,
        "ci95": [
         -33278309605297.53,
@@ -5355,6 +5403,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "table": {
         "both1": 0,
         "fromOnly": 0,
@@ -5362,6 +5411,7 @@
         "both0": 8
        },
        "mcnemarExactP": 1,
+       "allTies": true,
        "fisherIndepP_reference": 1,
        "mcnemarHolmP": 1
       },
@@ -5369,6 +5419,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "table": {
         "both1": 0,
         "fromOnly": 0,
@@ -5376,6 +5427,7 @@
         "both0": 8
        },
        "mcnemarExactP": 1,
+       "allTies": true,
        "fisherIndepP_reference": 1,
        "mcnemarHolmP": 1
       }
@@ -5448,6 +5500,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "table": {
         "both1": 0,
         "fromOnly": 0,
@@ -5455,6 +5508,7 @@
         "both0": 8
        },
        "mcnemarExactP": 1,
+       "allTies": true,
        "fisherIndepP_reference": 1,
        "mcnemarHolmP": 1
       },
@@ -5462,6 +5516,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "table": {
         "both1": 0,
         "fromOnly": 0,
@@ -5469,6 +5524,7 @@
         "both0": 8
        },
        "mcnemarExactP": 1,
+       "allTies": true,
        "fisherIndepP_reference": 1,
        "mcnemarHolmP": 1
       }
@@ -5526,6 +5582,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -178833134359298300,
        "ci95": [
         -178833135873296420,
@@ -5544,6 +5601,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -70436504791025920,
        "ci95": [
         -70436506305024040,
@@ -5612,6 +5670,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 0,
        "ci95": [
         0,
@@ -5623,6 +5682,7 @@
         "neg": 0,
         "ties": 8,
         "p": 1,
+        "allTies": true,
         "holmP": 1
        }
       },
@@ -5630,6 +5690,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 0,
        "ci95": [
         0,
@@ -5641,6 +5702,7 @@
         "neg": 0,
         "ties": 8,
         "p": 1,
+        "allTies": true,
         "holmP": 1
        }
       }
@@ -5698,6 +5760,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 37748736,
        "ci95": [
         27829207.04,
@@ -5716,6 +5779,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 29360128,
        "ci95": [
         19440599.04,
@@ -5784,6 +5848,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -11580804.073443115,
        "ci95": [
         -11580804.301500073,
@@ -5802,6 +5867,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -4780188.834502637,
        "ci95": [
         -4780189.062559596,
@@ -5870,6 +5936,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -11743523838622100,
        "ci95": [
         -11743523851387658,
@@ -5888,6 +5955,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -4151942998992485,
        "ci95": [
         -4151943011758043,
@@ -5956,6 +6024,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 473614171536762.25,
        "ci95": [
         473614033290138,
@@ -5974,6 +6043,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 183052245725616.25,
        "ci95": [
         183052107478991.97,
@@ -6042,6 +6112,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 9440754650175760,
        "ci95": [
         9440754642800934,
@@ -6060,6 +6131,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 2582613777359504,
        "ci95": [
         2582613769984677,
@@ -6128,6 +6200,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 0,
        "ci95": [
         0,
@@ -6139,6 +6212,7 @@
         "neg": 0,
         "ties": 8,
         "p": 1,
+        "allTies": true,
         "holmP": 1
        }
       },
@@ -6146,6 +6220,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 0,
        "ci95": [
         0,
@@ -6157,6 +6232,7 @@
         "neg": 0,
         "ties": 8,
         "p": 1,
+        "allTies": true,
         "holmP": 1
        }
       }
@@ -6214,31 +6290,21 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 0,
+       "testable": false,
+       "untestableReason": "対応のある組が無い（検定不能）",
        "meanDiff": null,
        "ci95": null,
-       "relMeanDiff": null,
-       "signTest": {
-        "pos": 0,
-        "neg": 0,
-        "ties": 0,
-        "p": 1,
-        "holmP": 1
-       }
+       "signTest": null
       },
       {
        "from": 15625,
        "to": 7812.5,
        "nPairs": 0,
+       "testable": false,
+       "untestableReason": "対応のある組が無い（検定不能）",
        "meanDiff": null,
        "ci95": null,
-       "relMeanDiff": null,
-       "signTest": {
-        "pos": 0,
-        "neg": 0,
-        "ties": 0,
-        "p": 1,
-        "holmP": 1
-       }
+       "signTest": null
       }
      ]
     },
@@ -6294,31 +6360,21 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 0,
+       "testable": false,
+       "untestableReason": "対応のある組が無い（検定不能）",
        "meanDiff": null,
        "ci95": null,
-       "relMeanDiff": null,
-       "signTest": {
-        "pos": 0,
-        "neg": 0,
-        "ties": 0,
-        "p": 1,
-        "holmP": 1
-       }
+       "signTest": null
       },
       {
        "from": 15625,
        "to": 7812.5,
        "nPairs": 0,
+       "testable": false,
+       "untestableReason": "対応のある組が無い（検定不能）",
        "meanDiff": null,
        "ci95": null,
-       "relMeanDiff": null,
-       "signTest": {
-        "pos": 0,
-        "neg": 0,
-        "ties": 0,
-        "p": 1,
-        "holmP": 1
-       }
+       "signTest": null
       }
      ]
     },
@@ -6374,6 +6430,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 1000000,
        "ci95": [
         1000000,
@@ -6392,6 +6449,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 250000,
        "ci95": [
         250000,
@@ -6460,6 +6518,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -3.580770388019264e-16,
        "ci95": [
         -3.580770388019264e-16,
@@ -6478,6 +6537,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -3.580770388019264e-16,
        "ci95": [
         -3.580770388019264e-16,
@@ -6546,6 +6606,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -1.1880691538382177e-16,
        "ci95": [
         -1.1880691538382177e-16,
@@ -6564,6 +6625,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -1.1880691538382177e-16,
        "ci95": [
         -1.1880691538382177e-16,
@@ -6632,6 +6694,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -61851689707.65366,
        "ci95": [
         -61899778964.79496,
@@ -6650,6 +6713,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -60460405444.25448,
        "ci95": [
         -60465805602.70814,
@@ -6718,6 +6782,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 0,
        "ci95": [
         0,
@@ -6729,6 +6794,7 @@
         "neg": 0,
         "ties": 8,
         "p": 1,
+        "allTies": true,
         "holmP": 1
        }
       },
@@ -6736,6 +6802,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 0,
        "ci95": [
         0,
@@ -6747,6 +6814,7 @@
         "neg": 0,
         "ties": 8,
         "p": 1,
+        "allTies": true,
         "holmP": 1
        }
       }
@@ -6804,6 +6872,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -11835269899.44688,
        "ci95": [
         -11847505843.145617,
@@ -6822,6 +6891,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -5053069370.365326,
        "ci95": [
         -5062334410.393397,
@@ -6890,6 +6960,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 0.23750000000000004,
        "ci95": [
         0.23750000000000004,
@@ -6908,6 +6979,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 0.03750000000000009,
        "ci95": [
         0.03750000000000009,
@@ -6976,6 +7048,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -2924161396667567000,
        "ci95": [
         -2929673215289487400,
@@ -6994,6 +7067,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -2252994238648066000,
        "ci95": [
         -2253375143447580700,
@@ -7062,6 +7136,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -2693484713218962400,
        "ci95": [
         -2697440644855100000,
@@ -7080,6 +7155,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -2155646727931010000,
        "ci95": [
         -2156068088816210400,
@@ -7148,6 +7224,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -52255022756939950,
        "ci95": [
         -52392818222610830,
@@ -7166,6 +7243,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -24920642088281264,
        "ci95": [
         -24930164708190590,
@@ -7234,6 +7312,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 0,
        "ci95": [
         0,
@@ -7245,6 +7324,7 @@
         "neg": 0,
         "ties": 8,
         "p": 1,
+        "allTies": true,
         "holmP": 1
        }
       },
@@ -7252,6 +7332,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 0,
        "ci95": [
         0,
@@ -7263,6 +7344,7 @@
         "neg": 0,
         "ties": 8,
         "p": 1,
+        "allTies": true,
         "holmP": 1
        }
       }
@@ -7320,6 +7402,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -8157.75,
        "ci95": [
         -8233.42835028894,
@@ -7338,6 +7421,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -5361.5,
        "ci95": [
         -5438.801758585152,
@@ -7406,6 +7490,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -55153886853825310,
        "ci95": [
         -55281926914392376,
@@ -7424,6 +7509,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -43140718180266460,
        "ci95": [
         -43150881415959176,
@@ -7492,6 +7578,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -1034082631421462.5,
        "ci95": [
         -1037283632938065.6,
@@ -7510,6 +7597,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -520040672815707,
        "ci95": [
         -520294753708845.56,
@@ -7593,6 +7681,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "table": {
         "both1": 0,
         "fromOnly": 0,
@@ -7600,6 +7689,7 @@
         "both0": 8
        },
        "mcnemarExactP": 1,
+       "allTies": true,
        "fisherIndepP_reference": 1,
        "mcnemarHolmP": 1
       },
@@ -7607,6 +7697,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "table": {
         "both1": 0,
         "fromOnly": 0,
@@ -7614,6 +7705,7 @@
         "both0": 8
        },
        "mcnemarExactP": 1,
+       "allTies": true,
        "fisherIndepP_reference": 1,
        "mcnemarHolmP": 1
       }
@@ -7686,6 +7778,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "table": {
         "both1": 0,
         "fromOnly": 0,
@@ -7693,6 +7786,7 @@
         "both0": 8
        },
        "mcnemarExactP": 1,
+       "allTies": true,
        "fisherIndepP_reference": 1,
        "mcnemarHolmP": 1
       },
@@ -7700,6 +7794,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "table": {
         "both1": 0,
         "fromOnly": 0,
@@ -7707,6 +7802,7 @@
         "both0": 8
        },
        "mcnemarExactP": 1,
+       "allTies": true,
        "fisherIndepP_reference": 1,
        "mcnemarHolmP": 1
       }
@@ -7764,6 +7860,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -684002990574541600,
        "ci95": [
         -686384063554512900,
@@ -7782,6 +7879,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -476398931334293500,
        "ci95": [
         -476522623467561800,
@@ -7850,6 +7948,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 0,
        "ci95": [
         0,
@@ -7861,6 +7960,7 @@
         "neg": 0,
         "ties": 8,
         "p": 1,
+        "allTies": true,
         "holmP": 1
        }
       },
@@ -7868,6 +7968,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 0,
        "ci95": [
         0,
@@ -7879,6 +7980,7 @@
         "neg": 0,
         "ties": 8,
         "p": 1,
+        "allTies": true,
         "holmP": 1
        }
       }
@@ -7936,6 +8038,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 26214400,
        "ci95": [
         19263142.397083737,
@@ -7954,6 +8057,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 38797312,
        "ci95": [
         26397900.8,
@@ -8022,6 +8126,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -618516897.0765378,
        "ci95": [
         -618997789.6479506,
@@ -8040,6 +8145,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -604604054.4425449,
        "ci95": [
         -604658056.0270824,
@@ -8108,6 +8214,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -11439359377202674,
        "ci95": [
         -11439498905991512,
@@ -8126,6 +8233,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -4829084373725600,
        "ci95": [
         -4829131231007211,
@@ -8194,6 +8302,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 392202777312783.5,
        "ci95": [
         374277594828982.75,
@@ -8212,6 +8321,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -138513346400422.5,
        "ci95": [
         -143566192459081.34,
@@ -8280,6 +8390,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 11275013685515312,
        "ci95": [
         11237476217928298,
@@ -8298,6 +8409,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 1300416563316384,
        "ci95": [
         1300405317396910.5,
@@ -8366,6 +8478,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 0,
        "ci95": [
         0,
@@ -8377,6 +8490,7 @@
         "neg": 0,
         "ties": 8,
         "p": 1,
+        "allTies": true,
         "holmP": 1
        }
       },
@@ -8384,6 +8498,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 0,
        "ci95": [
         0,
@@ -8395,6 +8510,7 @@
         "neg": 0,
         "ties": 8,
         "p": 1,
+        "allTies": true,
         "holmP": 1
        }
       }
@@ -8452,31 +8568,21 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 0,
+       "testable": false,
+       "untestableReason": "対応のある組が無い（検定不能）",
        "meanDiff": null,
        "ci95": null,
-       "relMeanDiff": null,
-       "signTest": {
-        "pos": 0,
-        "neg": 0,
-        "ties": 0,
-        "p": 1,
-        "holmP": 1
-       }
+       "signTest": null
       },
       {
        "from": 15625,
        "to": 7812.5,
        "nPairs": 0,
+       "testable": false,
+       "untestableReason": "対応のある組が無い（検定不能）",
        "meanDiff": null,
        "ci95": null,
-       "relMeanDiff": null,
-       "signTest": {
-        "pos": 0,
-        "neg": 0,
-        "ties": 0,
-        "p": 1,
-        "holmP": 1
-       }
+       "signTest": null
       }
      ]
     },
@@ -8532,31 +8638,21 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 0,
+       "testable": false,
+       "untestableReason": "対応のある組が無い（検定不能）",
        "meanDiff": null,
        "ci95": null,
-       "relMeanDiff": null,
-       "signTest": {
-        "pos": 0,
-        "neg": 0,
-        "ties": 0,
-        "p": 1,
-        "holmP": 1
-       }
+       "signTest": null
       },
       {
        "from": 15625,
        "to": 7812.5,
        "nPairs": 0,
+       "testable": false,
+       "untestableReason": "対応のある組が無い（検定不能）",
        "meanDiff": null,
        "ci95": null,
-       "relMeanDiff": null,
-       "signTest": {
-        "pos": 0,
-        "neg": 0,
-        "ties": 0,
-        "p": 1,
-        "holmP": 1
-       }
+       "signTest": null
       }
      ]
     },
@@ -8612,6 +8708,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 1500000,
        "ci95": [
         1500000,
@@ -8630,6 +8727,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 1000000,
        "ci95": [
         1000000,
@@ -8698,6 +8796,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -2.2379814925120437e-17,
        "ci95": [
         -1.473110171612638e-16,
@@ -8716,6 +8815,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -1.3427888955072245e-16,
        "ci95": [
         -2.0357825194576498e-16,
@@ -8784,6 +8884,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -4.455259326893314e-17,
        "ci95": [
         -1.8441318063360306e-16,
@@ -8802,6 +8903,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 3.415698817284877e-16,
        "ci95": [
         3.0644758736814537e-16,
@@ -8870,6 +8972,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -2627027426.400566,
        "ci95": [
         -2639830036.0639443,
@@ -8888,6 +8991,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -874177468.4217339,
        "ci95": [
         -909265447.9875399,
@@ -8956,6 +9060,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 0,
        "ci95": [
         0,
@@ -8967,6 +9072,7 @@
         "neg": 0,
         "ties": 8,
         "p": 1,
+        "allTies": true,
         "holmP": 1
        }
       },
@@ -8974,6 +9080,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 0,
        "ci95": [
         0,
@@ -8985,6 +9092,7 @@
         "neg": 0,
         "ties": 8,
         "p": 1,
+        "allTies": true,
         "holmP": 1
        }
       }
@@ -9042,6 +9150,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -7656710777.700237,
        "ci95": [
         -7698061145.768792,
@@ -9060,6 +9169,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -1156076180.9436493,
        "ci95": [
         -1206689079.2913625,
@@ -9128,6 +9238,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 0.03750000000000009,
        "ci95": [
         0.03750000000000009,
@@ -9146,6 +9257,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 0.012499999999999956,
        "ci95": [
         0.012499999999999956,
@@ -9214,6 +9326,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -4647989857484517000,
        "ci95": [
         -4681761220949605000,
@@ -9232,6 +9345,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -1569862604521697300,
        "ci95": [
         -1611061740310507800,
@@ -9300,6 +9414,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -4011214503291026400,
        "ci95": [
         -4046324596478827500,
@@ -9318,6 +9433,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -1333345178824249300,
        "ci95": [
         -1374804100222420000,
@@ -9386,6 +9502,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -34774482075250496,
        "ci95": [
         -34913172437116236,
@@ -9404,6 +9521,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -10215168365208176,
        "ci95": [
         -10363742484215684,
@@ -9472,6 +9590,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 0,
        "ci95": [
         0,
@@ -9483,6 +9602,7 @@
         "neg": 0,
         "ties": 8,
         "p": 1,
+        "allTies": true,
         "holmP": 1
        }
       },
@@ -9490,6 +9610,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 0,
        "ci95": [
         0,
@@ -9501,6 +9622,7 @@
         "neg": 0,
         "ties": 8,
         "p": 1,
+        "allTies": true,
         "holmP": 1
        }
       }
@@ -9558,6 +9680,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -8324.625,
        "ci95": [
         -8387.110663005158,
@@ -9576,6 +9699,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -5578.875,
        "ci95": [
         -5619.878061138311,
@@ -9644,6 +9768,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -83458867639664030,
        "ci95": [
         -84082555520125580,
@@ -9662,6 +9787,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -29066252924952610,
        "ci95": [
         -29838528183275816,
@@ -9730,6 +9856,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -588273853480652.5,
        "ci95": [
         -590807384453162.8,
@@ -9748,6 +9875,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -174285202180752,
        "ci95": [
         -176787458882807.75,
@@ -9831,6 +9959,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "table": {
         "both1": 0,
         "fromOnly": 0,
@@ -9838,6 +9967,7 @@
         "both0": 8
        },
        "mcnemarExactP": 1,
+       "allTies": true,
        "fisherIndepP_reference": 1,
        "mcnemarHolmP": 1
       },
@@ -9845,6 +9975,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "table": {
         "both1": 0,
         "fromOnly": 0,
@@ -9852,6 +9983,7 @@
         "both0": 8
        },
        "mcnemarExactP": 1,
+       "allTies": true,
        "fisherIndepP_reference": 1,
        "mcnemarHolmP": 1
       }
@@ -9924,6 +10056,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "table": {
         "both1": 0,
         "fromOnly": 0,
@@ -9931,6 +10064,7 @@
         "both0": 8
        },
        "mcnemarExactP": 1,
+       "allTies": true,
        "fisherIndepP_reference": 1,
        "mcnemarHolmP": 1
       },
@@ -9938,6 +10072,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "table": {
         "both1": 0,
         "fromOnly": 0,
@@ -9945,6 +10080,7 @@
         "both0": 8
        },
        "mcnemarExactP": 1,
+       "allTies": true,
        "fisherIndepP_reference": 1,
        "mcnemarHolmP": 1
       }
@@ -10002,6 +10138,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -815279848451288000,
        "ci95": [
         -820269937225175200,
@@ -10020,6 +10157,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -264370165496110080,
        "ci95": [
         -270156262093903800,
@@ -10088,6 +10226,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 0,
        "ci95": [
         0,
@@ -10099,6 +10238,7 @@
         "neg": 0,
         "ties": 8,
         "p": 1,
+        "allTies": true,
         "holmP": 1
        }
       },
@@ -10106,6 +10246,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 0,
        "ci95": [
         0,
@@ -10117,6 +10258,7 @@
         "neg": 0,
         "ties": 8,
         "p": 1,
+        "allTies": true,
         "holmP": 1
        }
       }
@@ -10174,6 +10316,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -13631488,
        "ci95": [
         -31191936.210265283,
@@ -10192,6 +10335,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -10485760,
        "ci95": [
         -31611595.535557095,
@@ -10260,6 +10404,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -26270274.264004827,
        "ci95": [
         -26398300.36063739,
@@ -10278,6 +10423,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -8741774.684217453,
        "ci95": [
         -9092654.479876332,
@@ -10346,6 +10492,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -6990218866128641,
        "ci95": [
         -6990345063865636,
@@ -10364,6 +10511,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -2777710347926741,
        "ci95": [
         -2777710616817403,
@@ -10432,6 +10580,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 569155107694656.5,
        "ci95": [
         566876951699635,
@@ -10450,6 +10599,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 207854468301128,
        "ci95": [
         207805004706411.44,
@@ -10518,6 +10668,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 6213649810615248,
        "ci95": [
         6213082690970190,
@@ -10536,6 +10687,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 1359007210570032,
        "ci95": [
         1358983947329043,
@@ -10604,6 +10756,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 0,
        "ci95": [
         0,
@@ -10615,6 +10768,7 @@
         "neg": 0,
         "ties": 8,
         "p": 1,
+        "allTies": true,
         "holmP": 1
        }
       },
@@ -10622,6 +10776,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 0,
        "ci95": [
         0,
@@ -10633,6 +10788,7 @@
         "neg": 0,
         "ties": 8,
         "p": 1,
+        "allTies": true,
         "holmP": 1
        }
       }
@@ -10690,31 +10846,21 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 0,
+       "testable": false,
+       "untestableReason": "対応のある組が無い（検定不能）",
        "meanDiff": null,
        "ci95": null,
-       "relMeanDiff": null,
-       "signTest": {
-        "pos": 0,
-        "neg": 0,
-        "ties": 0,
-        "p": 1,
-        "holmP": 1
-       }
+       "signTest": null
       },
       {
        "from": 15625,
        "to": 7812.5,
        "nPairs": 0,
+       "testable": false,
+       "untestableReason": "対応のある組が無い（検定不能）",
        "meanDiff": null,
        "ci95": null,
-       "relMeanDiff": null,
-       "signTest": {
-        "pos": 0,
-        "neg": 0,
-        "ties": 0,
-        "p": 1,
-        "holmP": 1
-       }
+       "signTest": null
       }
      ]
     },
@@ -10770,31 +10916,21 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 0,
+       "testable": false,
+       "untestableReason": "対応のある組が無い（検定不能）",
        "meanDiff": null,
        "ci95": null,
-       "relMeanDiff": null,
-       "signTest": {
-        "pos": 0,
-        "neg": 0,
-        "ties": 0,
-        "p": 1,
-        "holmP": 1
-       }
+       "signTest": null
       },
       {
        "from": 15625,
        "to": 7812.5,
        "nPairs": 0,
+       "testable": false,
+       "untestableReason": "対応のある組が無い（検定不能）",
        "meanDiff": null,
        "ci95": null,
-       "relMeanDiff": null,
-       "signTest": {
-        "pos": 0,
-        "neg": 0,
-        "ties": 0,
-        "p": 1,
-        "holmP": 1
-       }
+       "signTest": null
       }
      ]
     },
@@ -10850,6 +10986,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 250000,
        "ci95": [
         250000,
@@ -10868,6 +11005,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 250000,
        "ci95": [
         250000,
@@ -10936,6 +11074,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 2.685577791014448e-16,
        "ci95": [
         -1.769747868300739e-16,
@@ -10954,6 +11093,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -8.95192597004816e-17,
        "ci95": [
         -2.8552745602623585e-16,
@@ -11022,6 +11162,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -1.0395605096084406e-16,
        "ci95": [
         -2.0240593368761117e-16,
@@ -11040,6 +11181,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 1.188069153838218e-16,
        "ci95": [
         -1.1260788891910348e-17,
@@ -11072,6 +11214,10 @@
     ],
     "commands": [
      "npx vite-node scripts/subh-isolate.mts -- run C 120 subh-a,subh-b,subh-c 8 0"
+    ],
+    "commonHash": "3c5de9981002455735d9516c8c11c3413007a59fb72c717991b778405a9a4acd",
+    "inputHashes": [
+     "35830e84a5a0d5f163a62c00ad9421b701cfc97783f5c43dbb77653eef3128d4"
     ]
    },
    "config": {
@@ -11106,6 +11252,9 @@
    },
    "kind": "deterministic",
    "exclusion": {
+    "planned": 12,
+    "missing": 0,
+    "missingPlanned": [],
     "total": 12,
     "used": 12,
     "excluded": 0,
@@ -11114,7 +11263,11 @@
      "short": 0,
      "failures": 0,
      "residual": 0,
-     "nonFinite": 0
+     "nonFinite": 0,
+     "seriesMissing": 0,
+     "residualMissing": 0,
+     "residualInvalid": 0,
+     "failuresInvalid": 0
     },
     "list": []
    },
@@ -15342,6 +15495,11 @@
     "commands": [
      "npx vite-node scripts/subh-isolate.mts -- run D 120 subh-a 8 8",
      "npx vite-node scripts/subh-isolate.mts -- run D 120 subh-a,subh-b,subh-c 8 0"
+    ],
+    "commonHash": "7c109f735d49a99619a5766969bf6491ce1a33d10edb05bdad61b5eb47b52941",
+    "inputHashes": [
+     "a5e39586e1f50ea15e327100f4bd2fb254643f13fd8db4b23acb6a35eaaa9085",
+     "17b4d9f9b811db4f9f3277d932548bdc56b27e0e00056c80d268029f13843d30"
     ]
    },
    "config": {
@@ -15393,9 +15551,12 @@
    "reps": 16,
    "nTests": {
     "mcnemar": 12,
-    "sign": 144
+    "sign": 132
    },
    "exclusion": {
+    "planned": 96,
+    "missing": 0,
+    "missingPlanned": [],
     "total": 96,
     "used": 96,
     "excluded": 0,
@@ -15404,7 +15565,11 @@
      "short": 0,
      "failures": 0,
      "residual": 0,
-     "nonFinite": 0
+     "nonFinite": 0,
+     "seriesMissing": 0,
+     "residualMissing": 0,
+     "residualInvalid": 0,
+     "failuresInvalid": 0
     },
     "list": []
    },
@@ -15461,6 +15626,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 16,
+       "testable": true,
        "meanDiff": 329906000407.4031,
        "ci95": [
         -787360816324.1528,
@@ -15479,6 +15645,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 16,
+       "testable": true,
        "meanDiff": 1368757759730.198,
        "ci95": [
         -33760920666.862793,
@@ -15547,6 +15714,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 16,
+       "testable": true,
        "meanDiff": 10.0625,
        "ci95": [
         0.8074221089993205,
@@ -15558,13 +15726,14 @@
         "neg": 1,
         "ties": 4,
         "p": 0.006347656250003884,
-        "holmP": 0.875976562500536
+        "holmP": 0.7998046875004894
        }
       },
       {
        "from": 15625,
        "to": 7812.5,
        "nPairs": 16,
+       "testable": true,
        "meanDiff": 13.375,
        "ci95": [
         2.139362705037229,
@@ -15633,6 +15802,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 16,
+       "testable": true,
        "meanDiff": 79579952246.37035,
        "ci95": [
         -992078709139.554,
@@ -15651,6 +15821,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 16,
+       "testable": true,
        "meanDiff": 1244158494004.625,
        "ci95": [
         -175452796566.2942,
@@ -15719,6 +15890,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 16,
+       "testable": true,
        "meanDiff": 6.97265625,
        "ci95": [
         3.47292123170822,
@@ -15730,13 +15902,14 @@
         "neg": 1,
         "ties": 0,
         "p": 0.0005187988281255693,
-        "holmP": 0.07470703125008198
+        "holmP": 0.06848144531257515
        }
       },
       {
        "from": 15625,
        "to": 7812.5,
        "nPairs": 16,
+       "testable": true,
        "meanDiff": 6.828124999999998,
        "ci95": [
         1.9785302394015334,
@@ -15805,6 +15978,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 16,
+       "testable": true,
        "meanDiff": -3792776462685224000,
        "ci95": [
         -9522340095875543000,
@@ -15823,6 +15997,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 16,
+       "testable": true,
        "meanDiff": -5045032158066514000,
        "ci95": [
         -12317630390442713000,
@@ -15891,6 +16066,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 16,
+       "testable": true,
        "meanDiff": 4505358787574878700,
        "ci95": [
         1029980932961990100,
@@ -15909,6 +16085,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 16,
+       "testable": true,
        "meanDiff": 5269958949718138000,
        "ci95": [
         -71037495999667200,
@@ -15977,6 +16154,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 16,
+       "testable": true,
        "meanDiff": -80918800310918130,
        "ci95": [
         -213951949555463500,
@@ -15995,6 +16173,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 16,
+       "testable": true,
        "meanDiff": -118782146949033980,
        "ci95": [
         -283524219322389600,
@@ -16063,6 +16242,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 16,
+       "testable": true,
        "meanDiff": 688.75,
        "ci95": [
         99.98916040190477,
@@ -16081,6 +16261,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 16,
+       "testable": true,
        "meanDiff": 915.125,
        "ci95": [
         157.7426998931843,
@@ -16149,6 +16330,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 16,
+       "testable": true,
        "meanDiff": -2813.6875,
        "ci95": [
         -5667.905687278207,
@@ -16167,6 +16349,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 16,
+       "testable": true,
        "meanDiff": -3551.375,
        "ci95": [
         -6672.82290194974,
@@ -16235,6 +16418,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 16,
+       "testable": true,
        "meanDiff": -67913952350820320,
        "ci95": [
         -2090940615790934500,
@@ -16253,6 +16437,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 16,
+       "testable": true,
        "meanDiff": 2262818633743572000,
        "ci95": [
         -552214116052826600,
@@ -16321,6 +16506,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 16,
+       "testable": true,
        "meanDiff": 1026822162697199,
        "ci95": [
         -48058241772440420,
@@ -16339,6 +16525,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 16,
+       "testable": true,
        "meanDiff": 56691316686294040,
        "ci95": [
         -10223891282258536,
@@ -16422,6 +16609,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 16,
+       "testable": true,
        "table": {
         "both1": 4,
         "fromOnly": 12,
@@ -16436,6 +16624,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 16,
+       "testable": true,
        "table": {
         "both1": 3,
         "fromOnly": 11,
@@ -16515,6 +16704,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 16,
+       "testable": true,
        "table": {
         "both1": 0,
         "fromOnly": 4,
@@ -16529,6 +16719,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 16,
+       "testable": true,
        "table": {
         "both1": 0,
         "fromOnly": 8,
@@ -16593,6 +16784,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 16,
+       "testable": true,
        "meanDiff": -1751982925278538500,
        "ci95": [
         -3371105338814885000,
@@ -16611,6 +16803,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 16,
+       "testable": true,
        "meanDiff": -1123432898150774300,
        "ci95": [
         -3078526344048602000,
@@ -16679,6 +16872,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 16,
+       "testable": true,
        "meanDiff": 0,
        "ci95": [
         0,
@@ -16690,6 +16884,7 @@
         "neg": 0,
         "ties": 16,
         "p": 1,
+        "allTies": true,
         "holmP": 1
        }
       },
@@ -16697,6 +16892,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 16,
+       "testable": true,
        "meanDiff": 0,
        "ci95": [
         0,
@@ -16708,6 +16904,7 @@
         "neg": 0,
         "ties": 16,
         "p": 1,
+        "allTies": true,
         "holmP": 1
        }
       }
@@ -16765,6 +16962,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 16,
+       "testable": true,
        "meanDiff": -1572864,
        "ci95": [
         -9264921.78571438,
@@ -16783,6 +16981,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 16,
+       "testable": true,
        "meanDiff": 9437184,
        "ci95": [
         -1735393.2799999993,
@@ -16851,6 +17050,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 16,
+       "testable": true,
        "meanDiff": 3299060004.074025,
        "ci95": [
         -7873608163.241515,
@@ -16869,6 +17069,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 16,
+       "testable": true,
        "meanDiff": 13687577597.301973,
        "ci95": [
         -337609206.66861534,
@@ -16937,6 +17138,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 16,
+       "testable": true,
        "meanDiff": -13246966640364428,
        "ci95": [
         -21387514892878350,
@@ -16948,13 +17150,14 @@
         "neg": 14,
         "ties": 0,
         "p": 0.004180908203133737,
-        "holmP": 0.5853271484387231
+        "holmP": 0.5351562500011183
        }
       },
       {
        "from": 15625,
        "to": 7812.5,
        "nPairs": 16,
+       "testable": true,
        "meanDiff": -10790211138399142,
        "ci95": [
         -18642545974051056,
@@ -17023,6 +17226,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 16,
+       "testable": true,
        "meanDiff": 752380578239898.4,
        "ci95": [
         224782873443805.8,
@@ -17034,13 +17238,14 @@
         "neg": 2,
         "ties": 0,
         "p": 0.004180908203133737,
-        "holmP": 0.5853271484387231
+        "holmP": 0.5351562500011183
        }
       },
       {
        "from": 15625,
        "to": 7812.5,
        "nPairs": 16,
+       "testable": true,
        "meanDiff": 986972350514455.4,
        "ci95": [
         16530834168467.5,
@@ -17052,7 +17257,7 @@
         "neg": 1,
         "ties": 0,
         "p": 0.0005187988281255693,
-        "holmP": 0.07470703125008198
+        "holmP": 0.06848144531257515
        }
       }
      ]
@@ -17109,6 +17314,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 16,
+       "testable": true,
        "meanDiff": 153800839790487520,
        "ci95": [
         -126714160193873820,
@@ -17127,6 +17333,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 16,
+       "testable": true,
        "meanDiff": 87746080312863100,
        "ci95": [
         -239034342735261060,
@@ -17195,6 +17402,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 16,
+       "testable": true,
        "meanDiff": 0,
        "ci95": [
         0,
@@ -17206,6 +17414,7 @@
         "neg": 0,
         "ties": 16,
         "p": 1,
+        "allTies": true,
         "holmP": 1
        }
       },
@@ -17213,6 +17422,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 16,
+       "testable": true,
        "meanDiff": 0,
        "ci95": [
         0,
@@ -17224,6 +17434,7 @@
         "neg": 0,
         "ties": 16,
         "p": 1,
+        "allTies": true,
         "holmP": 1
        }
       }
@@ -17281,31 +17492,21 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 0,
+       "testable": false,
+       "untestableReason": "対応のある組が無い（検定不能）",
        "meanDiff": null,
        "ci95": null,
-       "relMeanDiff": null,
-       "signTest": {
-        "pos": 0,
-        "neg": 0,
-        "ties": 0,
-        "p": 1,
-        "holmP": 1
-       }
+       "signTest": null
       },
       {
        "from": 15625,
        "to": 7812.5,
        "nPairs": 0,
+       "testable": false,
+       "untestableReason": "対応のある組が無い（検定不能）",
        "meanDiff": null,
        "ci95": null,
-       "relMeanDiff": null,
-       "signTest": {
-        "pos": 0,
-        "neg": 0,
-        "ties": 0,
-        "p": 1,
-        "holmP": 1
-       }
+       "signTest": null
       }
      ]
     },
@@ -17361,31 +17562,21 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 0,
+       "testable": false,
+       "untestableReason": "対応のある組が無い（検定不能）",
        "meanDiff": null,
        "ci95": null,
-       "relMeanDiff": null,
-       "signTest": {
-        "pos": 0,
-        "neg": 0,
-        "ties": 0,
-        "p": 1,
-        "holmP": 1
-       }
+       "signTest": null
       },
       {
        "from": 15625,
        "to": 7812.5,
        "nPairs": 0,
+       "testable": false,
+       "untestableReason": "対応のある組が無い（検定不能）",
        "meanDiff": null,
        "ci95": null,
-       "relMeanDiff": null,
-       "signTest": {
-        "pos": 0,
-        "neg": 0,
-        "ties": 0,
-        "p": 1,
-        "holmP": 1
-       }
+       "signTest": null
       }
      ]
     },
@@ -17441,6 +17632,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 15,
+       "testable": true,
        "meanDiff": 550000,
        "ci95": [
         -454186.89122095203,
@@ -17452,13 +17644,14 @@
         "neg": 1,
         "ties": 0,
         "p": 0.0009765625000009734,
-        "holmP": 0.13867187500013822
+        "holmP": 0.12695312500012654
        }
       },
       {
        "from": 15625,
        "to": 7812.5,
        "nPairs": 14,
+       "testable": true,
        "meanDiff": -232142.85714285713,
        "ci95": [
         -1315792.4990063293,
@@ -17470,7 +17663,7 @@
         "neg": 1,
         "ties": 0,
         "p": 0.0018310546875015981,
-        "holmP": 0.2581787109377253
+        "holmP": 0.23620605468770617
        }
       }
      ]
@@ -17527,6 +17720,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 16,
+       "testable": true,
        "meanDiff": -2.461779641763244e-16,
        "ci95": [
         -5.942488516414887e-16,
@@ -17545,6 +17739,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 16,
+       "testable": true,
        "meanDiff": -6.713944477536118e-17,
        "ci95": [
         -4.1170764299223576e-16,
@@ -17613,6 +17808,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 16,
+       "testable": true,
        "meanDiff": -1.559340764412661e-16,
        "ci95": [
         -3.4329507579658866e-16,
@@ -17631,6 +17827,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 16,
+       "testable": true,
        "meanDiff": -5.1978025480422005e-17,
        "ci95": [
         -2.0523018625972106e-16,
@@ -17699,6 +17896,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -304230282728.9767,
        "ci95": [
         -2427671739968.11,
@@ -17717,6 +17915,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -1254706340532.8494,
        "ci95": [
         -3021849081982.4326,
@@ -17785,6 +17984,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 0,
        "ci95": [
         0,
@@ -17796,6 +17996,7 @@
         "neg": 0,
         "ties": 8,
         "p": 1,
+        "allTies": true,
         "holmP": 1
        }
       },
@@ -17803,6 +18004,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 0,
        "ci95": [
         0,
@@ -17814,6 +18016,7 @@
         "neg": 0,
         "ties": 8,
         "p": 1,
+        "allTies": true,
         "holmP": 1
        }
       }
@@ -17871,6 +18074,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -317396847564.9594,
        "ci95": [
         -2392355252058.9365,
@@ -17889,6 +18093,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -1092966055239.3624,
        "ci95": [
         -2846742141940.9824,
@@ -17957,6 +18162,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 2.5546874999999996,
        "ci95": [
         0.5832010514146773,
@@ -17975,6 +18181,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 2.0906249999999997,
        "ci95": [
         0.3544212733980603,
@@ -18043,6 +18250,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 17803595752105564000,
        "ci95": [
         5662344811454964000,
@@ -18061,6 +18269,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 36968257098666934000,
        "ci95": [
         20407300385103660000,
@@ -18072,7 +18281,7 @@
         "neg": 0,
         "ties": 0,
         "p": 0.007812500000000002,
-        "holmP": 1
+        "holmP": 0.9765625000000002
        }
       }
      ]
@@ -18129,6 +18338,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -736171339638358000,
        "ci95": [
         -7321800339791004000,
@@ -18147,6 +18357,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 3310684604753276000,
        "ci95": [
         -809273761936991200,
@@ -18215,6 +18426,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 280364532242078980,
        "ci95": [
         80027410703734460,
@@ -18233,6 +18445,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 598209263523883800,
        "ci95": [
         349746207512457600,
@@ -18244,7 +18457,7 @@
         "neg": 0,
         "ties": 0,
         "p": 0.007812500000000002,
-        "holmP": 1
+        "holmP": 0.9765625000000002
        }
       }
      ]
@@ -18301,6 +18514,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 253.375,
        "ci95": [
         -476.3474017122254,
@@ -18319,6 +18533,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 617.375,
        "ci95": [
         -288.47159645043484,
@@ -18387,6 +18602,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -16364.875,
        "ci95": [
         -40607.21895442707,
@@ -18405,6 +18621,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -22321,
        "ci95": [
         -54682.307490757645,
@@ -18473,6 +18690,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -1461581947337945900,
        "ci95": [
         -7795517198179646000,
@@ -18491,6 +18709,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -3511056923247900000,
        "ci95": [
         -8423461592964276000,
@@ -18559,6 +18778,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -18963973211194130,
        "ci95": [
         -105528136743075820,
@@ -18577,6 +18797,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -51986085878839430,
        "ci95": [
         -129359468098106940,
@@ -18660,6 +18881,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "table": {
         "both1": 8,
         "fromOnly": 0,
@@ -18667,6 +18889,7 @@
         "both0": 0
        },
        "mcnemarExactP": 1,
+       "allTies": true,
        "fisherIndepP_reference": 1,
        "mcnemarHolmP": 1
       },
@@ -18674,6 +18897,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "table": {
         "both1": 8,
         "fromOnly": 0,
@@ -18681,6 +18905,7 @@
         "both0": 0
        },
        "mcnemarExactP": 1,
+       "allTies": true,
        "fisherIndepP_reference": 1,
        "mcnemarHolmP": 1
       }
@@ -18753,6 +18978,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "table": {
         "both1": 2,
         "fromOnly": 1,
@@ -18767,6 +18993,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "table": {
         "both1": 0,
         "fromOnly": 1,
@@ -18831,6 +19058,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 3169619669505820700,
        "ci95": [
         -1227709840281681400,
@@ -18849,6 +19077,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 7038922693014094000,
        "ci95": [
         1185024702268859400,
@@ -18917,6 +19146,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 0,
        "ci95": [
         0,
@@ -18928,6 +19158,7 @@
         "neg": 0,
         "ties": 8,
         "p": 1,
+        "allTies": true,
         "holmP": 1
        }
       },
@@ -18935,6 +19166,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 0,
        "ci95": [
         0,
@@ -18946,6 +19178,7 @@
         "neg": 0,
         "ties": 8,
         "p": 1,
+        "allTies": true,
         "holmP": 1
        }
       }
@@ -19003,6 +19236,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 2097152,
        "ci95": [
         -10195519.09746986,
@@ -19021,6 +19255,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 3145728,
        "ci95": [
         -17022722.513950933,
@@ -19089,6 +19324,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -3042302827.2897553,
        "ci95": [
         -24276717399.68109,
@@ -19107,6 +19343,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -12547063405.328474,
        "ci95": [
         -30218490819.824318,
@@ -19175,6 +19412,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -8561153949717378,
        "ci95": [
         -18583267187720450,
@@ -19193,6 +19431,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -4823620995929543,
        "ci95": [
         -13097938516815742,
@@ -19261,6 +19500,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 1432318422696471.5,
        "ci95": [
         267667143216474.5,
@@ -19279,6 +19519,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 686802982736779.5,
        "ci95": [
         -349776309657871.4,
@@ -19347,6 +19588,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 138302046055888270,
        "ci95": [
         -336841550047472300,
@@ -19365,6 +19607,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -152393811658926180,
        "ci95": [
         -721720414399400000,
@@ -19433,6 +19676,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 0,
        "ci95": [
         0,
@@ -19444,6 +19688,7 @@
         "neg": 0,
         "ties": 8,
         "p": 1,
+        "allTies": true,
         "holmP": 1
        }
       },
@@ -19451,6 +19696,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 0,
        "ci95": [
         0,
@@ -19462,6 +19708,7 @@
         "neg": 0,
         "ties": 8,
         "p": 1,
+        "allTies": true,
         "holmP": 1
        }
       }
@@ -19519,31 +19766,21 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 0,
+       "testable": false,
+       "untestableReason": "対応のある組が無い（検定不能）",
        "meanDiff": null,
        "ci95": null,
-       "relMeanDiff": null,
-       "signTest": {
-        "pos": 0,
-        "neg": 0,
-        "ties": 0,
-        "p": 1,
-        "holmP": 1
-       }
+       "signTest": null
       },
       {
        "from": 15625,
        "to": 7812.5,
        "nPairs": 0,
+       "testable": false,
+       "untestableReason": "対応のある組が無い（検定不能）",
        "meanDiff": null,
        "ci95": null,
-       "relMeanDiff": null,
-       "signTest": {
-        "pos": 0,
-        "neg": 0,
-        "ties": 0,
-        "p": 1,
-        "holmP": 1
-       }
+       "signTest": null
       }
      ]
     },
@@ -19599,31 +19836,21 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 0,
+       "testable": false,
+       "untestableReason": "対応のある組が無い（検定不能）",
        "meanDiff": null,
        "ci95": null,
-       "relMeanDiff": null,
-       "signTest": {
-        "pos": 0,
-        "neg": 0,
-        "ties": 0,
-        "p": 1,
-        "holmP": 1
-       }
+       "signTest": null
       },
       {
        "from": 15625,
        "to": 7812.5,
        "nPairs": 0,
+       "testable": false,
+       "untestableReason": "対応のある組が無い（検定不能）",
        "meanDiff": null,
        "ci95": null,
-       "relMeanDiff": null,
-       "signTest": {
-        "pos": 0,
-        "neg": 0,
-        "ties": 0,
-        "p": 1,
-        "holmP": 1
-       }
+       "signTest": null
       }
      ]
     },
@@ -19679,6 +19906,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 1468750,
        "ci95": [
         1394843.75,
@@ -19690,13 +19918,14 @@
         "neg": 0,
         "ties": 0,
         "p": 0.007812500000000002,
-        "holmP": 1
+        "holmP": 0.9765625000000002
        }
       },
       {
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 1000000,
        "ci95": [
         1000000,
@@ -19708,7 +19937,7 @@
         "neg": 0,
         "ties": 0,
         "p": 0.007812500000000002,
-        "holmP": 1
+        "holmP": 0.9765625000000002
        }
       }
      ]
@@ -19765,6 +19994,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -8.951925970048164e-17,
        "ci95": [
         -3.4256475306374847e-16,
@@ -19783,6 +20013,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -1.1189907462560203e-16,
        "ci95": [
         -3.373440063350345e-16,
@@ -19851,6 +20082,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 7.42543221148886e-17,
        "ci95": [
         -2.0134141361020362e-16,
@@ -19869,6 +20101,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -2.9701728845955467e-17,
        "ci95": [
         -3.3818437550135676e-16,
@@ -19937,6 +20170,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 482190061289.6505,
        "ci95": [
         -1943883886258.3945,
@@ -19955,6 +20189,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 307847306058.08716,
        "ci95": [
         -778170231904.4954,
@@ -20023,6 +20258,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 0,
        "ci95": [
         -0.4469429893334112,
@@ -20041,6 +20277,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -1.75,
        "ci95": [
         -4.672268986042475,
@@ -20109,6 +20346,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 88511922032.89734,
        "ci95": [
         -1772800664444.4233,
@@ -20127,6 +20365,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 409661615129.5981,
        "ci95": [
         -619859540573.7329,
@@ -20195,6 +20434,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -0.34531250000000036,
        "ci95": [
         -2.04899813196168,
@@ -20213,6 +20453,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -2.2249999999999996,
        "ci95": [
         -7.420381839091527,
@@ -20281,6 +20522,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -991568932839496700,
        "ci95": [
         -23660710483689130000,
@@ -20299,6 +20541,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -3564295680257966600,
        "ci95": [
         -13030585195758123000,
@@ -20367,6 +20610,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -1477540372487555000,
        "ci95": [
         -4057437675615392300,
@@ -20385,6 +20629,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -1882917729179860000,
        "ci95": [
         -8324190594924062000,
@@ -20453,6 +20698,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 35674734735857416,
        "ci95": [
         -447557261451775170,
@@ -20471,6 +20717,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -79462114913892880,
        "ci95": [
         -236910071697109900,
@@ -20539,6 +20786,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -613.375,
        "ci95": [
         -1311.3405449609406,
@@ -20557,6 +20805,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -551.375,
        "ci95": [
         -1476.121315791785,
@@ -20625,6 +20874,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -8523.75,
        "ci95": [
         -15177.911521397837,
@@ -20643,6 +20893,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -7041.875,
        "ci95": [
         -15106.755445962277,
@@ -20711,6 +20962,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -342927987321155840,
        "ci95": [
         -4904315014973008000,
@@ -20729,6 +20981,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 399438653378506050,
        "ci95": [
         -2424503739028465000,
@@ -20797,6 +21050,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -1172031447597503,
        "ci95": [
         -93224316084091300,
@@ -20815,6 +21069,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 16804885935422346,
        "ci95": [
         -31256695578140880,
@@ -20898,6 +21153,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "table": {
         "both1": 8,
         "fromOnly": 0,
@@ -20905,6 +21161,7 @@
         "both0": 0
        },
        "mcnemarExactP": 1,
+       "allTies": true,
        "fisherIndepP_reference": 1,
        "mcnemarHolmP": 1
       },
@@ -20912,6 +21169,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "table": {
         "both1": 8,
         "fromOnly": 0,
@@ -20919,6 +21177,7 @@
         "both0": 0
        },
        "mcnemarExactP": 1,
+       "allTies": true,
        "fisherIndepP_reference": 1,
        "mcnemarHolmP": 1
       }
@@ -20991,6 +21250,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "table": {
         "both1": 2,
         "fromOnly": 3,
@@ -21005,6 +21265,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "table": {
         "both1": 4,
         "fromOnly": 1,
@@ -21069,6 +21330,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 1265614408105704200,
        "ci95": [
         -5826335399451838000,
@@ -21087,6 +21349,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -427868053239086700,
        "ci95": [
         -4192590357177668600,
@@ -21155,6 +21418,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 0,
        "ci95": [
         0,
@@ -21166,6 +21430,7 @@
         "neg": 0,
         "ties": 8,
         "p": 1,
+        "allTies": true,
         "holmP": 1
        }
       },
@@ -21173,6 +21438,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 0,
        "ci95": [
         0,
@@ -21184,6 +21450,7 @@
         "neg": 0,
         "ties": 8,
         "p": 1,
+        "allTies": true,
         "holmP": 1
        }
       }
@@ -21241,6 +21508,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -5242880,
        "ci95": [
         -23199106.314513315,
@@ -21259,6 +21527,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -6291456,
        "ci95": [
         -26741088.82922665,
@@ -21327,6 +21596,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 4821900612.896522,
        "ci95": [
         -19438838862.58391,
@@ -21345,6 +21615,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 3078473060.5808897,
        "ci95": [
         -7781702319.044929,
@@ -21413,6 +21684,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -13475073881911676,
        "ci95": [
         -26063887943137144,
@@ -21431,6 +21703,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -9484068353064028,
        "ci95": [
         -15261585788890058,
@@ -21442,7 +21715,7 @@
         "neg": 8,
         "ties": 0,
         "p": 0.007812500000000002,
-        "holmP": 1
+        "holmP": 0.9765625000000002
        }
       }
      ]
@@ -21499,6 +21772,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 704990016513831.5,
        "ci95": [
         -973087615291960.2,
@@ -21517,6 +21791,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -117213252376555.75,
        "ci95": [
         -995447657213766.2,
@@ -21585,6 +21860,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -49967700442656940,
        "ci95": [
         -357083499388155200,
@@ -21603,6 +21879,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -500473822813818800,
        "ci95": [
         -1006143560699546400,
@@ -21671,6 +21948,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 0,
        "ci95": [
         0,
@@ -21682,6 +21960,7 @@
         "neg": 0,
         "ties": 8,
         "p": 1,
+        "allTies": true,
         "holmP": 1
        }
       },
@@ -21689,6 +21968,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 0,
        "ci95": [
         0,
@@ -21700,6 +21980,7 @@
         "neg": 0,
         "ties": 8,
         "p": 1,
+        "allTies": true,
         "holmP": 1
        }
       }
@@ -21757,31 +22038,21 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 0,
+       "testable": false,
+       "untestableReason": "対応のある組が無い（検定不能）",
        "meanDiff": null,
        "ci95": null,
-       "relMeanDiff": null,
-       "signTest": {
-        "pos": 0,
-        "neg": 0,
-        "ties": 0,
-        "p": 1,
-        "holmP": 1
-       }
+       "signTest": null
       },
       {
        "from": 15625,
        "to": 7812.5,
        "nPairs": 0,
+       "testable": false,
+       "untestableReason": "対応のある組が無い（検定不能）",
        "meanDiff": null,
        "ci95": null,
-       "relMeanDiff": null,
-       "signTest": {
-        "pos": 0,
-        "neg": 0,
-        "ties": 0,
-        "p": 1,
-        "holmP": 1
-       }
+       "signTest": null
       }
      ]
     },
@@ -21837,31 +22108,21 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 0,
+       "testable": false,
+       "untestableReason": "対応のある組が無い（検定不能）",
        "meanDiff": null,
        "ci95": null,
-       "relMeanDiff": null,
-       "signTest": {
-        "pos": 0,
-        "neg": 0,
-        "ties": 0,
-        "p": 1,
-        "holmP": 1
-       }
+       "signTest": null
       },
       {
        "from": 15625,
        "to": 7812.5,
        "nPairs": 0,
+       "testable": false,
+       "untestableReason": "対応のある組が無い（検定不能）",
        "meanDiff": null,
        "ci95": null,
-       "relMeanDiff": null,
-       "signTest": {
-        "pos": 0,
-        "neg": 0,
-        "ties": 0,
-        "p": 1,
-        "holmP": 1
-       }
+       "signTest": null
       }
      ]
     },
@@ -21917,6 +22178,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 250000,
        "ci95": [
         250000,
@@ -21928,13 +22190,14 @@
         "neg": 0,
         "ties": 0,
         "p": 0.007812500000000002,
-        "holmP": 1
+        "holmP": 0.9765625000000002
        }
       },
       {
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 250000,
        "ci95": [
         250000,
@@ -21946,7 +22209,7 @@
         "neg": 0,
         "ties": 0,
         "p": 0.007812500000000002,
-        "holmP": 1
+        "holmP": 0.9765625000000002
        }
       }
      ]
@@ -22003,6 +22266,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 0,
        "ci95": [
         -2.9940746549817807e-16,
@@ -22021,6 +22285,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": -4.47596298502408e-17,
        "ci95": [
         -2.946220343225275e-16,
@@ -22089,6 +22354,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 4.455259326893319e-17,
        "ci95": [
         -8.48359016423117e-17,
@@ -22107,6 +22373,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 8,
+       "testable": true,
        "meanDiff": 2.970172884595544e-17,
        "ci95": [
         -1.1812218647256617e-16,
@@ -22139,6 +22406,10 @@
     ],
     "commands": [
      "npx vite-node scripts/subh-isolate.mts -- run E 120 subh-a 16 0"
+    ],
+    "commonHash": "9efd95a24149e759748198184664e520b5c144c96806c105335e77058784616a",
+    "inputHashes": [
+     "2aeddefe67d7e4c42ca901933809a6a85e2d117ad5c77892d90c9ba0d2bacbd1"
     ]
    },
    "config": {
@@ -22187,9 +22458,12 @@
    "reps": 16,
    "nTests": {
     "mcnemar": 4,
-    "sign": 48
+    "sign": 44
    },
    "exclusion": {
+    "planned": 48,
+    "missing": 0,
+    "missingPlanned": [],
     "total": 48,
     "used": 48,
     "excluded": 0,
@@ -22198,7 +22472,11 @@
      "short": 0,
      "failures": 0,
      "residual": 0,
-     "nonFinite": 0
+     "nonFinite": 0,
+     "seriesMissing": 0,
+     "residualMissing": 0,
+     "residualInvalid": 0,
+     "failuresInvalid": 0
     },
     "list": []
    },
@@ -22255,6 +22533,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 16,
+       "testable": true,
        "meanDiff": -623238001000.6343,
        "ci95": [
         -1466244158169.5735,
@@ -22273,6 +22552,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 16,
+       "testable": true,
        "meanDiff": -231084623671.4424,
        "ci95": [
         -1407843782623.6877,
@@ -22341,6 +22621,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 16,
+       "testable": true,
        "meanDiff": 4.25,
        "ci95": [
         -7.16544564157849,
@@ -22359,6 +22640,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 16,
+       "testable": true,
        "meanDiff": 4.4375,
        "ci95": [
         -7.257090609450859,
@@ -22427,6 +22709,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 16,
+       "testable": true,
        "meanDiff": -612459337540.4512,
        "ci95": [
         -1373084591792.3628,
@@ -22445,6 +22728,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 16,
+       "testable": true,
        "meanDiff": -302453511199.7968,
        "ci95": [
         -1299848674646.8835,
@@ -22513,6 +22797,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 16,
+       "testable": true,
        "meanDiff": 3.9539062499999993,
        "ci95": [
         0.09655333858812121,
@@ -22524,13 +22809,14 @@
         "neg": 2,
         "ties": 0,
         "p": 0.004180908203133737,
-        "holmP": 0.1923217773441519
+        "holmP": 0.17559814453161696
        }
       },
       {
        "from": 15625,
        "to": 7812.5,
        "nPairs": 16,
+       "testable": true,
        "meanDiff": 3.7640625000000014,
        "ci95": [
         -1.1491910238558685,
@@ -22599,6 +22885,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 16,
+       "testable": true,
        "meanDiff": 2784754926379657000,
        "ci95": [
         -1367878193440461800,
@@ -22617,6 +22904,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 16,
+       "testable": true,
        "meanDiff": 1255364502692883200,
        "ci95": [
         -5119213281748483000,
@@ -22685,6 +22973,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 16,
+       "testable": true,
        "meanDiff": 3156351971484494000,
        "ci95": [
         -1656213532902677500,
@@ -22696,13 +22985,14 @@
         "neg": 3,
         "ties": 0,
         "p": 0.021270751953187804,
-        "holmP": 0.9359130859402633
+        "holmP": 0.8508300781275122
        }
       },
       {
        "from": 15625,
        "to": 7812.5,
        "nPairs": 16,
+       "testable": true,
        "meanDiff": 4450767180773263400,
        "ci95": [
         -87096516185397760,
@@ -22714,7 +23004,7 @@
         "neg": 3,
         "ties": 0,
         "p": 0.021270751953187804,
-        "holmP": 0.9359130859402633
+        "holmP": 0.8508300781275122
        }
       }
      ]
@@ -22771,6 +23061,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 16,
+       "testable": true,
        "meanDiff": 81776869850301620,
        "ci95": [
         -9367253967377536,
@@ -22789,6 +23080,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 16,
+       "testable": true,
        "meanDiff": 37669584470530370,
        "ci95": [
         -103737512236883260,
@@ -22857,6 +23149,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 16,
+       "testable": true,
        "meanDiff": 259.6875,
        "ci95": [
         -333.98585049380245,
@@ -22875,6 +23168,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 16,
+       "testable": true,
        "meanDiff": 340.1875,
        "ci95": [
         -377.3225053293854,
@@ -22943,6 +23237,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 16,
+       "testable": true,
        "meanDiff": 0,
        "ci95": [
         0,
@@ -22954,6 +23249,7 @@
         "neg": 0,
         "ties": 16,
         "p": 1,
+        "allTies": true,
         "holmP": 1
        }
       },
@@ -22961,6 +23257,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 16,
+       "testable": true,
        "meanDiff": 0,
        "ci95": [
         0,
@@ -22972,6 +23269,7 @@
         "neg": 0,
         "ties": 16,
         "p": 1,
+        "allTies": true,
         "holmP": 1
        }
       }
@@ -23029,6 +23327,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 16,
+       "testable": true,
        "meanDiff": -1217651029406465000,
        "ci95": [
         -2667905637633295400,
@@ -23040,13 +23339,14 @@
         "neg": 14,
         "ties": 0,
         "p": 0.004180908203133737,
-        "holmP": 0.1923217773441519
+        "holmP": 0.17559814453161696
        }
       },
       {
        "from": 15625,
        "to": 7812.5,
        "nPairs": 16,
+       "testable": true,
        "meanDiff": -536002868505254800,
        "ci95": [
         -2562054232465302000,
@@ -23115,6 +23415,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 16,
+       "testable": true,
        "meanDiff": -27746884801002650,
        "ci95": [
         -62962192419694130,
@@ -23133,6 +23434,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 16,
+       "testable": true,
        "meanDiff": -13350052844627318,
        "ci95": [
         -59682035036468320,
@@ -23216,6 +23518,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 16,
+       "testable": true,
        "table": {
         "both1": 7,
         "fromOnly": 9,
@@ -23230,6 +23533,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 16,
+       "testable": true,
        "table": {
         "both1": 7,
         "fromOnly": 7,
@@ -23309,6 +23613,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 16,
+       "testable": true,
        "table": {
         "both1": 0,
         "fromOnly": 1,
@@ -23323,6 +23628,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 16,
+       "testable": true,
        "table": {
         "both1": 0,
         "fromOnly": 2,
@@ -23387,6 +23693,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 16,
+       "testable": true,
        "meanDiff": -148496692530545000,
        "ci95": [
         -1706469563070736600,
@@ -23405,6 +23712,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 16,
+       "testable": true,
        "meanDiff": 127414912119823550,
        "ci95": [
         -1963321258628775700,
@@ -23473,6 +23781,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 16,
+       "testable": true,
        "meanDiff": 0,
        "ci95": [
         0,
@@ -23484,6 +23793,7 @@
         "neg": 0,
         "ties": 16,
         "p": 1,
+        "allTies": true,
         "holmP": 1
        }
       },
@@ -23491,6 +23801,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 16,
+       "testable": true,
        "meanDiff": 0,
        "ci95": [
         0,
@@ -23502,6 +23813,7 @@
         "neg": 0,
         "ties": 16,
         "p": 1,
+        "allTies": true,
         "holmP": 1
        }
       }
@@ -23559,6 +23871,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 16,
+       "testable": true,
        "meanDiff": -2621440,
        "ci95": [
         -13287204.619161665,
@@ -23577,6 +23890,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 16,
+       "testable": true,
        "meanDiff": 17301504,
        "ci95": [
         6177446.5766689535,
@@ -23645,6 +23959,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 16,
+       "testable": true,
        "meanDiff": -6232380010.006343,
        "ci95": [
         -14662441581.695732,
@@ -23663,6 +23978,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 16,
+       "testable": true,
        "meanDiff": -2310846236.7144184,
        "ci95": [
         -14078437826.236876,
@@ -23731,6 +24047,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 16,
+       "testable": true,
        "meanDiff": -12061266318699164,
        "ci95": [
         -19349595490523550,
@@ -23742,13 +24059,14 @@
         "neg": 13,
         "ties": 0,
         "p": 0.021270751953187804,
-        "holmP": 0.9359130859402633
+        "holmP": 0.8508300781275122
        }
       },
       {
        "from": 15625,
        "to": 7812.5,
        "nPairs": 16,
+       "testable": true,
        "meanDiff": -7922851091195860,
        "ci95": [
         -17116070752101250,
@@ -23817,6 +24135,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 16,
+       "testable": true,
        "meanDiff": 301731525041845.5,
        "ci95": [
         -98963375401578.81,
@@ -23835,6 +24154,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 16,
+       "testable": true,
        "meanDiff": 266662460093887.38,
        "ci95": [
         -248382837879775.38,
@@ -23903,6 +24223,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 16,
+       "testable": true,
        "meanDiff": 50631816734596640,
        "ci95": [
         -263430073789758300,
@@ -23921,6 +24242,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 16,
+       "testable": true,
        "meanDiff": 2991453261391424,
        "ci95": [
         -293673911844942660,
@@ -23989,6 +24311,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 16,
+       "testable": true,
        "meanDiff": 0,
        "ci95": [
         0,
@@ -24000,6 +24323,7 @@
         "neg": 0,
         "ties": 16,
         "p": 1,
+        "allTies": true,
         "holmP": 1
        }
       },
@@ -24007,6 +24331,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 16,
+       "testable": true,
        "meanDiff": 0,
        "ci95": [
         0,
@@ -24018,6 +24343,7 @@
         "neg": 0,
         "ties": 16,
         "p": 1,
+        "allTies": true,
         "holmP": 1
        }
       }
@@ -24075,31 +24401,21 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 0,
+       "testable": false,
+       "untestableReason": "対応のある組が無い（検定不能）",
        "meanDiff": null,
        "ci95": null,
-       "relMeanDiff": null,
-       "signTest": {
-        "pos": 0,
-        "neg": 0,
-        "ties": 0,
-        "p": 1,
-        "holmP": 1
-       }
+       "signTest": null
       },
       {
        "from": 15625,
        "to": 7812.5,
        "nPairs": 0,
+       "testable": false,
+       "untestableReason": "対応のある組が無い（検定不能）",
        "meanDiff": null,
        "ci95": null,
-       "relMeanDiff": null,
-       "signTest": {
-        "pos": 0,
-        "neg": 0,
-        "ties": 0,
-        "p": 1,
-        "holmP": 1
-       }
+       "signTest": null
       }
      ]
     },
@@ -24155,31 +24471,21 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 0,
+       "testable": false,
+       "untestableReason": "対応のある組が無い（検定不能）",
        "meanDiff": null,
        "ci95": null,
-       "relMeanDiff": null,
-       "signTest": {
-        "pos": 0,
-        "neg": 0,
-        "ties": 0,
-        "p": 1,
-        "holmP": 1
-       }
+       "signTest": null
       },
       {
        "from": 15625,
        "to": 7812.5,
        "nPairs": 0,
+       "testable": false,
+       "untestableReason": "対応のある組が無い（検定不能）",
        "meanDiff": null,
        "ci95": null,
-       "relMeanDiff": null,
-       "signTest": {
-        "pos": 0,
-        "neg": 0,
-        "ties": 0,
-        "p": 1,
-        "holmP": 1
-       }
+       "signTest": null
       }
      ]
     },
@@ -24235,6 +24541,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 15,
+       "testable": true,
        "meanDiff": 550000,
        "ci95": [
         -454186.89122095203,
@@ -24246,13 +24553,14 @@
         "neg": 1,
         "ties": 0,
         "p": 0.0009765625000009734,
-        "holmP": 0.046875000000046727
+        "holmP": 0.04296875000004283
        }
       },
       {
        "from": 15625,
        "to": 7812.5,
        "nPairs": 14,
+       "testable": true,
        "meanDiff": -232142.85714285713,
        "ci95": [
         -1315792.499006329,
@@ -24264,7 +24572,7 @@
         "neg": 1,
         "ties": 0,
         "p": 0.0018310546875015981,
-        "holmP": 0.0860595703125751
+        "holmP": 0.07873535156256872
        }
       }
      ]
@@ -24321,6 +24629,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 16,
+       "testable": true,
        "meanDiff": -2.349880567137642e-16,
        "ci95": [
         -4.83029114724589e-16,
@@ -24339,6 +24648,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 16,
+       "testable": true,
        "meanDiff": -1.3427888955072238e-16,
        "ci95": [
         -3.983818240345259e-16,
@@ -24407,6 +24717,7 @@
        "from": 31250,
        "to": 7812.5,
        "nPairs": 16,
+       "testable": true,
        "meanDiff": -1.1138148317233291e-16,
        "ci95": [
         -2.9258296203259407e-16,
@@ -24425,6 +24736,7 @@
        "from": 15625,
        "to": 7812.5,
        "nPairs": 16,
+       "testable": true,
        "meanDiff": -8.910518653786633e-17,
        "ci95": [
         -2.1248865567655583e-16,

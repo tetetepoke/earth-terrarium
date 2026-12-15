@@ -4,7 +4,7 @@
  * 対応のある比較（McNemar・符号検定・信頼区間）、統計の部品の既知の値。
  */
 import { describe, it, expect } from 'vitest';
-import { mergePart, classifyRun, summarize, QTY, mcnemarExact, fisherExact, binomTwoSided, holm, wilson, t975, type PartFile, type RunRec } from '../scripts/lib/subh-aggregate';
+import { mergePart, classifyRun, summarize, QTY, recomputeInputHash, commonHash, mcnemarExact, fisherExact, binomTwoSided, holm, wilson, t975, type PartFile, type RunRec } from '../scripts/lib/subh-aggregate';
 
 const H = [100, 50, 25];
 function run(seed: string, subH: number, salt: string, o: Partial<RunRec> & { bio?: number[]; lin?: number[] } = {}): RunRec {
@@ -44,7 +44,7 @@ describe('S12.34 SUB_H の集計：除外の分類と量の状態', () => {
     expect(classifyRun(run('s', 100, '', { bio: [1, 2] }), 3).cls).toBe('short');
     expect(classifyRun(run('s', 100, '', { nFailures: 2 }), 3).cls).toBe('failures');
     expect(classifyRun(run('s', 100, '', { maxResidual: { P: 1e-6, Fe: 0 } }), 3).cls).toBe('residual');
-    expect(classifyRun(run('s', 100, '', { maxResidual: { P: NaN, Fe: 0 } }), 3).cls).toBe('residual');
+    expect(classifyRun(run('s', 100, '', { maxResidual: { P: NaN, Fe: 0 } }), 3).cls).toBe('residualInvalid');
     expect(classifyRun(run('s', 100, '', { bio: [1, NaN, 3] }), 3).cls).toBe('nonFinite');
     expect(classifyRun(run('s', 100, ''), 3).cls).toBe('ok');
     const M = mergePart('A', [file('a', [run('s', 100, ''), run('s', 50, '', { status: '停止' }), run('s', 25, '', { nFailures: 1 })])]);
@@ -100,5 +100,87 @@ describe('S12.34 SUB_H の集計：対応のある比較', () => {
     holm([0.01, 0.04, 0.03]).forEach((p, i) => expect(p).toBeCloseTo([0.03, 0.06, 0.06][i], 12));
     const w = wilson(7, 16)!; expect(w[0]).toBeCloseTo(0.2312, 3); expect(w[1]).toBeCloseTo(0.6680, 3);
     expect(t975(7)).toBe(2.365);
+  });
+});
+
+// ───────── S12.35（チャッピー S12.34 項目1）：新形式の厳密な検査 ─────────
+const FULL = () => Object.fromEntries(['step', 'biomass', 'lineages', 'driftKills', 'birthsMol', 'h2SupplyMol', 'h2AllocMol', 'h2ConsMol', 'co2StarvedSub', 'pLeftFrac', 'mutants', 'fixedEvents'].map(k => [k, [1, 2, 3]]));
+function v2run(seed: string, subH: number, salt: string, o: Partial<RunRec> = {}): RunRec { return run(seed, subH, salt, { series: FULL(), ...o }); }
+function v2file(name: string, results: RunRec[], o: Partial<PartFile> = {}, salts = [''], seeds?: string[]): PartFile {
+  const f = file(name, results, { format: 2, ...o }, salts);
+  if (seeds) f.config = { ...f.config, seeds };
+  f.inputHash = o.inputHash ?? recomputeInputHash(f);
+  return f;
+}
+
+describe('S12.35 SUB_H の集計：新形式の実行の分類', () => {
+  it('必須系列の欠け・どれかの系列が短い・残差の欠け/負/非有限・nFailures の欠け/NaN/小数/負を除外する', () => {
+    const r = v2run('s', 100, '');
+    expect(classifyRun(r, 3, true).cls).toBe('ok');
+    const noMut = v2run('s', 100, ''); delete (noMut.series as Record<string, unknown>).mutants;
+    expect(classifyRun(noMut, 3, true)).toMatchObject({ cls: 'seriesMissing', detail: 'mutants' });
+    expect(classifyRun(noMut, 3, false).cls).toBe('ok'); // 旧形式では欠測（量の状態 missing）
+    expect(classifyRun(v2run('s', 100, '', { series: { ...FULL(), h2ConsMol: [1, 2] } }), 3, true)).toMatchObject({ cls: 'short' });
+    expect(classifyRun(run('s', 100, '', { series: { biomass: [1, 2, 3], lineages: [1] } }), 3, false).cls).toBe('short'); // 旧形式でも、ある系列は全長
+    expect(classifyRun(v2run('s', 100, '', { maxResidual: undefined }), 3, true).cls).toBe('residualMissing');
+    expect(classifyRun(v2run('s', 100, '', { maxResidual: {} }), 3, true).cls).toBe('residualMissing');
+    expect(classifyRun(v2run('s', 100, '', { maxResidual: { P: 0 } }), 3, true)).toMatchObject({ cls: 'residualMissing', detail: 'Fe' });
+    expect(classifyRun(v2run('s', 100, '', { maxResidual: { P: -1e-12, Fe: 0 } }), 3, true).cls).toBe('residualInvalid');
+    expect(classifyRun(v2run('s', 100, '', { maxResidual: { P: Infinity, Fe: 0 } }), 3, true).cls).toBe('residualInvalid');
+    expect(classifyRun(v2run('s', 100, '', { maxResidual: { P: 1e-6, Fe: 0 } }), 3, true).cls).toBe('residual');
+    for (const nf of [undefined, NaN, 1.5, -1, '0']) expect(classifyRun(v2run('s', 100, '', { nFailures: nf as unknown as number }), 3, true).cls).toBe('failuresInvalid');
+  });
+});
+
+describe('S12.35 SUB_H の集計：新形式の結合', () => {
+  it('node・srcTree・lockHash・inputHash の欠け、inputHash の不一致、node の不一致、共通条件の不一致、形式の混在を拒否する', () => {
+    const a = v2file('a', H.map(h => v2run('s', h, '')));
+    expect(() => mergePart('A', [v2file('b', H.map(h => v2run('s', h, '')), { lockHash: undefined })])).toThrow(/lockHash/);
+    expect(() => mergePart('A', [v2file('b', H.map(h => v2run('s', h, '')), { node: undefined })])).toThrow(/node/);
+    expect(() => mergePart('A', [{ ...a, inputHash: 'x'.repeat(64) }])).toThrow(/inputHash の不一致/);
+    expect(() => mergePart('A', [{ ...a, config: { ...a.config, lambda: 2e-14 } }])).toThrow(/inputHash の不一致/); // 記録の設定を書き換えると検出
+    expect(() => mergePart('A', [a, v2file('b', H.map(h => v2run('t', h, '')), { node: 'v20' })])).toThrow(/node/);
+    expect(() => mergePart('A', [a, file('c', H.map(h => run('t', h, '')))])).toThrow(/混在/);
+    // lockHash が両方欠落でも、新形式では通さない（旧形式は従来どおり）
+    const noLock = (n: string, sd: string) => { const f = v2file(n, H.map(h => v2run(sd, h, '')), { lockHash: null }); return f; };
+    expect(() => mergePart('A', [noLock('x', 's'), noLock('y', 't')])).toThrow(/lockHash/);
+    expect(() => mergePart('A', [file('x', [run('s', 100, '')], { lockHash: null }), file('y', [run('t', 100, '')], { lockHash: null })])).not.toThrow();
+  });
+  it('分割実験は seed・salt の違いだけを許し、共通条件の指紋が一致する。結果の seed・salt はファイルの設定に属すること', () => {
+    const s1 = ['#r0', '#r1'], s2 = ['#r2', '#r3'];
+    const d1 = v2file('d1', s1.flatMap(sl => H.map(h => v2run('s', h, sl))), {}, s1);
+    const d2 = v2file('d2', s2.flatMap(sl => H.map(h => v2run('s', h, sl))), {}, s2);
+    expect(commonHash(d1)).toBe(commonHash(d2));
+    expect(d1.inputHash).not.toBe(d2.inputHash);
+    const M = mergePart('D', [d1, d2]);
+    expect(M.runs.length).toBe(12); expect(M.planned.length).toBe(12); expect(M.provenance.commonHash).toBe(commonHash(d1));
+    expect(() => mergePart('D', [d1, v2file('d3', s2.flatMap(sl => H.map(h => v2run('s', h, sl))), { config: { ...d2.config, steps: 4 } }, s2)])).toThrow(/設定の不一致|共通条件/);
+    expect(() => mergePart('D', [v2file('e', [v2run('s', 100, '#r9')], {}, s1)])).toThrow(/設定にない salt/);
+    expect(() => mergePart('D', [v2file('e', [v2run('zz', 100, '#r0')], {}, s1, ['s'])])).toThrow(/設定にない種/);
+    // 予定のキーが 2 つのファイルで重なる（同じ salt を二度予定）は拒否
+    expect(() => mergePart('D', [d1, v2file('d4', [], {}, s1, ['s'])])).toThrow(/予定のキーの重複/);
+  });
+  it('予定の実行の欠けは除外と別に「欠測」として出す', () => {
+    const f = v2file('a', [v2run('s', 100, ''), v2run('s', 50, '')], {}, [''], ['s']);
+    const S = summarize(mergePart('A', [f]), false);
+    expect(S.exclusion).toMatchObject({ planned: 3, missing: 1, missingPlanned: ['A|s||25'], total: 2, excluded: 0 });
+  });
+});
+
+describe('S12.35 SUB_H の集計：検定不能', () => {
+  it('組が 0 のときは p を 1 にせず検定不能とし、Holm の族に入れない。全部同点は allTies', () => {
+    const salts = ['#r0', '#r1'];
+    // h/4（25）の実行を全部除外（途中停止）にして組を 0 にする
+    const res = salts.flatMap(sl => H.map(h => v2run('s', h, sl, h === 25 ? { status: '停止' } : {})));
+    const S = summarize(mergePart('D', [v2file('d', res, {}, salts)]), true) as unknown as { rows: { qty: string; paired: Record<string, unknown>[] }[]; nTests: { mcnemar: number; sign: number } };
+    const dv = S.rows.find(x => x.qty === 'diversified')!.paired[0];
+    expect(dv).toMatchObject({ nPairs: 0, testable: false, mcnemarExactP: null });
+    const bm = S.rows.find(x => x.qty === 'biomass')!.paired[0];
+    expect(bm).toMatchObject({ nPairs: 0, testable: false, signTest: null, meanDiff: null });
+    expect(S.nTests).toEqual({ mcnemar: 0, sign: 0 });
+    const res2 = salts.flatMap(sl => H.map(h => v2run('s', h, sl)));
+    const S2 = summarize(mergePart('D', [v2file('d', res2, {}, salts)]), true) as unknown as { rows: { qty: string; paired: Record<string, unknown>[] }[] };
+    expect(S2.rows.find(x => x.qty === 'biomass')!.paired[0].signTest).toMatchObject({ pos: 0, neg: 0, p: 1, allTies: true });
+    expect(S2.rows.find(x => x.qty === 'diversified')!.paired[0]).toMatchObject({ testable: true, allTies: true });
   });
 });

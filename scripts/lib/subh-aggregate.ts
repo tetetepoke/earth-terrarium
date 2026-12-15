@@ -19,12 +19,31 @@
  *    正確 McNemar（不一致の組の二項検定、両側）。独立標本の Fisher の正確検定は参考（独立の仮定は成り立たない）。割合は Wilson の 95% 区間。
  *    多重比較：部の中の全部の検定（二値の McNemar、連続量の符号検定のそれぞれ）に Holm の補正をした p も出す。
  *  - **差が検出されないことは同等性の証明ではない**（信頼区間の幅を見る）。
+ *
+ * S12.35（チャッピー S12.34 項目1）：検査の厳密化。
+ *  - 新形式（S12.34 以降の記録：format = 2 か inputHash を持つ）と旧形式（S12.33 以前）を区別する。結合は同じ形式だけ（混在は拒否）。
+ *  - 新形式の結合：node・srcTree・lockHash・inputHash が**必須**で、node・srcTree・lockHash・科学計算の版は全ファイルで一致。
+ *    inputHash は記録の config・srcTree・lockHash から再計算して一致を確かめる（入力・設定の記録の改ざん・取り違えの検出）。
+ *    分割実験は seed・salt だけが違ってよい：共通条件（seeds・salts を除く設定・srcTree・lockHash・node・版）を commonHash として別に計算し、全ファイルで一致を要求する。
+ *    各ファイルの結果の seed・salt はそのファイルの config.seeds・config.salts に属すること。
+ *  - 新形式の実行の分類：必須系列（REQUIRED_SERIES）が全部あって全長が steps、maxResidual の P・Fe が両方あって有限・非負・≤ 1e-9、
+ *    nFailures が非負の整数。欠けていれば 'seriesMissing'・'residualMissing'、値が不正なら 'residualInvalid'・'failuresInvalid'。
+ *    旧形式は、ある系列だけの全長・あれば残差の有限・非負・nFailures の非負整数を検査する（欠けている項目は量の状態 missing）。
+ *  - 予定の実行（各ファイルの seeds × salts × subH）の完全性：無いキーは**欠測**（exclusion.missingPlanned）として、除外とは別に出す。
+ *  - 対応のある比較で組が 0（nPairs = 0）は **検定不能**（testable = false、p = null）とし、Holm の族に入れない。
+ *    組はあるが全部が同点（不一致 0）のときは p = 1 と allTies を出す。
  */
+import { createHash } from 'node:crypto';
 
 export const CLASS_REASON: Record<string, string> = {
   stopped: '途中停止（status ≠ complete）', short: '時系列の長さが steps と違う', failures: '行の検査の失敗（nFailures > 0）',
   residual: 'P・Fe の最大途中残差 > 1e-9', nonFinite: '時系列に非有限値',
+  seriesMissing: '必須系列が無い（新形式）', residualMissing: 'P・Fe の最大途中残差の記録が無い（新形式）', residualInvalid: '最大途中残差が非有限か負',
+  failuresInvalid: 'nFailures が非負の整数でない',
 };
+/** 新形式で必須の時系列（scripts/subh-isolate.mts の Series の全項目） */
+export const REQUIRED_SERIES = ['step', 'biomass', 'lineages', 'driftKills', 'birthsMol', 'h2SupplyMol', 'h2AllocMol', 'h2ConsMol', 'co2StarvedSub', 'pLeftFrac', 'mutants', 'fixedEvents'] as const;
+export const REQUIRED_RESIDUAL = ['P', 'Fe'] as const;
 export const RESIDUAL_TOL = 1e-9;
 
 export interface RunRec {
@@ -36,15 +55,31 @@ export interface RunRec {
   [k: string]: unknown;
 }
 export interface PartFile {
-  name: string;
+  name: string; format?: number;
   gitSha: string; scienceVersion: string; node?: string; srcTree?: string | null; lockHash?: string | null; inputHash?: string; command?: string;
   config: { preset: string; N: number; dtYears: number; lambda: number; steps: number; seeds: string[]; salts: string[]; subH: number[]; diag: { mutation: string; drift: string; fixedRate: number } };
   results: RunRec[];
 }
 export interface Merged {
   part: string; config: PartFile['config'] & { files: string[] };
-  provenance: { gitSha: string[]; srcTree: string; lockHash: string | null; scienceVersion: string; node: string[]; commands: string[] };
+  provenance: { gitSha: string[]; srcTree: string; lockHash: string | null; scienceVersion: string; node: string[]; commands: string[]; commonHash?: string; inputHashes?: string[] };
+  /** 新形式（S12.34 以降）か */
+  v2: boolean;
+  /** 予定の実行のキー（各ファイルの seeds × salts × subH） */
+  planned: string[];
   runs: RunRec[];
+}
+export const isV2 = (f: Pick<PartFile, 'format' | 'inputHash'>) => f.format === 2 || typeof f.inputHash === 'string';
+const sha256 = (x: unknown) => createHash('sha256').update(JSON.stringify(x)).digest('hex');
+/** 記録の inputHash の再計算（scripts/subh-isolate.mts の provenance と同じ：sha256(JSON{config, srcTree, lockHash})） */
+export const recomputeInputHash = (f: PartFile) => sha256({ config: f.config, srcTree: f.srcTree ?? null, lockHash: f.lockHash ?? null });
+/** 分割実験の共通条件の指紋（seeds・salts を除く設定・srcTree・lockHash・node・科学計算の版） */
+export function commonHash(f: PartFile): string {
+  const { seeds: _s, salts: _t, ...rest } = f.config as PartFile['config'] & Record<string, unknown>;
+  void _s; void _t;
+  const keys = Object.keys(rest).sort(), c: Record<string, unknown> = {};
+  for (const k of keys) c[k] = (rest as Record<string, unknown>)[k];
+  return sha256({ config: c, srcTree: f.srcTree ?? null, lockHash: f.lockHash ?? null, node: f.node ?? null, scienceVersion: f.scienceVersion });
 }
 
 const cfgKey = (c: PartFile['config']) => JSON.stringify({ preset: c.preset, N: c.N, dtYears: c.dtYears, lambda: c.lambda, steps: c.steps, diag: { mutation: c.diag.mutation, drift: c.diag.drift, fixedRate: c.diag.fixedRate }, subH: c.subH });
@@ -61,15 +96,33 @@ export function mergePart(part: string, files: PartFile[], srcTreeOf: (sha: stri
     if (!t) throw new Error(`${part}：ソースの木が分からない（${f.name}：${f.gitSha}）`);
     return t;
   };
+  const v2 = isV2(files[0]);
   const t0 = tree(files[0]), lock0 = files[0].lockHash ?? null, sv0 = files[0].scienceVersion;
-  const M: Merged = { part, config: { ...files[0].config, seeds: [], salts: [], files: [] }, provenance: { gitSha: [], srcTree: t0, lockHash: lock0, scienceVersion: sv0, node: [], commands: [] }, runs: [] };
+  const ch0 = v2 ? commonHash(files[0]) : undefined;
+  const M: Merged = { part, v2, planned: [], config: { ...files[0].config, seeds: [], salts: [], files: [] }, provenance: { gitSha: [], srcTree: t0, lockHash: lock0, scienceVersion: sv0, node: [], commands: [], ...(v2 ? { commonHash: ch0, inputHashes: [] } : {}) }, runs: [] };
+  const plannedSet = new Set<string>();
   for (const f of files) {
+    if (isV2(f) !== v2) throw new Error(`${part}：新形式と旧形式の混在（${f.name}）。旧形式は別に扱う`);
+    if (v2) {
+      for (const k of ['node', 'srcTree', 'lockHash', 'inputHash'] as const) if (typeof f[k] !== 'string' || !f[k]) throw new Error(`${part}：新形式に必須の ${k} が無い（${f.name}）`);
+      if (recomputeInputHash(f) !== f.inputHash) throw new Error(`${part}：inputHash の不一致（${f.name}）：記録の設定・ソースの木・lockfile から再計算した値と違う`);
+      if (f.node !== files[0].node) throw new Error(`${part}：実行環境（node）の不一致（${f.name}：${f.node} ≠ ${files[0].node}）`);
+      if (commonHash(f) !== ch0) throw new Error(`${part}：共通条件の指紋（commonHash）の不一致（${f.name}）`);
+      M.provenance.inputHashes!.push(f.inputHash!);
+    }
     if (cfgKey(f.config) !== k0) throw new Error(`${part}：設定の不一致（${f.name}）：${cfgKey(f.config)} ≠ ${k0}`);
     if (f.scienceVersion !== sv0) throw new Error(`${part}：科学計算の版の不一致（${f.name}：${f.scienceVersion} ≠ ${sv0}）`);
     const t = tree(f); if (t !== t0) throw new Error(`${part}：ソースの木の不一致（${f.name}：${t} ≠ ${t0}）`);
     if ((f.lockHash ?? null) !== lock0) throw new Error(`${part}：lockfile の不一致（${f.name}）`);
+    for (const seed of f.config.seeds) for (const salt of f.config.salts) for (const h of f.config.subH) {
+      const k = runKey(part, { seed, salt, subH: h });
+      if (plannedSet.has(k)) throw new Error(`${part}：予定のキーの重複 ${k}（${f.name}）`);
+      plannedSet.add(k);
+    }
     for (const r of f.results) {
       if (!f.config.subH.includes(r.subH)) throw new Error(`${part}：設定にない SUB_H ${r.subH}（${f.name}）`);
+      if (v2 && !f.config.seeds.includes(r.seed)) throw new Error(`${part}：設定にない種 ${r.seed}（${f.name}）`);
+      if (v2 && !f.config.salts.includes(r.salt)) throw new Error(`${part}：設定にない salt ${JSON.stringify(r.salt)}（${f.name}）`);
       const key = runKey(part, r);
       if (seen.has(key)) throw new Error(`${part}：同じキーの重複 ${key}（${seen.get(key)} と ${f.name}）`);
       seen.set(key, f.name); M.runs.push(r);
@@ -81,16 +134,25 @@ export function mergePart(part: string, files: PartFile[], srcTreeOf: (sha: stri
     M.provenance.node = [...new Set([...M.provenance.node, f.node ?? '未記録'])];
     if (f.command) M.provenance.commands.push(f.command);
   }
+  M.planned = [...plannedSet];
   return M;
 }
 
-export function classifyRun(r: RunRec, steps: number): { cls: 'ok' | keyof typeof CLASS_REASON; detail?: string } {
+export function classifyRun(r: RunRec, steps: number, v2 = false): { cls: 'ok' | keyof typeof CLASS_REASON; detail?: string } {
   if (r.status !== 'complete') return { cls: 'stopped', detail: r.status };
-  const len = r.series?.biomass?.length ?? 0;
-  if (len !== steps) return { cls: 'short', detail: `${len}/${steps}` };
+  const series = (r.series ?? {}) as Record<string, unknown>;
+  if (v2) for (const k of REQUIRED_SERIES) if (!Array.isArray(series[k])) return { cls: 'seriesMissing', detail: k };
+  for (const [k, xs] of Object.entries(series)) if (!Array.isArray(xs) || xs.length !== steps) return { cls: 'short', detail: `${k} ${Array.isArray(xs) ? xs.length : '配列でない'}/${steps}` };
+  if (!Array.isArray(series.biomass)) return { cls: v2 ? 'seriesMissing' : 'short', detail: 'biomass' };
+  if (typeof r.nFailures !== 'number' || !Number.isInteger(r.nFailures) || r.nFailures < 0) return { cls: 'failuresInvalid', detail: String(r.nFailures) };
   if (r.nFailures > 0) return { cls: 'failures', detail: String(r.nFailures) };
-  if (r.maxResidual) for (const [el, v] of Object.entries(r.maxResidual)) if (!(Number.isFinite(v) && v <= RESIDUAL_TOL)) return { cls: 'residual', detail: `${el} ${v}` };
-  for (const [k, xs] of Object.entries(r.series)) if (xs.some(x => !Number.isFinite(x))) return { cls: 'nonFinite', detail: k };
+  const res = r.maxResidual as Record<string, unknown> | undefined;
+  if (v2) { if (!res) return { cls: 'residualMissing', detail: 'maxResidual' }; for (const el of REQUIRED_RESIDUAL) if (!(el in res)) return { cls: 'residualMissing', detail: el }; }
+  if (res) for (const [el, v] of Object.entries(res)) {
+    if (typeof v !== 'number' || !Number.isFinite(v) || v < 0) return { cls: 'residualInvalid', detail: `${el} ${v}` };
+    if (v > RESIDUAL_TOL) return { cls: 'residual', detail: `${el} ${v}` };
+  }
+  for (const [k, xs] of Object.entries(series)) if ((xs as unknown[]).some(x => typeof x !== 'number' || !Number.isFinite(x))) return { cls: 'nonFinite', detail: k };
   return { cls: 'ok' };
 }
 
@@ -163,8 +225,10 @@ export function holm(ps: number[]): number[] {
 export function summarize(M: Merged, stochastic: boolean) {
   const steps = M.config.steps, SUBS = M.config.subH;
   const excluded: { key: string; cls: string; reason: string; detail?: string }[] = [];
-  const ok = M.runs.filter(r => { const c = classifyRun(r, steps); if (c.cls !== 'ok') excluded.push({ key: runKey(M.part, r), cls: c.cls, reason: CLASS_REASON[c.cls], detail: c.detail }); return c.cls === 'ok'; });
-  const exclusion = { total: M.runs.length, used: ok.length, excluded: excluded.length, byClass: Object.fromEntries(Object.keys(CLASS_REASON).map(k => [k, excluded.filter(e => e.cls === k).length])), list: excluded };
+  const ok = M.runs.filter(r => { const c = classifyRun(r, steps, M.v2); if (c.cls !== 'ok') excluded.push({ key: runKey(M.part, r), cls: c.cls, reason: CLASS_REASON[c.cls], detail: c.detail }); return c.cls === 'ok'; });
+  const have = new Set(M.runs.map(r => runKey(M.part, r)));
+  const missingPlanned = M.planned.filter(k => !have.has(k));
+  const exclusion = { planned: M.planned.length, missing: missingPlanned.length, missingPlanned, total: M.runs.length, used: ok.length, excluded: excluded.length, byClass: Object.fromEntries(Object.keys(CLASS_REASON).map(k => [k, excluded.filter(e => e.cls === k).length])), list: excluded };
   const find = (seed: string, salt: string, h: number) => ok.find(r => r.seed === seed && r.salt === salt && r.subH === h);
   const rows: Record<string, unknown>[] = [];
   if (!stochastic) {
@@ -207,11 +271,12 @@ export function summarize(M: Merged, stochastic: boolean) {
       // 同じ salt の組（両方に値があるもの）
       const pr: [number, number][] = [];
       for (const s of M.config.salts) { const a = find(seed, s, h), b = find(seed, s, SUBS[ref]); if (!a || !b) continue; const qa = f(a), qb = f(b); if (qa.state === 'value' && qb.state === 'value') pr.push([qa.v, qb.v]); }
-      const c: Record<string, unknown> = { from: h, to: SUBS[ref], nPairs: pr.length };
+      const c: Record<string, unknown> = { from: h, to: SUBS[ref], nPairs: pr.length, testable: pr.length > 0 };
+      if (!pr.length) { c.untestableReason = '対応のある組が無い（検定不能）'; if (BINARY.has(k)) { c.table = null; c.mcnemarExactP = null; } else { c.meanDiff = null; c.ci95 = null; c.signTest = null; } return c; }
       if (BINARY.has(k)) {
         const t = { both1: 0, fromOnly: 0, toOnly: 0, both0: 0 };
         for (const [a, b] of pr) { if (a && b) t.both1++; else if (a) t.fromOnly++; else if (b) t.toOnly++; else t.both0++; }
-        c.table = t; c.mcnemarExactP = mcnemarExact(t.fromOnly, t.toOnly);
+        c.table = t; c.mcnemarExactP = mcnemarExact(t.fromOnly, t.toOnly); if (t.fromOnly + t.toOnly === 0) c.allTies = true;
         const k1 = t.both1 + t.fromOnly, k2 = t.both1 + t.toOnly, n = pr.length;
         c.fisherIndepP_reference = fisherExact(k1, n - k1, k2, n - k2);
         mcP.push(c.mcnemarExactP as number); mcAt.push(c);
@@ -221,7 +286,7 @@ export function summarize(M: Merged, stochastic: boolean) {
         const pos = d.filter(x => x > 0).length, neg = d.filter(x => x < 0).length;
         c.meanDiff = n ? m : null; c.ci95 = Number.isFinite(half) ? [m - half, m + half] : null;
         c.relMeanDiff = n && Math.abs(meanOf(pr.map(p => p[1]))) > 0 ? m / Math.abs(meanOf(pr.map(p => p[1]))) : null;
-        c.signTest = { pos, neg, ties: n - pos - neg, p: binomTwoSided(Math.min(pos, neg), pos + neg) };
+        c.signTest = { pos, neg, ties: n - pos - neg, p: binomTwoSided(Math.min(pos, neg), pos + neg), ...(pos + neg === 0 ? { allTies: true } : {}) };
         signP.push((c.signTest as { p: number }).p); signAt.push(c);
       }
       return c;
