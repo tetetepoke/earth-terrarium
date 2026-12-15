@@ -246,6 +246,55 @@
    "model": null,
    "status": "placeholder",
    "source": "図鑑の食材・素材・道具の GLB 待ち（正式IDも未確認）。ゲームが図鑑の造形基準で作る仮モデル"
+  },
+  "G1-A001": {
+   "name": "毛皮のずきん",
+   "kind": "item",
+   "model": null,
+   "status": "placeholder",
+   "source": "図鑑の衣服・食材・素材・道具の GLB 待ち（正式IDも未確認）。ゲームが図鑑の造形基準で作る仮モデル"
+  },
+  "G1-A002": {
+   "name": "毛皮の上着",
+   "kind": "item",
+   "model": null,
+   "status": "placeholder",
+   "source": "図鑑の衣服・食材・素材・道具の GLB 待ち（正式IDも未確認）。ゲームが図鑑の造形基準で作る仮モデル"
+  },
+  "G1-A003": {
+   "name": "繊維の衣",
+   "kind": "item",
+   "model": null,
+   "status": "placeholder",
+   "source": "図鑑の衣服・食材・素材・道具の GLB 待ち（正式IDも未確認）。ゲームが図鑑の造形基準で作る仮モデル"
+  },
+  "G1-A004": {
+   "name": "草の腰みの",
+   "kind": "item",
+   "model": null,
+   "status": "placeholder",
+   "source": "図鑑の衣服・食材・素材・道具の GLB 待ち（正式IDも未確認）。ゲームが図鑑の造形基準で作る仮モデル"
+  },
+  "G1-A005": {
+   "name": "毛皮の脚当て",
+   "kind": "item",
+   "model": null,
+   "status": "placeholder",
+   "source": "図鑑の衣服・食材・素材・道具の GLB 待ち（正式IDも未確認）。ゲームが図鑑の造形基準で作る仮モデル"
+  },
+  "G1-A006": {
+   "name": "毛皮の足包み",
+   "kind": "item",
+   "model": null,
+   "status": "placeholder",
+   "source": "図鑑の衣服・食材・素材・道具の GLB 待ち（正式IDも未確認）。ゲームが図鑑の造形基準で作る仮モデル"
+  },
+  "G1-A007": {
+   "name": "樹皮の盾",
+   "kind": "item",
+   "model": null,
+   "status": "placeholder",
+   "source": "図鑑の衣服・食材・素材・道具の GLB 待ち（正式IDも未確認）。ゲームが図鑑の造形基準で作る仮モデル"
   }
  }
 }

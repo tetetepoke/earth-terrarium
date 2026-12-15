@@ -8,7 +8,7 @@ import { Ecology, type Animal, type EcoEvent } from './ecology';
 import { Weather } from './weather';
 import { mulberry, hashStr } from './rng';
 import { cookNutrition, eraIndex, methodById, resolveDish, type EraId } from './cooking';
-import type { Nutrition } from './data';
+import type { Nutrition, Slot } from './data';
 
 export const GAME_MIN_PER_SEC = 1, SLEEP_MIN_PER_SEC = 30;
 
@@ -53,6 +53,8 @@ export class Game {
   era: EraId = 'stone';
   /** 作った料理の、持っている分の平均の栄養（同じ料理でも調理方法で変わるため） */
   dishFood: Partial<Record<ItemId, { n: Nutrition; c: number }>> = {};
+  /** 身につけている物（右手は equipped） */
+  gear: Partial<Record<Slot, ItemId>> = {};
   /** 道具の傷み：いま使っている1本が何回使われたか（耐久性に達すると壊れる） */
   wear: Partial<Record<ItemId, number>> = {};
   /** 作ったことのある料理 */
@@ -224,6 +226,7 @@ export class Game {
     if (!this.fires.some(f => f.lit)) return inv.count('hand_drill') ? '🔥 炉のそばで火をおこそう' : '🛠️ 火きり棒を作ろう（枯れ枝2・石の刃）';
     if (!inv.count('raw_meat') && !inv.count('cooked_meat')) return '🦌 槍を持って、しゃがんで動物に近づこう（自動でねらう）';
     if (inv.count('raw_meat')) return '🥩 焚き火で肉を焼こう';
+    if (inv.count('hide') && !this.worn('body') && inv.count('cord') >= 2) return '🧥 「製作」で毛皮の上着を作ろう（夜の寒さに強くなる）';
     if (this.weather.night && !this.placed.some(p => p.kind === 'bed')) return '🍂 寝床を作って眠ろう（落ち葉5・生木の枝2）';
     return '';
   }
@@ -267,6 +270,7 @@ export class Game {
     this.inv.craft(r);
     this.act('Swing', 1.6);
     if (!r.place && HOTBAR.includes(r.out as ItemId) && r.out !== 'stone') this.equipped = r.out as ItemId;
+    if (!r.place && ITEMS[r.out as ItemId].wear && !this.worn(ITEMS[r.out as ItemId].wear!.slot)) this.gear[ITEMS[r.out as ItemId].wear!.slot] = r.out as ItemId;
     const ahead = { x: this.player.x + Math.sin(this.player.facing) * 1.6, z: this.player.z + Math.cos(this.player.facing) * 1.6 };
     if (r.out === 'campfire') this.fires.push({ id: this.nextId++, ...ahead, lit: false, fuel: 120, cooking: [], cooked: 0 });
     else if (r.out === 'bed' || r.out === 'shelter') this.placed.push({ id: this.nextId++, kind: r.out, ...ahead });
@@ -323,6 +327,18 @@ export class Game {
     this.say(`${a.sp.name}を解体した：${got.join(' ')}`);
     this.work(20);
   }
+
+  /** 身につけた物（持ち物に無くなった物は外れる） */
+  worn(slot: Slot): ItemId | null { if (slot === 'rhand') return this.held(); const id = this.gear[slot]; return id && this.inv.count(id) > 0 ? id : null; }
+  wearItem(id: ItemId) {
+    const w = ITEMS[id].wear; if (!w || this.inv.count(id) < 1) return;
+    this.gear[w.slot] = id; this.say(`${ITEMS[id].icon} ${ITEMS[id].name}を身につけた`);
+  }
+  unwear(slot: Slot) { if (slot === 'rhand') { this.equipped = null; return; } const id = this.gear[slot]; delete this.gear[slot]; if (id) this.say(`${ITEMS[id].name}を外した`); }
+  /** 服の保温の合計（0〜0.9） */
+  insulation() { let v = 0; for (const s of ['head', 'body', 'legs', 'feet', 'lhand'] as Slot[]) { const id = this.worn(s); if (id) v += ITEMS[id].wear!.insulation; } return Math.min(0.9, v); }
+  /** 服・盾の防御の合計 */
+  defense() { let v = 0; for (const s of ['head', 'body', 'legs', 'feet', 'lhand'] as Slot[]) { const id = this.worn(s); if (id) v += ITEMS[id].wear!.defense; } return v; }
 
   /** 道具を1回使う。耐久性に達したら1本壊れる。壊れたら true */
   useTool(id: ItemId | null, times = 1): boolean {
@@ -381,6 +397,7 @@ export class Game {
     const a = Math.random() * Math.PI * 2;
     this.thrown.push({ item: id, x: this.player.x + Math.cos(a) * 0.6, z: this.player.z + Math.sin(a) * 0.6 });
     if (this.inv.count(id) < 1 && this.equipped === id) this.equipped = null;
+    for (const k of Object.keys(this.gear) as Slot[]) if (this.gear[k] === id && this.inv.count(id) < 1) delete this.gear[k];
     this.say(`${ITEMS[id].icon} ${ITEMS[id].name}を足元に置いた（拾い直せる）`);
   }
 
@@ -449,7 +466,7 @@ export class Game {
     const env = this.env;
     const keep = { eco: this.eco, region: this.region, weather: this.weather, fires: this.fires, placed: this.placed };
     void env;
-    this.body = new Body(); this.inv = new Inventory(); this.sleeping = false; this.thrown = []; this.equipped = null; this.wear = {};
+    this.body = new Body(); this.inv = new Inventory(); this.sleeping = false; this.thrown = []; this.equipped = null; this.wear = {}; this.gear = {};
     this.region = keep.region; this.eco = keep.eco; this.weather = keep.weather;
     this.lives++;
     this.placePlayer();
@@ -468,7 +485,7 @@ export class Game {
     const wet = this.weather.raining && !shelter || this.player.swimming;
     const act: Activity = forced ?? (this.sleeping ? 'sleep' : this.player.swimming ? 'run' : !this.player.moving ? 'rest' : this.player.running ? 'run' : this.player.crouch ? 'crouch' : 'walk');
     // 体は1分ずつ（長い作業・睡眠でも安定するように）
-    const env = () => ({ airC: this.weather.airTemp(this.player.y), wet, fireHeat: this.fireHeatAt(this.player.x, this.player.z), bed: this.onBed(), shelter, hide: this.inv.count('hide') > 0 });
+    const env = () => ({ airC: this.weather.airTemp(this.player.y), wet, fireHeat: this.fireHeatAt(this.player.x, this.player.z), bed: this.onBed(), shelter, clothing: this.insulation() });
     for (let left = dtMin; left > 0 && this.body.alive; left -= 1) this.body.step(Math.min(1, left), act, env());
     // 火
     for (const f of this.fires) {
@@ -489,7 +506,7 @@ export class Game {
     const ev = this.eco.update(this.sleeping ? Math.min(dt, 0.05) : dt, dtMin, this.now,
       { x: this.player.x, z: this.player.z, crouch: this.player.crouch, running: this.player.running, alive: this.body.alive, facing: this.player.facing }, this.weather.night);
     for (const e of ev) {
-      if (e.type === 'attack' && e.damage) { this.body.hurt(e.damage); this.wake('攻撃されて目が覚めた！'); this.say(`${e.sp === 'boar' ? 'イノシシ' : 'オオヤマネコ'}に攻撃された！`); }
+      if (e.type === 'attack' && e.damage) { this.body.hurt(e.damage, this.defense()); this.wake('攻撃されて目が覚めた！'); this.say(`${e.sp === 'boar' ? 'イノシシ' : 'オオヤマネコ'}に攻撃された！`); }
     }
     // 眠りの終わり：疲れが取れて朝になったら、または寒さ・飢え・渇き
     if (this.sleeping) {
@@ -510,7 +527,7 @@ export class Game {
       body: { ...this.body, nutr: { ...this.body.nutr } }, inv: [...this.inv.items.entries()],
       player: { ...this.player }, weather: { minutes: this.weather.minutes, raining: this.weather.raining },
       fires: this.fires, placed: this.placed, thrown: this.thrown, lives: this.lives, nextId: this.nextId, lastDay: this.lastDay,
-      eco: this.eco.save(), stocks: this.region.changedStocks(), equipped: this.equipped as ItemId | null, wear: this.wear, era: this.era as EraId, dishFood: this.dishFood, knownDishes: this.knownDishes,
+      eco: this.eco.save(), stocks: this.region.changedStocks(), equipped: this.equipped as ItemId | null, wear: this.wear, gear: this.gear, era: this.era as EraId, dishFood: this.dishFood, knownDishes: this.knownDishes,
     };
   }
   load(s: ReturnType<Game['save']>) {
@@ -524,6 +541,7 @@ export class Game {
     this.equipped = (s as { equipped?: ItemId | null }).equipped ?? null; // 以前の保存データには無い（素手で再開）
     this.era = (s as { era?: EraId }).era ?? 'stone';
     this.wear = (s as { wear?: Game['wear'] }).wear ?? {};
+    this.gear = (s as { gear?: Game['gear'] }).gear ?? {};
     this.dishFood = (s as { dishFood?: Game['dishFood'] }).dishFood ?? {};
     this.knownDishes = (s as { knownDishes?: ItemId[] }).knownDishes ?? ['cooked_meat'];
     this.ecoCell = '';

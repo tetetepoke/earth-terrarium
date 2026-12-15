@@ -3,6 +3,8 @@
 // 図鑑の GLB が対応表に追加されると、アイコンもプレビューも自動でそのモデルに変わる。
 import * as THREE from 'three';
 import type { Atlas } from './atlas';
+import { GearRig } from './gear';
+import { ITEMS, type ItemId, type Slot } from './data';
 
 const ICON = 128;
 
@@ -67,6 +69,31 @@ export class PouchStage {
       this.icons.set(key, p);
     }
     return p;
+  }
+
+  /** 主人公の全身（身につけた物・手に持った物つき）。装備が変わったときだけ作り直す */
+  async showHero(worn: Partial<Record<Slot, ItemId | null>>) {
+    const key = 'hero:' + JSON.stringify(worn);
+    if (key === this.currentId) return;
+    this.currentId = key;
+    const hero = await this.atlas.model('HERO', 1.6);
+    if (this.currentId !== key) return;
+    const g = new THREE.Group(); g.add(hero);
+    const clip = ((hero.userData.animations ?? []) as THREE.AnimationClip[]).find(c => c.name === 'Idle');
+    if (clip) { const mx = new THREE.AnimationMixer(hero.children[0]); mx.clipAction(clip).play(); mx.update(0.4); }
+    g.updateMatrixWorld(true);
+    const rig = new GearRig(g, hero); rig.sync(worn); rig.update(0);
+    const held = worn.rhand;
+    if (held) {
+      const hand = hero.getObjectByName('RightHand');
+      const it = ITEMS[held];
+      const tool = await this.atlas.model(it.atlasId, it.holdM ?? 0.3);
+      if (hand) { const p = hand.getWorldPosition(new THREE.Vector3()); tool.position.copy(p); tool.position.y -= (it.holdM ?? 0.3) * (held === 'spear' ? 0.35 : 0.2); tool.rotation.x = 0.15; g.add(tool); }
+    }
+    if (this.currentId !== key) return;
+    if (this.current) this.holder.remove(this.current);
+    this.fit(g); this.current = g; this.holder.add(g);
+    this.yaw = 0.35; this.pitch = 0.12; this.spin = false;
   }
 
   clear() { if (this.current) this.holder.remove(this.current); this.current = undefined; this.currentId = ''; }

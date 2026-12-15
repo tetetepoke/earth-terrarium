@@ -1,18 +1,19 @@
 // ポーチ（持ち物の画面）：カテゴリー別のグリッド、選んだ物の大きな3Dプレビュー（指で回せる）、名前・説明・用途・性能・栄養、
 // 装備する／外す・食べる・捨てる・つくる。開いている間はゲームの時間を止める（main.ts）。
-import { CATEGORIES, ITEMS, RECIPES, type Category, type ItemId, type Recipe } from './data';
+import { CATEGORIES, ITEMS, RECIPES, SLOTS, type Category, type ItemId, type Recipe, type Slot } from './data';
 import { HOTBAR, type Game } from './game';
 import type { Atlas } from './atlas';
 import { PouchStage } from './pouch-stage';
 import { CARRY_KG } from './inventory';
 import { DISHES, ERAS, INGREDIENTS, MAX_SLOTS, METHODS, cookNutrition, eraIndex, methodById, resolveDish } from './cooking';
 
-export type Screen = 'pouch' | 'cook' | 'craft';
+export type Screen = 'pouch' | 'cook' | 'craft' | 'equip';
 /** 左の列の画面（完成したものだけ並べる） */
 const SCREENS: { id: Screen; icon: string; name: string }[] = [
   { id: 'pouch', icon: '🎒', name: '持ち物' },
   { id: 'cook', icon: '🍳', name: '料理' },
   { id: 'craft', icon: '🛠️', name: '製作' },
+  { id: 'equip', icon: '🧥', name: '装備' },
 ];
 
 type Tab = Category | 'craft';
@@ -59,11 +60,11 @@ export class Pouch {
   go(scr: Screen) {
     this.screen = scr;
     $('phRail').innerHTML = SCREENS.map(x => `<button data-scr="${x.id}" class="${x.id === scr ? 'on' : ''}"><span>${x.icon}</span><small>${x.name}</small></button>`).join('');
-    $('scrPouch').hidden = scr !== 'pouch'; $('scrCook').hidden = scr !== 'cook'; $('scrCraft').hidden = scr !== 'craft';
+    $('scrPouch').hidden = scr !== 'pouch'; $('scrCook').hidden = scr !== 'cook'; $('scrCraft').hidden = scr !== 'craft'; $('scrEquip').hidden = scr !== 'equip';
     // 3D表示の置き場所を、開いた画面に移す
     this.viewEl().append(this.stage.canvas);
     this.stage.clear();
-    if (scr === 'pouch') this.render(); else if (scr === 'cook') this.renderCook(); else this.renderCraft();
+    if (scr === 'pouch') this.render(); else if (scr === 'cook') this.renderCook(); else if (scr === 'craft') this.renderCraft(); else this.renderEquip();
     this.railBadges();
     this.layout();
   }
@@ -84,7 +85,7 @@ export class Pouch {
   private items(cat: Category): ItemId[] {
     return this.game.inv.list().map(([id]) => id).filter(id => ITEMS[id].category === cat);
   }
-  private viewEl() { return $(this.screen === 'cook' ? 'ckView' : this.screen === 'craft' ? 'crView' : 'phView'); }
+  private viewEl() { return $(this.screen === 'cook' ? 'ckView' : this.screen === 'craft' ? 'crView' : this.screen === 'equip' ? 'eqView' : 'phView'); }
   private layout() { const v = this.viewEl(); this.stage.resize(v.clientWidth, v.clientHeight); }
   private railBadges() { const n = RECIPES.filter(r => !this.game.inv.missing(r).length).length; const b = $('phRail').querySelector('[data-scr="craft"]'); if (b) { b.querySelector('b')?.remove(); if (n) b.insertAdjacentHTML('beforeend', `<b>${n}</b>`); } }
 
@@ -154,7 +155,7 @@ export class Pouch {
       if (f.water) rows.push(bar('💧 水分', f.water, 1, `${r1(f.water)} L`));
       if (f.rawRisk) rows.push(`<div class="warn">⚠️ ${Math.round(f.rawRisk * 100)}% ほどの確率でおなかをこわす（${id === 'raw_meat' ? '焼くと安全' : '生水'}）</div>`);
     }
-    if (id === 'hide') rows.push('<div class="st"><span>🌡️ 効果</span><em>寒さ・雨で体温が下がりにくい</em></div>');
+    if (it.wear) { rows.push(bar('🌡️ 保温', it.wear.insulation, 0.4, `+${Math.round(it.wear.insulation / 0.9 * 100)}%`)); rows.push(bar('🛡️ 防御', it.wear.defense, 5, `+${it.wear.defense}`)); }
     const dl = g.durabilityLeft(id); if (dl !== null) rows.push(bar('🔧 耐久', dl, 1, `のこり ${Math.round(dl * it.durability!)} / ${it.durability} 回`));
     rows.push(`<div class="st"><span>⚖️ 重さ</span><em>${it.massKg} kg</em></div>`);
     const uses = RECIPES.filter(r => r.need[id] || r.tools?.includes(id));
@@ -166,6 +167,7 @@ export class Pouch {
     const held = g.held() === id;
     const b: string[] = [];
     if (HOTBAR.includes(id)) b.push(`<button data-act="equip" class="main">${held ? '✊ 外す' : `${it.icon} 装備する`}</button>`);
+    if (it.wear) { const on = g.worn(it.wear.slot) === id; b.push(`<button data-act="wear" class="main">${on ? '外す' : `${it.icon} 身につける`}</button>`); }
     if (it.food) b.push(`<button data-act="eat" class="main">${it.food.kcal ? '😋 食べる' : '💧 飲む'}</button>`);
     b.push('<button data-act="drop">🗑️ 1つ捨てる</button>');
     btns.innerHTML = b.join('');
@@ -195,10 +197,50 @@ export class Pouch {
     } else {
       const id = this.sel as ItemId;
       if (a === 'equip') g.equip(g.held() === id ? null : id);
+      if (a === 'wear') { const sl = ITEMS[id].wear!.slot; if (g.worn(sl) === id) g.unwear(sl); else g.wearItem(id); }
       if (a === 'eat') g.eat(id);
       if (a === 'drop') g.drop(id);
     }
     this.render();
+  }
+
+  // ---------- 装備 ----------
+  eqSlot: Slot = 'body';
+  private eqWired = false;
+  renderEquip() {
+    const g = this.game;
+    if (!this.eqWired) {
+      this.eqWired = true;
+      const pick = (e: Event) => { const b = (e.target as HTMLElement).closest('button'); if (!b?.dataset.slot) return; this.eqSlot = b.dataset.slot as Slot; this.renderEquip(); };
+      $('eqLeft').addEventListener('click', pick); $('eqRight').addEventListener('click', pick);
+      $('eqPick').addEventListener('click', e => {
+        const b = (e.target as HTMLElement).closest('button'); if (!b) return;
+        if (b.dataset.wear) { const id = b.dataset.wear as ItemId; if (this.eqSlot === 'rhand') g.equip(id); else g.wearItem(id); }
+        else if (b.dataset.off) g.unwear(this.eqSlot);
+        else if (b.dataset.make) { this.craftSel = b.dataset.make; this.go('craft'); return; }
+        this.renderEquip();
+      });
+    }
+    const worn = Object.fromEntries(SLOTS.map(s => [s.id, g.worn(s.id)])) as Record<Slot, ItemId | null>;
+    const slotBtn = (s: typeof SLOTS[number]) => { const id = worn[s.id]; return `<button data-slot="${s.id}" class="${this.eqSlot === s.id ? 'on' : ''} ${id ? 'worn' : ''}">${id ? '<img alt="">' : `<span class="ph">${s.icon}</span>`}<small>${s.name}${id ? '' : '（なし）'}</small></button>`; };
+    $('eqLeft').innerHTML = SLOTS.filter(s => ['head', 'body', 'legs', 'feet'].includes(s.id)).map(slotBtn).join('');
+    $('eqRight').innerHTML = SLOTS.filter(s => ['rhand', 'lhand'].includes(s.id)).map(slotBtn).join('');
+    for (const col of ['eqLeft', 'eqRight']) for (const b of Array.from($(col).children) as HTMLElement[]) { const id = worn[b.dataset.slot as Slot]; if (id) void this.iconInto(b, ITEMS[id].atlasId); }
+    // 体温と防御
+    const ins = g.insulation(), def = g.defense();
+    $('eqStats').innerHTML = `<span>🌡️ 保温 ${Math.round(ins / 0.9 * 100)}%</span><span>🛡️ 防御 ${def}（けが −${Math.round(Math.min(0.6, def * 0.06) * 100)}%）</span><span>体温 ${g.body.temp.toFixed(1)} ℃・気温 ${g.weather.airTemp(g.player.y).toFixed(0)} ℃</span>`;
+    void this.stage.showHero(worn);
+    // 選んだ部位に身につけられる物
+    const slot = SLOTS.find(s => s.id === this.eqSlot)!;
+    const cands = this.eqSlot === 'rhand' ? HOTBAR.filter(id => g.inv.count(id) > 0) : (Object.keys(ITEMS) as ItemId[]).filter(id => ITEMS[id].wear?.slot === this.eqSlot && g.inv.count(id) > 0);
+    const recipes = RECIPES.filter(r => !r.place && (this.eqSlot === 'rhand' ? HOTBAR.includes(r.out as ItemId) : ITEMS[r.out as ItemId]?.wear?.slot === this.eqSlot) && g.inv.count(r.out as ItemId) < 1);
+    const eff = (id: ItemId) => { const w = ITEMS[id].wear, t = ITEMS[id].tool; return w ? `🌡️ 保温 +${Math.round(w.insulation / 0.9 * 100)}%　🛡️ 防御 +${w.defense}` : t ? `⚔️ 攻撃力 ${t.damage}　📏 ${t.reach} m` : ''; };
+    $('eqPick').innerHTML = `<h4>${slot.icon} ${slot.name}</h4>`
+      + cands.map(id => `<button class="opt ${worn[this.eqSlot] === id ? 'on' : ''}" data-wear="${id}"><img alt="${ITEMS[id].icon}"><span><b>${ITEMS[id].name}${worn[this.eqSlot] === id ? '（身につけている）' : ''}</b><small>${eff(id)}</small></span></button>`).join('')
+      + (worn[this.eqSlot] ? '<button class="off" data-off="1">外す</button>' : '')
+      + (!cands.length ? '<p>まだ持っていない。</p>' : '')
+      + recipes.slice(0, 3).map(r => { const miss = g.inv.missing(r).length; return `<button class="make" data-make="${r.id}">🛠️ ${ITEMS[r.out as ItemId].name}を作る${miss ? `（素材が${miss}種類たりない）` : ''}</button>`; }).join('<div style="height:6px"></div>');
+    cands.forEach((id, i) => { const el = $('eqPick').querySelectorAll('.opt')[i] as HTMLElement; if (el) void this.stage.icon(ITEMS[id].atlasId).then(r => { const img = el.querySelector('img'); if (img) img.src = r.url; }); });
   }
 
   // ---------- 製作 ----------
