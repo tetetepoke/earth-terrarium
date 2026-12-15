@@ -242,3 +242,24 @@ describe('G1 一連の操作：採集 → 製作 → 狩猟 → 火 → 調理 �
     for (const s of SPECIES) expect(s.atlasId).toMatch(/^A\d{5}$/);
   });
 });
+
+describe('G1 道具の耐久', () => {
+  it('道具は使うたびに傷み、耐久性に達すると1本壊れる（持ち物の数が減る）', async () => {
+    const { ITEMS: I } = await import('../src/game/data');
+    const g = newGame(); g.inv.add('hand_drill', 2);
+    const max = I.hand_drill.durability!;
+    for (let i = 0; i < max - 1; i++) expect(g.useTool('hand_drill')).toBe(false);
+    expect(g.durabilityLeft('hand_drill')).toBeCloseTo(1 / max, 5);
+    expect(g.useTool('hand_drill')).toBe(true);
+    expect(g.inv.count('hand_drill')).toBe(1); expect(g.durabilityLeft('hand_drill')).toBe(1);
+  });
+  it('槍で突くと傷み、壊れたら素手に戻る。耐久は保存される', () => {
+    const g = newGame(); g.inv.add('spear'); g.equip('spear');
+    const deer = g.eco.living('deer')[0];
+    g.wear.spear = 24; g.player.x = deer.x - 1.8; g.player.z = deer.z;
+    g.attack(deer);
+    expect(g.inv.count('spear')).toBe(0); expect(g.held()).toBeNull();
+    g.inv.add('spear'); g.wear.spear = 5;
+    const h = newGame(); h.load(JSON.parse(JSON.stringify(g.save()))); expect(h.wear.spear).toBe(5);
+  });
+});
