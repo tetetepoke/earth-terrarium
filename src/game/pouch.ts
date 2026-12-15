@@ -5,6 +5,14 @@ import { HOTBAR, type Game } from './game';
 import type { Atlas } from './atlas';
 import { PouchStage } from './pouch-stage';
 import { CARRY_KG } from './inventory';
+import { DISHES, ERAS, INGREDIENTS, MAX_SLOTS, METHODS, cookNutrition, eraIndex, methodById, resolveDish } from './cooking';
+
+export type Screen = 'pouch' | 'cook';
+/** 左の列の画面（完成したものだけ並べる） */
+const SCREENS: { id: Screen; icon: string; name: string }[] = [
+  { id: 'pouch', icon: '🎒', name: '持ち物' },
+  { id: 'cook', icon: '🍳', name: '料理' },
+];
 
 type Tab = Category | 'craft';
 const PLACE_ICON: Record<string, string> = { campfire: '🔥', bed: '🍂', shelter: '🛖' };
@@ -21,32 +29,60 @@ export class Pouch {
   tab: Tab = 'weapon';
   sel: string | null = null;      // ItemId か レシピ id
   stage: PouchStage;
+  screen: Screen = 'pouch';
   private onClose?: () => void;
+  // 料理
+  method = 'grill';
+  slots: ItemId[] = [];
 
   constructor(private game: Game, private atlas: Atlas) {
     this.stage = new PouchStage(atlas);
     $('phView').append(this.stage.canvas);
-    $('phClose').onclick = () => this.hide();
+    document.querySelectorAll<HTMLElement>('#pouch .phClose').forEach(b => b.onclick = () => this.hide());
+    $('phRail').addEventListener('click', e => { const b = (e.target as HTMLElement).closest('button'); if (!b) return; this.go(b.dataset.scr as Screen); });
+    $('ckIngr').addEventListener('click', e => { const b = (e.target as HTMLElement).closest('button'); if (!b || b.classList.contains('dim')) return; if (this.slots.length < MAX_SLOTS) this.slots.push(b.dataset.id as ItemId); this.renderCook(); });
+    $('ckSlots').addEventListener('click', e => { const b = (e.target as HTMLElement).closest('button'); if (!b || b.dataset.i === undefined) return; this.slots.splice(Number(b.dataset.i), 1); this.renderCook(); });
+    $('ckClear').onclick = () => { this.slots = []; this.renderCook(); };
+    $('ckMethods').addEventListener('click', e => { const b = (e.target as HTMLElement).closest('button'); if (!b) return; const m = methodById(b.dataset.id!)!; if (eraIndex(m.era) > eraIndex(this.game.era)) { this.game.say(`🔒 ${m.name}は${ERAS.find(x => x.id === m.era)!.name}から`); return; } this.method = m.id; this.renderCook(); });
+    $('ckBook').addEventListener('click', e => { const b = (e.target as HTMLElement).closest('button'); if (!b) return; const d = DISHES.find(x => x.id === b.dataset.id)!; this.slots = []; for (const [k, n] of Object.entries(d.ingredients) as [ItemId, number][]) for (let i = 0; i < n; i++) this.slots.push(k); this.method = d.methods[0]; this.renderCook(); });
+    $('ckBtns').addEventListener('click', e => { const b = (e.target as HTMLElement).closest('button'); if (!b || b.disabled) return; const dish = this.game.cookDish(this.slots, this.method); if (dish) { this.known.add(dish); const left = this.slots.every(id => this.game.inv.count(id) >= this.slots.filter(x => x === id).length); if (!left) this.slots = []; } this.renderCook(); });
     $('phTabs').addEventListener('click', e => { const b = (e.target as HTMLElement).closest('button'); if (!b) return; this.tab = b.dataset.tab as Tab; this.sel = null; this.render(); });
     $('phGrid').addEventListener('click', e => { const b = (e.target as HTMLElement).closest('button'); if (!b) return; this.sel = b.dataset.id!; this.render(); });
     $('phBtns').addEventListener('click', e => { const b = (e.target as HTMLElement).closest('button'); if (!b || b.disabled) return; this.act(b.dataset.act!); });
     addEventListener('resize', () => this.layout());
   }
 
-  show(onClose?: () => void) {
+  /** 作ったことのある料理（「知っている料理」で明るく表示） */
+  get known() { return { has: (id: ItemId) => this.game.knownDishes.includes(id), add: (_: ItemId) => {} }; }
+
+  go(scr: Screen) {
+    this.screen = scr;
+    $('phRail').innerHTML = SCREENS.map(x => `<button data-scr="${x.id}" class="${x.id === scr ? 'on' : ''}"><span>${x.icon}</span><small>${x.name}</small></button>`).join('');
+    $('scrPouch').hidden = scr !== 'pouch'; $('scrCook').hidden = scr !== 'cook';
+    // 3D表示の置き場所を、開いた画面に移す
+    (scr === 'cook' ? $('ckView') : $('phView')).append(this.stage.canvas);
+    this.stage.clear();
+    if (scr === 'pouch') this.render(); else this.renderCook();
+    this.layout();
+  }
+
+  show(onClose?: () => void, scr: Screen = 'pouch') {
     this.open = true; this.onClose = onClose;
     $('pouch').hidden = false;
+    if (scr !== 'pouch') { this.go(scr); return; }
+    this.screen = 'pouch';
     // 最初は持っている物があるカテゴリーを開く
     if (this.tab !== 'craft' && !this.items(this.tab).length) this.tab = (CATEGORIES.find(c => this.items(c.id).length)?.id ?? 'weapon');
-    this.render(); this.layout();
+    this.go('pouch');
   }
   hide() { this.open = false; $('pouch').hidden = true; this.onClose?.(); }
   toggle(onClose?: () => void) { if (this.open) this.hide(); else this.show(onClose); }
+  openCooking(onClose?: () => void) { this.show(onClose, 'cook'); }
 
   private items(cat: Category): ItemId[] {
     return this.game.inv.list().map(([id]) => id).filter(id => ITEMS[id].category === cat);
   }
-  private layout() { const v = $('phView'); this.stage.resize(v.clientWidth, v.clientHeight); }
+  private layout() { const v = this.screen === 'cook' ? $('ckView') : $('phView'); this.stage.resize(v.clientWidth, v.clientHeight); }
 
   private async iconInto(el: HTMLElement, atlasId: string) {
     const r = await this.stage.icon(atlasId);
@@ -103,13 +139,14 @@ export class Pouch {
     const thr = id === 'spear' ? 18 : id === 'stone' ? 12 : 0;
     if (thr) rows.push(bar('🎯 投げる', thr, 18, `${thr} m`));
     if (it.food) {
-      const f = it.food;
-      rows.push(bar('🔥 カロリー', f.kcal, 400, `${f.kcal} kcal`, 'kcal'));
-      rows.push(bar('💪 たんぱく質', f.protein, 60, `${f.protein} g`));
-      rows.push(bar('🧈 脂質', f.fat, 25, `${f.fat} g`));
-      rows.push(bar('🍚 炭水化物', f.carb, 30, `${f.carb} g`));
-      rows.push(bar('🍊 ビタミンC', f.vitC, 30, `${f.vitC} mg`));
-      if (f.water) rows.push(bar('💧 水分', f.water, 1, `${f.water} L`));
+      const f = g.foodOf(id)!;
+      rows.push(bar('🔥 カロリー', f.kcal, 400, `${Math.round(f.kcal)} kcal`, 'kcal'));
+      const r1 = (v: number) => Math.round(v * 10) / 10;
+      rows.push(bar('💪 たんぱく質', f.protein, 60, `${r1(f.protein)} g`));
+      rows.push(bar('🧈 脂質', f.fat, 25, `${r1(f.fat)} g`));
+      rows.push(bar('🍚 炭水化物', f.carb, 30, `${r1(f.carb)} g`));
+      rows.push(bar('🍊 ビタミンC', f.vitC, 30, `${r1(f.vitC)} mg`));
+      if (f.water) rows.push(bar('💧 水分', f.water, 1, `${r1(f.water)} L`));
       if (f.rawRisk) rows.push(`<div class="warn">⚠️ ${Math.round(f.rawRisk * 100)}% ほどの確率でおなかをこわす（${id === 'raw_meat' ? '焼くと安全' : '生水'}）</div>`);
     }
     if (id === 'hide') rows.push('<div class="st"><span>🌡️ 効果</span><em>寒さ・雨で体温が下がりにくい</em></div>');
@@ -158,5 +195,54 @@ export class Pouch {
     this.render();
   }
 
+  // ---------- 料理 ----------
+  renderCook() {
+    const g = this.game;
+    const era = ERAS.find(e => e.id === g.era)!;
+    $('ckEra').textContent = `${era.icon} ${era.name}`;
+    const fire = g.litFireNear();
+    $('ckFire').textContent = fire ? '🔥 焚き火のそば' : '🔥 焚き火がない（そばで料理できる）';
+    $('ckFire').classList.toggle('ok', !!fire);
+    // 左：食材（選んだ分は数から引いて表示）
+    const used = (id: ItemId) => this.slots.filter(x => x === id).length;
+    const ingr = INGREDIENTS.filter(id => g.inv.count(id) > 0).concat(INGREDIENTS.filter(id => g.inv.count(id) <= 0));
+    $('ckIngr').innerHTML = ingr.map(id => { const left = g.inv.count(id) - used(id); return `<button data-id="${id}" class="cell ${left > 0 ? '' : 'dim'}" aria-label="${ITEMS[id].name}"><img alt="${ITEMS[id].icon}"><i class="n">×${Math.max(0, left)}</i></button>`; }).join('');
+    ingr.forEach((id, i) => void this.iconInto($('ckIngr').children[i] as HTMLElement, ITEMS[id].atlasId));
+    // 中央：調理のしかた（時代で増える）と調理台
+    $('ckMethods').innerHTML = METHODS.map(m => { const lock = eraIndex(m.era) > eraIndex(g.era); return `<button data-id="${m.id}" class="${this.method === m.id ? 'on' : ''} ${lock ? 'lock' : ''}"><span>${lock ? '🔒' : m.icon}</span><small>${m.name}</small></button>`; }).join('');
+    const slotHtml: string[] = [];
+    for (let i = 0; i < MAX_SLOTS; i++) { const id = this.slots[i]; slotHtml.push(id ? `<button class="cell" data-i="${i}" aria-label="${ITEMS[id].name}"><img alt="${ITEMS[id].icon}"></button>` : '<button class="cell empty">＋</button>'); }
+    $('ckSlots').innerHTML = slotHtml.join('');
+    this.slots.forEach((id, i) => void this.iconInto($('ckSlots').children[i] as HTMLElement, ITEMS[id].atlasId));
+    $('ckBook').innerHTML = DISHES.map(d => `<button data-id="${d.id}" class="cell ${this.known.has(d.id) ? '' : 'unknown'}" aria-label="${ITEMS[d.id].name}"><img alt="${ITEMS[d.id].icon}"></button>`).join('');
+    DISHES.forEach((d, i) => void this.iconInto($('ckBook').children[i] as HTMLElement, ITEMS[d.id].atlasId));
+    // 右：できる料理と栄養（生の合計 → 調理後）
+    const m = methodById(this.method)!;
+    const res = resolveDish(this.slots, this.method);
+    const info = $('ckInfo'), btn = $('ckBtns');
+    if (!res) {
+      this.stage.clear(); $('ckView').dataset.em = '🍳';
+      info.innerHTML = `<h3>${m.icon} ${m.name}</h3><p>${m.note}</p><p class="prob">左の食材をタップして調理台にのせる</p>`;
+      btn.innerHTML = '<button disabled>🍳 料理する</button>'; return;
+    }
+    $('ckView').dataset.em = '';
+    void this.stage.show(ITEMS[res.dish].atlasId);
+    const raw = cookNutrition(this.slots, { ...m, kcal: 1, fat: 1, vitC: 1, water: 1 });
+    const n = cookNutrition(this.slots, m);
+    const row = (label: string, a: number, b: number, max: number, unit: string) => `<div class="st"><span>${label}</span><i><b style="width:${Math.min(100, b / max * 100)}%"></b><u style="left:0;width:${Math.min(100, a / max * 100)}%"></u></i><em>${fmt(b)} ${unit} <small>${b === a ? '' : b > a ? `↑${fmt(b - a)}` : `↓${fmt(a - b)}`}</small></em></div>`;
+    const risk = this.slots.some(id => ITEMS[id].food?.rawRisk);
+    const prob = g.cookProblem(this.slots, this.method);
+    info.innerHTML = `<h3>${ITEMS[res.dish].name}<span class="badge ${res.named ? '' : 'mix'}">${res.named ? '料理' : 'ごちゃまぜ'}</span></h3>
+      <p>${m.icon} ${m.name}・${m.minutes} 分${m.consume ? `・${ITEMS[m.consume].name}を1本使う` : ''}${m.tool ? `・道具：${ITEMS[m.tool].name}` : ''}</p>
+      ${row('🔥 カロリー', raw.kcal, n.kcal, 800, 'kcal')}${row('💪 たんぱく質', raw.protein, n.protein, 120, 'g')}${row('🧈 脂質', raw.fat, n.fat, 50, 'g')}
+      ${row('🍚 炭水化物', raw.carb, n.carb, 40, 'g')}${row('🍊 ビタミンC', raw.vitC, n.vitC, 40, 'mg')}${row('💧 水分', raw.water, n.water, 0.5, 'L')}
+      ${risk ? '<p>✅ 火を通すので、生のときの食あたりの危険がなくなる</p>' : ''}
+      <p style="opacity:.75;font-size:11px">白い線は生のときの量。${m.note}</p>
+      ${prob ? `<p class="prob">⚠️ ${prob}</p>` : ''}`;
+    btn.innerHTML = `<button ${prob ? 'disabled' : ''}>🍳 料理する</button>`;
+  }
+
   frame(dt: number) { if (this.open) this.stage.frame(dt); }
 }
+
+const fmt = (v: number) => (Math.abs(v) >= 10 ? Math.round(v) : Math.round(v * 10) / 10).toString();

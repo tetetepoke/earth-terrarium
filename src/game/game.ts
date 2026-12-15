@@ -7,6 +7,8 @@ import type { Region, EnvSnapshot, ResourceNode } from './world';
 import { Ecology, type Animal, type EcoEvent } from './ecology';
 import { Weather } from './weather';
 import { mulberry, hashStr } from './rng';
+import { cookNutrition, eraIndex, methodById, resolveDish, type EraId } from './cooking';
+import type { Nutrition } from './data';
 
 export const GAME_MIN_PER_SEC = 1, SLEEP_MIN_PER_SEC = 30;
 
@@ -47,6 +49,14 @@ export class Game {
   /** 自動で捕捉した獲物 */
   targetUid = 0;
   huntEvents: HuntEvent[] = [];
+  /** いまの時代（調理方法・作れる物が増えていく）。G1 は石器時代から */
+  era: EraId = 'stone';
+  /** 作った料理の、持っている分の平均の栄養（同じ料理でも調理方法で変わるため） */
+  dishFood: Partial<Record<ItemId, { n: Nutrition; c: number }>> = {};
+  /** 作ったことのある料理 */
+  knownDishes: ItemId[] = ['cooked_meat'];
+  /** 料理の画面を開く（描画側が設定する） */
+  onOpenCooking?: () => void;
   private nextId = 1;
   private lastDay = 1;
 
@@ -160,6 +170,7 @@ export class Game {
       if (!fire.lit) out.push(this.inv.count('hand_drill')
         ? { id: 'ignite', icon: '🔥', label: '火きり棒で火をおこす', note: this.weather.raining && !this.underShelter() ? '雨だとつきにくい' : '何回か試すとつく', at: fat, run: () => this.ignite(fire) }
         : { id: 'ignite', icon: '🔥', label: '火をおこす', disabled: '火きり棒が必要（枯れ枝2本・石の刃で作る）', at: fat, run: () => this.ignite(fire) });
+      if (fire.lit) out.push({ id: 'cookmenu', icon: '🍳', label: '料理する', note: '食材を組み合わせる', at: fat, run: () => this.onOpenCooking?.() });
       if (fire.cooked > 0) out.push({ id: 'take', icon: '🍖', label: '焼けた肉を取る', at: fat, run: () => this.takeCooked(fire) });
       if (fire.lit && this.inv.count('raw_meat') > 0) out.push({ id: 'cook', icon: '🥩', label: '肉を焼く', note: '15分で焼ける・焼くと安全', at: fat, run: () => this.cook(fire) });
       if (fire.lit && this.inv.count('dry_branch') > 0 && fire.fuel < 180) out.push({ id: 'feed', icon: '🪵', label: 'たきぎをくべる', note: `あと約${Math.round(fire.fuel)}分燃える`, at: fat, run: () => this.feed(fire) });
@@ -179,8 +190,8 @@ export class Game {
     }
     // 食べる：おなかがすいていて、食べ物を持っていれば
     if (this.body.kcal < 1600) {
-      const food = (['cooked_meat', 'walnut', 'berries', 'water_bark', 'raw_meat'] as ItemId[]).find(id => this.inv.count(id) > 0 && (id !== 'water_bark' || this.body.water < 2));
-      if (food) out.push({ id: 'eat', icon: ITEMS[food].icon, label: `${ITEMS[food].name}を${food === 'water_bark' ? '飲む' : '食べる'}`, note: food === 'raw_meat' ? '生肉はおなかをこわすことがある' : `${ITEMS[food].food!.kcal} kcal`, run: () => this.eat(food) });
+      const food = (['forest_platter', 'walnut_meat', 'berry_meat', 'meat_skewer', 'cooked_meat', 'mixed_grill', 'roasted_walnut', 'baked_berries', 'walnut', 'berries', 'water_bark', 'raw_meat'] as ItemId[]).find(id => this.inv.count(id) > 0 && (id !== 'water_bark' || this.body.water < 2));
+      if (food) out.push({ id: 'eat', icon: ITEMS[food].icon, label: `${ITEMS[food].name}を${food === 'water_bark' ? '飲む' : '食べる'}`, note: food === 'raw_meat' ? '生肉はおなかをこわすことがある' : `${Math.round(this.foodOf(food)!.kcal)} kcal`, run: () => this.eat(food) });
     }
     if (this.body.fatigue > 25 || this.weather.night) out.push({ id: 'sleep', icon: '💤', label: this.onBed() ? '寝床で眠る' : '眠る', note: this.onBed() ? 'よく休める' : '寝床があるとよく休める', run: () => this.sleep() });
     // 押せる物を先に
@@ -196,6 +207,7 @@ export class Game {
     const dead = this.eco.animals.find(a => a.state === 'dead' && !a.butchered && Math.hypot(a.x - this.player.x, a.z - this.player.z) < 40);
     if (dead) return this.inv.hasBlade() ? `🔪 倒した${dead.sp.name}に近づいて「解体する」` : `🔪 倒した${dead.sp.name}を解体するには石の刃が必要`;
     if (!this.inv.count('spear') && this.thrown.some(t => t.item === 'spear')) return '🔱 投げた石槍を拾いに行こう（地面の目印）';
+    if (this.litFireNear() && (inv.count('raw_meat') || inv.count('berries') || inv.count('walnut'))) return '🍳 焚き火のそばで「料理する」：食材を組み合わせてみよう';
     if (b.water < 0.8) return '💧 のどが渇いた。川の水を飲もう（川の岸でアクション）';
     if (b.kcal < 600) return '🍖 おなかがすいた。木の実を摘むか、焼いた肉を食べよう';
     if (b.temp < 35.6) return '🥶 体が冷えている。焚き火のそばへ行こう';
@@ -282,12 +294,16 @@ export class Game {
     this.work(1);
   }
 
+  /** 食べ物の1個ぶんの栄養（作った料理は方法による違いを反映した平均） */
+  foodOf(id: ItemId): (Nutrition & { rawRisk?: number }) | undefined { return this.dishFood[id]?.n ?? ITEMS[id].food; }
+
   eat(id: ItemId) {
-    const f = ITEMS[id].food; if (!f || !this.inv.remove(id)) return;
+    const f = this.foodOf(id); if (!f || !this.inv.remove(id)) return;
+    const df = this.dishFood[id]; if (df) { df.c--; if (df.c <= 0 || this.inv.count(id) <= 0) delete this.dishFood[id]; }
     this.act('Eat', 1.6);
     const sick = this.body.eat(f, this.rnd());
     if (id === 'water_bark') this.inv.add('bark_container');
-    this.say(sick ? `${ITEMS[id].name}を食べたが、おなかをこわした…（生肉は焼くと安全）` : `${ITEMS[id].icon} ${ITEMS[id].name}を${f.kcal ? '食べた' : '飲んだ'}（${f.kcal} kcal）`);
+    this.say(sick ? `${ITEMS[id].name}を食べたが、おなかをこわした…（生肉は焼くと安全）` : `${ITEMS[id].icon} ${ITEMS[id].name}を${f.kcal ? '食べた' : '飲んだ'}（${Math.round(f.kcal)} kcal）`);
     this.work(id === 'water_bark' ? 1 : 3);
   }
 
@@ -299,6 +315,41 @@ export class Game {
     this.act('Swing', 1.8);
     this.say(`${a.sp.name}を解体した：${got.join(' ')}`);
     this.work(20);
+  }
+
+  /** 料理できる場所か（火のついた焚き火のそば） */
+  litFireNear(r = 3) { return this.fires.find(f => f.lit && Math.hypot(f.x - this.player.x, f.z - this.player.z) < r) ?? null; }
+  /** 料理できるか。できないときは理由（日本語）を返す */
+  cookProblem(ingredients: ItemId[], methodId: string): string | null {
+    const m = methodById(methodId); if (!m) return '調理方法を選ぶ';
+    if (eraIndex(m.era) > eraIndex(this.era)) return `${m.name}は次の時代から`;
+    if (!ingredients.length) return '食材を選ぶ';
+    if (m.needFire && !this.litFireNear()) return '火のついた焚き火のそばで料理できる';
+    const need: Partial<Record<ItemId, number>> = {};
+    for (const id of ingredients) need[id] = (need[id] ?? 0) + 1;
+    if (m.consume) need[m.consume] = (need[m.consume] ?? 0) + 1;
+    for (const [id, n] of Object.entries(need) as [ItemId, number][]) if (this.inv.count(id) < n) return `${ITEMS[id].name}が足りない`;
+    if (m.tool && this.inv.count(m.tool) < 1) return `道具の${ITEMS[m.tool].name}が必要`;
+    return null;
+  }
+  /** 料理する。できた料理の ID（できなければ null） */
+  cookDish(ingredients: ItemId[], methodId: string): ItemId | null {
+    const err = this.cookProblem(ingredients, methodId);
+    if (err) { this.say(err); return null; }
+    const m = methodById(methodId)!, res = resolveDish(ingredients, methodId)!;
+    for (const id of ingredients) this.inv.remove(id);
+    if (m.consume) this.inv.remove(m.consume);
+    const n = cookNutrition(ingredients, m);
+    // 持っている同じ料理と平均する（方法で栄養が変わるため）
+    const have = this.inv.count(res.dish), prev = this.dishFood[res.dish]?.n ?? (have ? ITEMS[res.dish].food! : null);
+    const avg = prev ? Object.fromEntries(Object.keys(n).map(k => [k, ((prev as any)[k] * have + (n as any)[k]) / (have + 1)])) as unknown as Nutrition : n;
+    this.dishFood[res.dish] = { n: avg, c: have + 1 };
+    this.inv.add(res.dish);
+    if (!this.knownDishes.includes(res.dish)) this.knownDishes.push(res.dish);
+    this.act('Swing', 1.4);
+    this.say(`${m.icon} ${ITEMS[res.dish].name}ができた！（${n.kcal} kcal）`);
+    this.work(m.minutes);
+    return res.dish;
   }
 
   /** 1つ捨てる（足元に置く。あとで拾える） */
@@ -434,7 +485,7 @@ export class Game {
       body: { ...this.body, nutr: { ...this.body.nutr } }, inv: [...this.inv.items.entries()],
       player: { ...this.player }, weather: { minutes: this.weather.minutes, raining: this.weather.raining },
       fires: this.fires, placed: this.placed, thrown: this.thrown, lives: this.lives, nextId: this.nextId, lastDay: this.lastDay,
-      eco: this.eco.save(), stocks: this.region.changedStocks(), equipped: this.equipped as ItemId | null,
+      eco: this.eco.save(), stocks: this.region.changedStocks(), equipped: this.equipped as ItemId | null, era: this.era as EraId, dishFood: this.dishFood, knownDishes: this.knownDishes,
     };
   }
   load(s: ReturnType<Game['save']>) {
@@ -446,6 +497,9 @@ export class Game {
     this.fires = s.fires; this.placed = s.placed; this.thrown = s.thrown; this.lives = s.lives; this.nextId = s.nextId; this.lastDay = s.lastDay;
     this.eco.load(s.eco); this.region.restoreStocks(s.stocks);
     this.equipped = (s as { equipped?: ItemId | null }).equipped ?? null; // 以前の保存データには無い（素手で再開）
+    this.era = (s as { era?: EraId }).era ?? 'stone';
+    this.dishFood = (s as { dishFood?: Game['dishFood'] }).dishFood ?? {};
+    this.knownDishes = (s as { knownDishes?: ItemId[] }).knownDishes ?? ['cooked_meat'];
     this.ecoCell = '';
     this.say('前回の続きから再開した');
     return true;

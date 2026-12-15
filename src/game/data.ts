@@ -5,6 +5,7 @@
 export type ItemId =
   | 'stone' | 'flint' | 'flake' | 'branch' | 'dry_branch' | 'fiber' | 'cord' | 'bark' | 'dry_grass' | 'leaves'
   | 'berries' | 'walnut' | 'raw_meat' | 'cooked_meat' | 'hide' | 'bone' | 'water_bark'
+  | 'meat_skewer' | 'berry_meat' | 'walnut_meat' | 'forest_platter' | 'roasted_walnut' | 'baked_berries' | 'mixed_grill'
   | 'stone_axe' | 'spear' | 'bark_container' | 'hand_drill';
 
 export interface Nutrition { kcal: number; protein: number; fat: number; carb: number; vitC: number; water: number }
@@ -49,6 +50,13 @@ export const ITEMS: Record<ItemId, ItemDef> = {
   cooked_meat: { id: 'cooked_meat', category: 'dish', name: '焼いた肉', icon: '🍖', atlasId: 'G1-F004', massKg: 0.2, note: '火で中まで焼いた肉。安全で消化しやすい', food: { kcal: 320, protein: 58, fat: 7, carb: 0, vitC: 0, water: 0.05 } },
   hide: { id: 'hide', category: 'armor', name: '毛皮', icon: '🟤', atlasId: 'G1-M011', massKg: 1.5, note: '獲物の皮。体に巻くと寒さをしのげる（持っているだけで体温が下がりにくい）', use: '持っていると自動で体に巻く。寒い夜や雨の日に体温を保つ', cond: '持っていれば効果がある' },
   bone: { id: 'bone', category: 'material', name: '骨', icon: '🦴', atlasId: 'G1-M012', massKg: 0.3, note: '硬い骨。将来、針や道具の材料になる' },
+  meat_skewer: { id: 'meat_skewer', category: 'dish', name: '肉の串焼き', icon: '🍢', atlasId: 'G1-F006', massKg: 0.4, note: '生肉2切れを枝に刺して焼いた。むらなく焼け、脂がよく落ちる', food: { kcal: 0, protein: 0, fat: 0, carb: 0, vitC: 0, water: 0 } },
+  berry_meat: { id: 'berry_meat', category: 'dish', name: '木の実ソースの焼き肉', icon: '🍖', atlasId: 'G1-F007', massKg: 0.3, note: '焼いた肉に、つぶしたベリーをからめた。ビタミンCも少しとれる', food: { kcal: 0, protein: 0, fat: 0, carb: 0, vitC: 0, water: 0 } },
+  walnut_meat: { id: 'walnut_meat', category: 'dish', name: 'クルミ焼き肉', icon: '🥩', atlasId: 'G1-F008', massKg: 0.25, note: '砕いたクルミをまぶして焼いた肉。脂質が多く、エネルギーが高い', food: { kcal: 0, protein: 0, fat: 0, carb: 0, vitC: 0, water: 0 } },
+  forest_platter: { id: 'forest_platter', category: 'dish', name: '森の焼き盛り', icon: '🍱', atlasId: 'G1-F009', massKg: 0.4, note: '肉・ベリー・クルミを石で焼き合わせた。栄養のつりあいがよい', food: { kcal: 0, protein: 0, fat: 0, carb: 0, vitC: 0, water: 0 } },
+  roasted_walnut: { id: 'roasted_walnut', category: 'dish', name: '炒りクルミ', icon: '🌰', atlasId: 'G1-F010', massKg: 0.06, note: '熱した石の上で炒ったクルミ。香ばしく日持ちする', food: { kcal: 0, protein: 0, fat: 0, carb: 0, vitC: 0, water: 0 } },
+  baked_berries: { id: 'baked_berries', category: 'dish', name: '焼きベリー', icon: '🫐', atlasId: 'G1-F011', massKg: 0.18, note: 'ベリーを焼いて甘みを引き出した。熱でビタミンCは減る', food: { kcal: 0, protein: 0, fat: 0, carb: 0, vitC: 0, water: 0 } },
+  mixed_grill: { id: 'mixed_grill', category: 'dish', name: 'ごちゃまぜ焼き', icon: '🥘', atlasId: 'G1-F012', massKg: 0.35, note: '決まった料理にならない組み合わせを焼いたもの。栄養は入れた食材しだい', food: { kcal: 0, protein: 0, fat: 0, carb: 0, vitC: 0, water: 0 } },
   water_bark: { id: 'water_bark', category: 'food', name: '水（樹皮の入れ物）', icon: '💧', atlasId: 'G1-F005', massKg: 1.1, note: '入れ物に汲んだ水 1 L', food: { kcal: 0, protein: 0, fat: 0, carb: 0, vitC: 0, water: 1, rawRisk: 0.04 } },
   stone_axe: { id: 'stone_axe', category: 'weapon', name: '石斧', icon: '🪓', atlasId: 'G1-T001', use: '手に持って木に近づくと「枝を切る」：枝・枯れ枝が多く取れる。動物をたたける', cond: '手に持つ。木のそば・動物のそば（約1.9 m）', massKg: 1.2, note: '石を枝に縛った斧。木を切り、枯れ枝を多く集められる', tool: { reach: 1.0, damage: 14, chop: 1, cut: 0.6 } },
   spear: { id: 'spear', category: 'weapon', name: '石槍', icon: '🔱', atlasId: 'G1-T002', use: '手に持って動物に近づくと「突く」（約3 m）、離れていれば「投げる」（約18 m、自動でねらう）', cond: '手に持つ。投げた槍は拾いに行く', massKg: 1.0, note: '長い枝の先に石の刃を縛った槍。離れた所から突ける', tool: { reach: 2.2, damage: 30, chop: 0, cut: 0.4 } },
