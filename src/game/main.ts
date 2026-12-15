@@ -1,6 +1,8 @@
 // EARTH TERRARIUM Phase G1「人類の始まり」先行プレイ版の入口（play.html）。
 // 科学シミュレーション（index.html）とは別ページ。科学エンジンの計算は書き換えず、作っておいた環境スナップショットを読むだけ。
 import { zukanEntries } from './zukan';
+import { Gamepad } from './gamepad';
+import type { Screen } from './pouch';
 import { Game, HOTBAR, type GameAction } from './game';
 import { sfx, unlockAudio, buzz } from './sfx';
 import { Pouch } from './pouch';
@@ -34,17 +36,28 @@ async function boot() {
   $('bbCancel').onclick = () => game.cancelBuild();
   $('bbOk').onclick = () => { if (game.confirmBuild()) { sfx.butcher(); hudT = -1; } };
   setupHud(game, view);
+  // コントローラー（Proコンなど）
+  const pad = new Gamepad(input, {
+    menuOpen: () => pouch.open,
+    closeMenu: () => pouch.hide(),
+    openMenu: scr => { const close = () => { hudT = -1; hotbarKey = ''; }; if (!pouch.open) pouch.show(close, (scr ?? 'pouch') as Screen); else if (scr) pouch.go(scr as Screen); hudT = -1; },
+    building: () => !!game.ghost,
+    look: (dx, dy) => { if (!dx && !dy) return; lastLook = performance.now(); view.camYaw -= dx * 0.045; view.camPitch = clamp(view.camPitch + dy * 0.03, -0.1, 1.2); },
+    camBehind: () => { view.camYaw = game.player.facing; lastLook = performance.now(); },
+    toast: msg => game.say(msg),
+  });
   let last = performance.now();
   const P = game.player;
   function loop(t: number) {
     const dt = Math.min(0.1, (t - last) / 1000); last = t;
+    pad.poll(dt);
     if (started && !pouch.open) {
       // 移動（カメラの向きに対して）
       const busy = game.now < game.busyUntil || game.sleeping || !game.body.alive;
       const mx = busy ? 0 : input.moveX, mz = busy ? 0 : input.moveZ;
       const mag = Math.min(1, Math.hypot(mx, mz));
       P.moving = mag > 0.12;
-      P.running = P.moving && (input.run || mag > 0.97 && input.touchRun) && !P.crouch && game.body.stamina > 3;
+      P.running = P.moving && (input.run || input.padRun || mag > 0.97 && input.touchRun) && !P.crouch && game.body.stamina > 3;
       if (P.moving) {
         const ang = view.camYaw + Math.atan2(mx, mz);
         const tired = game.body.fatigue > 85 ? 0.7 : 1;
@@ -134,9 +147,9 @@ function setupIntro(env: EnvSnapshot, atlas: Atlas, view: View, game: Game) {
   $('infoBtn').onclick = () => { saveGame(game); $('intro').hidden = false; $('resumeBtn').hidden = true; $('startBtn').textContent = 'つづける'; $('startBtn').onclick = () => { $('intro').hidden = true; started = true; }; started = false; };
 }
 
-interface InputState { moveX: number; moveZ: number; run: boolean; touchRun: boolean }
+interface InputState { moveX: number; moveZ: number; run: boolean; touchRun: boolean; padRun: boolean }
 function setupInput(view: View): InputState {
-  const st: InputState = { moveX: 0, moveZ: 0, run: false, touchRun: true };
+  const st: InputState = { moveX: 0, moveZ: 0, run: false, touchRun: true, padRun: false };
   const keys = new Set<string>();
   const upd = () => {
     st.moveX = (keys.has('KeyD') || keys.has('ArrowRight') ? -1 : 0) + (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0);

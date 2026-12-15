@@ -309,6 +309,21 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #9ccbe0; fon
   .zk-detail, .ck-body .ph-detail { min-height: 360px; }
   .eq-body > * { min-width: 0; }
 }
+
+/* コントローラー：選んでいるボタンを金色の枠で示し、押すボタンの記号を出す */
+.padFocus { outline: 4px solid #f2c24e !important; outline-offset: 2px; box-shadow: 0 0 0 7px rgba(242,194,78,.3) !important; z-index: 3; }
+body.pad #actions button { position: relative; }
+body.pad #actions button.main::after, body.pad #actions button:not(.main):nth-of-type(2)::after, body.pad #bagBtn::after, body.pad #crouchBtn::after {
+  position: absolute; right: -6px; top: -8px; width: 22px; height: 22px; border-radius: 50%; background: #2b2b2b; color: #fff; font: 800 12px/22px system-ui; text-align: center; border: 2px solid #fff; }
+body.pad #actions button.main::after { content: 'A'; }
+body.pad #actions button:not(.main):nth-of-type(2)::after { content: 'Y'; }
+body.pad #bagBtn { position: relative; } body.pad #bagBtn::after { content: '+'; }
+body.pad #crouchBtn { position: relative; } body.pad #crouchBtn::after { content: 'X'; }
+body.pad :is(#bbOk, #bbCancel, #bbRotL, #bbRotR) { position: relative; }
+body.pad :is(#bbOk, #bbCancel, #bbRotL, #bbRotR)::after { position: absolute; right: -4px; top: -8px; min-width: 22px; height: 22px; padding: 0 4px; box-sizing: border-box; border-radius: 11px; background: #2b2b2b; color: #fff; font: 800 11px/18px system-ui; text-align: center; border: 2px solid #fff; }
+body.pad #bbOk::after { content: 'ZR'; } body.pad #bbCancel::after { content: 'B'; } body.pad #bbRotL::after { content: 'L'; } body.pad #bbRotR::after { content: 'R'; }
+body.pad #hotbar::before { content: 'L'; align-self: center; font: 800 12px system-ui; color: #fff; background: #2b2b2b; border-radius: 6px; padding: 2px 6px; margin-right: 4px; }
+body.pad #hotbar::after { content: 'R'; align-self: center; font: 800 12px system-ui; color: #fff; background: #2b2b2b; border-radius: 6px; padding: 2px 6px; margin-left: 4px; }
 </style>
 </head>
 <body>
@@ -367,6 +382,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #9ccbe0; fon
     <ul>
       <li><b>スマホ</b>：左半分をなぞって移動（大きく倒すと走る）、右半分をなぞって視点、2本指で寄る・引く</li>
       <li><b>PC</b>：WASD で移動、Shift で走る、C でしゃがむ、E／スペースでアクション、F で攻撃、Tab で持ち物、マウスのドラッグで視点</li>
+      <li><b>コントローラー（Switch Proコンなど）</b>：左スティック移動・右スティック視点、<b>A</b> できること、<b>B</b> 押している間走る／メニューを閉じる、<b>X</b> しゃがむ、<b>Y</b> 2番目のできること、<b>ZR</b> 攻撃、<b>ZL</b> 視点を後ろへ、<b>L/R</b> 道具の持ち替え（メニューでは画面の切り替え）、<b>＋</b> ポーチ、<b>−</b> 図鑑。メニューと建築は十字キーで選んで A。建築は左スティックで歩いて場所を決め、L/R で回す・ZR で建てる・B でやめる</li>
       <li>深い川や海では<b>泳ぎ</b>ます（息を使います）。海の水は塩辛くて飲めないので、川の水を飲みましょう</li>
       <li>木・石・草・動物・川・焚き火に近づくと、右下に<b>できること</b>が出ます。押すだけで使えます</li>
       <li>下に並ぶ<b>道具</b>をタップすると手に持てます（名前・使い方・条件が出ます）。槍を持って動物に近づくと自動でねらいを定め（白い丸と体力）、届く範囲に入ると丸が緑になって「投げる・突く」を押せます。投げた槍は 🔱 の目印の所で拾えます</li>
