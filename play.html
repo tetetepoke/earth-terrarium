@@ -296,6 +296,19 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #9ccbe0; fon
 @media (orientation: portrait) { .ck-body { grid-template-columns: 1fr 1fr; } .ph-body { grid-template-columns: 1fr; grid-template-rows: 45% 1fr; } }
 #hotbar button img { width: 34px; height: 34px; display: block; margin: 0 auto; }
 @media (max-height: 430px) { #hotbar button img { width: 28px; height: 28px; } }
+
+/* 縦画面：横にはみ出さないように折り返し、1列に並べる（横画面が最優先） */
+@media (orientation: portrait) {
+  .scr { min-width: 0; overflow-x: hidden; }
+  .ph-top { flex-wrap: wrap; position: relative; padding-right: 52px; }
+  .ph-top .phClose { position: absolute; right: 0; top: 0; }
+  #eqStats, .zkTabs { flex-wrap: wrap; justify-content: flex-start; }
+  .zkTabs { flex: 1 1 100%; order: 3; }
+  #eqStats span { white-space: normal; }
+  .zk-body, .ck-body, .st-body { grid-template-columns: minmax(0, 1fr) !important; overflow-y: auto; align-content: start; }
+  .zk-detail, .ck-body .ph-detail { min-height: 360px; }
+  .eq-body > * { min-width: 0; }
+}
 </style>
 </head>
 <body>

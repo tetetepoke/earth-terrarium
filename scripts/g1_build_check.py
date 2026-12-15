@@ -49,4 +49,11 @@ with sync_playwright() as p:
     pg.reload(); pg.wait_for_function('window.__g1', timeout=60000); pg.tap('#resumeBtn'); pg.wait_for_timeout(800)
     out['after_resume'] = pg.evaluate("() => ({ fires: window.__g1.game.fires.length, placed: window.__g1.game.placed.map(p => p.kind) })")
     print(json.dumps({'out': out, 'errors': errors}, ensure_ascii=False, indent=1))
+    fails = []
+    if errors: fails.append('ページのエラー')
+    if out['placed']['fires'] < 1 or sorted(out['placed']['placed']) != ['bed', 'fence', 'shelter', 'storage']: fails.append('5種類を建てられない')
+    if not out.get('stored'): fails.append('物置にしまえない')
+    if out['after_resume'] != out['placed']: fails.append('再開で建物が戻らない')
+    print('FAIL: ' + ' / '.join(fails) if fails else 'OK')
     b.close()
+    sys.exit(1 if fails else 0)

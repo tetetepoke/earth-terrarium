@@ -21,6 +21,7 @@ export class PouchStage {
   private dragging = false;
   private w = 300; private h = 300;
   private dist = 2.2;
+  private rig?: GearRig;
   private pinch = 0;
   private pointers = new Map<number, { x: number; y: number }>();
 
@@ -90,7 +91,8 @@ export class PouchStage {
     const clip = ((hero.userData.animations ?? []) as THREE.AnimationClip[]).find(c => c.name === 'Idle');
     if (clip) { const mx = new THREE.AnimationMixer(hero.children[0]); mx.clipAction(clip).play(); mx.update(0.4); }
     g.updateMatrixWorld(true);
-    const rig = new GearRig(g, hero); rig.sync(worn); rig.update(0);
+    this.rig?.dispose();
+    const rig = new GearRig(g, hero); rig.sync(worn); rig.update(0); this.rig = rig;
     const held = worn.rhand;
     if (held) {
       const hand = hero.getObjectByName('RightHand');

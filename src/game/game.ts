@@ -622,8 +622,15 @@ export class Game {
     this.eco.load(s.eco); this.region.restoreStocks(s.stocks);
     this.equipped = (s as { equipped?: ItemId | null }).equipped ?? null; // 以前の保存データには無い（素手で再開）
     this.era = (s as { era?: EraId }).era ?? 'stone';
-    this.wear = (s as { wear?: Game['wear'] }).wear ?? {};
-    this.gear = (s as { gear?: Game['gear'] }).gear ?? {};
+    // 身につけた物は確かめてから戻す（知らない物・部位の違う物・持っていない物は外す）
+    this.gear = {};
+    for (const [slot, id] of Object.entries((s as { gear?: Game['gear'] }).gear ?? {}) as [Slot, ItemId | null][]) {
+      const it = id ? ITEMS[id] : undefined;
+      if (it?.wear && it.wear.slot === slot && this.inv.count(id!) > 0) this.gear[slot] = id!;
+    }
+    if (this.equipped && (!ITEMS[this.equipped as ItemId] || this.inv.count(this.equipped as ItemId) < 1)) this.equipped = null;
+    const wearIn = (s as { wear?: Record<string, unknown> }).wear ?? {};
+    this.wear = Object.fromEntries(Object.entries(wearIn).filter(([k, v]) => ITEMS[k as ItemId] && typeof v === 'number' && Number.isFinite(v) && v >= 0)) as Game['wear'];
     this.dishFood = (s as { dishFood?: Game['dishFood'] }).dishFood ?? {};
     this.knownDishes = (s as { knownDishes?: ItemId[] }).knownDishes ?? ['cooked_meat'];
     // 以前の保存データには図鑑が無い：持ち物から登録し直す（知らせは出さない）

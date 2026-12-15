@@ -39,4 +39,11 @@ with sync_playwright() as p:
     pg.reload(); pg.wait_for_function('window.__g1', timeout=60000); pg.tap('#resumeBtn'); pg.wait_for_timeout(800)
     out['after_resume'] = pg.evaluate("() => [...window.__g1.game.discovered]")
     print(json.dumps({'out': out, 'errors': errors}, ensure_ascii=False, indent=1))
+    fails = []
+    if errors: fails.append('ページのエラー')
+    if '図鑑に登録' not in out['toast']: fails.append('登録の知らせが出ない')
+    if not {'G1-P001'} <= set(out['after_resume']) or not any(x.startswith('A') for x in out['after_resume']): fails.append('木・動物が登録されない／再開で消える')
+    if 'ヒント' not in out['unknown_info']: fails.append('未発見のヒントが出ない')
+    print('FAIL: ' + ' / '.join(fails) if fails else 'OK')
     b.close()
+    sys.exit(1 if fails else 0)
