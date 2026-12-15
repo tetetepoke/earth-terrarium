@@ -289,13 +289,14 @@ function renderActions(game: Game, view: View) {
 function renderHotbar(game: Game) {
   const owned = HOTBAR.filter(id => game.inv.count(id) > 0);
   const held = game.held();
-  const key = owned.map(id => id + game.inv.count(id)).join(',') + '|' + held;
+  const key = owned.map(id => id + game.inv.count(id) + ':' + (game.wear[id] ?? 0)).join(',') + '|' + held;
   if (key === hotbarKey) return;
   hotbarKey = key;
-  $('hotbar').innerHTML = `<button data-id="" class="${held ? '' : 'on'}" aria-label="素手">✊<small>素手</small></button>` + owned.map(id => `<button data-id="${id}" class="${held === id ? 'on' : ''}" aria-label="${ITEMS[id].name}"><img alt="${ITEMS[id].icon}"><small>${ITEMS[id].name.replace(/（.*）/, '')}</small>${game.inv.count(id) > 1 ? `<i>${game.inv.count(id)}</i>` : ''}</button>`).join('');
+  $('hotbar').innerHTML = `<button data-id="" class="${held ? '' : 'on'}" aria-label="素手">✊<small>素手</small></button>` + owned.map(id => `<button data-id="${id}" class="${held === id ? 'on' : ''}" aria-label="${ITEMS[id].name}"><img alt="${ITEMS[id].icon}"><small>${ITEMS[id].name.replace(/（.*）/, '')}</small>${game.inv.count(id) > 1 ? `<i>${game.inv.count(id)}</i>` : ''}${durBar(game, id)}</button>`).join('');
   // 道具の絵も図鑑の3Dモデルから（ポーチと同じ画像）
   owned.forEach((id, i) => void pouch.stage.icon(ITEMS[id].atlasId).then(r => { const img = $('hotbar').children[i + 1]?.querySelector('img'); if (img) (img as HTMLImageElement).src = r.url; }));
 }
+function durBar(game: Game, id: ItemId) { const d = game.durabilityLeft(id); return d === null ? '' : `<u><s class="${d < 0.25 ? 'low' : ''}" style="width:${Math.round(d * 100)}%"></s></u>`; }
 let infoTimer = 0;
 function showToolInfo(id: ItemId | null) {
   const it = id ? ITEMS[id] : null;

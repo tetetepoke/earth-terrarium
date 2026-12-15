@@ -22,7 +22,7 @@ with sync_playwright() as p:
     pg.tap('#bagBtn'); pg.wait_for_timeout(2500)
     t0 = pg.evaluate('() => window.__g1.game.weather.minutes')
     pg.screenshot(path='shots/pouch-01-weapon.png')
-    for tab in ['tool', 'food', 'dish', 'material', 'armor', 'craft']:
+    for tab in ['tool', 'food', 'dish', 'material', 'armor']:
         pg.tap(f'#phTabs [data-tab="{tab}"]'); pg.wait_for_timeout(1800)
         pg.screenshot(path=f'shots/pouch-02-{tab}.png')
     # 食材：生肉を選んで3Dを指で回す
@@ -42,7 +42,11 @@ with sync_playwright() as p:
     pg.tap('#phTabs [data-tab="weapon"]'); pg.wait_for_timeout(300); pg.tap('#phGrid [data-id="stone_axe"]'); pg.wait_for_timeout(300); pg.tap('#phBtns [data-act="equip"]'); pg.wait_for_timeout(500)
     out['held_after_equip'] = pg.evaluate('() => window.__g1.game.held()')
     pg.screenshot(path='shots/pouch-04-axe-equipped.png')
-    pg.tap('#phTabs [data-tab="craft"]'); pg.wait_for_timeout(300); pg.tap('#phGrid [data-id="spear"]'); pg.wait_for_timeout(300); pg.tap('#phBtns [data-act="craft"]'); pg.wait_for_timeout(600)
+    pg.tap('#phRail [data-scr="craft"]'); pg.wait_for_timeout(600); pg.tap('#crList [data-id="spear"]'); pg.wait_for_timeout(1500)
+    pg.screenshot(path='shots/craft-01-spear.png')
+    pg.tap('#crList [data-id="shelter"]'); pg.wait_for_timeout(800); pg.screenshot(path='shots/craft-02-missing.png')
+    pg.tap('#crList [data-id="spear"]'); pg.wait_for_timeout(300); pg.tap('#crBtns button'); pg.wait_for_timeout(600)
+    pg.tap('#phRail [data-scr="pouch"]'); pg.wait_for_timeout(300)
     out['spears_after_craft'] = pg.evaluate("() => window.__g1.game.inv.count('spear')")
     out['paused_minutes'] = round(pg.evaluate('() => window.__g1.game.weather.minutes') - t0, 2)
     pg.tap('#scrPouch .phClose'); pg.wait_for_timeout(1500)

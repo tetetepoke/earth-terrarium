@@ -47,6 +47,8 @@ export class View {
   private terrainMat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
   private waterMat = new THREE.MeshLambertMaterial({ color: 0x3f9ac4, transparent: true, opacity: 0.85 });
   placeholderIds = new Set<string>();
+  // 手に持った道具（主人公の右手に付いていく）
+  private heldObj?: THREE.Object3D; private heldId: string | null = null; private hand?: THREE.Object3D;
   // 狩りの見た目：届く範囲の輪、獲物への線、命中した動物の反応、飛んでいく槍
   private ring: THREE.Mesh;
   private aimLine: THREE.Line;
@@ -106,6 +108,27 @@ export class View {
     next.play();
     if (prev) prev.crossFadeTo(next, 0.2, false);
     this.current = name;
+  }
+
+  /** 手に持った道具を主人公の右手に付ける（図鑑の共通IDのモデル、無ければ仮モデル） */
+  private updateHeld() {
+    const id = this.game.held();
+    if (!this.hand) this.hand = this.hero.getObjectByName('RightHand') ?? undefined;
+    if (id !== this.heldId) {
+      this.heldId = id;
+      if (this.heldObj) { this.scene.remove(this.heldObj); this.heldObj = undefined; }
+      if (id) {
+        const it = ITEMS[id], g = new THREE.Group(); this.heldObj = g; this.scene.add(g);
+        void this.atlas.model(it.atlasId, it.holdM ?? 0.3).then(m => { if (this.heldId !== id) return; m.position.y -= (it.holdM ?? 0.3) * (id === 'spear' ? 0.35 : id === 'stone_axe' ? 0.15 : 0.3); g.add(m); });
+      }
+    }
+    if (!this.heldObj || !this.hand) return;
+    const p = this.game.player;
+    this.hand.getWorldPosition(this.heldObj.position);
+    const swing = this.current === 'Swing' ? 0.9 : this.current === 'Run' ? 0.25 : 0.12;
+    this.heldObj.rotation.set(0, 0, 0);
+    this.heldObj.rotateY(p.facing); this.heldObj.rotateX(swing);
+    this.heldObj.visible = !this.game.sleeping && this.game.body.alive && !p.swimming;
   }
 
   /** 命中した動物を跳ねさせる */
@@ -356,6 +379,7 @@ export class View {
     this.play(clip, speed);
     this.hero.children[0].position.y = p.crouch && clip === 'Walk' ? -0.12 : 0;
     this.mixer?.update(dt);
+    this.updateHeld();
     const target = new THREE.Vector3(p.x, p.y + (p.crouch ? 0.9 : 1.25), p.z);
     const cp = Math.cos(this.camPitch);
     const want = new THREE.Vector3(target.x - Math.sin(this.camYaw) * cp * this.camDist, target.y + Math.sin(this.camPitch) * this.camDist, target.z - Math.cos(this.camYaw) * cp * this.camDist);
