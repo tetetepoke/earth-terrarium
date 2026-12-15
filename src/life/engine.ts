@@ -3,7 +3,7 @@ import { ELEMS, REACTIONS, SP, SPECIES, S_COUNT, arrhenius, decayRate, type Elem
 import { DEFAULT_LAMBDA, HYPOTHESES, H_COUNT } from './hypotheses';
 import { vesicleInfo, PROTO_PARAMS, type VesicleInfo } from './protocell';
 import { Rng } from '../sim/rng';
-import { Biosphere, BIO_PARAMS, type BioEnv, type BioOptions } from './biosphere';
+import { Biosphere, BIO_PARAMS, BIO_DIAG, type BioEnv, type BioOptions } from './biosphere';
 
 /**
  * 生命エンジン Phase 2-1：化学進化（無機物 → 有機物 → 生命の材料 → 短い重合体）。
@@ -434,6 +434,9 @@ export class LifeEngine {
    * - 生まれたセルが住めなくなったら（水が無い・395 K を超える・マグマ）途絶える。増える・広がる・進化するのは Phase 2-3 以降
    */
   private replicators(seed: string, t: number, env: BioEnv) {
+    // S12.36 診断（BIO_DIAG.origin。既定 'normal' は現行と同じ）：'off' 発生を止める／'replay' 記録した発生の列を同じ物理時刻に適用する
+    if (BIO_DIAG.origin === 'off') return;
+    if (BIO_DIAG.origin === 'replay') { this.replayOrigins(t, env); return; }
     const Lg = this.ledger, r = this.loadRng(seed);
     for (let h = 0; h < H_COUNT; h++) {
       if (Lg[L.NEXT + h] <= 0) Lg[L.NEXT + h] = this.drawThreshold(r);
@@ -455,10 +458,30 @@ export class LifeEngine {
         // Phase 2-3：その場所に個体群をつくる（創始の炭素はセルの有機物から）。有機物が無ければ個体群はできない
         const j = this.bio.found(cell, t, h, hy.replicator === 'rna' ? 0 : 1, hy.compartment === 'vesicle', env);
         this.founder[cnt] = j >= 0 ? this.bio.idOf(j) : 0;
+        BIO_DIAG.originLog?.push({ t, cell, hyp: h, metabolism: hy.replicator === 'rna' ? 0 : 1, vesicle: hy.compartment === 'vesicle', b0: this.bio.lastFoundB0, id: this.founder[cnt] }); // S12.36 診断の記録
         if (j < 0) { this.events[cnt * EV_K + 4] = 0; this.events[cnt * EV_K + 5] = t; this.rep[cell] = 0; }
       }
     }
     this.saveRng();
+  }
+
+  /**
+   * S12.36 診断 'replay'：BIO_DIAG.originLog の発生のうち、予定時刻がこの刻みの時刻 t のもの（発生は刻みの境で起こるので一致で判定。
+   * 浮動小数点の誤差に dt の 1e-9 を許す）を、同じセル・仮説で創始する。乱数は使わない。誕生の記録（events・founder）も現行と同じ形で残す
+   */
+  private replayOrigins(t: number, env: BioEnv) {
+    const Lg = this.ledger, list = BIO_DIAG.originLog ?? [];
+    for (const ev of list) {
+      if (Math.abs(ev.t - t) > 1e-9 * Math.max(1, Math.abs(t))) continue;
+      const cnt = Lg[L.EVCOUNT]; if (cnt >= EV_MAX) continue;
+      this.events.set([t, ev.cell, ev.hyp, ev.metabolism === 0 ? 1 : 0, 1, 0], cnt * EV_K);
+      Lg[L.EVCOUNT] = cnt + 1;
+      if (this.rep[ev.cell] === 0) this.rep[ev.cell] = cnt + 1;
+      const j = this.bio.found(ev.cell, t, ev.hyp, ev.metabolism, ev.vesicle, env);
+      this.founder[cnt] = j >= 0 ? this.bio.idOf(j) : 0;
+      if (j < 0) { this.events[cnt * EV_K + 4] = 0; this.events[cnt * EV_K + 5] = t; this.rep[ev.cell] = 0; }
+      BIO_DIAG.originApplied.push({ t: ev.t, applied: t, cell: ev.cell, hyp: ev.hyp, metabolism: ev.metabolism, vesicle: ev.vesicle, b0: this.bio.lastFoundB0, id: this.founder[cnt] });
+    }
   }
 
   /** 自己複製系の誕生の記録の「生きている／途絶えた」を、その子孫の系統が生きているかで更新する */

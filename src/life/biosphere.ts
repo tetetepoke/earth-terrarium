@@ -221,12 +221,25 @@ export const BIO_PARAMS = {
  *  - fixedRate：'fixed' のイベントの速さ（1/年、物理時刻のポアソン過程。状態・刻みによらない列を作る）
  *  - salt：診断の乱数の流れの名前に足す文字列（同じ初期状態から別の乱数の実現を作る反復用）
  * 診断の流れ（'normal' 以外）では、枠の解放（fullSlot）の乱数も専用の流れにする。
+ *
+ * S12.36（チャッピー S12.35 項目1：A_trace）：
+ *  - origin：生命の発生（src/life/engine.ts の replicators）の扱い。'normal' 現行／'off' 発生を止める（累積の起こりやすさは進めるが、しきい値の判定・
+ *    乱数の消費・個体群の創始をしない）／'replay' originLog に記録した発生の列（刻みの時刻・セル・仮説）を同じ物理時刻にそのまま適用する
+ *    （自然の発生の判定はしない）。発生は環境の刻みの境（生物圏の小刻みの前）に起こるので、再生の物理時刻の誤差は 0（applied − scheduled を記録）
+ *  - originLog：'normal' のとき起きた発生を追記する（null なら記録しない）。'replay' のときは読む列
+ *  - originApplied：'replay' で適用した発生の記録（予定時刻・適用時刻・セル・仮説・創始の量 B0 mol C/m²・結果の系統 ID）
+ *  - trace：true なら N < 1 の決定論的な除去を系統 ID ごとに stepDiag.n1ById（回数・mol C）に数える（計算に使わない）
  */
+export interface OriginEvent { t: number; cell: number; hyp: number; metabolism: number; vesicle: boolean; b0?: number; id?: number; applied?: number }
 export const BIO_DIAG = {
   mutation: 'normal' as 'normal' | 'off' | 'fixed' | 'indep',
   drift: 'normal' as 'normal' | 'off' | 'indep',
   fixedRate: 2e-6,
   salt: '',
+  origin: 'normal' as 'normal' | 'off' | 'replay',
+  originLog: null as OriginEvent[] | null,
+  originApplied: [] as OriginEvent[],
+  trace: false,
 };
 const MUT_PER_SUB = 3;
 const E_FERED = 30, E_AER = 400, E_NIT = 300, E_DEN = 420; // kJ/mol C（硝化は kJ/mol N：NH₄⁺ → NO₃⁻ の ΔG°' 約 −350 kJ の目安）
@@ -548,7 +561,13 @@ export class Biosphere {
   /** S12.33 'fixed'：物理時刻で固定したイベント列（次のイベントの時刻と番号）。状態・小刻みの長さに依存しない流れから作る */
   private fixedEv: { next: number; k: number; times: Rng } | null = null;
   /** S12.33 診断の記録（保存しない・計算に使わない）。刻みごとに 0 から */
-  stepDiag = { h2SupplyMol: 0, h2AllocMol: 0, h2ConsMol: 0, co2StarvedSub: 0, nsub: 0, pLeftFrac: 1, fixedEvents: 0, mutants: 0, driftKills: 0, birthsMol: 0 };
+  stepDiag = { h2SupplyMol: 0, h2AllocMol: 0, h2ConsMol: 0, co2StarvedSub: 0, nsub: 0, pLeftFrac: 1, fixedEvents: 0, mutants: 0, driftKills: 0, birthsMol: 0, n1Kills: 0, n1KillMol: 0, n1ById: new Map<number, [number, number]>() };
+  /** S12.36 診断（BIO_DIAG.trace）：N < 1 の決定論的な除去の記録（計算に使わない） */
+  private traceN1(j: number, B: number, c: number) {
+    const D = this.stepDiag, mol = B * this.area[c]; D.n1Kills++; D.n1KillMol += mol;
+    if (!BIO_DIAG.trace) return;
+    const id = this.idOf(j), x = D.n1ById.get(id); if (x) { x[0]++; x[1] += mol; } else D.n1ById.set(id, [1, mol]);
+  }
   private saveRng() { if (this.rng) { const s = this.rng.state(); for (let i = 0; i < 4; i++) this.ledger[LG.RNG + i] = s[i]; } }
   private gauss(r: Rng) { const u = Math.max(1e-12, r.next()), v = r.next(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
 
@@ -663,6 +682,8 @@ export class Biosphere {
   idOf(j: number) { return this.slot[j] >= 0 ? this.reg[this.slot[j] * RK] : 0; }
 
   /** 最初の自己複製系をつくる（生命エンジンの誕生のしきい値を超えたとき）。創始の炭素はセルの有機物から取る */
+  /** S12.36 診断：直前の found の創始の量（mol C/m²。計算に使わない） */
+  lastFoundB0 = 0;
   found(cell: number, t: number, hyp: number, metabolism: number, compartmentVesicle: boolean, env: BioEnv) {
     const j = this.freeSlot(env.seed);
     if (j < 0) return -1;
@@ -678,6 +699,7 @@ export class Biosphere {
     // 創始の炭素（1e-12 mol C/m²、有機物の半分まで）
     let orgC = 0; for (const s of ORG) orgC += A[base + s] * (SPECIES[s].atoms.C ?? 0);
     const B0 = Math.min(1e-12, 0.5 * orgC);
+    this.lastFoundB0 = B0; // S12.36 診断の記録（計算に使わない）
     if (!(B0 > 0)) return -1;
     genomeFromTraits(tr, 0, metabolism, this.nCp, this.nQ, 0);
     phenotype(this.nCp, this.nQ, 0, metabolism, tr, 0);
@@ -872,7 +894,7 @@ export class Biosphere {
   step(years: number, t: number, e: BioEnv) {
     this.lastT = t;
     if (years <= 0) return;
-    { const D = this.stepDiag; D.h2SupplyMol = 0; D.h2AllocMol = 0; D.h2ConsMol = 0; D.co2StarvedSub = 0; D.nsub = 0; D.pLeftFrac = 1; D.fixedEvents = 0; D.mutants = 0; D.driftKills = 0; D.birthsMol = 0; } // S12.33 診断の記録（計算に使わない）
+    { const D = this.stepDiag; D.h2SupplyMol = 0; D.h2AllocMol = 0; D.h2ConsMol = 0; D.co2StarvedSub = 0; D.nsub = 0; D.pLeftFrac = 1; D.fixedEvents = 0; D.mutants = 0; D.driftKills = 0; D.birthsMol = 0; D.n1Kills = 0; D.n1KillMol = 0; D.n1ById.clear(); } // S12.33 診断の記録（計算に使わない）
     this.pruneQueue.length = 0; // 刻みの境で空にする（保存→復元しても同じ記録を消すように）
     const P = BIO_PARAMS;
     this.useLayer(0);
@@ -893,7 +915,7 @@ export class Biosphere {
     this.co2Left = e.co2Mol !== undefined ? 0.5 * e.co2Mol : Infinity; this.co2Start = this.co2Left; this.pLeft = e.pMol !== undefined ? e.pMol : Infinity; this.pStart = this.pLeft; this.co2Cred = 0; this.co2RetRate = 0; this.wAutoAcc = 0; this.wAutoPrev = 0; // 刻みの中だけで使う（保存しない）。 1刻みに正味で取れるのは大気＋海の炭素の半分まで（環境は刻みの境でしか更新されないため）
     const envs = this.layerEnvs(e);
     this.co2Diag.start = this.co2Left; this.co2Diag.starved = 0; this.co2Diag.nsub = nsub;
-    { const D = this.stepDiag; D.h2SupplyMol = 0; D.h2AllocMol = 0; D.h2ConsMol = 0; D.co2StarvedSub = 0; D.nsub = nsub; D.pLeftFrac = 1; D.fixedEvents = 0; D.mutants = 0; D.driftKills = 0; D.birthsMol = 0; this.curSubH = h; }
+    { const D = this.stepDiag; D.h2SupplyMol = 0; D.h2AllocMol = 0; D.h2ConsMol = 0; D.co2StarvedSub = 0; D.nsub = nsub; D.pLeftFrac = 1; D.fixedEvents = 0; D.mutants = 0; D.driftKills = 0; D.birthsMol = 0; D.n1Kills = 0; D.n1KillMol = 0; D.n1ById.clear(); this.curSubH = h; }
     if (this.o2Prod.length !== this.n) { this.o2Prod = new Float32Array(this.n); this.o2Cons = new Float32Array(this.n); }
     this.o2Prod.fill(0); this.o2Cons.fill(0);
     for (let s = 0; s < nsub; s++) {
@@ -2078,7 +2100,7 @@ export class Biosphere {
         for (const j of js) {
           const B = S.get(c, j);
           const N = B * this.area[c] / U;
-          if (N < 1 || (!off && N < 50 && r.next() < Math.exp(-N / 5))) { if (N >= 1) this.stepDiag.driftKills++; this.necro[c] += B; S.set(c, j, 0); }
+          if (N < 1 || (!off && N < 50 && r.next() < Math.exp(-N / 5))) { if (N >= 1) this.stepDiag.driftKills++; else this.traceN1(j, B, c); this.necro[c] += B; S.set(c, j, 0); }
         }
       }
       return;
@@ -2086,7 +2108,7 @@ export class Biosphere {
     for (let c = 0; c < this.n; c++) for (const j of live) {
       const B = this.bio[c * this.cap + j]; if (!(B > 0)) continue;
       const N = B * this.area[c] / U;
-      if (N < 1 || (!off && N < 50 && r.next() < Math.exp(-N / 5))) { if (N >= 1) this.stepDiag.driftKills++; this.necro[c] += B; this.bio[c * this.cap + j] = 0; }
+      if (N < 1 || (!off && N < 50 && r.next() < Math.exp(-N / 5))) { if (N >= 1) this.stepDiag.driftKills++; else this.traceN1(j, B, c); this.necro[c] += B; this.bio[c * this.cap + j] = 0; }
     }
   }
 
