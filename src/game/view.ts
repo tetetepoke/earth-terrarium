@@ -5,6 +5,7 @@ import type { Game } from './game';
 import type { NodeKind, ResourceNode, Region } from './world';
 import { SPECIES, ITEMS } from './data';
 import type { Atlas } from './atlas';
+import { GearRig } from './gear';
 import type { Animal } from './ecology';
 
 const NODE_RADIUS = 260;        // 木・石を描く範囲 m
@@ -48,6 +49,7 @@ export class View {
   private waterMat = new THREE.MeshLambertMaterial({ color: 0x3f9ac4, transparent: true, opacity: 0.85 });
   placeholderIds = new Set<string>();
   // 手に持った道具（主人公の右手に付いていく）
+  private gear?: GearRig;
   private heldObj?: THREE.Object3D; private heldId: string | null = null; private hand?: THREE.Object3D;
   // 狩りの見た目：届く範囲の輪、獲物への線、命中した動物の反応、飛んでいく槍
   private ring: THREE.Mesh;
@@ -380,6 +382,10 @@ export class View {
     this.hero.children[0].position.y = p.crouch && clip === 'Walk' ? -0.12 : 0;
     this.mixer?.update(dt);
     this.updateHeld();
+    if (!this.gear) this.gear = new GearRig(this.scene, this.hero);
+    this.gear.sync({ head: g.worn('head'), body: g.worn('body'), legs: g.worn('legs'), feet: g.worn('feet'), lhand: g.worn('lhand') });
+    this.hero.updateMatrixWorld(true);
+    this.gear.update(p.facing, !g.sleeping && g.body.alive);
     const target = new THREE.Vector3(p.x, p.y + (p.crouch ? 0.9 : 1.25), p.z);
     const cp = Math.cos(this.camPitch);
     const want = new THREE.Vector3(target.x - Math.sin(this.camYaw) * cp * this.camDist, target.y + Math.sin(this.camPitch) * this.camDist, target.z - Math.cos(this.camYaw) * cp * this.camDist);

@@ -5,6 +5,7 @@
 export type ItemId =
   | 'stone' | 'flint' | 'flake' | 'branch' | 'dry_branch' | 'fiber' | 'cord' | 'bark' | 'dry_grass' | 'leaves'
   | 'berries' | 'walnut' | 'raw_meat' | 'cooked_meat' | 'hide' | 'bone' | 'water_bark'
+  | 'fur_hood' | 'fur_vest' | 'fiber_tunic' | 'grass_skirt' | 'fur_leggings' | 'fur_boots' | 'bark_shield'
   | 'meat_skewer' | 'berry_meat' | 'walnut_meat' | 'forest_platter' | 'roasted_walnut' | 'baked_berries' | 'mixed_grill'
   | 'stone_axe' | 'spear' | 'bark_container' | 'hand_drill';
 
@@ -14,6 +15,12 @@ export type Category = 'weapon' | 'tool' | 'food' | 'material' | 'dish' | 'armor
 export const CATEGORIES: { id: Category; icon: string; name: string }[] = [
   { id: 'weapon', icon: '⚔️', name: '武器' }, { id: 'tool', icon: '🧰', name: '道具' }, { id: 'food', icon: '🍎', name: '食材' },
   { id: 'dish', icon: '🍖', name: '料理' }, { id: 'material', icon: '🪨', name: '素材' }, { id: 'armor', icon: '🛡️', name: '防具' },
+];
+
+export type Slot = 'head' | 'body' | 'legs' | 'feet' | 'lhand' | 'rhand';
+export const SLOTS: { id: Slot; icon: string; name: string }[] = [
+  { id: 'head', icon: '🧢', name: '頭' }, { id: 'body', icon: '👕', name: '胴' }, { id: 'legs', icon: '👖', name: '脚' }, { id: 'feet', icon: '🥾', name: '足' },
+  { id: 'rhand', icon: '✋', name: '右手' }, { id: 'lhand', icon: '🤚', name: '左手' },
 ];
 
 export interface ItemDef {
@@ -30,6 +37,8 @@ export interface ItemDef {
   tool?: { reach: number; damage: number; chop: number; cut: number };
   /** 使える回数（耐久性）。使うたびに減り、0 で壊れる */
   durability?: number;
+  /** 身につける物：部位・保温（0〜）・防御 */
+  wear?: { slot: Slot; insulation: number; defense: number };
   /** 手に入る場所（足りない素材の案内） */
   source?: string;
   /** 手に持った時の長さ m（主人公の手に持たせる大きさ） */
@@ -54,8 +63,15 @@ export const ITEMS: Record<ItemId, ItemDef> = {
   walnut: { id: 'walnut', category: 'food', name: 'クルミ', icon: '🌰', atlasId: 'G1-F002', massKg: 0.03, note: '脂質が多く、少量でエネルギーになる', food: { kcal: 200, protein: 4.5, fat: 20, carb: 4, vitC: 0, water: 0 } },
   raw_meat: { id: 'raw_meat', category: 'food', name: '生肉', icon: '🥩', atlasId: 'G1-F003', massKg: 0.25, note: '獲物の肉（250 g）。生では寄生虫や細菌で体をこわすことがある', food: { kcal: 300, protein: 55, fat: 6, carb: 0, vitC: 0, water: 0.15, rawRisk: 0.35 } },
   cooked_meat: { id: 'cooked_meat', category: 'dish', name: '焼いた肉', icon: '🍖', atlasId: 'G1-F004', massKg: 0.2, note: '火で中まで焼いた肉。安全で消化しやすい', food: { kcal: 320, protein: 58, fat: 7, carb: 0, vitC: 0, water: 0.05 } },
-  hide: { id: 'hide', category: 'armor', source: '動物を解体する',  name: '毛皮', icon: '🟤', atlasId: 'G1-M011', massKg: 1.5, note: '獲物の皮。体に巻くと寒さをしのげる（持っているだけで体温が下がりにくい）', use: '持っていると自動で体に巻く。寒い夜や雨の日に体温を保つ', cond: '持っていれば効果がある' },
+  hide: { id: 'hide', category: 'material', source: '動物を解体する',  name: '毛皮', icon: '🟤', atlasId: 'G1-M011', massKg: 1.5, note: '獲物の皮。「製作」で毛皮の服・ずきん・足包みになる' },
   bone: { id: 'bone', category: 'material', source: '動物を解体する',  name: '骨', icon: '🦴', atlasId: 'G1-M012', massKg: 0.3, note: '硬い骨。将来、針や道具の材料になる' },
+  fur_hood: { id: 'fur_hood', category: 'armor', name: '毛皮のずきん', icon: '🧢', atlasId: 'G1-A001', massKg: 0.3, note: '毛皮を縫い合わせて頭を包む。頭から逃げる熱を防ぐ', wear: { slot: 'head', insulation: 0.12, defense: 1 }, use: '装備画面で頭に。寒さに強くなる', cond: '装備する' },
+  fur_vest: { id: 'fur_vest', category: 'armor', name: '毛皮の上着', icon: '🧥', atlasId: 'G1-A002', massKg: 1.4, note: '毛皮2枚をひもで留めた上着。体をいちばん暖かく保つ', wear: { slot: 'body', insulation: 0.35, defense: 3 }, use: '装備画面で胴に。夜の寒さ・雨に強くなり、攻撃のけがも減る', cond: '装備する' },
+  fiber_tunic: { id: 'fiber_tunic', category: 'armor', name: '繊維の衣', icon: '👕', atlasId: 'G1-A003', massKg: 0.4, note: '植物の繊維を編んだ衣。軽いが、暖かさは毛皮に劣る', wear: { slot: 'body', insulation: 0.12, defense: 1 }, use: '装備画面で胴に。少し暖かい', cond: '装備する' },
+  grass_skirt: { id: 'grass_skirt', category: 'armor', name: '草の腰みの', icon: '🌾', atlasId: 'G1-A004', massKg: 0.3, note: '枯れ草を束ねた腰みの。雨を少しはじく', wear: { slot: 'legs', insulation: 0.05, defense: 0 }, use: '装備画面で脚に', cond: '装備する' },
+  fur_leggings: { id: 'fur_leggings', category: 'armor', name: '毛皮の脚当て', icon: '👖', atlasId: 'G1-A005', massKg: 0.8, note: '毛皮を脚に巻いてひもで留める', wear: { slot: 'legs', insulation: 0.18, defense: 2 }, use: '装備画面で脚に。暖かく、かまれてもけがが減る', cond: '装備する' },
+  fur_boots: { id: 'fur_boots', category: 'armor', name: '毛皮の足包み', icon: '🥾', atlasId: 'G1-A006', massKg: 0.5, note: '毛皮で足を包む。冷たい地面から足を守る', wear: { slot: 'feet', insulation: 0.1, defense: 1 }, use: '装備画面で足に', cond: '装備する' },
+  bark_shield: { id: 'bark_shield', category: 'armor', name: '樹皮の盾', icon: '🛡️', atlasId: 'G1-A007', massKg: 1.0, note: '樹皮を重ねてひもで縛った小さな盾。突進やかみつきを受け止める', wear: { slot: 'lhand', insulation: 0, defense: 4 }, use: '装備画面で左手に。動物の攻撃のけがが減る', cond: '装備する' },
   meat_skewer: { id: 'meat_skewer', category: 'dish', name: '肉の串焼き', icon: '🍢', atlasId: 'G1-F006', massKg: 0.4, note: '生肉2切れを枝に刺して焼いた。むらなく焼け、脂がよく落ちる', food: { kcal: 0, protein: 0, fat: 0, carb: 0, vitC: 0, water: 0 } },
   berry_meat: { id: 'berry_meat', category: 'dish', name: '木の実ソースの焼き肉', icon: '🍖', atlasId: 'G1-F007', massKg: 0.3, note: '焼いた肉に、つぶしたベリーをからめた。ビタミンCも少しとれる', food: { kcal: 0, protein: 0, fat: 0, carb: 0, vitC: 0, water: 0 } },
   walnut_meat: { id: 'walnut_meat', category: 'dish', name: 'クルミ焼き肉', icon: '🥩', atlasId: 'G1-F008', massKg: 0.25, note: '砕いたクルミをまぶして焼いた肉。脂質が多く、エネルギーが高い', food: { kcal: 0, protein: 0, fat: 0, carb: 0, vitC: 0, water: 0 } },
@@ -79,6 +95,13 @@ export const RECIPES: Recipe[] = [
   { id: 'container', out: 'bark_container', n: 1, need: { bark: 2, cord: 1 }, tools: ['flake'], minutes: 12, note: '樹皮を折りたたみ、ひもで留める' },
   { id: 'spear', out: 'spear', n: 1, need: { branch: 1, flake: 1, cord: 1 }, minutes: 15, note: '枝の先を割って刃をはさみ、ひもで縛る' },
   { id: 'axe', out: 'stone_axe', n: 1, need: { stone: 1, branch: 1, cord: 2 }, tools: ['flake'], minutes: 20, note: '石を枝に縛りつける' },
+  { id: 'fur_hood', out: 'fur_hood', n: 1, need: { hide: 1, cord: 1 }, tools: ['flake'], minutes: 20, note: '毛皮を切って縫い合わせる' },
+  { id: 'fur_vest', out: 'fur_vest', n: 1, need: { hide: 2, cord: 2 }, tools: ['flake'], minutes: 40, note: '毛皮2枚を合わせ、ひもで留める' },
+  { id: 'fiber_tunic', out: 'fiber_tunic', n: 1, need: { fiber: 10, cord: 2 }, minutes: 45, note: '繊維を編んで衣にする' },
+  { id: 'grass_skirt', out: 'grass_skirt', n: 1, need: { dry_grass: 6, cord: 1 }, minutes: 15, note: '枯れ草を束ねて腰に巻く' },
+  { id: 'fur_leggings', out: 'fur_leggings', n: 1, need: { hide: 1, cord: 2 }, tools: ['flake'], minutes: 25, note: '毛皮を脚の形に切って巻く' },
+  { id: 'fur_boots', out: 'fur_boots', n: 1, need: { hide: 1, cord: 1 }, tools: ['flake'], minutes: 20, note: '毛皮で足を包んで縛る' },
+  { id: 'bark_shield', out: 'bark_shield', n: 1, need: { bark: 3, cord: 1 }, tools: ['flake'], minutes: 20, note: '樹皮を重ねて縛る' },
   { id: 'campfire', out: 'campfire', n: 1, need: { stone: 3, dry_grass: 2, dry_branch: 3 }, minutes: 6, place: true, note: '石で囲んだ炉。火きり棒で火をつける' },
   { id: 'bed', out: 'bed', n: 1, need: { leaves: 5, branch: 2 }, minutes: 8, place: true, note: '枝の上に落ち葉を重ねた寝床' },
   { id: 'shelter', out: 'shelter', n: 1, need: { branch: 8, leaves: 6, cord: 2 }, tools: ['flake'], minutes: 30, place: true, note: '枝を立てかけ葉でふいた小屋。雨と風をしのぐ' },

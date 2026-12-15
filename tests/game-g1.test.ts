@@ -53,7 +53,7 @@ describe('G1 環境スナップショットと地域', () => {
 describe('G1 体', () => {
   it('食べなければエネルギーが減り、やがて飢えで体力を失う', () => {
     const b = new Body();
-    const env0 = { airC: 24, wet: false, fireHeat: 0, bed: false, shelter: false, hide: false };
+    const env0 = { airC: 24, wet: false, fireHeat: 0, bed: false, shelter: false, clothing: 0 };
     for (let i = 0; i < 1440 * 3; i++) { b.step(1, 'rest', env0); b.water = 2; }
     expect(b.kcal).toBeLessThan(200);
     for (let i = 0; i < 1440 * 6 && b.alive; i++) { b.step(1, 'rest', env0); b.water = 2; }
@@ -62,15 +62,15 @@ describe('G1 体', () => {
   it('寒い夜に雨にぬれると体温が下がり、焚き火のそばなら保たれる', () => {
     const cold = new Body(), warm = new Body();
     for (let i = 0; i < 240; i++) {
-      cold.step(1, 'rest', { airC: 9, wet: true, fireHeat: 0, bed: false, shelter: false, hide: false });
-      warm.step(1, 'rest', { airC: 9, wet: false, fireHeat: 0.8, bed: false, shelter: false, hide: false });
+      cold.step(1, 'rest', { airC: 9, wet: true, fireHeat: 0, bed: false, shelter: false, clothing: 0 });
+      warm.step(1, 'rest', { airC: 9, wet: false, fireHeat: 0.8, bed: false, shelter: false, clothing: 0 });
     }
     expect(cold.temp).toBeLessThan(35.5);
     expect(warm.temp).toBeGreaterThan(36);
   });
   it('眠ると疲労が回復する（寝床と小屋で早い）', () => {
     const a = new Body(), b = new Body(); a.fatigue = b.fatigue = 80;
-    const base = { airC: 20, wet: false, fireHeat: 0, hide: false };
+    const base = { airC: 20, wet: false, fireHeat: 0, clothing: 0 };
     for (let i = 0; i < 240; i++) { a.step(1, 'sleep', { ...base, bed: false, shelter: false }); b.step(1, 'sleep', { ...base, bed: true, shelter: true }); }
     expect(a.fatigue).toBeLessThan(80); expect(b.fatigue).toBeLessThan(a.fatigue);
   });
@@ -183,7 +183,7 @@ describe('G1 一連の操作：採集 → 製作 → 狩猟 → 火 → 調理 �
     expect(g.eco.living('deer').length).toBe(living);
   });
   it('空腹の速さ：満腹から空腹（500 kcal）まで、歩き回って実時間30〜60分、安静ならもっと長く、走るともっと短い', () => {
-    const env0 = { airC: 22, wet: false, fireHeat: 0, bed: false, shelter: false, hide: false };
+    const env0 = { airC: 22, wet: false, fireHeat: 0, bed: false, shelter: false, clothing: 0 };
     const minutesTo = (act: 'rest' | 'walk' | 'run') => { const b = new Body(); b.kcal = MAX_KCAL; let m = 0; while (b.kcal > 500 && m < 10000) { b.step(1, act, env0); b.water = 2; m++; } return m; }; // 1分＝実時間1秒
     const walk = minutesTo('walk') / 60, rest = minutesTo('rest') / 60, run = minutesTo('run') / 60;
     expect(walk).toBeGreaterThanOrEqual(30); expect(walk).toBeLessThanOrEqual(60);
@@ -261,5 +261,28 @@ describe('G1 道具の耐久', () => {
     expect(g.inv.count('spear')).toBe(0); expect(g.held()).toBeNull();
     g.inv.add('spear'); g.wear.spear = 5;
     const h = newGame(); h.load(JSON.parse(JSON.stringify(g.save()))); expect(h.wear.spear).toBe(5);
+  });
+});
+
+describe('G1 装備', () => {
+  it('毛皮と繊維から衣服を作ると身につけ、保温と防御が上がる。服を着ると寒い夜に体温が保たれる', async () => {
+    const { recipeById: rb } = await import('../src/game/inventory');
+    const g = newGame(); g.inv.add('hide', 4); g.inv.add('cord', 6); g.inv.add('flake'); g.inv.add('fiber', 10); g.inv.add('bark', 3);
+    expect(g.insulation()).toBe(0);
+    for (const id of ['fur_vest', 'fur_hood', 'fur_boots', 'bark_shield']) expect(g.craft(rb(id)!), id).toBe(true);
+    expect(g.worn('body')).toBe('fur_vest'); expect(g.worn('head')).toBe('fur_hood'); expect(g.worn('lhand')).toBe('bark_shield');
+    expect(g.insulation()).toBeGreaterThan(0.5); expect(g.defense()).toBe(9);
+    const naked = new Body(), dressed = new Body();
+    for (let i = 0; i < 300; i++) { naked.step(1, 'rest', { airC: 8, wet: false, fireHeat: 0, bed: false, shelter: false, clothing: 0 }); dressed.step(1, 'rest', { airC: 8, wet: false, fireHeat: 0, bed: false, shelter: false, clothing: g.insulation() }); }
+    expect(dressed.temp).toBeGreaterThan(naked.temp + 0.8);
+    const a = new Body(), b = new Body(); a.hurt(20); b.hurt(20, g.defense()); expect(b.hp).toBeGreaterThan(a.hp);
+  });
+  it('外す・捨てると外れ、保存して再開すると身につけた物が戻る（以前のデータは何も着ていない）', () => {
+    const g = newGame(); g.inv.add('fiber_tunic'); g.wearItem('fiber_tunic');
+    const data = JSON.parse(JSON.stringify(g.save()));
+    const h = newGame(); h.load(data); expect(h.worn('body')).toBe('fiber_tunic');
+    h.unwear('body'); expect(h.worn('body')).toBeNull();
+    h.wearItem('fiber_tunic'); h.drop('fiber_tunic'); expect(h.worn('body')).toBeNull();
+    delete data.gear; const k = newGame(); expect(k.load(data)).toBe(true); expect(k.worn('body')).toBeNull();
   });
 });

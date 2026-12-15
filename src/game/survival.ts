@@ -17,7 +17,7 @@ export interface Surroundings {
   fireHeat: number;      // 焚き火の暖かさ 0〜1（近いほど大きい）
   bed: boolean;          // 寝床の上
   shelter: boolean;      // 小屋の中
-  hide: boolean;         // 毛皮を持っている（体に巻く）
+  clothing: number;      // 服の保温（0〜0.9。装備した衣服の合計）
 }
 
 export const MAX_KCAL = 2500, MAX_WATER = 3.0;
@@ -53,8 +53,8 @@ export class Body {
     if (this.sick > 0) wLoss *= 2.2;
     this.water = Math.max(0, this.water - wLoss * dtMin);
     // 体温：熱の出入り（ニュートンの冷却の簡単な形）。服を着ていない人は 28℃ 前後が快適
-    const insulation = (env.hide ? 0.45 : 0) + (env.shelter ? 0.35 : 0) + (env.bed && act === 'sleep' ? 0.25 : 0);
-    const comfort = 28 - (act === 'run' ? 12 : act === 'walk' || act === 'work' ? 6 : 0) - insulation * 10 - env.fireHeat * 16;
+    const insulation = Math.min(0.9, env.clothing) + (env.shelter ? 0.35 : 0) + (env.bed && act === 'sleep' ? 0.25 : 0);
+    const comfort = 28 - (act === 'run' ? 12 : act === 'walk' || act === 'work' ? 6 : 0) - insulation * 18 - env.fireHeat * 16; // 服・小屋・寝床の保温（0.9 で快適な気温が約16 ℃下がる。ゲーム用の近似）
     let k = 0.004 * (env.wet ? 2.4 : 1) * (1 - Math.min(0.7, insulation));
     const target = 37 + (env.airC - comfort) * 0.12;
     this.temp += (Math.min(41, Math.max(32, target)) - this.temp) * Math.min(1, k * dtMin * 6);
@@ -118,7 +118,9 @@ export class Body {
     return false;
   }
 
-  hurt(amount: number) {
+  /** けが。defense（服・盾の防御の合計）で受ける量が減る（1 につき 6%、最大 60%） */
+  hurt(amount: number, defense = 0) {
+    amount *= 1 - Math.min(0.6, defense * 0.06);
     this.hp -= amount * 0.6;
     this.injury = Math.min(100, this.injury + amount * 0.8);
     if (this.hp <= 0) { this.hp = 0; this.alive = false; this.cause = 'けが'; }
