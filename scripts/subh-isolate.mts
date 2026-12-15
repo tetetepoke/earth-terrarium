@@ -11,10 +11,11 @@
  * CO₂ の不足の小刻み・P の残りの割合・変異の数、制限の始まりの時刻（最初に起きた刻み）。
  *
  * 使い方：
- *   npx vite-node scripts/subh-isolate.mts -- run <A|B|C|D> [steps=120] [seeds=subh-a,subh-b,subh-c] [reps=8]
- *     → docs/data/subh-isolate-S12.33-<部>.json（生の結果）
+ *   npx vite-node scripts/subh-isolate.mts -- run <A|B|C|D|E> [steps=120] [seeds=subh-a,subh-b,subh-c] [reps=8] [repStart=0]
+ *     → docs/data/subh-isolate-S12.34-<部>[-<種>-r<開始>].json（生の結果。S12.34 から A・C は h/8 まで、srcTree・lockHash・inputHash・最大途中残差を記録）
  *   npx vite-node scripts/subh-isolate.mts -- analyze
- *     → docs/data/subh-isolate-S12.33-summary.json（比較）
+ *     → docs/data/subh-isolate-S12.34-summary.json（比較。結合の検査・除外・対応のある比較は scripts/lib/subh-aggregate.ts）
+ * S12.33 の生データ（docs/data/subh-isolate-S12.33-*.json）は記録として残し、集計には使わない。
  */
 import fs from 'node:fs';
 import { execSync } from 'node:child_process';
