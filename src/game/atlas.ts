@@ -115,6 +115,7 @@ function legs(g: THREE.Group, c: number, w: number, d: number, h: number, r: num
 }
 
 export function placeholder(id: string): THREE.Object3D {
+  if (id.startsWith('G1-')) return itemPlaceholder(id);
   const g = new THREE.Group();
   if (id === 'HERO') return hero();
   if (id === 'A00003') { // シカ：茶色、白い尻、細い脚、小さな角
@@ -210,5 +211,41 @@ function hero(): THREE.Object3D {
   }
   g.userData.placeholder = true; // 正式データ（HERO_C_primitive.glb）が読めない時だけ使う代わりの形
   g.userData.designRef = 'docs/visual/hero-design-c.png';
+  return g;
+}
+
+// ---------- 持ち物の仮モデル（図鑑の食材・素材・道具の GLB が届くまで。同じ ID の GLB が対応表に入れば自動で差し替わる） ----------
+function cyl(g: THREE.Group, c: number, x: number, y: number, z: number, r0: number, r1: number, h: number, rx = 0, rz = 0, seg = 6) {
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(r0, r1, h, seg), mat(c)); m.position.set(x, y, z); m.rotation.set(rx, 0, rz); g.add(m); return m;
+}
+function box(g: THREE.Group, c: number, x: number, y: number, z: number, w: number, h: number, d: number, ry = 0, rz = 0) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat(c)); m.position.set(x, y, z); m.rotation.set(0, ry, rz); g.add(m); return m;
+}
+export function itemPlaceholder(id: string): THREE.Object3D {
+  const g = new THREE.Group();
+  const WOOD = 0x8a6038, DRY = 0xb08a58, CORD = 0xc9b07a, STONE = 0x9c968c, FLINT = 0x4a5a78;
+  switch (id) {
+    case 'G1-M001': { const r = ball(g, STONE, 0, 0.32, 0, 0.42, 0.3, 0.36, 0); r.rotation.y = 0.5; ball(g, 0xb4aea4, -0.12, 0.5, 0.1, 0.16, 0.08, 0.12, 0); break; } // 石
+    case 'G1-M002': { const m = new THREE.Mesh(new THREE.OctahedronGeometry(0.4, 0), mat(FLINT)); m.scale.set(1, 0.75, 0.8); m.position.y = 0.3; g.add(m); const h = new THREE.Mesh(new THREE.OctahedronGeometry(0.16, 0), mat(0x7f92b4)); h.position.set(0.12, 0.45, 0.15); g.add(h); break; } // チャート
+    case 'G1-M003': { const geo = new THREE.ConeGeometry(0.22, 0.75, 3); geo.scale(1, 1, 0.25); const m = new THREE.Mesh(geo, mat(0x5b6d90)); m.position.y = 0.38; m.rotation.z = 0.15; g.add(m); break; } // 石の刃
+    case 'G1-M004': { cyl(g, 0x6d5a35, 0, 0.4, 0, 0.05, 0.07, 0.9, 0, 0.5); for (const [x, y] of [[0.22, 0.62], [-0.05, 0.45], [0.32, 0.8]]) ball(g, 0x5aa04a, x, y, 0.05, 0.13, 0.06, 0.09, 0); cyl(g, 0x6d5a35, 0.12, 0.55, 0, 0.025, 0.03, 0.35, 0, -0.6); break; } // 生木の枝
+    case 'G1-M005': { cyl(g, DRY, 0, 0.4, 0, 0.05, 0.065, 0.9, 0, 0.55); cyl(g, DRY, 0.15, 0.6, 0, 0.025, 0.03, 0.3, 0, -0.4); break; } // 枯れ枝
+    case 'G1-M006': { for (let i = 0; i < 7; i++) cyl(g, 0x7cae58, (i - 3) * 0.035, 0.42, (i % 2) * 0.03, 0.012, 0.012, 0.85, 0, (i - 3) * 0.05, 4); cyl(g, CORD, 0, 0.42, 0, 0.13, 0.13, 0.05, 0, 0, 8); break; } // 繊維
+    case 'G1-M007': { const t = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.05, 5, 12), mat(CORD)); t.rotation.x = Math.PI / 2; t.position.y = 0.06; g.add(t); const t2 = t.clone(); t2.position.y = 0.15; t2.scale.setScalar(0.85); g.add(t2); const t3 = t.clone(); t3.position.y = 0.24; t3.scale.setScalar(0.7); g.add(t3); break; } // ひも
+    case 'G1-M008': { const geo = new THREE.CylinderGeometry(0.35, 0.35, 0.8, 8, 1, true, 0, Math.PI * 0.8); const m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: 0x7a5232, flatShading: true, side: THREE.DoubleSide })); m.rotation.z = Math.PI / 2; m.position.y = 0.3; g.add(m); break; } // 樹皮
+    case 'G1-M009': { for (let i = 0; i < 9; i++) { const c = cone(g, i % 2 ? 0xd8bf72 : 0xc9aa5a, Math.cos(i) * 0.1, 0.4, Math.sin(i) * 0.1, 0.035, 0.85); c.rotation.z = Math.cos(i * 1.7) * 0.25; } cyl(g, 0x9a7a3a, 0, 0.32, 0, 0.12, 0.12, 0.06, 0, 0, 8); break; } // 枯れ草
+    case 'G1-M010': { for (let i = 0; i < 5; i++) { const l = ball(g, [0xd9a040, 0xb5642c, 0xc98a2e][i % 3], Math.cos(i * 1.3) * 0.2, 0.05 + i * 0.05, Math.sin(i * 1.3) * 0.2, 0.22, 0.03, 0.13, 0); l.rotation.y = i; } break; } // 落ち葉
+    case 'G1-M011': { const geo = new THREE.CircleGeometry(0.5, 9); const pos = geo.attributes.position as THREE.BufferAttribute; for (let i = 1; i < pos.count; i++) pos.setXY(i, pos.getX(i) * (0.8 + (i % 3) * 0.15), pos.getY(i) * (0.7 + (i % 2) * 0.2)); const m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: 0x9a6a40, flatShading: true, side: THREE.DoubleSide })); m.rotation.x = -Math.PI / 2.6; m.position.y = 0.32; g.add(m); ball(g, 0xd8b088, 0, 0.36, 0.08, 0.18, 0.02, 0.14, 0); break; } // 毛皮
+    case 'G1-M012': { cyl(g, 0xf3ead8, 0, 0.3, 0, 0.05, 0.05, 0.6, 0, Math.PI / 2.3); for (const sx of [-1, 1]) { ball(g, 0xf3ead8, sx * 0.3, 0.37 - sx * 0.07, 0.05, 0.08, 0.08, 0.08, 0); ball(g, 0xf3ead8, sx * 0.3, 0.37 - sx * 0.07, -0.06, 0.08, 0.08, 0.08, 0); } break; } // 骨
+    case 'G1-F001': { for (let i = 0; i < 7; i++) ball(g, i % 3 ? 0x3b4fa8 : 0x5266c4, Math.cos(i * 0.9) * 0.14 * (i ? 1 : 0), 0.18 + (i % 3) * 0.1, Math.sin(i * 0.9) * 0.14 * (i ? 1 : 0), 0.11, 0.11, 0.11, 1); ball(g, 0x4f9a4a, 0.05, 0.48, 0, 0.16, 0.03, 0.08, 0); break; } // ベリー
+    case 'G1-F002': { ball(g, 0x9a6a3a, 0, 0.3, 0, 0.3, 0.27, 0.27, 1); for (let i = 0; i < 4; i++) { const r = ball(g, 0x7a5028, Math.cos(i * 1.6) * 0.18, 0.3 + Math.sin(i * 2.1) * 0.12, 0.2, 0.06, 0.02, 0.04, 0); r.rotation.z = i; } break; } // クルミ
+    case 'G1-F003': case 'G1-F004': { const raw = id === 'G1-F003'; const meat = ball(g, raw ? 0xc0504a : 0x8a4a24, 0, 0.28, 0, 0.42, 0.22, 0.3, 1); meat.rotation.z = 0.15; ball(g, raw ? 0xf2d6cc : 0xb07040, -0.2, 0.38, 0.1, 0.16, 0.07, 0.12, 0); cyl(g, 0xf3ead8, 0.42, 0.33, 0, 0.05, 0.05, 0.35, 0, Math.PI / 2.2); ball(g, 0xf3ead8, 0.6, 0.38, 0, 0.08, 0.08, 0.08, 0); if (!raw) for (const x of [-0.15, 0.05]) box(g, 0x5a2e14, x, 0.48, 0, 0.04, 0.02, 0.4); break; } // 生肉・焼いた肉
+    case 'G1-F005': case 'G1-T003': { const water = id === 'G1-F005'; box(g, 0x7a5232, 0, 0.18, 0, 0.6, 0.06, 0.45); for (const [x, z, w, d] of [[0.3, 0, 0.06, 0.45], [-0.3, 0, 0.06, 0.45], [0, 0.22, 0.6, 0.06], [0, -0.22, 0.6, 0.06]] as const) box(g, 0x6b4a2e, x, 0.32, z, w, 0.3, d); cyl(g, CORD, 0.3, 0.38, 0, 0.04, 0.04, 0.5, Math.PI / 2, 0, 5); if (water) box(g, 0x4aa3d8, 0, 0.4, 0, 0.54, 0.04, 0.4); break; } // 水・樹皮の入れ物
+    case 'G1-T001': { cyl(g, WOOD, 0, 0.45, 0, 0.04, 0.05, 1.0, 0, 0.25); const h = ball(g, STONE, -0.1, 0.85, 0, 0.22, 0.13, 0.1, 0); h.rotation.z = 0.25; cyl(g, CORD, -0.12, 0.85, 0, 0.065, 0.065, 0.16, 0, 0.25, 6); break; } // 石斧
+    case 'G1-T002': { cyl(g, WOOD, 0, 0.75, 0, 0.03, 0.035, 1.5, 0, 0); const tip = cone(g, 0x5b6d90, 0, 1.62, 0, 0.07, 0.28); tip.scale.z = 0.4; cyl(g, CORD, 0, 1.47, 0, 0.045, 0.045, 0.1, 0, 0, 6); break; } // 石槍
+    case 'G1-T004': { box(g, DRY, 0, 0.05, 0, 0.7, 0.06, 0.16); cyl(g, DRY, 0.1, 0.45, 0, 0.025, 0.025, 0.8, 0, 0); ball(g, 0x3a2a20, 0.1, 0.09, 0, 0.04, 0.02, 0.04, 0); break; } // 火きり棒
+    default: ball(g, 0xb0aaa0, 0, 0.3, 0, 0.3, 0.3, 0.3, 1);
+  }
+  g.userData.placeholder = true;
   return g;
 }

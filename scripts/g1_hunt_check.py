@@ -82,7 +82,8 @@ with sync_playwright() as p:
     release(); pg.wait_for_timeout(400)
     s = state(); log.append(f'after butcher meat={s["meat"]}')
     # 炉を作る（持ち物 → つくる）
-    pg.tap('#bagBtn'); pg.wait_for_timeout(300); pg.tap('[data-craft="campfire"]'); pg.wait_for_timeout(500)
+    pg.tap('#bagBtn'); pg.wait_for_timeout(300); pg.tap('#phTabs [data-tab="craft"]'); pg.wait_for_timeout(200)
+    pg.tap('#phGrid [data-id="campfire"]'); pg.wait_for_timeout(200); pg.tap('#phBtns [data-act="craft"]'); pg.wait_for_timeout(500)
     # 火をおこす（何回か）
     for i in range(25):
         if tap_action('ignite'): pg.wait_for_timeout(300)
@@ -95,7 +96,9 @@ with sync_playwright() as p:
         pg.wait_for_timeout(1000)
     s = state(); log.append(f'cooked={s["cooked"]}')
     kcal0 = s['kcal']
-    pg.tap('#bagBtn'); pg.wait_for_timeout(300); pg.tap('[data-eat="cooked_meat"]'); pg.wait_for_timeout(300); pg.tap('#bagClose')
+    pg.tap('#bagBtn'); pg.wait_for_timeout(300); pg.tap('#phTabs [data-tab="dish"]'); pg.wait_for_timeout(200)
+    pg.tap('#phGrid [data-id="cooked_meat"]'); pg.wait_for_timeout(500); pg.screenshot(path='shots/hunt-06-pouch-dish.png')
+    pg.tap('#phBtns [data-act="eat"]'); pg.wait_for_timeout(300); pg.tap('#phClose')
     s = state(); log.append(f'ate: kcal {round(kcal0)} -> {round(s["kcal"])}')
     pg.wait_for_timeout(500); pg.screenshot(path='shots/hunt-06-eat.png')
     print(json.dumps({'log': log, 'errors': errors}, ensure_ascii=False, indent=1))

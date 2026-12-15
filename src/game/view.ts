@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import type { Game } from './game';
 import type { NodeKind, ResourceNode, Region } from './world';
-import { SPECIES } from './data';
+import { SPECIES, ITEMS } from './data';
 import type { Atlas } from './atlas';
 import type { Animal } from './ecology';
 
@@ -35,6 +35,7 @@ export class View {
   private fireObjs = new Map<number, THREE.Group>();
   private placedObjs = new Map<number, THREE.Object3D>();
   private thrownGroup = new THREE.Group();
+  private groundObjs = new Map<object, THREE.Object3D>();
   private fireLight = new THREE.PointLight(0xffa040, 0, 14, 1.6);
   private rain: THREE.LineSegments;
   private far?: THREE.Mesh; private near?: THREE.Mesh; private river?: THREE.Mesh;
@@ -308,12 +309,20 @@ export class View {
       o.position.set(p.x, r.heightAt(p.x, p.z), p.z);
       this.placedObjs.set(p.id, o); this.scene.add(o);
     }
-    this.thrownGroup.clear();
+    // 地面に落ちている物（投げた槍・置いた物）：図鑑の共通IDのモデル（無ければ仮モデル）を置く
+    const keep = new Set<object>();
     for (const t of g.thrown) {
-      const m = t.item === 'spear' ? new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 2, 5), new THREE.MeshLambertMaterial({ color: 0x8a6a40 })) : new THREE.Mesh(new THREE.DodecahedronGeometry(0.12, 0), new THREE.MeshLambertMaterial({ color: 0x9a948a, flatShading: true }));
-      if (t.item === 'spear') m.rotation.z = Math.PI / 2.2;
-      m.position.set(t.x, r.heightAt(t.x, t.z) + 0.1, t.z); this.thrownGroup.add(m);
+      keep.add(t);
+      let o = this.groundObjs.get(t);
+      if (!o) {
+        const it = ITEMS[t.item];
+        o = new THREE.Group(); this.groundObjs.set(t, o); this.thrownGroup.add(o);
+        const holder = o;
+        void this.atlas.model(it.atlasId, t.item === 'spear' ? 1.8 : Math.max(0.15, Math.min(0.5, it.massKg))).then(m => { if (t.item === 'spear') { m.rotation.x = Math.PI / 2.1; m.position.y = 0.05; } holder.add(m); });
+        o.position.set(t.x, r.heightAt(t.x, t.z) + 0.02, t.z); o.rotation.y = (t.x * 13.7) % 6.28;
+      }
     }
+    for (const [t, o] of this.groundObjs) if (!keep.has(t)) { this.thrownGroup.remove(o); this.groundObjs.delete(t); }
   }
 
   private lighting() {

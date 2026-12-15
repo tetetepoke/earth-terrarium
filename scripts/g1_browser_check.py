@@ -59,9 +59,9 @@ with sync_playwright() as p:
     pg.screenshot(path='shots/g1-06-hero.png')
     # 持ち物の画面
     pg.evaluate('() => { const { view: v, game: g } = window.__g1; v.camDist = 6; v.camPitch = .32; }')
-    pg.click('#bagBtn'); pg.wait_for_timeout(400)
+    pg.click('#bagBtn'); pg.wait_for_timeout(1200)
     pg.screenshot(path='shots/g1-07-bag.png')
-    pg.click('#bagClose')
+    pg.click('#phClose')
     # タッチのスティックで歩く
     before = pg.evaluate('() => [window.__g1.game.player.x, window.__g1.game.player.z]')
     cdp = ctx.new_cdp_session(pg)

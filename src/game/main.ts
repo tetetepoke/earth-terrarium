@@ -2,6 +2,7 @@
 // 科学シミュレーション（index.html）とは別ページ。科学エンジンの計算は書き換えず、作っておいた環境スナップショットを読むだけ。
 import { Game, HOTBAR, type GameAction } from './game';
 import { sfx, unlockAudio, buzz } from './sfx';
+import { Pouch } from './pouch';
 import { View } from './view';
 import { Atlas } from './atlas';
 import { ITEMS, SPECIES, type ItemId } from './data';
@@ -21,12 +22,13 @@ async function boot() {
   await view.loadModels();
   setupIntro(env, atlas, view, game);
   const input = setupInput(view);
+  pouch = new Pouch(game, atlas);
   setupHud(game, view);
   let last = performance.now();
   const P = game.player;
   function loop(t: number) {
     const dt = Math.min(0.1, (t - last) / 1000); last = t;
-    if (started) {
+    if (started && !pouch.open) {
       // 移動（カメラの向きに対して）
       const busy = game.now < game.busyUntil || game.sleeping || !game.body.alive;
       const mx = busy ? 0 : input.moveX, mz = busy ? 0 : input.moveZ;
@@ -56,6 +58,7 @@ async function boot() {
       saveTimer += dt; if (saveTimer > 20) { saveTimer = 0; saveGame(game); }
     }
     view.frame(dt);
+    pouch.frame(dt);
     huntHud(game, view);
     hud(game, view);
     requestAnimationFrame(loop);
@@ -86,6 +89,7 @@ function saveGame(game: Game) { try { if (game.body.alive) localStorage.setItem(
 function loadSave() { try { const s = localStorage.getItem(SAVE_KEY); return s ? JSON.parse(s) : null; } catch { return null; } }
 
 let started = false;
+let pouch!: Pouch;
 let lastLook = 0; // 自分で視点を動かした時刻
 function setupIntro(env: EnvSnapshot, atlas: Atlas, view: View, game: Game) {
   const km = Math.round(env.region.spacing * (env.region.size - 1) / 1000);
@@ -199,29 +203,10 @@ function setupHud(game: Game, view: View) {
     showToolInfo(game.held()); hudT = -1;
   });
   $('crouchBtn').onclick = () => { game.player.crouch = !game.player.crouch; $('crouchBtn').classList.toggle('on', game.player.crouch); };
-  $('bagBtn').onclick = () => { const b = $('bag'); b.hidden = !b.hidden; if (!b.hidden) renderBag(game); };
-  $('bagClose').onclick = () => { $('bag').hidden = true; };
+  $('bagBtn').onclick = () => { pouch.toggle(() => { hudT = -1; hotbarKey = ''; }); hudT = -1; };
   $('restartBtn').onclick = () => { game.restart(); $('dead').hidden = true; saveGame(game); };
   $('wakeBtn').onclick = () => game.wake('目を覚ました');
   void view;
-}
-
-function renderBag(game: Game) {
-  const inv = game.inv;
-  const list = inv.list();
-  $('invList').innerHTML = list.length ? list.map(([id, n]) => {
-    const it = ITEMS[id]; const edible = !!it.food;
-    return `<div class="inv"><span class="ic">${it.icon}</span><span class="nm">${it.name} ×${n}<small>${it.note}</small></span>${edible ? `<button data-eat="${id}">${it.food!.kcal ? '食べる' : '飲む'}</button>` : ''}</div>`;
-  }).join('') : '<p class="muted">何も持っていない。木・茂み・草・石のそばで「アクション」を押して集めよう。</p>';
-  $('invMass').textContent = `${inv.mass().toFixed(1)} / 25 kg`;
-  $('recipeList').innerHTML = game.recipes().map(r => {
-    const miss = inv.missing(r);
-    const name = r.out === 'campfire' ? '🔥 炉（焚き火）' : r.out === 'bed' ? '🍂 寝床' : r.out === 'shelter' ? '🛖 小屋' : `${ITEMS[r.out as ItemId].icon} ${ITEMS[r.out as ItemId].name}${r.n > 1 ? ` ×${r.n}` : ''}`;
-    const need = Object.entries(r.need).map(([k, n]) => `${ITEMS[k as ItemId].icon}${n}`).join(' ') + (r.tools?.length ? `　道具：${r.tools.map(t => ITEMS[t].icon).join('')}` : '');
-    return `<div class="rec ${miss.length ? 'no' : ''}"><span class="nm">${name}<small>${need}　${r.note}${miss.length ? `<br>足りない：${miss.join('、')}` : ''}</small></span><button data-craft="${r.id}" ${miss.length ? 'disabled' : ''}>つくる</button></div>`;
-  }).join('');
-  $('bag').querySelectorAll<HTMLButtonElement>('[data-eat]').forEach(b => b.onclick = () => { game.eat(b.dataset.eat as ItemId); renderBag(game); });
-  $('bag').querySelectorAll<HTMLButtonElement>('[data-craft]').forEach(b => b.onclick = () => { const r = game.recipes().find(x => x.id === b.dataset.craft)!; game.craft(r); renderBag(game); if (r.place) $('bag').hidden = true; });
 }
 
 function bar(id: string, ratio: number, text: string, warn: boolean) {
@@ -259,7 +244,7 @@ function huntHud(game: Game, view: View) {
     if (!o) { e.style.display = 'none'; return; }
     const s = view.project(o.x, game.region.heightAt(o.x, o.z) + 0.9, o.z);
     e.style.display = s.front ? 'block' : 'none'; e.style.left = `${s.x}px`; e.style.top = `${s.y}px`;
-    e.textContent = o.item === 'spear' ? '🔱' : '🪨';
+    e.textContent = ITEMS[o.item].icon;
   });
   // 命中などの出来事
   for (const e of game.huntEvents.splice(0)) {
@@ -304,7 +289,9 @@ function renderHotbar(game: Game) {
   const key = owned.map(id => id + game.inv.count(id)).join(',') + '|' + held;
   if (key === hotbarKey) return;
   hotbarKey = key;
-  $('hotbar').innerHTML = `<button data-id="" class="${held ? '' : 'on'}" aria-label="素手">✊<small>素手</small></button>` + owned.map(id => `<button data-id="${id}" class="${held === id ? 'on' : ''}" aria-label="${ITEMS[id].name}">${ITEMS[id].icon}<small>${ITEMS[id].name.replace(/（.*）/, '')}</small>${game.inv.count(id) > 1 ? `<i>${game.inv.count(id)}</i>` : ''}</button>`).join('');
+  $('hotbar').innerHTML = `<button data-id="" class="${held ? '' : 'on'}" aria-label="素手">✊<small>素手</small></button>` + owned.map(id => `<button data-id="${id}" class="${held === id ? 'on' : ''}" aria-label="${ITEMS[id].name}"><img alt="${ITEMS[id].icon}"><small>${ITEMS[id].name.replace(/（.*）/, '')}</small>${game.inv.count(id) > 1 ? `<i>${game.inv.count(id)}</i>` : ''}</button>`).join('');
+  // 道具の絵も図鑑の3Dモデルから（ポーチと同じ画像）
+  owned.forEach((id, i) => void pouch.stage.icon(ITEMS[id].atlasId).then(r => { const img = $('hotbar').children[i + 1]?.querySelector('img'); if (img) (img as HTMLImageElement).src = r.url; }));
 }
 let infoTimer = 0;
 function showToolInfo(id: ItemId | null) {
@@ -339,7 +326,6 @@ function hud(game: Game, view: View) {
     $('sleepOv').hidden = !game.sleeping;
     if (hudT < 0) hudT = 0;
     if (!b.alive && $('dead').hidden) { $('dead').hidden = false; $('deadCause').textContent = `${b.cause}で命を落とした（${w.clock()}）`; }
-    if (!$('bag').hidden && hudT % 30 === 0) { /* 開いている間は操作のたびに描き直す */ }
   }
   // 出来事の表示（新しい3件まで）
   if (game.logCount !== logSeen) {

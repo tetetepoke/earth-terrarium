@@ -223,6 +223,20 @@ describe('G1 一連の操作：採集 → 製作 → 狩猟 → 火 → 調理 �
     const g = newGame(); expect(g.hint()).toContain('チャート');
     g.inv.add('flint'); g.inv.add('stone'); expect(g.hint()).toContain('石の刃');
   });
+  it('ポーチ：持ち物はすべてカテゴリーと図鑑の共通IDを持ち、対応表に載っている（GLB が入れば自動で差し替わる）', () => {
+    const atlas = JSON.parse(readFileSync(new URL('../public/play/atlas/game-atlas.json', import.meta.url), 'utf8'));
+    for (const it of Object.values(ITEMS)) {
+      expect(['weapon', 'tool', 'food', 'material', 'dish', 'armor']).toContain(it.category);
+      expect(atlas.entries[it.atlasId], it.id).toBeTruthy();
+    }
+    for (const sp of SPECIES) expect(atlas.entries[sp.atlasId]).toBeTruthy();
+  });
+  it('ポーチ：1つ捨てると足元に置かれ、拾い直せる。装備中の最後の1つなら素手に戻る', () => {
+    const g = newGame(); g.inv.add('spear'); g.equip('spear');
+    g.drop('spear'); expect(g.inv.count('spear')).toBe(0); expect(g.held()).toBeNull();
+    const t = g.thrown.find(o => o.item === 'spear')!; expect(Math.hypot(t.x - g.player.x, t.z - g.player.z)).toBeLessThan(1);
+    g.actions().find(a => a.id === 'pick')!.run(); expect(g.inv.count('spear')).toBe(1);
+  });
   it('データ：作り方の材料はすべて実在の持ち物、動物は図鑑のIDを持つ', () => {
     for (const r of RECIPES) for (const k of Object.keys(r.need)) expect(ITEMS[k as keyof typeof ITEMS]).toBeTruthy();
     for (const s of SPECIES) expect(s.atlasId).toMatch(/^A\d{5}$/);

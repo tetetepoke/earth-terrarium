@@ -9,8 +9,15 @@ export type ItemId =
 
 export interface Nutrition { kcal: number; protein: number; fat: number; carb: number; vitC: number; water: number }
 
+export type Category = 'weapon' | 'tool' | 'food' | 'material' | 'dish' | 'armor';
+export const CATEGORIES: { id: Category; icon: string; name: string }[] = [
+  { id: 'weapon', icon: '⚔️', name: '武器' }, { id: 'tool', icon: '🧰', name: '道具' }, { id: 'food', icon: '🍎', name: '食材' },
+  { id: 'dish', icon: '🍖', name: '料理' }, { id: 'material', icon: '🪨', name: '素材' }, { id: 'armor', icon: '🛡️', name: '防具' },
+];
+
 export interface ItemDef {
   id: ItemId;
+  category: Category;
   name: string;
   icon: string;
   atlasId: string;      // 図鑑の共通ID（正式 A/F…、仮は G1-…）
@@ -26,27 +33,27 @@ export interface ItemDef {
 // 栄養は 1個（1切れ）あたり。値は食品成分表の代表値の概数（100 g あたりから換算）。
 // rawRisk（生肉・生水で体をこわす確率）と、焼けば安全という扱いは、ゲーム用の近似で、実際の感染率や加熱の安全基準ではない。
 export const ITEMS: Record<ItemId, ItemDef> = {
-  stone: { id: 'stone', name: '石', icon: '🪨', atlasId: 'G1-M001', use: '手に持つと動物に「投げる」（約11 m、ウサギなら倒せる）。炉や石斧の材料', cond: '手に持つ。投げた石は拾える', massKg: 0.6, note: '花崗岩・安山岩の丸い石。たたく道具（ハンマーストーン）や炉の囲いに使う' },
-  flint: { id: 'flint', name: 'チャート（火打ち石）', icon: '🔷', atlasId: 'G1-M002', massKg: 0.4, note: '石英の細かい結晶でできた硬い岩（モース硬度約7）。たたくと貝殻状に割れ、鋭い刃ができる' },
-  flake: { id: 'flake', name: '石の刃（剥片）', icon: '🔪', atlasId: 'G1-M003', use: '解体する・樹皮をはぐ・道具を作る（持っていれば自動で使う）', cond: '持っているだけで使える。手に持つと素手より少し強くたたける', massKg: 0.05, note: 'チャートを石でたたいて割った鋭い破片。切る・削る・皮をはぐ', tool: { reach: 0.6, damage: 4, chop: 0.3, cut: 1 } },
-  branch: { id: 'branch', name: '生木の枝', icon: '🌿', atlasId: 'G1-M004', massKg: 0.5, note: '水分が多く、燃えにくいが折れにくい。柄や寝床の骨組みに向く' },
-  dry_branch: { id: 'dry_branch', name: '枯れ枝', icon: '🪵', atlasId: 'G1-M005', massKg: 0.3, note: '乾いた枝。よく燃える。火きり棒・たきぎにする' },
-  fiber: { id: 'fiber', name: '植物の繊維', icon: '🧵', atlasId: 'G1-M006', massKg: 0.02, note: 'イラクサなどの茎の皮の繊維。よると丈夫なひもになる' },
-  cord: { id: 'cord', name: 'ひも', icon: '➰', atlasId: 'G1-M007', massKg: 0.03, note: '繊維をよったひも。道具を縛る' },
-  bark: { id: 'bark', name: '樹皮', icon: '🟫', atlasId: 'G1-M008', massKg: 0.2, note: '刃物ではいだ木の皮。折り曲げると水を運ぶ入れ物になる' },
-  dry_grass: { id: 'dry_grass', name: '枯れ草', icon: '🌾', atlasId: 'G1-M009', massKg: 0.05, note: '火口（ほくち）。小さな火種で燃え上がる。雨にぬれると使えない' },
-  leaves: { id: 'leaves', name: '落ち葉', icon: '🍂', atlasId: 'G1-M010', massKg: 0.05, note: '重ねると地面の冷えを防ぐ寝床になる' },
-  berries: { id: 'berries', name: '木の実（ベリー）', icon: '🫐', atlasId: 'G1-F001', massKg: 0.1, note: '低木の甘い実。ビタミンCが多い', food: { kcal: 45, protein: 1, fat: 0.4, carb: 10, vitC: 20, water: 0.08 } },
-  walnut: { id: 'walnut', name: 'クルミ', icon: '🌰', atlasId: 'G1-F002', massKg: 0.03, note: '脂質が多く、少量でエネルギーになる', food: { kcal: 200, protein: 4.5, fat: 20, carb: 4, vitC: 0, water: 0 } },
-  raw_meat: { id: 'raw_meat', name: '生肉', icon: '🥩', atlasId: 'G1-F003', massKg: 0.25, note: '獲物の肉（250 g）。生では寄生虫や細菌で体をこわすことがある', food: { kcal: 300, protein: 55, fat: 6, carb: 0, vitC: 0, water: 0.15, rawRisk: 0.35 } },
-  cooked_meat: { id: 'cooked_meat', name: '焼いた肉', icon: '🍖', atlasId: 'G1-F004', massKg: 0.2, note: '火で中まで焼いた肉。安全で消化しやすい', food: { kcal: 320, protein: 58, fat: 7, carb: 0, vitC: 0, water: 0.05 } },
-  hide: { id: 'hide', name: '毛皮', icon: '🟤', atlasId: 'G1-M011', massKg: 1.5, note: '獲物の皮。体に巻くと寒さをしのげる（持っているだけで少し暖かい）' },
-  bone: { id: 'bone', name: '骨', icon: '🦴', atlasId: 'G1-M012', massKg: 0.3, note: '硬い骨。将来、針や道具の材料になる' },
-  water_bark: { id: 'water_bark', name: '水（樹皮の入れ物）', icon: '💧', atlasId: 'G1-F005', massKg: 1.1, note: '入れ物に汲んだ水 1 L', food: { kcal: 0, protein: 0, fat: 0, carb: 0, vitC: 0, water: 1, rawRisk: 0.04 } },
-  stone_axe: { id: 'stone_axe', name: '石斧', icon: '🪓', atlasId: 'G1-T001', use: '手に持って木に近づくと「枝を切る」：枝・枯れ枝が多く取れる。動物をたたける', cond: '手に持つ。木のそば・動物のそば（約1.9 m）', massKg: 1.2, note: '石を枝に縛った斧。木を切り、枯れ枝を多く集められる', tool: { reach: 1.0, damage: 14, chop: 1, cut: 0.6 } },
-  spear: { id: 'spear', name: '石槍', icon: '🔱', atlasId: 'G1-T002', use: '手に持って動物に近づくと「突く」（約3 m）、離れていれば「投げる」（約16 m）', cond: '手に持つ。投げた槍は拾いに行く', massKg: 1.0, note: '長い枝の先に石の刃を縛った槍。離れた所から突ける', tool: { reach: 2.2, damage: 30, chop: 0, cut: 0.4 } },
-  bark_container: { id: 'bark_container', name: '樹皮の入れ物', icon: '🥣', atlasId: 'G1-T003', use: '川や湖で「水を汲む」と、水を1 L運べる。持ち物から飲める', cond: '持っていれば使える', massKg: 0.25, note: '樹皮を折ってひもで留めた入れ物。水を1 L運べる' },
-  hand_drill: { id: 'hand_drill', name: '火きり棒', icon: '🥢', atlasId: 'G1-T004', use: '炉のそばで「火をおこす」（両手で回して摩擦で火種を作る）', cond: '持っていれば使える。雨の中ではつきにくい', massKg: 0.3, note: '乾いた棒を板にあてて両手で回し、摩擦熱で火種を作る（きりもみ式）' },
+  stone: { id: 'stone', category: 'material', name: '石', icon: '🪨', atlasId: 'G1-M001', use: '手に持つと動物に「投げる」（約12 m、ウサギなら2回で倒せる）。炉や石斧の材料', cond: '手に持つ。投げた石は拾える', massKg: 0.6, note: '花崗岩・安山岩の丸い石。たたく道具（ハンマーストーン）や炉の囲いに使う' },
+  flint: { id: 'flint', category: 'material', name: 'チャート（火打ち石）', icon: '🔷', atlasId: 'G1-M002', massKg: 0.4, note: '石英の細かい結晶でできた硬い岩（モース硬度約7）。たたくと貝殻状に割れ、鋭い刃ができる' },
+  flake: { id: 'flake', category: 'tool', name: '石の刃（剥片）', icon: '🔪', atlasId: 'G1-M003', use: '解体する・樹皮をはぐ・道具を作る（持っていれば自動で使う）', cond: '持っているだけで使える。手に持つと素手より少し強くたたける', massKg: 0.05, note: 'チャートを石でたたいて割った鋭い破片。切る・削る・皮をはぐ', tool: { reach: 0.6, damage: 4, chop: 0.3, cut: 1 } },
+  branch: { id: 'branch', category: 'material', name: '生木の枝', icon: '🌿', atlasId: 'G1-M004', massKg: 0.5, note: '水分が多く、燃えにくいが折れにくい。柄や寝床の骨組みに向く' },
+  dry_branch: { id: 'dry_branch', category: 'material', name: '枯れ枝', icon: '🪵', atlasId: 'G1-M005', massKg: 0.3, note: '乾いた枝。よく燃える。火きり棒・たきぎにする' },
+  fiber: { id: 'fiber', category: 'material', name: '植物の繊維', icon: '🧵', atlasId: 'G1-M006', massKg: 0.02, note: 'イラクサなどの茎の皮の繊維。よると丈夫なひもになる' },
+  cord: { id: 'cord', category: 'material', name: 'ひも', icon: '➰', atlasId: 'G1-M007', massKg: 0.03, note: '繊維をよったひも。道具を縛る' },
+  bark: { id: 'bark', category: 'material', name: '樹皮', icon: '🟫', atlasId: 'G1-M008', massKg: 0.2, note: '刃物ではいだ木の皮。折り曲げると水を運ぶ入れ物になる' },
+  dry_grass: { id: 'dry_grass', category: 'material', name: '枯れ草', icon: '🌾', atlasId: 'G1-M009', massKg: 0.05, note: '火口（ほくち）。小さな火種で燃え上がる。雨にぬれると使えない' },
+  leaves: { id: 'leaves', category: 'material', name: '落ち葉', icon: '🍂', atlasId: 'G1-M010', massKg: 0.05, note: '重ねると地面の冷えを防ぐ寝床になる' },
+  berries: { id: 'berries', category: 'food', name: '木の実（ベリー）', icon: '🫐', atlasId: 'G1-F001', massKg: 0.1, note: '低木の甘い実。ビタミンCが多い', food: { kcal: 45, protein: 1, fat: 0.4, carb: 10, vitC: 20, water: 0.08 } },
+  walnut: { id: 'walnut', category: 'food', name: 'クルミ', icon: '🌰', atlasId: 'G1-F002', massKg: 0.03, note: '脂質が多く、少量でエネルギーになる', food: { kcal: 200, protein: 4.5, fat: 20, carb: 4, vitC: 0, water: 0 } },
+  raw_meat: { id: 'raw_meat', category: 'food', name: '生肉', icon: '🥩', atlasId: 'G1-F003', massKg: 0.25, note: '獲物の肉（250 g）。生では寄生虫や細菌で体をこわすことがある', food: { kcal: 300, protein: 55, fat: 6, carb: 0, vitC: 0, water: 0.15, rawRisk: 0.35 } },
+  cooked_meat: { id: 'cooked_meat', category: 'dish', name: '焼いた肉', icon: '🍖', atlasId: 'G1-F004', massKg: 0.2, note: '火で中まで焼いた肉。安全で消化しやすい', food: { kcal: 320, protein: 58, fat: 7, carb: 0, vitC: 0, water: 0.05 } },
+  hide: { id: 'hide', category: 'armor', name: '毛皮', icon: '🟤', atlasId: 'G1-M011', massKg: 1.5, note: '獲物の皮。体に巻くと寒さをしのげる（持っているだけで体温が下がりにくい）', use: '持っていると自動で体に巻く。寒い夜や雨の日に体温を保つ', cond: '持っていれば効果がある' },
+  bone: { id: 'bone', category: 'material', name: '骨', icon: '🦴', atlasId: 'G1-M012', massKg: 0.3, note: '硬い骨。将来、針や道具の材料になる' },
+  water_bark: { id: 'water_bark', category: 'food', name: '水（樹皮の入れ物）', icon: '💧', atlasId: 'G1-F005', massKg: 1.1, note: '入れ物に汲んだ水 1 L', food: { kcal: 0, protein: 0, fat: 0, carb: 0, vitC: 0, water: 1, rawRisk: 0.04 } },
+  stone_axe: { id: 'stone_axe', category: 'weapon', name: '石斧', icon: '🪓', atlasId: 'G1-T001', use: '手に持って木に近づくと「枝を切る」：枝・枯れ枝が多く取れる。動物をたたける', cond: '手に持つ。木のそば・動物のそば（約1.9 m）', massKg: 1.2, note: '石を枝に縛った斧。木を切り、枯れ枝を多く集められる', tool: { reach: 1.0, damage: 14, chop: 1, cut: 0.6 } },
+  spear: { id: 'spear', category: 'weapon', name: '石槍', icon: '🔱', atlasId: 'G1-T002', use: '手に持って動物に近づくと「突く」（約3 m）、離れていれば「投げる」（約18 m、自動でねらう）', cond: '手に持つ。投げた槍は拾いに行く', massKg: 1.0, note: '長い枝の先に石の刃を縛った槍。離れた所から突ける', tool: { reach: 2.2, damage: 30, chop: 0, cut: 0.4 } },
+  bark_container: { id: 'bark_container', category: 'tool', name: '樹皮の入れ物', icon: '🥣', atlasId: 'G1-T003', use: '川や湖で「水を汲む」と、水を1 L運べる。持ち物から飲める', cond: '持っていれば使える', massKg: 0.25, note: '樹皮を折ってひもで留めた入れ物。水を1 L運べる' },
+  hand_drill: { id: 'hand_drill', category: 'tool', name: '火きり棒', icon: '🥢', atlasId: 'G1-T004', use: '炉のそばで「火をおこす」（両手で回して摩擦で火種を作る）', cond: '持っていれば使える。雨の中ではつきにくい', massKg: 0.3, note: '乾いた棒を板にあてて両手で回し、摩擦熱で火種を作る（きりもみ式）' },
 };
 
 export interface Recipe { id: string; out: ItemId | 'campfire' | 'bed' | 'shelter'; n: number; need: Partial<Record<ItemId, number>>; tools?: ItemId[]; minutes: number; place?: boolean; note: string }

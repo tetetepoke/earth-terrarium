@@ -94,12 +94,70 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #9ccbe0; fon
 .inv button, .rec button { border: 0; border-radius: 10px; padding: 8px 12px; background: #ffe9a8; font-size: 13px; font-weight: 600; }
 .rec.no { opacity: .6; }
 .rec button:disabled { background: #e5ded0; color: #8a8178; }
-@media (orientation: landscape) and (max-height: 520px) { #bag .card { max-width: 920px; } .bag-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; } .bag-cols > div { max-height: 70vh; overflow: auto; } .bag-cols h2 { margin-top: 0; } }
 #sleepOv { position: fixed; inset: 0; background: rgba(10, 15, 40, .55); color: #fff; display: grid; place-items: center; z-index: 10; font-size: 22px; text-align: center; }
 #sleepOv[hidden] { display: none; }
 #sleepOv button { margin-top: 12px; border: 0; border-radius: 12px; padding: 10px 18px; font-size: 15px; }
 @media (max-width: 760px) { #hotbar { left: calc(8px + var(--sa-l)); transform: none; } #toolInfo { left: calc(8px + var(--sa-l)); transform: none; } #actions { width: min(240px, 36vw); } }
 @media (max-height: 430px) { .bar { height: 14px; font-size: 10px; } .bars { gap: 3px; width: min(190px, 30vw); } #hotbar button { width: 46px; height: 46px; font-size: 19px; } #actions button.main { padding: 8px 12px; } }
+
+/* ---------- ポーチ（持ち物） ---------- */
+#pouch { position: fixed; inset: 0; z-index: 30; background: radial-gradient(ellipse at 70% 30%, rgba(48, 58, 46, .985), rgba(16, 20, 16, .99)); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); color: #f4ead6; display: grid; grid-template-rows: auto 1fr; padding: calc(6px + var(--sa-t)) calc(10px + var(--sa-r)) calc(6px + var(--sa-b)) calc(10px + var(--sa-l)); -webkit-user-select: none; user-select: none; }
+#pouch[hidden] { display: none; }
+.ph-top { display: flex; align-items: center; gap: 8px; }
+#phTabs { display: flex; gap: 4px; flex: 1; overflow-x: auto; }
+#phTabs button { position: relative; border: 0; background: rgba(255,255,255,.07); color: #f4ead6; border-radius: 12px; padding: 4px 8px 3px; min-width: 52px; border-bottom: 3px solid transparent; }
+#phTabs button span { font-size: 21px; display: block; line-height: 1.1; }
+#phTabs button small { font-size: 10px; }
+#phTabs button.on { background: rgba(255, 214, 120, .2); border-bottom-color: #f2c24e; }
+#phTabs button.none { opacity: .45; }
+#phTabs button b { position: absolute; right: 2px; top: 1px; background: #e0533a; color: #fff; border-radius: 9px; font-size: 10px; padding: 0 5px; }
+#phMass { font-size: 11px; opacity: .8; white-space: nowrap; }
+#phClose { border: 0; width: 40px; height: 40px; border-radius: 50%; background: rgba(255,255,255,.12); color: #fff; font-size: 18px; }
+.ph-body { display: grid; grid-template-columns: 1fr 44%; gap: 10px; min-height: 0; margin-top: 6px; }
+#phGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(70px, 1fr)); grid-auto-rows: 74px; gap: 8px; overflow-y: auto; align-content: start; padding: 4px; touch-action: pan-y; }
+#phGrid .cell { position: relative; border: 2px solid rgba(255,255,255,.12); border-radius: 14px; background: radial-gradient(circle at 50% 40%, rgba(255,255,255,.16), rgba(255,255,255,.04)); padding: 0; overflow: hidden; }
+#phGrid .cell img { width: 100%; height: 100%; object-fit: contain; display: block; }
+#phGrid .cell .em { font-size: 38px; line-height: 70px; }
+#phGrid .cell .n { position: absolute; right: 5px; bottom: 3px; font-style: normal; font-weight: 800; font-size: 14px; color: #fff; text-shadow: 0 1px 3px #000, 0 0 2px #000; }
+#phGrid .cell .ok { position: absolute; right: 4px; top: 3px; font-style: normal; color: #7fe08a; font-weight: 800; }
+#phGrid .cell .eqb { position: absolute; left: 0; top: 0; font-style: normal; font-size: 9px; font-weight: 800; background: #f2c24e; color: #3a2a10; padding: 1px 5px; border-bottom-right-radius: 8px; }
+#phGrid .cell.eq { border-color: #f2c24e; box-shadow: 0 0 10px rgba(242, 194, 78, .55) inset; }
+#phGrid .cell.sel { border-color: #fff; box-shadow: 0 0 0 3px rgba(255,255,255,.35); transform: scale(1.04); }
+#phGrid .cell.ph::after { content: '仮'; position: absolute; left: 4px; bottom: 3px; font-size: 9px; color: #f2c24e; opacity: .85; }
+#phGrid .cell.eq.ph::after { bottom: 3px; }
+#phGrid .cell.dim { opacity: .42; }
+#phGrid .empty { grid-column: 1 / -1; text-align: center; font-size: 15px; opacity: .8; margin-top: 30px; }
+#phGrid .empty small { font-size: 12px; opacity: .8; }
+.ph-detail { display: grid; grid-template-rows: 44% 1fr auto; min-height: 0; background: rgba(255,255,255,.05); border-radius: 16px; padding: 6px; }
+#phView { position: relative; min-height: 0; border-radius: 12px; background: radial-gradient(circle at 50% 55%, rgba(255, 236, 190, .28), rgba(255,255,255,0) 70%); }
+#phView canvas { width: 100%; height: 100%; display: block; cursor: grab; }
+#phView[data-em]:not([data-em=""])::after { content: attr(data-em); position: absolute; inset: 0; display: grid; place-items: center; font-size: 64px; pointer-events: none; }
+#phView.blank canvas { visibility: hidden; }
+#phInfo { overflow-y: auto; padding: 2px 6px; font-size: 12px; touch-action: pan-y; -webkit-user-select: text; user-select: text; }
+#phInfo h3 { margin: 2px 0; font-size: 16px; color: #ffe39a; }
+#phInfo .phl { font-size: 10px; color: #f2c24e; border: 1px solid #f2c24e; border-radius: 6px; padding: 0 4px; margin-left: 6px; font-weight: 600; }
+#phInfo .desc { margin: 2px 0 4px; opacity: .85; line-height: 1.45; }
+#phInfo .use { margin: 4px 0; background: rgba(255,255,255,.06); border-radius: 8px; padding: 4px 6px; line-height: 1.45; }
+#phInfo .use b { display: block; color: #ffe39a; font-size: 11px; }
+#phInfo .st { display: grid; grid-template-columns: 88px 1fr auto; gap: 6px; align-items: center; margin: 3px 0; }
+#phInfo .st i { height: 7px; background: rgba(255,255,255,.12); border-radius: 4px; overflow: hidden; }
+#phInfo .st i b { display: block; height: 100%; background: #f2c24e; }
+#phInfo .st.kcal i b { background: #e2953a; }
+#phInfo .st em { font-style: normal; font-weight: 700; white-space: nowrap; }
+#phInfo .st:not(:has(i)) { grid-template-columns: 88px 1fr; }
+#phInfo .warn { color: #ffb08a; margin: 4px 0; }
+#phInfo .uses, #phInfo .need { margin: 6px 0; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+#phInfo .uses span, #phInfo .need span { width: 100%; font-size: 11px; opacity: .8; }
+#phInfo .uses em, #phInfo .need em { font-style: normal; background: rgba(255,255,255,.08); border-radius: 8px; padding: 2px 6px; }
+#phInfo .need em.ok { background: rgba(127, 224, 138, .2); } #phInfo .need em.no { background: rgba(224, 83, 58, .25); }
+#phBtns { display: flex; gap: 6px; padding-top: 4px; }
+#phBtns button { flex: 1; border: 0; border-radius: 12px; padding: 10px 6px; font-size: 14px; font-weight: 700; background: rgba(255,255,255,.14); color: #fff; }
+#phBtns button.main { background: #f2c24e; color: #3a2a10; }
+#phBtns button:disabled { opacity: .4; }
+.ph-paused { position: fixed; left: 50%; bottom: calc(4px + var(--sa-b)); transform: translateX(-50%); font-size: 10px; opacity: .6; pointer-events: none; }
+@media (orientation: portrait) { .ph-body { grid-template-columns: 1fr; grid-template-rows: 45% 1fr; } }
+#hotbar button img { width: 34px; height: 34px; display: block; margin: 0 auto; }
+@media (max-height: 430px) { #hotbar button img { width: 28px; height: 28px; } }
 </style>
 </head>
 <body>
@@ -129,7 +187,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #9ccbe0; fon
 <div id="throwMarks"></div>
 <div id="fx"></div>
 <div class="side">
-  <button id="bagBtn" aria-label="つくる・持ち物">🛠️<small>つくる</small><b id="craftBadge" hidden>0</b></button>
+  <button id="bagBtn" aria-label="ポーチ（持ち物・つくる）">🎒<small>ポーチ</small><b id="craftBadge" hidden>0</b></button>
   <button id="crouchBtn" aria-label="しゃがむ">🫥<small>しゃがむ</small></button>
 </div>
 <div id="actions"></div>
@@ -147,7 +205,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #9ccbe0; fon
       <li>深い川や海では<b>泳ぎ</b>ます（息を使います）。海の水は塩辛くて飲めないので、川の水を飲みましょう</li>
       <li>木・石・草・動物・川・焚き火に近づくと、右下に<b>できること</b>が出ます。押すだけで使えます</li>
       <li>下に並ぶ<b>道具</b>をタップすると手に持てます（名前・使い方・条件が出ます）。槍を持って動物に近づくと自動でねらいを定め（白い丸と体力）、届く範囲に入ると丸が緑になって「投げる・突く」を押せます。投げた槍は 🔱 の目印の所で拾えます</li>
-      <li>上の黄色い帯が<b>次にやること</b>です。🛠️「つくる」に赤い数字が出たら、作れる物があります</li>
+      <li>上の黄色い帯が<b>次にやること</b>です。🎒<b>ポーチ</b>で持ち物を絵で確かめ、装備・食べる・つくるができます（開いている間は時間が止まります）。赤い数字は作れる物の数です</li>
     </ul>
     <h2>はじめの一歩</h2>
     <ul>
@@ -166,11 +224,21 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #9ccbe0; fon
   </div>
 </div>
 
-<div class="panel" id="bag" hidden>
-  <div class="card">
-    <div class="bag-head"><h1>🎒 持ち物 <small id="invMass" style="font-size:12px;color:#6b625a"></small></h1><button class="icon-btn" id="bagClose">✕ 閉じる</button></div>
-    <div class="bag-cols"><div><div id="invList"></div></div><div><h2>🛠️ つくる</h2><div id="recipeList"></div></div></div>
+<div id="pouch" hidden>
+  <div class="ph-top">
+    <div id="phTabs"></div>
+    <div id="phMass"></div>
+    <button id="phClose" aria-label="閉じる">✕</button>
   </div>
+  <div class="ph-body">
+    <div id="phGrid"></div>
+    <div class="ph-detail">
+      <div id="phView"></div>
+      <div id="phInfo"></div>
+      <div id="phBtns"></div>
+    </div>
+  </div>
+  <div class="ph-paused">⏸ 時間停止中</div>
 </div>
 
 <div id="sleepOv" hidden><div>💤 眠っています…<br><small style="font-size:13px">時間が早く進みます</small><br><button id="wakeBtn">起きる</button></div></div>
