@@ -10,6 +10,7 @@ import { View } from './view';
 import { Atlas } from './atlas';
 import { ITEMS, SPECIES, BUILDS, RECIPES, type ItemId, type BuildKind } from './data';
 import { MAX_KCAL, MAX_WATER } from './survival';
+import { canRun, staminaMax, needStage } from './stamina';
 import { regionFromBuffers, type EnvSnapshot } from './world';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -24,7 +25,7 @@ async function boot() {
   const view = new View($('stage'), game, atlas);
   await view.loadModels();
   setupIntro(env, atlas, view, game);
-  const input = setupInput(view);
+  const input = setupInput(view); inputRef = input;
   pouch = new Pouch(game, atlas);
   game.onOpenCooking = () => pouch.openCooking(() => { hudT = -1; hotbarKey = ''; });
   game.onOpenStorage = box => pouch.openStorage(box, () => { hudT = -1; hotbarKey = ''; });
@@ -57,15 +58,23 @@ async function boot() {
       const mx = busy ? 0 : input.moveX, mz = busy ? 0 : input.moveZ;
       const mag = Math.min(1, Math.hypot(mx, mz));
       P.moving = mag > 0.12;
-      P.running = P.moving && (input.run || input.padRun || mag > 0.97 && input.touchRun) && !P.crouch && game.body.stamina > 3;
+      // 走るのは「走る」を押しているときだけ（キーボード Shift・Proコン B を押している間・画面の 🏃 を入れている間）。
+      // 以前はスティックを端まで倒す（0.97 以上）だけで走りになり、タッチでも Proコン でも、ふつうに歩くつもりが走りになっていた。
+      if (!P.moving) stillT += dt; else stillT = 0;
+      if (input.touchRun && (stillT > 0.6 || game.body.winded)) setTouchRun(false);   // 止まるか息切れすると 🏃 は切れる
+      P.running = P.moving && (input.run || input.padRun || input.touchRun) && !P.crouch && canRun(game.body);
       if (P.moving) {
         const ang = view.camYaw + Math.atan2(mx, mz);
         const tired = game.body.fatigue > 85 ? 0.7 : 1;
         const heavy = game.inv.mass() > 20 ? 0.8 : 1;
-        const speed = (P.swimming ? (P.running ? 1.3 : 0.8) : P.running ? 5.2 : P.crouch ? 0.9 : 1.6) * tired * heavy * (0.4 + 0.6 * mag);
+        const speed = (P.swimming ? (P.running ? 1.3 : 0.8) : P.running ? 5.2 : P.crouch ? 0.9 : WALK_SPEED) * tired * heavy * (0.4 + 0.6 * mag);
         const nx = P.x + Math.sin(ang) * speed * dt, nz = P.z + Math.cos(ang) * speed * dt;
         const target = turnTo(P.facing, ang, dt * 10); P.facing = target;
+        const x0 = P.x, z0 = P.z, h0 = game.region.heightAt(x0, z0);
         move(game, nx, nz);
+        // 進んだ向きの坂（スタミナの消費に使う）。少しなめらかにする
+        const run = Math.hypot(P.x - x0, P.z - z0);
+        if (run > 1e-4) P.grade += ((game.region.heightAt(P.x, P.z) - h0) / run - P.grade) * Math.min(1, dt * 6);
       }
       // 泳ぐ：水深 1.1 m を超えると泳ぎになる（息を使う。息が切れると体力が減る）
       const depth = game.region.depthAt(P.x, P.z);
@@ -84,6 +93,7 @@ async function boot() {
     pouch.frame(dt);
     huntHud(game, view);
     hud(game, view);
+    staminaRing(game, view, dt, started && !pouch.open);
     requestAnimationFrame(loop);
   }
   requestAnimationFrame(loop);
@@ -124,6 +134,11 @@ function loadSave() { try { const s = localStorage.getItem(SAVE_KEY); return s ?
 let started = false;
 let pouch!: Pouch;
 let lastLook = 0; // 自分で視点を動かした時刻
+let stillT = 0;   // 立ち止まっている秒
+/** ふつうに歩く速さ m/s（スティックを端まで倒したとき）。広いフィールドを歩きやすいよう 1.6 → 1.9 */
+const WALK_SPEED = 1.9;
+let setTouchRun: (on: boolean) => void = () => {};
+let inputRef: InputState;
 function setupIntro(env: EnvSnapshot, atlas: Atlas, view: View, game: Game) {
   const km = Math.round(env.region.spacing * (env.region.size - 1) / 1000);
   $('envNote').textContent = `フィールドは EARTH TERRARIUM の地球です。科学エンジン（${env.engineVersion}）の「${env.preset.name}」プリセットで生成した地球の1セル（約${km} km 四方、緯度 ${env.lat.toFixed(1)}°・経度 ${env.lon.toFixed(1)}°）の地形・標高・海・川・岩石を、地球シミュレーターの地域の地形（generateRegion）からそのまま使っています。平均気温 ${env.surfaceTemperatureC.toFixed(1)} ℃・年降水量 約${Math.round(env.precipitationMmPerYear)} mm・川の流量 約${Math.round(env.region.river?.discharge ?? 0)} m³/s。この環境は比較・検証用のプリセットで、生命や人類が自然に発生した結果ではありません。木・草・動物の配置はまだ生態系エンジンと同期していない推定です。`;
@@ -149,7 +164,7 @@ function setupIntro(env: EnvSnapshot, atlas: Atlas, view: View, game: Game) {
 
 interface InputState { moveX: number; moveZ: number; run: boolean; touchRun: boolean; padRun: boolean }
 function setupInput(view: View): InputState {
-  const st: InputState = { moveX: 0, moveZ: 0, run: false, touchRun: true, padRun: false };
+  const st: InputState = { moveX: 0, moveZ: 0, run: false, touchRun: false, padRun: false };
   const keys = new Set<string>();
   const upd = () => {
     st.moveX = (keys.has('KeyD') || keys.has('ArrowRight') ? -1 : 0) + (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0);
@@ -237,6 +252,9 @@ function setupHud(game: Game, view: View) {
     game.equip(id && game.held() === id ? null : id);
     showToolInfo(game.held()); hudT = -1;
   });
+  // 🏃 走る（タッチ）：押すと走る・もう一度押すか、止まる・息切れで歩きに戻る
+  setTouchRun = on => { inputRef.touchRun = on; $('runBtn').classList.toggle('on', on); };
+  $('runBtn').onclick = () => { if (!inputRef.touchRun && game.body.winded) { game.say('😮‍💨 息切れ中…少し歩くか立ち止まると走れる'); return; } setTouchRun(!inputRef.touchRun); };
   $('crouchBtn').onclick = () => { game.player.crouch = !game.player.crouch; $('crouchBtn').classList.toggle('on', game.player.crouch); };
   $('bagBtn').onclick = () => { pouch.toggle(() => { hudT = -1; hotbarKey = ''; }); hudT = -1; };
   $('restartBtn').onclick = () => { game.restart(); $('dead').hidden = true; saveGame(game); };
@@ -297,6 +315,25 @@ function huntHud(game: Game, view: View) {
 }
 
 let hudT = 0;
+/** スタミナの輪（ゼルダのように主人公の横）：減っている間と戻っている間だけ出す。満タンで止まると 1 秒で消える */
+let ringShow = 0;
+function staminaRing(game: Game, view: View, dt: number, active: boolean) {
+  const el = $('staRing'), b = game.body;
+  const max = staminaMax(b.fatigue, needStage(b.kcal, b.water));
+  const changing = Math.abs(game.staminaDelta) > 1e-6 || b.stamina < max - 0.5;
+  ringShow = active && changing ? 1 : Math.max(0, ringShow - dt);
+  if (ringShow <= 0) { if (!el.hidden) el.hidden = true; return; }
+  const P = game.player, sp = view.project(P.x, P.y + 1.25, P.z);
+  if (!sp.front) { el.hidden = true; return; }
+  el.hidden = false;
+  el.style.transform = `translate(${Math.round(sp.x + 34)}px, ${Math.round(sp.y - 30)}px)`;
+  el.style.opacity = String(Math.min(1, ringShow * 2));
+  const C = 2 * Math.PI * 17;
+  ($('staVal') as unknown as SVGCircleElement).style.strokeDasharray = `${(b.stamina / 100) * C} ${C}`;
+  ($('staCap') as unknown as SVGCircleElement).style.strokeDasharray = `${(max / 100) * C} ${C}`;
+  el.classList.toggle('low', b.winded || b.stamina < 20);
+  el.classList.toggle('up', game.staminaDelta > 0);
+}
 let zkT = 0, zkLast = 0;
 let currentActions: GameAction[] = [];
 let actionsKey = '', hotbarKey = '';
@@ -348,7 +385,6 @@ function hud(game: Game, view: View) {
     bar('bWater', b.water / MAX_WATER, `${b.water.toFixed(1)} L`, b.water < 0.6);
     bar('bTemp', (b.temp - 33) / 7, `${b.temp.toFixed(1)} ℃`, b.temp < 35.5 || b.temp > 38.8);
     bar('bTired', 1 - b.fatigue / 100, `${Math.round(100 - b.fatigue)}`, b.fatigue > 80);
-    bar('bSta', b.stamina / 100, `${Math.round(b.stamina)}`, b.stamina < 15);
     const nutr = b.nutr, low = Object.entries(nutr).filter(([, v]) => v < 0.3).map(([k]) => ({ protein: 'たんぱく質', fat: '脂質', carb: '炭水化物', vitC: 'ビタミン' }[k]));
     $('status').textContent = [b.injury > 5 ? `🩸けが ${Math.round(b.injury)}` : '', b.sick > 0 ? '🤢食あたり' : '', low.length ? `栄養不足：${low.join('・')}` : '', game.player.crouch ? '🫥しゃがみ中' : ''].filter(Boolean).join('　');
     $('clock').textContent = `${w.clock()}　${w.night ? '🌙' : '☀️'}${w.raining ? '🌧️' : ''}　${w.airTemp(game.player.y).toFixed(1)} ℃`;

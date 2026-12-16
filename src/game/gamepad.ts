@@ -46,6 +46,7 @@ function keyOf(b: HTMLElement): string {
 
 export class Gamepad {
   connected = false;
+  private stickHeld = false;
   private prev: boolean[] = [];
   private focus: HTMLElement | null = null;
   private focusKey = '';
@@ -101,8 +102,12 @@ export class Gamepad {
       }
     } else {
       this.setFocus(null);
-      // フィールド：左スティックで移動、右スティックでカメラ
-      this.st.moveX = -ax(0); this.st.moveZ = -ax(1);
+      // フィールド：左スティックで移動、右スティックでカメラ。
+      // スティックを倒していない間は書き込まない（コントローラーがつながったままでも、画面のタッチのスティックが効くように）
+      const lx = ax(0), ly = ax(1);
+      if (lx || ly || this.stickHeld) { this.st.moveX = -lx; this.st.moveZ = -ly; }
+      this.stickHeld = !!(lx || ly);
+      // 走るのは B を押している間だけ（スティックを端まで倒しても歩き）
       this.st.padRun = btn(B.B);
       this.h.look(ax(2), ax(3));
       const actions = Array.from(document.querySelectorAll<HTMLElement>('#actions button'));

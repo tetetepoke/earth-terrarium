@@ -343,6 +343,16 @@ body.pad #hotbar::after { content: 'R'; align-self: center; font: 800 12px syste
 #buList .cell img { width: 100%; height: 100%; object-fit: contain; display: block; }
 #hotbar button u { bottom: 1px; }
 #hotbar button small { margin-bottom: 3px; }
+
+/* ===== スタミナの輪（G1-alpha.13）：減っている間・戻っている間だけ主人公の横に出る ===== */
+#staRing { position: fixed; left: 0; top: 0; width: 44px; height: 44px; margin: -22px 0 0 -22px; pointer-events: none; z-index: 5; transition: opacity .25s; }
+#staRing circle { fill: none; stroke-width: 6; transform: rotate(-90deg); transform-origin: 22px 22px; stroke-linecap: round; }
+#staRing .bg { stroke: rgba(0,0,0,.35); stroke-width: 8; }
+#staRing .cap { stroke: rgba(255,255,255,.22); }
+#staRing .val { stroke: #6fdc6a; transition: stroke .2s; }
+#staRing.low .val { stroke: #f0a03a; animation: staPulse .5s ease-in-out infinite alternate; }
+@keyframes staPulse { from { opacity: 1; } to { opacity: .45; } }
+body.pad #runBtn { display: none; }
 </style>
 </head>
 <body>
@@ -355,7 +365,6 @@ body.pad #hotbar::after { content: 'R'; align-self: center; font: 800 12px syste
   <div class="bar" id="bWater" style="--c:#3a8fd8"><i></i><b>💧 水分</b><span></span></div>
   <div class="bar" id="bTemp" style="--c:#c0567a"><i></i><b>🌡️ 体温</b><span></span></div>
   <div class="bar" id="bTired" style="--c:#7a6ad0"><i></i><b>💤 元気</b><span></span></div>
-  <div class="bar" id="bSta" style="--c:#4fae6a"><i></i><b>⚡ 息</b><span></span></div>
   <div id="status"></div>
 </div>
 <div class="top-right">
@@ -364,6 +373,7 @@ body.pad #hotbar::after { content: 'R'; align-self: center; font: 800 12px syste
   <div><button class="icon-btn" id="infoBtn">ℹ️ 説明</button></div>
 </div>
 <div id="toast"></div>
+<svg id="staRing" hidden viewBox="0 0 44 44" aria-label="スタミナ"><circle cx="22" cy="22" r="17" class="bg"/><circle id="staCap" cx="22" cy="22" r="17" class="cap"/><circle id="staVal" cx="22" cy="22" r="17" class="val"/></svg>
 <div id="stick"><div id="knob"></div></div>
 <div class="hint" id="moveHint">👈 左側をなぞって歩く　・　右側をなぞって見回す 👉</div>
 <div id="goal"></div>
@@ -373,6 +383,7 @@ body.pad #hotbar::after { content: 'R'; align-self: center; font: 800 12px syste
 <div id="fx"></div>
 <div class="side">
   <button id="bagBtn" aria-label="ポーチ（持ち物・つくる）">🎒<small>ポーチ</small><b id="craftBadge" hidden>0</b></button>
+  <button id="runBtn" aria-label="走る（もう一度押すと歩く）">🏃<small>走る</small></button>
   <button id="crouchBtn" aria-label="しゃがむ">🫥<small>しゃがむ</small></button>
 </div>
 <div id="actions"></div>
@@ -399,7 +410,7 @@ body.pad #hotbar::after { content: 'R'; align-self: center; font: 800 12px syste
     <p>あなたは何も持たない一人の人間として、地球に降り立ちます。食べ物を集め、道具を作り、狩りをし、火をおこし、眠って朝をむかえてください。文明にたどり着くかどうかは、あなた次第です。決まった物語やクリア条件はありません。</p>
     <h2>操作</h2>
     <ul>
-      <li><b>スマホ</b>：左半分をなぞって移動（大きく倒すと走る）、右半分をなぞって視点、2本指で寄る・引く</li>
+      <li><b>スマホ</b>：左半分をなぞって移動（右上の 🏃 を押すと走る。止まると歩きに戻る）、右半分をなぞって視点、2本指で寄る・引く</li>
       <li><b>PC</b>：WASD で移動、Shift で走る、C でしゃがむ、E／スペースでアクション、F で攻撃、Tab で持ち物、マウスのドラッグで視点</li>
       <li><b>コントローラー（Switch Proコンなど）</b>：左スティック移動・右スティック視点、<b>A</b> できること、<b>B</b> 押している間走る／メニューを閉じる、<b>X</b> しゃがむ、<b>Y</b> 2番目のできること、<b>ZR</b> 攻撃、<b>ZL</b> 視点を後ろへ、<b>L/R</b> 道具の持ち替え（メニューでは画面の切り替え）、<b>＋</b> ポーチ、<b>−</b> 図鑑。メニューと建築は十字キーで選んで A。建築は左スティックで歩いて場所を決め、L/R で回す・ZR で建てる・B でやめる</li>
       <li>深い川や海では<b>泳ぎ</b>ます（息を使います）。海の水は塩辛くて飲めないので、川の水を飲みましょう</li>
