@@ -8,6 +8,7 @@ import { SPECIES, ITEMS, BUILDS, RECIPES, type BuildKind } from './data';
 import type { Atlas } from './atlas';
 import { GearRig } from './gear';
 import { buildMesh, cropMesh } from './structures';
+import { RIVER_BANK, RIVER_FREEBOARD } from './world';
 import type { Animal } from './ecology';
 
 const NODE_RADIUS = 260;        // 木・石を描く範囲 m
@@ -242,9 +243,13 @@ export class View {
     const w: number[] = [];
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
       const xa = x0 + i * d, za = z0 + j * d, cx = xa + d / 2, cz = za + d / 2;
-      const kind = r.waterAt(cx, cz); if (kind !== 'river' && kind !== 'lake') continue;
-      const s = r.waterSurfaceAt(cx, cz)!;
-      w.push(xa, s, za, xa, s, za + d, xa + d, s, za + d, xa, s, za, xa + d, s, za + d, xa + d, s, za);
+      const kind = r.waterAt(cx, cz);
+      if (kind === 'lake') { const s = r.waterSurfaceAt(cx, cz)!; w.push(xa, s, za, xa, s, za + d, xa + d, s, za + d, xa, s, za, xa + d, s, za + d, xa + d, s, za); continue; }
+      // 川：角ごとの水面の高さ（下流へなめらかに下がる）。岸の外では地面の下に隠れる
+      if (Math.max(r.riverMask(xa, za), r.riverMask(xa + d, za), r.riverMask(xa, za + d), r.riverMask(xa + d, za + d)) <= RIVER_BANK) continue;
+      const sf = (x: number, z: number) => r.rawHeightAt(x, z) - RIVER_FREEBOARD;
+      const s00 = sf(xa, za), s01 = sf(xa, za + d), s11 = sf(xa + d, za + d), s10 = sf(xa + d, za);
+      w.push(xa, s00, za, xa, s01, za + d, xa + d, s11, za + d, xa, s00, za, xa + d, s11, za + d, xa + d, s10, za);
     }
     const wg = new THREE.BufferGeometry(); wg.setAttribute('position', new THREE.Float32BufferAttribute(w, 3)); wg.computeVertexNormals();
     if (this.river) { this.scene.remove(this.river); this.river.geometry.dispose(); }
@@ -414,7 +419,7 @@ export class View {
     const target = new THREE.Vector3(p.x, p.y + (p.crouch ? 0.9 : 1.25), p.z);
     const cp = Math.cos(this.camPitch);
     const want = new THREE.Vector3(target.x - Math.sin(this.camYaw) * cp * this.camDist, target.y + Math.sin(this.camPitch) * this.camDist, target.z - Math.cos(this.camYaw) * cp * this.camDist);
-    want.y = Math.max(want.y, g.region.heightAt(want.x, want.z) + 0.6, 0.4);
+    want.y = Math.max(want.y, g.region.heightAt(want.x, want.z) + 0.6, (g.region.waterSurfaceAt(want.x, want.z) ?? -1e9) + 0.6, 0.4);
     this.camera.position.lerp(want, Math.min(1, dt * 10));
     this.camera.lookAt(target);
     this.sea.position.set(p.x, -0.05, p.z);

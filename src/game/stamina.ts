@@ -11,9 +11,9 @@ export const STAMINA = {
   max: 100,
   /** 平地を走ると 1 秒に減る量（100 ÷ 75 秒） */
   runDrain: 100 / 75,
-  /** 泳ぐ（ふつう・速く） */
-  swimDrain: 100 / 150,
-  swimFastDrain: 100 / 45,
+  /** 泳ぐ（ふつう約4分・速く約1分で空。G2-alpha.3 で 150 秒・45 秒から延ばし、川を泳いで渡れるように） */
+  swimDrain: 100 / 240,
+  swimFastDrain: 100 / 60,
   /** 回復（1 秒あたり）：立ち止まる・眠る／しゃがみ歩き／歩く */
   restRegen: 100 / 12,
   crouchRegen: 100 / 25,

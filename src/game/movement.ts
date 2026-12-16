@@ -12,7 +12,7 @@ export const MOVE = {
   /** ここから先は走る（息があるとき） */
   jogTilt: 0.92,
   slow: 0.7, walk: 1.9, jog: 3.6, sprint: 5.2,
-  crouch: 0.9, swim: 0.8, swimFast: 1.3,
+  crouch: 0.9, swim: 1.0, swimFast: 1.5,
 } as const;
 
 const lerp = (a: number, b: number, t: number) => a + (b - a) * Math.max(0, Math.min(1, t));
