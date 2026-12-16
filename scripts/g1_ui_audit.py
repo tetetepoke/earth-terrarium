@@ -38,6 +38,12 @@ with sync_playwright() as p:
     pg.evaluate("""() => { const g = window.__g1.game; for (const [k, n] of [['stone',3],['chert',2],['flake',1],['fiber',6],['cord',3],['branch',4],['berry',5],['walnut',4],['meat',2],['hide',3],['bark',3],['grass',6]]) { try { g.inv.add(k, n); } catch (e) {} } }""")
     pg.wait_for_timeout(500)
     out['field'] = pg.evaluate(MEASURE, MIN); pg.screenshot(path='shots/ui-01-field.png')
+    # 左半分（歩くスティック）をなぞり始める所が、文字や帯にふさがれていないか（G2-alpha.3 で時刻の文字がふさいでいたのを修正）
+    out['left_blocked'] = pg.evaluate("""() => { const bad = [];
+      for (let y = 120; y <= innerHeight - 90; y += 20) for (let x = 100; x <= innerWidth * 0.45; x += 30) {
+        const e = document.elementFromPoint(x, y); if (!e) continue;
+        if (!e.closest('#stage') && !e.closest('button') && !e.closest('#stick')) bad.push([x, y, e.id || e.className]); }
+      return bad.slice(0, 8); }""")
     # フレームの時間（ソフトウェア描画なので参考値）
     out['frame_ms'] = pg.evaluate("""() => new Promise(res => { const ts = []; let n = 0; const f = t => { ts.push(t); if (++n < 61) requestAnimationFrame(f); else { const d = ts.slice(1).map((x, i) => x - ts[i]).sort((a, b) => a - b); res({ median: +d[30].toFixed(1), p90: +d[54].toFixed(1) }); } }; requestAnimationFrame(f); })""")
     pg.tap('#bagBtn'); pg.wait_for_timeout(600)
@@ -55,6 +61,7 @@ with sync_playwright() as p:
     for s in SCREENS:
         if not out[s]['paused']: fails.append(f'{s}：時間が止まらない')
         if out[s]['small']: fails.append(f"{s}：{MIN}pt 未満のボタン {len(out[s]['small'])} 個")
+    if out['left_blocked']: fails.append(f"左半分の歩く所がふさがれている {out['left_blocked']}")
     if out['field']['small']: fails.append(f"フィールド：{MIN}pt 未満のボタン {len(out['field']['small'])} 個")
     print('FAIL: ' + ' / '.join(fails) if fails else 'OK')
     b.close()

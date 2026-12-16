@@ -27,6 +27,8 @@ export interface ResourceNode {
   scale: number; rot: number;
 }
 
+/** 川：岸の始まり・最も深くなる所（川の濃さ）、水面がもとの地面より低い分 m */
+export const RIVER_BANK = 0.5, RIVER_FULL = 0.85, RIVER_FREEBOARD = 0.3;
 export const CHUNK = 128;          // 木・石などを置く区画 m
 export const ROCK = { BASALT: 0, GRANITE: 1, ARC: 2, METAMORPHIC: 3, SEDIMENT: 4 };
 
@@ -57,13 +59,31 @@ export class Region {
   gridHeight(i: number, j: number) { return this.height[this.idx(i, j)] * this.env.region.heightScale; }
   gridWater(i: number, j: number) { return this.waterRock[this.idx(i, j)] & 3; }
   gridRock(i: number, j: number) { return this.waterRock[this.idx(i, j)] >> 2; }
-  /** 地面の高さ（双線形補間）。x は東、z は南向き（m、地域の中心が原点）。 */
-  heightAt(x: number, z: number) {
+  /** 地形データそのままの高さ（双線形補間、川の掘り込みなし）。x は東、z は南向き（m、地域の中心が原点）。 */
+  rawHeightAt(x: number, z: number) {
     const fx = (x + this.extent) / this.step, fz = (z + this.extent) / this.step;
     const i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j;
     const a = this.gridHeight(i, j), b = this.gridHeight(i + 1, j), c = this.gridHeight(i, j + 1), d = this.gridHeight(i + 1, j + 1);
     return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
   }
+  /** 川の「濃さ」0〜1：格子の川の点を双線形補間（格子の角ばりをなめらかにして、川の流れの形にする） */
+  riverMask(x: number, z: number) {
+    const fx = (x + this.extent) / this.step, fz = (z + this.extent) / this.step;
+    const i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j;
+    const w = (ii: number, jj: number) => this.gridWater(ii, jj) === 3 ? 1 : 0;
+    const a = w(i, j), b = w(i + 1, j), c = w(i, j + 1), d = w(i + 1, j + 1);
+    if (!(a | b | c | d)) return 0;
+    return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+  }
+  /** 川床の掘り込み m（G2-alpha.3）。濃さ 0.5 から岸が始まり、0.85 で最も深い（水深＝地域データの川の深さ）。
+   *  以前は格子 1 マス（約 150 m）全体を同じ水深にしていたため、岸が無く、四角い水が段々に浮き、渡れなかった */
+  riverCarve(x: number, z: number) {
+    const m = this.riverMask(x, z); if (m <= RIVER_BANK) return 0;
+    const t = Math.min(1, (m - RIVER_BANK) / (RIVER_FULL - RIVER_BANK)), s = t * t * (3 - 2 * t);
+    return s * (this.riverDepth + RIVER_FREEBOARD);
+  }
+  /** 地面の高さ（川は川床まで掘り込む）。 */
+  heightAt(x: number, z: number) { return this.rawHeightAt(x, z) - this.riverCarve(x, z); }
   slopeAt(x: number, z: number) {
     const e = 4; return Math.hypot(this.heightAt(x + e, z) - this.heightAt(x - e, z), this.heightAt(x, z + e) - this.heightAt(x, z - e)) / (2 * e);
   }
@@ -74,14 +94,15 @@ export class Region {
     if (!w) return null;
     if (w === 'sea') return 0;
     if (w === 'lake') return this.env.region.lakeLevel ?? this.heightAt(x, z) + 1;
-    return this.heightAt(x, z) + this.riverDepth;
+    return this.rawHeightAt(x, z) - RIVER_FREEBOARD;   // 川の水面：もとの地面より少し低い（下流へなめらかに下がる）
   }
   /** その場所の水。格子の最も近い点で判定し、海は高さ 0 m 未満も海とみなす。 */
   waterAt(x: number, z: number): WaterKind | null {
     const i = Math.round((x + this.extent) / this.step), j = Math.round((z + this.extent) / this.step);
     const w = this.gridWater(i, j);
-    if (w === 1 || this.heightAt(x, z) < 0) return 'sea';
-    return w === 2 ? 'lake' : w === 3 ? 'river' : null;
+    if (w === 1 || this.rawHeightAt(x, z) < 0) return 'sea';
+    if (w === 2) return 'lake';
+    return this.riverCarve(x, z) > RIVER_FREEBOARD ? 'river' : null;
   }
   /** 水の深さ m（陸は 0）。 */
   depthAt(x: number, z: number) { const s = this.waterSurfaceAt(x, z); return s === null ? 0 : Math.max(0, s - this.heightAt(x, z)); }

@@ -392,6 +392,8 @@ body.menu #miniWrap { display: none; }
 #phRail button span { font-size: 21px; }
 /* 時刻・動物の数・説明は、ミニマップを右上に置いたので左上の帯の下へ */
 .top-right { left: calc(10px + var(--sa-l)); right: auto; top: calc(178px + var(--sa-t)); text-align: left; justify-items: start; font-size: 12px; }
+/* 時刻・動物の数の文字は指を通す（左側をなぞって歩くのをじゃましない）。「説明」ボタンだけ押せる */
+.top-right { pointer-events: none; } .top-right button { pointer-events: auto; }
 
 /* ===== 集落（G2-2） ===== */
 .vg-body { display: grid; grid-template-columns: 30% 1fr 1fr; gap: 8px; min-height: 0; margin-top: 6px; }

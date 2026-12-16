@@ -84,3 +84,34 @@ describe('家と建築・セーブ', () => {
     expect(h.map.home).toBeNull(); expect(h.map.pins.map(p => p.icon)).toEqual(['⭐']);
   });
 });
+
+describe('川（G2-alpha.3：岸があり、泳いで渡れる）', () => {
+  const r = regionFromBuffers(env, H, WR);
+  it('川の格子の点の真上は深く、そこから離れると浅くなって岸になる（段々の四角い水ではない）', () => {
+    // 川の格子の点を1つ探す
+    let gi = -1, gj = -1;
+    for (let j = 2; j < r.N - 2 && gi < 0; j++) for (let i = 2; i < r.N - 2; i++) if (r.gridWater(i, j) === 3 && r.gridWater(i, j + 1) === 0 && r.gridWater(i, j - 1) === 0 && r.gridWater(i, j + 2) === 0 && r.gridWater(i - 1, j + 1) === 0 && r.gridWater(i + 1, j + 1) === 0) { gi = i; gj = j; break; }
+    expect(gi).toBeGreaterThan(0);
+    const x = gi * r.step - r.extent, z = gj * r.step - r.extent;
+    expect(r.depthAt(x, z)).toBeCloseTo(r.riverDepth, 0);
+    // 南へ離れると浅くなり、やがて乾いた陸
+    let last = r.depthAt(x, z), dry = 0;
+    for (let d = 10; d <= 150; d += 10) { const v = Math.max(r.depthAt(x, z + d), 0); expect(v).toBeLessThanOrEqual(last + 1e-6); last = v; if (v === 0) dry++; }
+    expect(dry).toBeGreaterThan(0);
+    // 歩いて入れる浅い所（0〜1.1 m）がある
+    let wade = false; for (let d = 0; d <= 150; d += 2) { const v = r.depthAt(x, z + d); if (v > 0.05 && v < 1.1) wade = true; }
+    expect(wade).toBe(true);
+  });
+  it('水面は下流へなめらかで、川の外の地面は掘られない', () => {
+    let n = 0;
+    for (let k = 0; k < 2000; k++) {
+      const x = (k % 50 - 25) * 300, z = (Math.floor(k / 50) - 20) * 300;
+      if (r.riverMask(x, z) === 0) { expect(r.heightAt(x, z)).toBe(r.rawHeightAt(x, z)); n++; }
+    }
+    expect(n).toBeGreaterThan(100);
+  });
+  it('川でない所の水（海）は今までどおり', () => {
+    let sea = 0; for (let k = 0; k < 4000; k++) { const x = (k % 80 - 40) * 900, z = (Math.floor(k / 80) - 25) * 900; if (r.gridWater(Math.round((x + r.extent) / r.step), Math.round((z + r.extent) / r.step)) === 1) { expect(r.waterAt(x, z)).toBe('sea'); sea++; } }
+    expect(sea).toBeGreaterThan(0);
+  });
+});

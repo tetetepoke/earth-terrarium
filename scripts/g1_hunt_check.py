@@ -103,6 +103,7 @@ with sync_playwright() as p:
     s = state(); log.append(f'cooked={s["cooked"]}')
     kcal0 = s['kcal']
     pg.tap('#bagBtn'); pg.wait_for_timeout(300); pg.tap('#phTabs [data-tab="dish"]'); pg.wait_for_timeout(200)
+    if not pg.locator('#phGrid [data-id="cooked_meat"]').count(): print('LOG', log); sys.exit(1)
     pg.tap('#phGrid [data-id="cooked_meat"]'); pg.wait_for_timeout(500); pg.screenshot(path='shots/hunt-06-pouch-dish.png')
     pg.tap('#phBtns [data-act="eat"]'); pg.wait_for_timeout(300); pg.tap('#scrPouch .phClose')
     s = state(); log.append(f'ate: kcal {round(kcal0)} -> {round(s["kcal"])}')

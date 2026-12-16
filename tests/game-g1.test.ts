@@ -25,7 +25,9 @@ describe('G1 環境スナップショットと地域', () => {
     let sea = 0, river = 0; for (const v of r.waterRock) { if ((v & 3) === 1) sea++; if ((v & 3) === 3) river++; }
     expect(sea).toBeGreaterThan(1000); expect(river).toBeGreaterThan(100);
     // 格子の点では、読み込んだ高さが科学エンジンの値（0.25 m 単位）と一致する
-    expect(r.heightAt(0, 0)).toBeCloseTo(r.gridHeight(r.half, r.half), 5);
+    // （G2-alpha.3 から地面の高さは川床を掘り込むので、データそのままの高さは rawHeightAt で比べる）
+    expect(r.rawHeightAt(0, 0)).toBeCloseTo(r.gridHeight(r.half, r.half), 5);
+    expect(r.heightAt(0, 0)).toBeCloseTo(r.rawHeightAt(0, 0) - r.riverCarve(0, 0), 5);
   });
   it('降り立つ場所は川（真水）のそばの乾いた陸で、まわりに木・石・繊維がある', () => {
     const g = newGame(); const { region } = g;
