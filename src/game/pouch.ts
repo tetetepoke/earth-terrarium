@@ -7,13 +7,15 @@ import type { Atlas } from './atlas';
 import { PouchStage } from './pouch-stage';
 import { CARRY_KG } from './inventory';
 import { buildMesh } from './structures';
+import { CROPS, JOBS, cropStage, villageStage, DEFAULT_VILLAGE_NAME } from './village';
 import { DISHES, ERAS, INGREDIENTS, MAX_SLOTS, METHODS, cookNutrition, eraIndex, methodById, resolveDish } from './cooking';
 
-export type Screen = 'pouch' | 'map' | 'cook' | 'craft' | 'equip' | 'build' | 'zukan' | 'store';
+export type Screen = 'pouch' | 'map' | 'village' | 'cook' | 'craft' | 'equip' | 'build' | 'zukan' | 'store';
 /** 左の列の画面（完成したものだけ並べる） */
 const SCREENS: { id: Screen; icon: string; name: string }[] = [
   { id: 'pouch', icon: '🎒', name: '持ち物' },
   { id: 'map', icon: '🗺️', name: '地図' },
+  { id: 'village', icon: '🏘️', name: '集落' },
   { id: 'cook', icon: '🍖', name: '料理' },
   { id: 'craft', icon: '🛠️', name: '製作' },
   { id: 'equip', icon: '🧥', name: '装備' },
@@ -32,6 +34,7 @@ const EMPTY_HINT: Record<Tab, string> = {
   material: '石・枝・草などを拾うと、ここに入る', armor: '獲物を解体して毛皮を手に入れると、ここに入る', craft: '',
 };
 const $ = (id: string) => document.getElementById(id)!;
+const esc = (t: string) => t.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' } as Record<string, string>)[c]);
 
 export class Pouch {
   open = false;
@@ -69,11 +72,11 @@ export class Pouch {
   go(scr: Screen) {
     this.screen = scr;
     $('phRail').innerHTML = SCREENS.concat(scr === 'store' ? [{ id: 'store', icon: '📦', name: '物置' }] : []).map(x => `<button data-scr="${x.id}" class="${x.id === scr ? 'on' : ''}"><span>${x.icon}</span><small>${x.name}</small></button>`).join('');
-    $('scrPouch').hidden = scr !== 'pouch'; $('scrCook').hidden = scr !== 'cook'; $('scrCraft').hidden = scr !== 'craft'; $('scrEquip').hidden = scr !== 'equip'; $('scrBuild').hidden = scr !== 'build'; $('scrStore').hidden = scr !== 'store'; $('scrZukan').hidden = scr !== 'zukan'; $('scrMap').hidden = scr !== 'map';
+    $('scrPouch').hidden = scr !== 'pouch'; $('scrCook').hidden = scr !== 'cook'; $('scrCraft').hidden = scr !== 'craft'; $('scrEquip').hidden = scr !== 'equip'; $('scrBuild').hidden = scr !== 'build'; $('scrStore').hidden = scr !== 'store'; $('scrZukan').hidden = scr !== 'zukan'; $('scrMap').hidden = scr !== 'map'; $('scrVillage').hidden = scr !== 'village';
     // 3D表示の置き場所を、開いた画面に移す
     this.viewEl().append(this.stage.canvas);
     this.stage.clear();
-    if (scr === 'pouch') this.render(); else if (scr === 'cook') this.renderCook(); else if (scr === 'craft') this.renderCraft(); else if (scr === 'equip') this.renderEquip(); else if (scr === 'build') this.renderBuild(); else if (scr === 'zukan') this.renderZukan(); else if (scr === 'map') this.mapView?.open(); else this.renderStore();
+    if (scr === 'pouch') this.render(); else if (scr === 'cook') this.renderCook(); else if (scr === 'craft') this.renderCraft(); else if (scr === 'equip') this.renderEquip(); else if (scr === 'build') this.renderBuild(); else if (scr === 'zukan') this.renderZukan(); else if (scr === 'map') this.mapView?.open(); else if (scr === 'village') this.renderVillage(); else this.renderStore();
     this.railBadges();
     this.layout();
   }
@@ -280,6 +283,57 @@ export class Pouch {
   box: Placed | null = null;
   private stWired = false;
   openStorage(box: Placed, onClose?: () => void) { this.box = box; this.show(onClose, 'store'); }
+  // ---------- 集落 ----------
+  renderVillage() {
+    const g = this.game, v = g.village, el = $('vgBody');
+    if (!v) {
+      const why = g.map.home ? '' : '先に小屋を建てるか、地図で「ここを家に」して家を決めよう';
+      el.className = 'vg-body vg-new';
+      el.innerHTML = `<div class="vgCard"><div class="vgBig">⛺</div><h3>自分の集落をつくる</h3>
+        <p>家のまわり（半径 45 m）が集落になります。建物・畑・物置の在庫をまとめて見られます。仲間が住むと仕事を任せられ、集落が育ちます。</p>
+        <label>集落の名前 <input id="vgNameIn" maxlength="16" value="${DEFAULT_VILLAGE_NAME}"></label>
+        <button id="vgFound" class="big" ${why ? 'disabled' : ''}>🏘️ 集落をつくる</button>${why ? `<small class="why">${why}</small>` : ''}</div>`;
+      $('vgFound').onclick = () => { const err = g.foundVillage(($('vgNameIn') as HTMLInputElement).value); if (err) g.say(err); this.renderVillage(); };
+      $('vgName').textContent = '';
+      return;
+    }
+    const info = g.villageInfo()!, pop = 1, st = villageStage(pop, info.nBuild);
+    $('vgName').textContent = `${st.icon} ${v.name}`;
+    el.className = 'vg-body';
+    const kinds = Object.keys(BUILDS) as BuildKind[];
+    const days = info.kcal / 2000;
+    const stock = info.stock.slice(0, 15).map(([id, n]) => `<div class="cell" title="${ITEMS[id].name}"><img alt=""><b>${n}</b></div>`).join('');
+    el.innerHTML = `
+      <div class="vgCol vgSum">
+        <div class="vgBig">${st.icon}</div>
+        <div class="vgTitle"><b id="vgShowName">${esc(v.name)}</b><button id="vgRename" aria-label="名前を変える">✏️</button></div>
+        <div class="vgStage">${st.name}</div>
+        <div class="vgStat"><span>👤</span><b>${pop}</b><small>人（あなた）</small></div>
+        <div class="vgStat"><span>🏠</span><b>${info.nBuild}</b><small>建物</small></div>
+        <div class="vgStat"><span>⭕</span><b>${v.r}</b><small>m（家から）</small></div>
+        ${st.next ? `<div class="vgNext">次は ${st.next.icon} ${st.next.name}：${[st.next.needPop ? `仲間 あと${st.next.needPop}人` : '', st.next.needBuilds ? `建物 あと${st.next.needBuilds}` : ''].filter(Boolean).join('・')}</div>` : ''}
+      </div>
+      <div class="vgCol">
+        <h4>🏗️ 建物</h4>
+        <div class="vgBuilds">${kinds.map(k => `<div class="${info.builds[k] ? '' : 'none'}"><span>${BUILDS[k].icon}</span><b>${info.builds[k] ?? 0}</b><small>${BUILDS[k].name.replace(/（.*）/, '')}</small></div>`).join('')}</div>
+        <h4>🌱 畑</h4>
+        ${info.farms.length ? info.farms.map(f => f.crop ? `<div class="vgFarm"><span>${CROPS[f.crop.kind].icon}</span><i><u style="width:${Math.round(f.crop.growth * 100)}%"></u></i><small>${cropStage(f.crop)}${f.crop.moist <= 0.15 ? '・💧乾いている' : ''}</small></div>` : `<div class="vgFarm empty"><span>🟫</span><small>何も植えていない</small></div>`).join('') : '<p class="vgEmpty">畑はまだ無い（建築 → 畑）</p>'}
+      </div>
+      <div class="vgCol">
+        <h4>📦 物置の在庫 <small>🍖 ${Math.round(info.kcal).toLocaleString()} kcal（1人 約${days < 1 ? days.toFixed(1) : Math.floor(days)}日分）</small></h4>
+        <div class="grid vgStock">${stock || '<p class="vgEmpty">集落の物置は空（物置にしまった物だけを数える）</p>'}</div>
+        <h4>🧑‍🌾 仕事を任せる</h4>
+        <div class="vgJobs">${JOBS.map(j => `<button disabled title="${j.note}"><span>${j.icon}</span>${j.name}<small>住民 0人</small></button>`).join('')}</div>
+        <small class="why">仲間が住むと、狩り・採集・畑仕事・建築を任せられます（次の段階）</small>
+      </div>`;
+    info.stock.slice(0, 15).forEach(([id], i) => void this.iconInto($('vgBody').querySelectorAll('.vgStock .cell')[i] as HTMLElement, ITEMS[id].atlasId));
+    $('vgRename').onclick = () => {
+      const t = $('vgShowName'); t.outerHTML = `<input id="vgNameIn" maxlength="16" value="${esc(v.name)}"><button id="vgNameOk">OK</button>`;
+      ($('vgNameIn') as HTMLInputElement).focus();
+      $('vgNameOk').onclick = () => { const err = g.renameVillage(($('vgNameIn') as HTMLInputElement).value); if (err) g.say(err); this.renderVillage(); };
+    };
+  }
+
   renderStore() {
     const g = this.game, box = this.box; if (!box) return;
     if (!this.stWired) {

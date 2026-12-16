@@ -86,7 +86,7 @@ export const ITEMS: Record<ItemId, ItemDef> = {
   hand_drill: { id: 'hand_drill', category: 'tool', durability: 12, holdM: 0.5,  name: '火きり棒', icon: '🥢', atlasId: 'G1-T004', use: '炉のそばで「火をおこす」（両手で回して摩擦で火種を作る）', cond: '持っていれば使える。雨の中ではつきにくい', massKg: 0.3, note: '乾いた棒を板にあてて両手で回し、摩擦熱で火種を作る（きりもみ式）' },
 };
 
-export type BuildKind = 'campfire' | 'bed' | 'shelter' | 'storage' | 'fence';
+export type BuildKind = 'campfire' | 'bed' | 'shelter' | 'storage' | 'fence' | 'farm' | 'workbench';
 export interface Recipe { id: string; out: ItemId | BuildKind; n: number; need: Partial<Record<ItemId, number>>; tools?: ItemId[]; minutes: number; place?: boolean; note: string }
 
 export const RECIPES: Recipe[] = [
@@ -108,6 +108,8 @@ export const RECIPES: Recipe[] = [
   { id: 'shelter', out: 'shelter', n: 1, need: { branch: 8, leaves: 6, cord: 2 }, tools: ['flake'], minutes: 30, place: true, note: '枝を組んで葉でふいた簡易住居。雨と風をしのぎ、中は暖かい' },
   { id: 'storage', out: 'storage', n: 1, need: { branch: 6, bark: 4, cord: 2 }, tools: ['flake'], minutes: 25, place: true, note: '枝の枠に樹皮を張った物置。持ち物をしまっておける' },
   { id: 'fence', out: 'fence', n: 1, need: { branch: 4, cord: 1 }, minutes: 10, place: true, note: '杭を打ってひもで横木を結んだ柵（長さ約2 m）。人も動物も通れない' },
+  { id: 'farm', out: 'farm', n: 1, need: { branch: 4, stone: 2 }, tools: ['flake'], minutes: 40, place: true, note: '土を掘り返して石をよけた小さな畑（3 m 四方）。ベリーの種やクルミを植えて育てる' },
+  { id: 'workbench', out: 'workbench', n: 1, need: { branch: 6, bark: 2, cord: 2, stone: 2 }, tools: ['flake'], minutes: 30, place: true, note: '丸太と平たい石の作業台。近くで道具を作ると早くできる（時間が6割）' },
 ];
 
 export type Temperament = 'shy' | 'defensive' | 'predator';
@@ -148,4 +150,6 @@ export const BUILDS: Record<BuildKind, { name: string; icon: string; w: number; 
   shelter: { name: '簡易住居', icon: '🛖', w: 3.2, d: 3.2, maxRise: 0.8, solid: false, note: '雨と風をしのぐ。中は暖かい（保温）' },
   storage: { name: '物置', icon: '📦', w: 1.2, d: 0.9, maxRise: 0.4, solid: true, note: '持ち物をしまっておける' },
   fence: { name: '柵', icon: '🚧', w: 2.2, d: 0.3, maxRise: 0.9, solid: true, note: '通れない。拠点を囲う' },
+  farm: { name: '畑', icon: '🌱', w: 3.0, d: 3.0, maxRise: 0.4, solid: false, note: '種をまいて作物を育てる。雨か水やりで育つ' },
+  workbench: { name: '作業台', icon: '🪚', w: 1.4, d: 0.8, maxRise: 0.4, solid: true, note: '近くで道具を作ると早い' },
 };
