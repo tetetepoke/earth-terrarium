@@ -33,9 +33,13 @@ with sync_playwright() as p:
       for (let k = 0; k < 16; k++) { const a = k / 16 * Math.PI * 2; let ok = true;
         for (let d = 2; d <= 60; d += 2) if (g.region.depthAt(P.x + Math.sin(a) * d, P.z + Math.cos(a) * d) > 0.3) { ok = false; break; }
         if (ok) { v.camYaw = a; return a; } } return null; }""")
-    st = lambda: pg.evaluate(f"() => ({{ running: {G}.player.running, moving: {G}.player.moving, sta: Math.round({G}.body.stamina * 10) / 10, ring: !document.getElementById('staRing').hidden, swim: {G}.player.swimming, grade: Math.round({G}.player.grade*100)/100, kg: {G}.inv.mass() }})")
+    st = lambda: pg.evaluate(f"() => ({{ running: {G}.player.running, moving: {G}.player.moving, sta: Math.round({G}.body.stamina * 10) / 10, ring: !document.getElementById('staRing').hidden, swim: {G}.player.swimming, grade: Math.round({G}.player.grade*100)/100, kg: {G}.inv.mass(), gait: {G}.player.gait, speed: Math.round({G}.player.speed * 100) / 100 }})")
     # タッチ：スティックを端より外まで倒す（以前はこれで走りになっていた）
-    pg.evaluate(TOUCH, ['start', 150, 280]); pg.evaluate(TOUCH, ['move', 150, 180]); pg.wait_for_timeout(2500)
+    pg.evaluate(TOUCH, ['start', 150, 280]); pg.evaluate(TOUCH, ['move', 150, 260]); pg.wait_for_timeout(1200)
+    out['touch_small_tilt'] = st()
+    pg.evaluate(TOUCH, ['move', 150, 245]); pg.wait_for_timeout(1200)
+    out['touch_half_tilt'] = st()
+    pg.evaluate(TOUCH, ['move', 150, 180]); pg.wait_for_timeout(2500)
     out['touch_full_tilt'] = st(); pg.screenshot(path='shots/sta-01-walk.png')
     pg.tap('#runBtn'); pg.wait_for_timeout(4000)
     out['touch_run_button'] = st(); pg.screenshot(path='shots/sta-02-run.png')
@@ -57,13 +61,15 @@ with sync_playwright() as p:
     pg.evaluate(TOUCH, ['end', 150, 220])
     print(json.dumps({'out': out, 'errors': errors}, ensure_ascii=False, indent=1))
     o = out; fails = []
-    if not (o['touch_full_tilt']['moving'] and not o['touch_full_tilt']['running']): fails.append('タッチの端まで倒しが走りになる')
+    if not (o['touch_full_tilt']['moving'] and not o['touch_full_tilt']['running'] and o['touch_full_tilt']['gait'] == 'jog'): fails.append('タッチの端まで倒しが小走りにならない（または全力の走りになる）')
+    if o['touch_full_tilt']['sta'] < 100: fails.append('小走りで息が減る')
+    if not (0 < o['touch_small_tilt']['speed'] < o['touch_half_tilt']['speed'] < o['touch_full_tilt']['speed'] < o['touch_run_button']['speed']): fails.append('倒し具合で速さが変わらない')
     if o['touch_full_tilt']['ring']: fails.append('歩いている満タンの間に輪が出る')
     if not o['touch_run_button']['running']: fails.append('🏃 で走らない')
     if not o['touch_run_button']['ring']: fails.append('走っても輪が出ない')
     if o['run_toggle_after_stop']: fails.append('止まっても 🏃 が切れない')
     if o['after_rest_8s']['ring'] or o['after_rest_8s']['sta'] < 99.9: fails.append('立ち止まっても満タンに戻らない・輪が消えない')
-    if not (o['pad_full_tilt']['moving'] and not o['pad_full_tilt']['running']): fails.append('Proコンの端まで倒しが走りになる')
+    if not (o['pad_full_tilt']['moving'] and not o['pad_full_tilt']['running'] and o['pad_full_tilt']['gait'] == 'jog'): fails.append('Proコンの端まで倒しが小走りにならない')
     if not o['pad_B']['running']: fails.append('Proコン B で走らない')
     if not o['touch_with_pad_connected']['moving']: fails.append('コントローラー接続中にタッチのスティックが効かない')
     if errors: fails.append('ページのエラー')
