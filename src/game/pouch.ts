@@ -9,10 +9,11 @@ import { CARRY_KG } from './inventory';
 import { buildMesh } from './structures';
 import { DISHES, ERAS, INGREDIENTS, MAX_SLOTS, METHODS, cookNutrition, eraIndex, methodById, resolveDish } from './cooking';
 
-export type Screen = 'pouch' | 'cook' | 'craft' | 'equip' | 'build' | 'zukan' | 'store';
+export type Screen = 'pouch' | 'map' | 'cook' | 'craft' | 'equip' | 'build' | 'zukan' | 'store';
 /** 左の列の画面（完成したものだけ並べる） */
 const SCREENS: { id: Screen; icon: string; name: string }[] = [
   { id: 'pouch', icon: '🎒', name: '持ち物' },
+  { id: 'map', icon: '🗺️', name: '地図' },
   { id: 'cook', icon: '🍖', name: '料理' },
   { id: 'craft', icon: '🛠️', name: '製作' },
   { id: 'equip', icon: '🧥', name: '装備' },
@@ -38,6 +39,8 @@ export class Pouch {
   sel: string | null = null;      // ItemId か レシピ id
   stage: PouchStage;
   screen: Screen = 'pouch';
+  /** 全画面の地図（main.ts で作って渡す） */
+  mapView: { open(): void; resize(): void } | null = null;
   private onClose?: () => void;
   // 料理
   method = 'grill';
@@ -66,11 +69,11 @@ export class Pouch {
   go(scr: Screen) {
     this.screen = scr;
     $('phRail').innerHTML = SCREENS.concat(scr === 'store' ? [{ id: 'store', icon: '📦', name: '物置' }] : []).map(x => `<button data-scr="${x.id}" class="${x.id === scr ? 'on' : ''}"><span>${x.icon}</span><small>${x.name}</small></button>`).join('');
-    $('scrPouch').hidden = scr !== 'pouch'; $('scrCook').hidden = scr !== 'cook'; $('scrCraft').hidden = scr !== 'craft'; $('scrEquip').hidden = scr !== 'equip'; $('scrBuild').hidden = scr !== 'build'; $('scrStore').hidden = scr !== 'store'; $('scrZukan').hidden = scr !== 'zukan';
+    $('scrPouch').hidden = scr !== 'pouch'; $('scrCook').hidden = scr !== 'cook'; $('scrCraft').hidden = scr !== 'craft'; $('scrEquip').hidden = scr !== 'equip'; $('scrBuild').hidden = scr !== 'build'; $('scrStore').hidden = scr !== 'store'; $('scrZukan').hidden = scr !== 'zukan'; $('scrMap').hidden = scr !== 'map';
     // 3D表示の置き場所を、開いた画面に移す
     this.viewEl().append(this.stage.canvas);
     this.stage.clear();
-    if (scr === 'pouch') this.render(); else if (scr === 'cook') this.renderCook(); else if (scr === 'craft') this.renderCraft(); else if (scr === 'equip') this.renderEquip(); else if (scr === 'build') this.renderBuild(); else if (scr === 'zukan') this.renderZukan(); else this.renderStore();
+    if (scr === 'pouch') this.render(); else if (scr === 'cook') this.renderCook(); else if (scr === 'craft') this.renderCraft(); else if (scr === 'equip') this.renderEquip(); else if (scr === 'build') this.renderBuild(); else if (scr === 'zukan') this.renderZukan(); else if (scr === 'map') this.mapView?.open(); else this.renderStore();
     this.railBadges();
     this.layout();
   }
@@ -92,7 +95,7 @@ export class Pouch {
     return this.game.inv.list().map(([id]) => id).filter(id => ITEMS[id].category === cat);
   }
   private viewEl() { return $(this.screen === 'cook' ? 'ckView' : this.screen === 'craft' ? 'crView' : this.screen === 'equip' ? 'eqView' : this.screen === 'build' ? 'buView' : this.screen === 'zukan' ? 'zkView' : 'phView'); }
-  private layout() { const v = this.viewEl(); this.stage.resize(v.clientWidth, v.clientHeight); }
+  private layout() { const v = this.viewEl(); this.stage.resize(v.clientWidth, v.clientHeight); if (this.screen === 'map') this.mapView?.resize(); }
   private railBadges() { const n = RECIPES.filter(r => !r.place && !this.game.inv.missing(r).length).length; const b = $('phRail').querySelector('[data-scr="craft"]'); if (b) { b.querySelector('b')?.remove(); if (n) b.insertAdjacentHTML('beforeend', `<b>${n}</b>`); } }
 
   /** 建物の3D画像（フィールドと同じ形）を、ほかの持ち物と同じ光・角度で描いて入れる */

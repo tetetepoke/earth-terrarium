@@ -357,6 +357,41 @@ body.pad #hotbar::after { content: 'R'; align-self: center; font: 800 12px syste
 #stick::before { content: ''; position: absolute; left: 20px; top: 20px; width: 77px; height: 77px; border-radius: 50%; border: 2px dashed rgba(255,255,255,.4); }
 #stick.jog #knob { background: rgba(255, 211, 107, .9); }
 #stick.sprint #knob { background: rgba(127, 224, 138, .95); }
+
+/* ===== 地図（G2-1）：右上のミニマップ・家への向き・全画面の地図 ===== */
+#miniWrap { position: fixed; right: calc(10px + var(--sa-r)); top: calc(8px + var(--sa-t)); width: 112px; height: 112px; border-radius: 50%; border: 3px solid rgba(251,246,234,.92); box-shadow: 0 2px 10px rgba(0,0,0,.35); background: #2b3a4a; cursor: pointer; z-index: 4; }
+#miniMap { width: 106px; height: 106px; border-radius: 50%; display: block; }
+#homeChip { position: absolute; left: 50%; top: 104px; transform: translateX(-50%); display: flex; align-items: center; gap: 3px; white-space: nowrap; padding: 3px 9px 3px 6px; border-radius: 14px; background: rgba(251,246,234,.95); color: #3a2a10; font-size: 13px; font-weight: 800; box-shadow: 0 2px 6px rgba(0,0,0,.3); }
+#homeChip i { font-style: normal; display: inline-block; color: #c8662e; font-size: 14px; transition: transform .15s linear; }
+#homeChip b { font-size: 14px; }
+.side { right: calc(134px + var(--sa-r)); }
+body.menu #miniWrap { display: none; }
+.map-body { position: relative; min-height: 0; margin-top: 6px; border-radius: 14px; overflow: hidden; }
+#mapCanvas { width: 100%; height: 100%; display: block; touch-action: none; }
+.mapBtns { position: absolute; right: 10px; top: 10px; display: flex; flex-direction: column; gap: 8px; }
+.mapBtns.left { right: auto; left: 10px; }
+.mapBtns button { min-width: var(--tap-main); min-height: var(--tap-main); border: 0; border-radius: 14px; background: rgba(251,246,234,.94); font-size: 20px; font-weight: 800; color: #3a2a10; box-shadow: 0 2px 6px rgba(0,0,0,.3); line-height: 1; padding: 4px 6px; }
+.mapBtns button small { display: block; font-size: 10px; margin-top: 2px; }
+.mapBtns button.on { background: #ffd36b; }
+.mapBtns button:disabled { opacity: .4; }
+#mapIcons { display: grid; grid-template-columns: repeat(2, var(--tap)); gap: 4px; background: rgba(20,24,30,.6); padding: 4px; border-radius: 12px; }
+#mapIcons button { min-width: var(--tap); min-height: var(--tap); font-size: 20px; padding: 0; border-radius: 10px; }
+#mapIcons button.on { outline: 3px solid #fff; }
+#mapHint { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); color: #fff; font-weight: 800; text-shadow: 0 1px 3px #000; pointer-events: none; }
+#mapSheet { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 14px; border-radius: 16px; background: rgba(251,246,234,.97); color: #3a2a10; box-shadow: 0 3px 12px rgba(0,0,0,.35); max-width: 90%; }
+#mapSheet b { font-size: 16px; white-space: nowrap; }
+#mapSheet span { font-size: 12px; opacity: .8; white-space: nowrap; }
+#mapSheet button { min-height: var(--tap); min-width: var(--tap); border: 0; border-radius: 12px; background: #ffd36b; font-weight: 800; font-size: 14px; padding: 0 12px; color: #3a2a10; }
+#mapSheet button[data-act="close"] { background: rgba(0,0,0,.08); }
+#mapHomeInfo { margin-left: auto; text-align: right; font-weight: 800; color: #f4ead6; font-size: 15px; line-height: 1.1; }
+#mapHomeInfo small { display: block; font-size: 10px; font-weight: 600; opacity: .7; }
+
+#mapSheet[hidden], #mapIcons[hidden] { display: none; }
+#phRail { gap: 4px; }
+#phRail button { padding: 3px 0 2px; min-height: var(--tap); }
+#phRail button span { font-size: 21px; }
+/* 時刻・動物の数・説明は、ミニマップを右上に置いたので左上の帯の下へ */
+.top-right { left: calc(10px + var(--sa-l)); right: auto; top: calc(178px + var(--sa-t)); text-align: left; justify-items: start; font-size: 12px; }
 </style>
 </head>
 <body>
@@ -371,6 +406,7 @@ body.pad #hotbar::after { content: 'R'; align-self: center; font: 800 12px syste
   <div class="bar" id="bTired" style="--c:#7a6ad0"><i></i><b>💤 元気</b><span></span></div>
   <div id="status"></div>
 </div>
+<div id="miniWrap" role="button" aria-label="地図を開く"><canvas id="miniMap"></canvas><div id="homeChip" hidden><i>⬆</i><b>🏠</b><span></span></div></div>
 <div class="top-right">
   <div id="clock"></div>
   <div id="fauna"></div>
@@ -415,7 +451,8 @@ body.pad #hotbar::after { content: 'R'; align-self: center; font: 800 12px syste
     <ul>
       <li><b>スマホ</b>：左半分をなぞって移動（少し倒すとゆっくり歩く、端まで倒すと走る。息切れすると少しの間は小走り）、右半分をなぞって視点、2本指で寄る・引く</li>
       <li><b>PC</b>：WASD で移動、Shift で走る、C でしゃがむ、E／スペースでアクション、F で攻撃、Tab で持ち物、マウスのドラッグで視点</li>
-      <li><b>コントローラー（Switch Proコンなど）</b>：左スティック移動・右スティック視点、<b>A</b> できること、スティックの倒し具合で歩く〜走る（端まで倒すと走る。<b>B</b> を押しても走る）／メニューを閉じる、<b>X</b> しゃがむ、<b>Y</b> 2番目のできること、<b>ZR</b> 攻撃、<b>ZL</b> 視点を後ろへ、<b>L/R</b> 道具の持ち替え（メニューでは画面の切り替え）、<b>＋</b> ポーチ、<b>−</b> 図鑑。メニューと建築は十字キーで選んで A。建築は左スティックで歩いて場所を決め、L/R で回す・ZR で建てる・B でやめる</li>
+      <li><b>コントローラー（Switch Proコンなど）</b>：左スティック移動・右スティック視点、<b>A</b> できること、スティックの倒し具合で歩く〜走る（端まで倒すと走る。<b>B</b> を押しても走る）／メニューを閉じる、<b>X</b> しゃがむ、<b>Y</b> 2番目のできること、<b>ZR</b> 攻撃、<b>ZL</b> 視点を後ろへ、<b>L/R</b> 道具の持ち替え（メニューでは画面の切り替え）、<b>＋</b> ポーチ、<b>−</b> 地図。メニューと建築は十字キーで選んで A。建築は左スティックで歩いて場所を決め、L/R で回す・ZR で建てる・B でやめる</li>
+      <li>右上の<b>地図</b>（ミニマップ）をタップすると全画面の地図。🏠 は家の向き（矢印）と距離。地図で<b>目印</b>を置いたり、家を決めたりできます（最初に建てた小屋が家になります）</li>
       <li>深い川や海では<b>泳ぎ</b>ます（息を使います）。海の水は塩辛くて飲めないので、川の水を飲みましょう</li>
       <li>木・石・草・動物・川・焚き火に近づくと、右下に<b>できること</b>が出ます。押すだけで使えます</li>
       <li>下に並ぶ<b>道具</b>をタップすると手に持てます（名前・使い方・条件が出ます）。槍を持って動物に近づくと自動でねらいを定め（白い丸と体力）、届く範囲に入ると丸が緑になって「投げる・突く」を押せます。投げた槍は 🔱 の目印の所で拾えます</li>
@@ -511,6 +548,25 @@ body.pad #hotbar::after { content: 'R'; align-self: center; font: 800 12px syste
     <div class="zk-body">
       <div id="zkGrid" class="grid"></div>
       <div class="ph-detail zk-detail"><div id="zkView" class="stageBox"><div class="zoomBtns"><button id="zkOut" aria-label="小さく">－</button><button id="zkIn" aria-label="大きく">＋</button></div></div><div id="zkInfo" class="infoBox"></div></div>
+    </div>
+  </div>
+  <div id="scrMap" class="scr" hidden>
+    <div class="ph-top"><div class="scrTitle">🗺️ 地図</div><div id="mapHomeInfo"></div><span class="pauseChip" title="メニューを開いている間、ゲームの時間は止まっています">⏸<small>停止中</small></span><button class="phClose" aria-label="閉じる">✕</button></div>
+    <div class="map-body">
+      <canvas id="mapCanvas" aria-label="地図（指でずらす・2本指で拡大縮小・タップで選ぶ）"></canvas>
+      <div id="mapHint"></div>
+      <div class="mapBtns">
+        <button id="mapIn" aria-label="拡大">＋</button>
+        <button id="mapOut" aria-label="縮小">－</button>
+        <button id="mapHere" aria-label="今いる所へ">🧍<small>現在地</small></button>
+        <button id="mapHomeGo" aria-label="家を見る">🏠<small>家</small></button>
+      </div>
+      <div class="mapBtns left">
+        <button id="mapPin" aria-label="目印を置く">📍<small>目印</small></button>
+        <div id="mapIcons" hidden></div>
+        <button id="mapSetHome" aria-label="今いる所を家にする">🏠<small>ここを家に</small></button>
+      </div>
+      <div id="mapSheet" hidden></div>
     </div>
   </div>
 </div>
