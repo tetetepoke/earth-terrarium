@@ -2,6 +2,7 @@
 // 時間：実時間 1 秒 = ゲーム内 1 分（1日 = 24 分）。眠っている間は 1 秒 = 30 分。
 import { NODE_ATLAS } from './zukan';
 import { ITEMS, RECIPES, type ItemId, type Recipe } from './data';
+import { spendStamina, stepStamina, type StaminaMode } from './stamina';
 import { Body, type Activity } from './survival';
 import { Inventory } from './inventory';
 import type { Region, EnvSnapshot, ResourceNode } from './world';
@@ -37,7 +38,9 @@ export class Game {
   fires: Campfire[] = [];
   placed: Placed[] = [];
   thrown: Thrown[] = [];
-  player = { x: 0, z: 0, y: 0, facing: 0, crouch: false, running: false, moving: false, swimming: false };
+  player = { x: 0, z: 0, y: 0, facing: 0, crouch: false, running: false, moving: false, swimming: false, grade: 0 };
+  /** このフレームのスタミナの増減（＋回復・−消費）。ゲージを出す・隠すのに使う */
+  staminaDelta = 0;
   /** 主人公の動作（描画のアニメーション用）：名前と残り秒数 */
   anim = { name: '', t: 0 };
   private ecoCell = '';
@@ -302,7 +305,7 @@ export class Game {
     if (f.fuel <= 0) { if (!this.inv.remove('dry_grass')) { this.say('火口の枯れ草が必要'); return false; } f.fuel = 30; }
     const wet = this.weather.raining && !this.underShelter();
     const chance = (wet ? 0.12 : 0.55) * (this.body.stamina > 30 ? 1 : 0.5);
-    this.body.stamina = Math.max(0, this.body.stamina - 25);
+    spendStamina(this.body, 25);
     this.act('Swing', 1.6);
     this.useTool('hand_drill');
     this.work(4);
@@ -493,7 +496,7 @@ export class Game {
     const fwd = { x: Math.sin(p.facing), z: Math.cos(p.facing) };
     const d = aim ? Math.hypot(aim.x - p.x, aim.z - p.z) : Infinity;
     const r = this.reachFor(d);
-    this.body.stamina = Math.max(0, this.body.stamina - 6);
+    spendStamina(this.body, 6);
     this.act('Swing', 0.8);
     if (aim && r.kind === 'melee') {
       const dmg = h && ITEMS[h].tool ? ITEMS[h].tool!.damage : 2;
@@ -569,6 +572,11 @@ export class Game {
     // 体は1分ずつ（長い作業・睡眠でも安定するように）
     const env = () => ({ airC: this.weather.airTemp(this.player.y), wet, fireHeat: this.fireHeatAt(this.player.x, this.player.z), bed: this.onBed(), shelter, clothing: this.insulation() });
     for (let left = dtMin; left > 0 && this.body.alive; left -= 1) this.body.step(Math.min(1, left), act, env());
+    // スタミナ（息）：実時間の秒で進める。作業でまとめて進む分（extraMin）は増やしも減らしもしない
+    if (dt > 0) {
+      const p = this.player, mode: StaminaMode = this.sleeping ? 'sleep' : p.swimming ? (p.running ? 'swimFast' : 'swim') : !p.moving ? 'rest' : p.running ? 'run' : p.crouch ? 'crouch' : 'walk';
+      this.staminaDelta = stepStamina(this.body, dt, { mode, grade: p.moving ? p.grade : 0, loadKg: this.inv.mass(), kcal: this.body.kcal, water: this.body.water, fatigue: this.body.fatigue });
+    } else this.staminaDelta = 0;
     // 火
     for (const f of this.fires) {
       if (!f.lit) continue;
@@ -616,7 +624,8 @@ export class Game {
     if (s.v !== 1 || s.envCell !== this.env.cell || s.seed !== this.env.seed) return false;
     Object.assign(this.body, s.body); this.body.nutr = { ...s.body.nutr };
     this.inv.items = new Map(s.inv);
-    Object.assign(this.player, s.player, { moving: false, running: false });
+    Object.assign(this.player, s.player, { moving: false, running: false, grade: 0 });
+    this.body.winded = !!this.body.winded && this.body.stamina < 35; this.body.staminaIdle = 99;
     this.weather.minutes = s.weather.minutes; this.weather.raining = s.weather.raining;
     this.fires = s.fires; this.placed = s.placed; this.thrown = s.thrown; this.lives = s.lives; this.nextId = s.nextId; this.lastDay = s.lastDay;
     this.eco.load(s.eco); this.region.restoreStocks(s.stocks);

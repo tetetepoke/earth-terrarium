@@ -31,7 +31,9 @@ export class Body {
   water = 2.4;            // 体の水分の余裕 L
   temp = 37;              // 体温 ℃
   fatigue = 10;           // 疲労 0〜100
-  stamina = 100;          // 短い全力の余力
+  stamina = 100;          // 短い全力の余力（息）。増減は stamina.ts で実時間の秒ごとに計算する
+  winded = false;         // 使い切って息切れ中（35 まで戻るまで走れない）
+  staminaIdle = 99;       // 最後に減ってからの秒（回復の待ち時間）
   injury = 0;             // けが 0〜100（出血で体力が減る）
   sick = 0;               // 食あたり（分）
   nutr = { protein: 0.7, fat: 0.7, carb: 0.7, vitC: 0.7 };
@@ -69,9 +71,7 @@ export class Body {
       this.fatigue = Math.min(100, this.fatigue + (100 / (16 * 60)) * (act === 'run' ? 1.6 : 1) * dtMin);
       this.awakeMinutes += dtMin;
     }
-    // スタミナ（ゲーム内の分ではなく、短い動作の余力。1分で大きく変わる）
-    if (act === 'run') this.stamina = Math.max(0, this.stamina - 9 * dtMin);
-    else this.stamina = Math.min(100 - this.fatigue * 0.4, this.stamina + (act === 'sleep' || act === 'rest' ? 12 : 6) * dtMin);
+    // スタミナ（息）は G1-alpha.13 から stamina.ts で実時間の秒ごとに計算する（ゲーム内の分で進めると、1秒＝1分のため数秒で息切れしていた）
     // 栄養の充足は7日でゆっくり下がる
     const decay = dtMin / (7 * 1440);
     for (const key of ['protein', 'fat', 'carb', 'vitC'] as const) this.nutr[key] = Math.max(0, this.nutr[key] - decay);
