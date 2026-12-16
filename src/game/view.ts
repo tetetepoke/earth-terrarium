@@ -7,7 +7,7 @@ import { nodeGeometry } from './node-geo';
 import { SPECIES, ITEMS, BUILDS, RECIPES, type BuildKind } from './data';
 import type { Atlas } from './atlas';
 import { GearRig } from './gear';
-import { buildMesh } from './structures';
+import { buildMesh, cropMesh } from './structures';
 import type { Animal } from './ecology';
 
 const NODE_RADIUS = 260;        // 木・石を描く範囲 m
@@ -322,10 +322,21 @@ export class View {
     const lit = g.fires.filter(f => f.lit).sort((a, b) => Math.hypot(a.x - g.player.x, a.z - g.player.z) - Math.hypot(b.x - g.player.x, b.z - g.player.z))[0];
     if (lit) { this.fireLight.position.set(lit.x, r.heightAt(lit.x, lit.z) + 1, lit.z); this.fireLight.intensity = 6 + Math.sin(performance.now() / 90) * 0.8; } else this.fireLight.intensity = 0;
     for (const p of g.placed) {
-      if (this.placedObjs.has(p.id)) continue;
-      const o = buildMesh(p.kind);
-      o.position.set(p.x, r.heightAt(p.x, p.z), p.z); o.rotation.y = p.rot ?? 0;
-      this.placedObjs.set(p.id, o); this.scene.add(o);
+      let o = this.placedObjs.get(p.id);
+      if (!o) {
+        o = buildMesh(p.kind);
+        o.position.set(p.x, r.heightAt(p.x, p.z), p.z); o.rotation.y = p.rot ?? 0;
+        this.placedObjs.set(p.id, o); this.scene.add(o);
+      }
+      // 畑の作物：育ち具合が 10% 変わったときだけ作り直す
+      if (p.kind === 'farm') {
+        const key = p.crop ? `${p.crop.kind}:${Math.min(10, Math.floor(p.crop.growth * 10))}` : '';
+        if (o.userData.crop !== key) {
+          const old = o.getObjectByName('crop'); if (old) o.remove(old);
+          if (p.crop) { const c = cropMesh(p.crop.kind, p.crop.growth); c.name = 'crop'; o.add(c); }
+          o.userData.crop = key;
+        }
+      }
     }
     // 建てる前の半透明の見本（置けるなら緑、置けないなら赤）
     const gp = g.ghostPos();

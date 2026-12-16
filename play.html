@@ -392,6 +392,36 @@ body.menu #miniWrap { display: none; }
 #phRail button span { font-size: 21px; }
 /* 時刻・動物の数・説明は、ミニマップを右上に置いたので左上の帯の下へ */
 .top-right { left: calc(10px + var(--sa-l)); right: auto; top: calc(178px + var(--sa-t)); text-align: left; justify-items: start; font-size: 12px; }
+
+/* ===== 集落（G2-2） ===== */
+.vg-body { display: grid; grid-template-columns: 30% 1fr 1fr; gap: 8px; min-height: 0; margin-top: 6px; }
+.vg-body.vg-new { grid-template-columns: 1fr; place-items: center; }
+.vgCol { background: rgba(255,255,255,.05); border-radius: 14px; padding: 8px 10px; overflow-y: auto; min-height: 0; color: #f4ead6; }
+.vgCol h4 { margin: 2px 0 6px; font-size: 14px; color: #ffe39a; }
+.vgCol h4 small { display: block; font-weight: 600; color: #f4ead6; opacity: .85; font-size: 12px; }
+.vgSum { text-align: center; }
+.vgBig { font-size: 46px; line-height: 1.1; }
+.vgTitle { display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 18px; flex-wrap: wrap; }
+.vgTitle button, #vgNameOk { min-width: var(--tap); min-height: var(--tap); border: 0; border-radius: 12px; background: rgba(255,255,255,.12); color: #fff; font-size: 16px; }
+.vgTitle input, .vgCard input { font-size: 16px; padding: 8px 10px; border-radius: 10px; border: 0; width: 11em; }
+.vgStage { color: #ffe39a; font-weight: 800; margin-bottom: 6px; }
+.vgStat { display: flex; align-items: baseline; justify-content: center; gap: 4px; } .vgStat span { font-size: 18px; } .vgStat b { font-size: 22px; } .vgStat small { opacity: .8; }
+.vgNext { margin-top: 8px; font-size: 12px; background: rgba(255,214,120,.14); border-radius: 10px; padding: 6px; }
+.vgBuilds { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+.vgBuilds div { text-align: center; background: rgba(255,255,255,.07); border-radius: 10px; padding: 3px 0; } .vgBuilds div.none { opacity: .35; }
+.vgBuilds span { display: block; font-size: 20px; } .vgBuilds b { font-size: 15px; } .vgBuilds small { display: block; font-size: 9px; }
+.vgFarm { display: flex; align-items: center; gap: 6px; margin: 4px 0; } .vgFarm span { font-size: 20px; }
+.vgFarm i { flex: 1; height: 10px; background: rgba(0,0,0,.35); border-radius: 6px; overflow: hidden; } .vgFarm u { display: block; height: 100%; background: #7fe08a; }
+.vgFarm small { font-size: 11px; white-space: nowrap; }
+.vgStock { grid-template-columns: repeat(auto-fill, minmax(48px, 1fr)); grid-auto-rows: 50px; margin-bottom: 8px; }
+.vgStock .cell { position: relative; background: rgba(255,255,255,.07); border-radius: 10px; } .vgStock .cell img { width: 100%; height: 100%; object-fit: contain; } .vgStock .cell b { position: absolute; right: 4px; bottom: 1px; font-size: 13px; text-shadow: 0 1px 2px #000; }
+.vgJobs { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
+.vgJobs button { min-height: var(--tap-main); border: 0; border-radius: 12px; background: rgba(255,255,255,.1); color: #f4ead6; font-weight: 800; font-size: 13px; opacity: .45; } .vgJobs button span { font-size: 18px; margin-right: 4px; } .vgJobs button small { display: block; font-size: 10px; font-weight: 600; }
+.vgEmpty, .why { font-size: 11px; opacity: .75; display: block; margin: 4px 0; }
+.vgCard { max-width: 460px; text-align: center; color: #f4ead6; background: rgba(255,255,255,.06); border-radius: 18px; padding: 14px 18px; }
+.vgCard h3 { margin: 2px 0; color: #ffe39a; } .vgCard p { font-size: 13px; margin: 6px 0 10px; } .vgCard label { display: block; margin-bottom: 10px; font-weight: 800; }
+.vgCard button.big { min-height: var(--tap-main); padding: 0 22px; border: 0; border-radius: 14px; background: #f2c24e; color: #3a2a10; font-weight: 800; font-size: 16px; } .vgCard button.big:disabled { opacity: .4; }
+#vgName { color: #f4ead6; font-weight: 800; margin-left: auto; }
 </style>
 </head>
 <body>
@@ -549,6 +579,10 @@ body.menu #miniWrap { display: none; }
       <div id="zkGrid" class="grid"></div>
       <div class="ph-detail zk-detail"><div id="zkView" class="stageBox"><div class="zoomBtns"><button id="zkOut" aria-label="小さく">－</button><button id="zkIn" aria-label="大きく">＋</button></div></div><div id="zkInfo" class="infoBox"></div></div>
     </div>
+  </div>
+  <div id="scrVillage" class="scr" hidden>
+    <div class="ph-top"><div class="scrTitle">🏘️ 集落</div><div id="vgName"></div><span class="pauseChip" title="メニューを開いている間、ゲームの時間は止まっています">⏸<small>停止中</small></span><button class="phClose" aria-label="閉じる">✕</button></div>
+    <div id="vgBody" class="vg-body"></div>
   </div>
   <div id="scrMap" class="scr" hidden>
     <div class="ph-top"><div class="scrTitle">🗺️ 地図</div><div id="mapHomeInfo"></div><span class="pauseChip" title="メニューを開いている間、ゲームの時間は止まっています">⏸<small>停止中</small></span><button class="phClose" aria-label="閉じる">✕</button></div>

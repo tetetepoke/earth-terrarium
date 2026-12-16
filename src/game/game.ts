@@ -4,6 +4,7 @@ import { NODE_ATLAS } from './zukan';
 import { ITEMS, RECIPES, type ItemId, type Recipe } from './data';
 import type { Gait } from './movement';
 import { MapState } from './map';
+import { CROPS, DEFAULT_VILLAGE_NAME, VILLAGE_R, cleanVillageName, cropStage, growCrop, villageStats, type Crop, type CropKind, type Village } from './village';
 import { spendStamina, stepStamina, type StaminaMode } from './stamina';
 import { Body, type Activity } from './survival';
 import { Inventory } from './inventory';
@@ -17,7 +18,7 @@ import { BUILDS, type BuildKind, type Nutrition, type Slot } from './data';
 export const GAME_MIN_PER_SEC = 1, SLEEP_MIN_PER_SEC = 30;
 
 export interface Campfire { id: number; x: number; z: number; lit: boolean; fuel: number; cooking: { done: number }[]; cooked: number }
-export interface Placed { id: number; kind: Exclude<BuildKind, 'campfire'>; x: number; z: number; rot?: number; items?: [ItemId, number][] }
+export interface Placed { id: number; kind: Exclude<BuildKind, 'campfire'>; x: number; z: number; rot?: number; items?: [ItemId, number][]; crop?: Crop }
 /** 建てる前の半透明の見本：建てる物・向き・主人公からの距離 */
 export interface Ghost { recipe: string; rot: number; dist: number }
 export interface Thrown { item: ItemId; x: number; z: number }
@@ -40,6 +41,8 @@ export class Game {
   fires: Campfire[] = [];
   /** 地図（家・目印・探索した範囲） */
   map!: MapState;
+  /** 自分の集落（まだ無ければ null） */
+  village: Village | null = null;
   private revealAt = { x: 0, z: 0 };
   placed: Placed[] = [];
   thrown: Thrown[] = [];
@@ -207,6 +210,20 @@ export class Game {
     }
     const box = this.near(this.placed.filter(o => o.kind === 'storage'), 2);
     if (box) out.push({ id: 'storage', icon: '📦', label: '物置を開く', note: `${box.items?.reduce((a, b) => a + b[1], 0) ?? 0} 個しまってある`, at: at(box.x, box.z, 1.1), run: () => this.onOpenStorage?.(box) });
+    const farm = this.near(this.placed.filter(o => o.kind === 'farm'), 2.6);
+    if (farm) {
+      const fat = at(farm.x, farm.z, 0.6), c = farm.crop;
+      if (!c) for (const k of Object.keys(CROPS) as CropKind[]) {
+        const cr = CROPS[k], have = this.inv.count(cr.seed);
+        out.push(have >= cr.seedN
+          ? { id: 'plant_' + k, icon: cr.icon, label: `${cr.name}を植える`, note: cr.note, at: fat, run: () => this.plant(farm, k) }
+          : { id: 'plant_' + k, icon: cr.icon, label: `${cr.name}を植える`, disabled: `${ITEMS[cr.seed].name}が${cr.seedN}個いる（あと${cr.seedN - have}個）`, at: fat, run: () => {} });
+      } else if (c.growth >= 1) out.push({ id: 'harvest', icon: CROPS[c.kind].icon, label: `${CROPS[c.kind].name}を収穫する`, note: `${c.left ?? CROPS[c.kind].yieldN}個`, at: fat, run: () => this.harvest(farm) });
+      else {
+        if (c.moist < 0.5 && this.inv.count('water_bark')) out.push({ id: 'water', icon: '💧', label: '畑に水をやる', note: '入れ物の水を使う', at: fat, run: () => this.waterFarm(farm) });
+        out.push({ id: 'farminfo', icon: CROPS[c.kind].icon, label: `${CROPS[c.kind].name}：${cropStage(c)}（${Math.round(c.growth * 100)}%）`, disabled: c.moist <= 0.15 ? '土が乾いて育たない。雨か水やり' : this.weather.airTemp(this.region.heightAt(farm.x, farm.z)) <= 5 ? '寒くて育たない（5 ℃以上で育つ）' : '育つのを待つ', at: fat, run: () => {} });
+      }
+    }
     const water = this.region.nearWater(p.x, p.z, 3);
     if (water === 'sea') out.push({ id: 'sea', icon: '🌊', label: '海の水', disabled: '塩辛くて飲めない。川か湖の水を探そう', run: () => this.say('海の水は塩分が多く、飲むとかえってのどが渇く。川か湖の真水を探そう') });
     else if (water) {
@@ -302,10 +319,42 @@ export class Game {
     const ahead = { x: this.player.x + Math.sin(this.player.facing) * 1.6, z: this.player.z + Math.cos(this.player.facing) * 1.6 };
     if (r.place) this.placeStructure(r.out as BuildKind, at?.x ?? ahead.x, at?.z ?? ahead.z, at?.rot ?? this.player.facing);
     const name = r.place ? BUILDS[r.out as BuildKind].name : ITEMS[r.out as ItemId].name;
-    this.say(`${name}を作った（${r.minutes}分）`);
-    this.work(r.minutes);
+    // 作業台の近く（4 m 以内）で道具などを作ると早い（建物は除く）
+    const bench = !r.place && this.placed.some(o => o.kind === 'workbench' && Math.hypot(o.x - this.player.x, o.z - this.player.z) < 4);
+    const minutes = bench ? Math.max(1, Math.round(r.minutes * 0.6)) : r.minutes;
+    this.say(`${name}を作った（${minutes}分${bench ? '・作業台で早くできた' : ''}）`);
+    this.work(minutes);
     return true;
   }
+
+  // ---------- 畑 ----------
+  plant(f: Placed, k: CropKind) {
+    const cr = CROPS[k];
+    if (f.crop || this.inv.count(cr.seed) < cr.seedN) return false;
+    this.inv.remove(cr.seed, cr.seedN);
+    f.crop = { kind: k, growth: 0, moist: this.weather.raining ? 1 : 0.6 };
+    this.act('Swing', 1.4); this.say(`${cr.icon} ${cr.name}を植えた（雨か水やりで育つ）`); this.work(10);
+    return true;
+  }
+  waterFarm(f: Placed) { if (!f.crop || !this.inv.remove('water_bark')) return; f.crop.moist = 1; this.say('💧 畑に水をやった'); this.work(2); }
+  harvest(f: Placed) {
+    const c = f.crop; if (!c || c.growth < 1) return 0;
+    const cr = CROPS[c.kind], all = c.left ?? cr.yieldN, got = this.inv.add(cr.seed, all);
+    if (got < all) { c.left = all - got; this.say(`荷物がいっぱいで ${got} 個しか持てない（残り ${c.left} 個は畑に残した）`); if (got) this.work(5); return got; }
+    f.crop = undefined; this.act('Swing', 1.2); this.say(`${cr.icon} ${cr.name}を ${got} 個収穫した`); this.work(15);
+    return got;
+  }
+
+  // ---------- 集落 ----------
+  /** 集落をつくる（家が必要）。名前は 1〜16 文字 */
+  foundVillage(name = DEFAULT_VILLAGE_NAME): string | null {
+    const h = this.map.home; if (!h) return '先に家（小屋）を決めよう';
+    const n = cleanVillageName(name); if (!n) return '名前は1〜16文字';
+    this.village = { name: n, x: h.x, z: h.z, r: VILLAGE_R, founded: this.now };
+    this.say(`🏘️ 「${n}」をつくった`); return null;
+  }
+  renameVillage(name: string): string | null { if (!this.village) return '集落がまだ無い'; const n = cleanVillageName(name); if (!n) return '名前は1〜16文字'; this.village.name = n; return null; }
+  villageInfo() { return this.village ? villageStats(this.village, this.placed, this.fires, id => this.foodOf(id)?.kcal ?? 0) : null; }
 
   ignite(f: Campfire) {
     if (this.inv.count('hand_drill') < 1) { this.say('火をおこすには火きり棒が必要（持ち物 → つくる）'); return false; }
@@ -589,6 +638,8 @@ export class Game {
       const p = this.player, mode: StaminaMode = this.sleeping ? 'sleep' : p.swimming ? (p.running ? 'swimFast' : 'swim') : !p.moving ? 'rest' : p.running ? 'run' : p.crouch ? 'crouch' : p.gait === 'jog' ? 'jog' : 'walk';
       this.staminaDelta = stepStamina(this.body, dt, { mode, grade: p.moving ? p.grade : 0, loadKg: this.inv.mass(), kcal: this.body.kcal, water: this.body.water, fatigue: this.body.fatigue });
     } else this.staminaDelta = 0;
+    // 畑の作物（作業でまとめて進む時間・眠っている時間も含めて育つ）
+    for (const f of this.placed) if (f.crop) growCrop(f.crop, dtMin, this.weather.airTemp(this.region.heightAt(f.x, f.z)), this.weather.raining);
     // 探索した範囲：前に記録した所から 40 m 動いたら記録する
     if (Math.hypot(this.player.x - this.revealAt.x, this.player.z - this.revealAt.z) > 40) { this.map.reveal(this.player.x, this.player.z); this.revealAt = { x: this.player.x, z: this.player.z }; }
     // 火
@@ -630,7 +681,7 @@ export class Game {
       v: 1, envCell: this.env.cell, seed: this.env.seed, savedAt: Date.now(),
       body: { ...this.body, nutr: { ...this.body.nutr } }, inv: [...this.inv.items.entries()],
       player: { ...this.player }, weather: { minutes: this.weather.minutes, raining: this.weather.raining },
-      map: this.map.save(),
+      map: this.map.save(), village: this.village,
       fires: this.fires, placed: this.placed, thrown: this.thrown, lives: this.lives, nextId: this.nextId, lastDay: this.lastDay,
       eco: this.eco.save(), stocks: this.region.changedStocks(), equipped: this.equipped as ItemId | null, wear: this.wear, gear: this.gear, era: this.era as EraId, dishFood: this.dishFood, knownDishes: this.knownDishes, discovered: [...this.discovered],
     };
@@ -666,6 +717,10 @@ export class Game {
     this.map = new MapState(this.region.extent);
     this.map.load((s as { map?: unknown }).map);
     if (!this.map.home) { const sh = this.placed.find(p => p.kind === 'shelter'); if (sh) this.map.setHome(sh.x, sh.z, sh.id); }
+    // 集落（以前の保存データには無い）。おかしな値は読み飛ばす
+    const vv = (s as { village?: Village | null }).village;
+    this.village = vv && Number.isFinite(vv.x) && Number.isFinite(vv.z) && cleanVillageName(String(vv.name)) ? { name: cleanVillageName(String(vv.name))!, x: vv.x, z: vv.z, r: Number.isFinite(vv.r) ? vv.r : VILLAGE_R, founded: Number.isFinite(vv.founded) ? vv.founded : 0 } : null;
+    for (const p of this.placed) if (p.crop && !(p.crop.kind in CROPS)) p.crop = undefined;
     this.map.reveal(this.player.x, this.player.z); this.revealAt = { x: this.player.x, z: this.player.z };
     this.say('前回の続きから再開した');
     return true;

@@ -60,13 +60,13 @@ function detailMap(game: Game, x0: number, z0: number, x1: number, z1: number, w
   return c;
 }
 
-export interface Marker { kind: 'home' | 'shelter' | 'storage' | 'bed' | 'fire' | 'pin' | 'fence'; x: number; z: number; icon: string; id: number }
+export interface Marker { kind: 'home' | 'shelter' | 'storage' | 'bed' | 'fire' | 'pin' | 'fence' | 'farm' | 'workbench'; x: number; z: number; icon: string; id: number }
 /** 地図に出す印（家・小屋・物置・寝床・焚き火・目印） */
 export function markers(game: Game): Marker[] {
   const m: Marker[] = [];
   for (const p of game.placed) {
     if (p.kind === 'fence') continue;
-    const icon = p.kind === 'shelter' ? '🛖' : p.kind === 'storage' ? '📦' : p.kind === 'bed' ? '🛏️' : '▪️';
+    const icon = p.kind === 'shelter' ? '🛖' : p.kind === 'storage' ? '📦' : p.kind === 'bed' ? '🛏️' : p.kind === 'farm' ? (p.crop?.growth && p.crop.growth >= 1 ? '🫐' : '🌱') : p.kind === 'workbench' ? '🪚' : '▪️';
     m.push({ kind: p.kind as Marker['kind'], x: p.x, z: p.z, icon, id: p.id });
   }
   for (const f of game.fires) m.push({ kind: 'fire', x: f.x, z: f.z, icon: f.lit ? '🔥' : '🪵', id: f.id });
@@ -98,6 +98,21 @@ function drawIcon(ctx: CanvasRenderingContext2D, icon: string, x: number, y: num
   ctx.restore();
 }
 
+/** 集落の範囲（円）と名前 */
+function drawVillage(ctx: CanvasRenderingContext2D, game: Game, toPx: (x: number, z: number) => readonly [number, number], k: number, label: boolean, fs: number) {
+  const v = game.village; if (!v) return;
+  const [x, y] = toPx(v.x, v.z), rr = v.r * k;
+  ctx.save();
+  ctx.fillStyle = 'rgba(255, 214, 120, .16)'; ctx.strokeStyle = 'rgba(255, 214, 120, .9)'; ctx.lineWidth = Math.max(1.5, fs * 0.12); ctx.setLineDash([fs * 0.5, fs * 0.35]);
+  ctx.beginPath(); ctx.arc(x, y, Math.max(rr, fs * 0.6), 0, Math.PI * 2); ctx.fill(); ctx.stroke(); ctx.setLineDash([]);
+  if (label) {
+    ctx.font = `800 ${fs}px system-ui, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
+    ctx.lineWidth = fs * 0.28; ctx.strokeStyle = 'rgba(40,28,10,.85)'; ctx.fillStyle = '#ffe39a';
+    const ty = y - Math.max(rr, fs * 0.6) - fs * 0.2; ctx.strokeText(v.name, x, ty); ctx.fillText(v.name, x, ty);
+  }
+  ctx.restore();
+}
+
 // ================= ミニマップ（右上、北が上） =================
 export class MiniMap {
   readonly canvas = $('miniMap') as HTMLCanvasElement;
@@ -126,6 +141,7 @@ export class MiniMap {
     ctx.drawImage(this.bg, W / 2 + (this.bgAt.x - RR - P.x) * k, W / 2 + (this.bgAt.z - RR - P.z) * k, sz, sz);
     const toPx = (x: number, z: number) => [W / 2 + (x - P.x) * k, W / 2 + (z - P.z) * k] as const;
     const isz = 15 * this.dpr;
+    drawVillage(ctx, g, toPx, k, false, 10 * this.dpr);
     for (const m of markers(g)) {
       if (m.kind === 'home') continue;
       const [x, y] = toPx(m.x, m.z); if (Math.hypot(x - W / 2, y - W / 2) > W / 2 - 4) continue;
@@ -245,7 +261,7 @@ export class FullMap {
     const x = s.kind === 'marker' ? s.m.x : s.x, z = s.kind === 'marker' ? s.m.z : s.z;
     const d = Math.hypot(x - P.x, z - P.z), explored = g.map.isExplored(x, z);
     const name = s.kind === 'point' ? (explored ? this.placeName(x, z) : 'まだ行ったことのない所') :
-      ({ home: '家', shelter: '小屋', storage: '物置', bed: '寝床', fire: '焚き火', pin: '目印', fence: '柵' } as const)[s.m.kind];
+      ({ home: '家', shelter: '小屋', storage: '物置', bed: '寝床', fire: '焚き火', pin: '目印', fence: '柵', farm: '畑', workbench: '作業台' } as const)[s.m.kind];
     const btns: string[] = [];
     if (s.kind === 'marker' && s.m.kind === 'pin') btns.push(`<button data-act="unpin" data-id="${s.m.id}">🗑️ 消す</button>`);
     if (s.kind === 'marker' && (s.m.kind === 'shelter' || s.m.kind === 'bed') && g.map.home?.placedId !== s.m.id) btns.push(`<button data-act="home" data-id="${s.m.id}">🏠 家にする</button>`);
@@ -317,6 +333,7 @@ export class FullMap {
     // 印
     const P = g.player;
     if (g.map.home) { const [hx, hy] = this.toPx(g.map.home.x, g.map.home.z), [px, py] = this.toPx(P.x, P.z); ctx.setLineDash([6, 6]); ctx.strokeStyle = 'rgba(255,240,200,.85)'; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(hx, hy); ctx.stroke(); ctx.setLineDash([]); }
+    drawVillage(ctx, g, (x, z) => this.toPx(x, z), this.scale, true, 15);
     const near = this.scale > 0.02;
     for (const m of markers(g)) {
       if (!near && m.kind !== 'home' && m.kind !== 'pin') continue;

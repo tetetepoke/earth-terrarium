@@ -31,6 +31,31 @@ export function buildMesh(kind: BuildKind): THREE.Group {
     for (const x of [-1, 0, 1]) add(new THREE.CylinderGeometry(0.05, 0.06, 1.1, 5), 0x7a5232, x, 0.55, 0);
     for (const y of [0.35, 0.8]) add(new THREE.CylinderGeometry(0.035, 0.035, 2.1, 5), 0x8a6038, 0, y, 0, 0, 0, Math.PI / 2);
     for (const x of [-1, 0, 1]) add(new THREE.TorusGeometry(0.06, 0.015, 4, 8), 0xc9b07a, x, 0.8, 0, Math.PI / 2);
+  } else if (kind === 'farm') {
+    // 畑：掘り返した土（3 m 四方）と、うね4本、ふちの石
+    add(new THREE.BoxGeometry(3.0, 0.08, 3.0), 0x7a5536, 0, 0.04, 0);
+    for (const x of [-1.05, -0.35, 0.35, 1.05]) add(new THREE.BoxGeometry(0.42, 0.12, 2.7), 0x8d6440, x, 0.1, 0);
+    for (let i = 0; i < 10; i++) { const a = i / 10 * Math.PI * 2; const st = add(new THREE.DodecahedronGeometry(0.11, 0), 0x9a948a, Math.cos(a) * 1.62, 0.06, Math.sin(a) * 1.62); st.scale.y = 0.6; }
+  } else if (kind === 'workbench') {
+    // 作業台：2本の丸太の上に平たい石
+    for (const z of [-0.25, 0.25]) add(new THREE.CylinderGeometry(0.16, 0.17, 1.3, 7), 0x7a5232, 0, 0.17, z, 0, 0, Math.PI / 2);
+    add(new THREE.BoxGeometry(1.3, 0.12, 0.75), 0x9a948a, 0, 0.4, 0);
+    add(new THREE.BoxGeometry(0.18, 0.08, 0.1), 0x5c7fb8, 0.35, 0.5, 0.05);
+    add(new THREE.CylinderGeometry(0.03, 0.03, 0.5, 5), 0x8a6038, -0.3, 0.49, -0.1, 0, 0.4, Math.PI / 2);
+  }
+  return o;
+}
+
+/** 畑の作物（育ち具合 0〜1 で大きさと実が変わる） */
+export function cropMesh(kind: 'berries' | 'walnut', growth: number): THREE.Group {
+  const o = new THREE.Group(), g = Math.max(0.15, growth);
+  const leaf = new THREE.MeshLambertMaterial({ color: kind === 'walnut' ? 0x5f8f3a : 0x4f9a46, flatShading: true });
+  const fruit = new THREE.MeshLambertMaterial({ color: kind === 'walnut' ? 0x8a6a3a : 0x4a4aa0, flatShading: true });
+  for (const x of [-1.05, -0.35, 0.35, 1.05]) for (const z of [-0.9, 0, 0.9]) {
+    const b = new THREE.Mesh(new THREE.IcosahedronGeometry(0.22, 0), leaf);
+    b.scale.setScalar(g * (kind === 'walnut' ? 1.3 : 1)); b.scale.y *= kind === 'walnut' ? 1.6 : 0.9;
+    b.position.set(x, 0.16 + b.scale.y * 0.2, z); o.add(b);
+    if (growth >= 1) for (let k = 0; k < 3; k++) { const f = new THREE.Mesh(new THREE.IcosahedronGeometry(0.05, 0), fruit); f.position.set(x + (k - 1) * 0.09, b.position.y + 0.12, z + ((k * 7) % 3 - 1) * 0.08); o.add(f); }
   }
   return o;
 }
