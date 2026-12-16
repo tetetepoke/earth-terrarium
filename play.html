@@ -352,9 +352,8 @@ body.pad #hotbar::after { content: 'R'; align-self: center; font: 800 12px syste
 #staRing .val { stroke: #6fdc6a; transition: stroke .2s; }
 #staRing.low .val { stroke: #f0a03a; animation: staPulse .5s ease-in-out infinite alternate; }
 @keyframes staPulse { from { opacity: 1; } to { opacity: .45; } }
-body.pad #runBtn { display: none; }
 
-/* スティックの倒し具合（G1-alpha.14）：内側の輪まで＝歩く、外側まで倒す＝小走り（つまみが黄色）。全力で走るのは 🏃 */
+/* スティックの倒し具合（G1-alpha.15）：点線の輪まで＝歩く、端まで倒す＝走る（つまみが緑）。息切れ中は小走り（黄色） */
 #stick::before { content: ''; position: absolute; left: 20px; top: 20px; width: 77px; height: 77px; border-radius: 50%; border: 2px dashed rgba(255,255,255,.4); }
 #stick.jog #knob { background: rgba(255, 211, 107, .9); }
 #stick.sprint #knob { background: rgba(127, 224, 138, .95); }
@@ -388,7 +387,6 @@ body.pad #runBtn { display: none; }
 <div id="fx"></div>
 <div class="side">
   <button id="bagBtn" aria-label="ポーチ（持ち物・つくる）">🎒<small>ポーチ</small><b id="craftBadge" hidden>0</b></button>
-  <button id="runBtn" aria-label="走る（もう一度押すと歩く）">🏃<small>走る</small></button>
   <button id="crouchBtn" aria-label="しゃがむ">🫥<small>しゃがむ</small></button>
 </div>
 <div id="actions"></div>
@@ -415,9 +413,9 @@ body.pad #runBtn { display: none; }
     <p>あなたは何も持たない一人の人間として、地球に降り立ちます。食べ物を集め、道具を作り、狩りをし、火をおこし、眠って朝をむかえてください。文明にたどり着くかどうかは、あなた次第です。決まった物語やクリア条件はありません。</p>
     <h2>操作</h2>
     <ul>
-      <li><b>スマホ</b>：左半分をなぞって移動（少し倒すとゆっくり、内側の輪の外まで倒すと小走り。全力で走るのは右上の 🏃。止まると歩きに戻る）、右半分をなぞって視点、2本指で寄る・引く</li>
+      <li><b>スマホ</b>：左半分をなぞって移動（少し倒すとゆっくり歩く、端まで倒すと走る。息切れすると少しの間は小走り）、右半分をなぞって視点、2本指で寄る・引く</li>
       <li><b>PC</b>：WASD で移動、Shift で走る、C でしゃがむ、E／スペースでアクション、F で攻撃、Tab で持ち物、マウスのドラッグで視点</li>
-      <li><b>コントローラー（Switch Proコンなど）</b>：左スティック移動・右スティック視点、<b>A</b> できること、スティックの倒し具合で歩く〜小走り、<b>B</b> 押している間全力で走る／メニューを閉じる、<b>X</b> しゃがむ、<b>Y</b> 2番目のできること、<b>ZR</b> 攻撃、<b>ZL</b> 視点を後ろへ、<b>L/R</b> 道具の持ち替え（メニューでは画面の切り替え）、<b>＋</b> ポーチ、<b>−</b> 図鑑。メニューと建築は十字キーで選んで A。建築は左スティックで歩いて場所を決め、L/R で回す・ZR で建てる・B でやめる</li>
+      <li><b>コントローラー（Switch Proコンなど）</b>：左スティック移動・右スティック視点、<b>A</b> できること、スティックの倒し具合で歩く〜走る（端まで倒すと走る。<b>B</b> を押しても走る）／メニューを閉じる、<b>X</b> しゃがむ、<b>Y</b> 2番目のできること、<b>ZR</b> 攻撃、<b>ZL</b> 視点を後ろへ、<b>L/R</b> 道具の持ち替え（メニューでは画面の切り替え）、<b>＋</b> ポーチ、<b>−</b> 図鑑。メニューと建築は十字キーで選んで A。建築は左スティックで歩いて場所を決め、L/R で回す・ZR で建てる・B でやめる</li>
       <li>深い川や海では<b>泳ぎ</b>ます（息を使います）。海の水は塩辛くて飲めないので、川の水を飲みましょう</li>
       <li>木・石・草・動物・川・焚き火に近づくと、右下に<b>できること</b>が出ます。押すだけで使えます</li>
       <li>下に並ぶ<b>道具</b>をタップすると手に持てます（名前・使い方・条件が出ます）。槍を持って動物に近づくと自動でねらいを定め（白い丸と体力）、届く範囲に入ると丸が緑になって「投げる・突く」を押せます。投げた槍は 🔱 の目印の所で拾えます</li>

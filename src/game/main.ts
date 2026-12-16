@@ -26,7 +26,7 @@ async function boot() {
   const view = new View($('stage'), game, atlas);
   await view.loadModels();
   setupIntro(env, atlas, view, game);
-  const input = setupInput(view); inputRef = input;
+  const input = setupInput(view);
   pouch = new Pouch(game, atlas);
   game.onOpenCooking = () => pouch.openCooking(() => { hudT = -1; hotbarKey = ''; });
   game.onOpenStorage = box => pouch.openStorage(box, () => { hudT = -1; hotbarKey = ''; });
@@ -59,18 +59,15 @@ async function boot() {
       const mx = busy ? 0 : input.moveX, mz = busy ? 0 : input.moveZ;
       const mag = Math.min(1, Math.hypot(mx, mz));
       P.moving = mag > 0.12; if (!P.moving) { P.gait = 'idle'; P.speed = 0; }
-      // 走るのは「走る」を押しているときだけ（キーボード Shift・Proコン B を押している間・画面の 🏃 を入れている間）。
-      // 以前はスティックを端まで倒す（0.97 以上）だけで走りになり、タッチでも Proコン でも、ふつうに歩くつもりが走りになっていた。
-      if (!P.moving) stillT += dt; else stillT = 0;
-      if (input.touchRun && (stillT > 0.6 || game.body.winded)) setTouchRun(false);   // 止まるか息切れすると 🏃 は切れる
-      P.running = P.moving && (input.run || input.padRun || input.touchRun) && !P.crouch && canRun(game.body);
+      // 走るのはスティックを端まで倒したとき（タッチ・Proコンとも。Proコン B・Shift でも走れる）。息切れ中は小走りまで
+      if (!P.moving) P.running = false;
       if (P.moving) {
         const ang = view.camYaw + Math.atan2(mx, mz);
         const tired = game.body.fatigue > 85 ? 0.7 : 1;
         const heavy = game.inv.mass() > 20 ? 0.8 : 1;
-        // スティックの倒し具合で速さが変わる：少し＝ゆっくり歩く、半分＝歩く、大きく＝小走り（息を使わない）。全力で走るのは 🏃／B／Shift
-        const g = gaitFor(mag, P.running, P.crouch, P.swimming);
-        P.gait = g.gait; P.speed = g.speed * tired * heavy;
+        // スティックの倒し具合で速さが変わる：少し＝ゆっくり歩く、半分＝歩く、端まで＝走る（息を使う）
+        const g = gaitFor(mag, canRun(game.body), P.crouch, P.swimming, input.run || input.padRun);
+        P.gait = g.gait; P.running = g.gait === 'sprint' || g.gait === 'swimFast'; P.speed = g.speed * tired * heavy;
         const speed = P.speed;
         const st = $('stick'); st.classList.toggle('jog', P.gait === 'jog'); st.classList.toggle('sprint', P.gait === 'sprint');
         const nx = P.x + Math.sin(ang) * speed * dt, nz = P.z + Math.cos(ang) * speed * dt;
@@ -139,9 +136,6 @@ function loadSave() { try { const s = localStorage.getItem(SAVE_KEY); return s ?
 let started = false;
 let pouch!: Pouch;
 let lastLook = 0; // 自分で視点を動かした時刻
-let stillT = 0;   // 立ち止まっている秒
-let setTouchRun: (on: boolean) => void = () => {};
-let inputRef: InputState;
 function setupIntro(env: EnvSnapshot, atlas: Atlas, view: View, game: Game) {
   const km = Math.round(env.region.spacing * (env.region.size - 1) / 1000);
   $('envNote').textContent = `フィールドは EARTH TERRARIUM の地球です。科学エンジン（${env.engineVersion}）の「${env.preset.name}」プリセットで生成した地球の1セル（約${km} km 四方、緯度 ${env.lat.toFixed(1)}°・経度 ${env.lon.toFixed(1)}°）の地形・標高・海・川・岩石を、地球シミュレーターの地域の地形（generateRegion）からそのまま使っています。平均気温 ${env.surfaceTemperatureC.toFixed(1)} ℃・年降水量 約${Math.round(env.precipitationMmPerYear)} mm・川の流量 約${Math.round(env.region.river?.discharge ?? 0)} m³/s。この環境は比較・検証用のプリセットで、生命や人類が自然に発生した結果ではありません。木・草・動物の配置はまだ生態系エンジンと同期していない推定です。`;
@@ -165,9 +159,9 @@ function setupIntro(env: EnvSnapshot, atlas: Atlas, view: View, game: Game) {
   $('infoBtn').onclick = () => { saveGame(game); $('intro').hidden = false; $('resumeBtn').hidden = true; $('startBtn').textContent = 'つづける'; $('startBtn').onclick = () => { $('intro').hidden = true; started = true; }; started = false; };
 }
 
-interface InputState { moveX: number; moveZ: number; run: boolean; touchRun: boolean; padRun: boolean }
+interface InputState { moveX: number; moveZ: number; run: boolean; padRun: boolean }
 function setupInput(view: View): InputState {
-  const st: InputState = { moveX: 0, moveZ: 0, run: false, touchRun: false, padRun: false };
+  const st: InputState = { moveX: 0, moveZ: 0, run: false, padRun: false };
   const keys = new Set<string>();
   const upd = () => {
     st.moveX = (keys.has('KeyD') || keys.has('ArrowRight') ? -1 : 0) + (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0);
@@ -255,9 +249,6 @@ function setupHud(game: Game, view: View) {
     game.equip(id && game.held() === id ? null : id);
     showToolInfo(game.held()); hudT = -1;
   });
-  // 🏃 走る（タッチ）：押すと走る・もう一度押すか、止まる・息切れで歩きに戻る
-  setTouchRun = on => { inputRef.touchRun = on; $('runBtn').classList.toggle('on', on); };
-  $('runBtn').onclick = () => { if (!inputRef.touchRun && game.body.winded) { game.say('😮‍💨 息切れ中…少し歩くか立ち止まると走れる'); return; } setTouchRun(!inputRef.touchRun); };
   $('crouchBtn').onclick = () => { game.player.crouch = !game.player.crouch; $('crouchBtn').classList.toggle('on', game.player.crouch); };
   $('bagBtn').onclick = () => { pouch.toggle(() => { hudT = -1; hotbarKey = ''; }); hudT = -1; };
   $('restartBtn').onclick = () => { game.restart(); $('dead').hidden = true; saveGame(game); };
