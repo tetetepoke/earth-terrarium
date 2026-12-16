@@ -96,3 +96,35 @@ describe('ゲームに組み込んだときの時間の扱い', () => {
     expect(h.body.stamina).toBe(12); expect(h.body.winded).toBe(false); expect(h.player.grade).toBe(0);
   });
 });
+
+import { gaitFor, MOVE } from '../src/game/movement';
+describe('スティックの倒し具合で速さが変わる（G1-alpha.14）', () => {
+  it('少し倒す＝ゆっくり、半分＝歩く、大きく倒す＝小走り。倒すほど速い', () => {
+    expect(gaitFor(0.1, false, false, false)).toEqual({ speed: 0, gait: 'idle' });
+    const sp = [0.2, 0.4, 0.6, 0.7, 0.8, 0.9, 1].map(m => gaitFor(m, false, false, false));
+    for (let i = 1; i < sp.length; i++) expect(sp[i].speed).toBeGreaterThan(sp[i - 1].speed - 1e-9);
+    expect(sp[0].gait).toBe('walk'); expect(sp[0].speed).toBeLessThan(1.2);
+    expect(gaitFor(0.7, false, false, false)).toEqual({ speed: MOVE.walk, gait: 'walk' });
+    expect(gaitFor(1, false, false, false)).toEqual({ speed: MOVE.jog, gait: 'jog' });
+  });
+  it('全力で走るのは走るボタンのときだけ（端まで倒しても小走り）', () => {
+    expect(gaitFor(1, true, false, false).gait).toBe('sprint');
+    expect(gaitFor(1, true, false, false).speed).toBeCloseTo(MOVE.sprint, 5);
+    expect(gaitFor(1, false, false, false).speed).toBeLessThan(MOVE.sprint);
+    expect(gaitFor(1, true, true, false).gait).toBe('crouch');
+    expect(gaitFor(1, true, false, true).gait).toBe('swimFast');
+  });
+  it('小走りは平地では息を使わず（ゆっくり戻る）、坂では少し使う', () => {
+    expect(staminaRate({ ...base, mode: 'jog' })).toBeGreaterThan(0);
+    expect(staminaRate({ ...base, mode: 'jog' })).toBeLessThan(staminaRate({ ...base, mode: 'walk' }));
+    expect(staminaRate({ ...base, mode: 'jog', grade: 0.25 })).toBeLessThan(0);
+    const b = fresh(); for (let t = 0; t < 300; t += DT) stepStamina(b, DT, { ...base, mode: 'jog' });
+    expect(b.stamina).toBe(100);
+  });
+  it('ゲームの中でも、小走りを5分続けて息が減らない', () => {
+    const g = newGame(); const P = g.player;
+    P.moving = true; P.running = false; P.gait = 'jog';
+    for (let t = 0; t < 300; t += DT) g.step(DT);
+    expect(g.body.stamina).toBe(100);
+  });
+});

@@ -386,7 +386,12 @@ export class View {
     if (!g.body.alive || g.sleeping) clip = 'Sleep';
     else if (g.anim.t > 0 && g.anim.name) clip = g.anim.name;
     else if (p.swimming) clip = 'Swim';
-    else if (p.moving) { clip = p.running ? 'Run' : 'Walk'; speed = p.crouch ? 0.6 : 1; }
+    else if (p.moving) {
+      // 歩き方に合わせて動作と速さを変える（スティックの倒し具合で速さが変わるため）
+      const v = p.speed || 1.9;
+      if (p.gait === 'sprint' || p.gait === 'jog') { clip = 'Run'; speed = Math.max(0.7, Math.min(1.1, v / 5.2 + 0.15)); }
+      else { clip = 'Walk'; speed = p.crouch ? 0.6 : Math.max(0.45, Math.min(1.2, v / 1.9)); }
+    }
     this.play(clip, speed);
     this.hero.children[0].position.y = p.crouch && clip === 'Walk' ? -0.12 : 0;
     this.mixer?.update(dt);

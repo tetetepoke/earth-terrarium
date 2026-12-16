@@ -11,6 +11,7 @@ import { Atlas } from './atlas';
 import { ITEMS, SPECIES, BUILDS, RECIPES, type ItemId, type BuildKind } from './data';
 import { MAX_KCAL, MAX_WATER } from './survival';
 import { canRun, staminaMax, needStage } from './stamina';
+import { gaitFor } from './movement';
 import { regionFromBuffers, type EnvSnapshot } from './world';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -57,7 +58,7 @@ async function boot() {
       const busy = game.now < game.busyUntil || game.sleeping || !game.body.alive;
       const mx = busy ? 0 : input.moveX, mz = busy ? 0 : input.moveZ;
       const mag = Math.min(1, Math.hypot(mx, mz));
-      P.moving = mag > 0.12;
+      P.moving = mag > 0.12; if (!P.moving) { P.gait = 'idle'; P.speed = 0; }
       // 走るのは「走る」を押しているときだけ（キーボード Shift・Proコン B を押している間・画面の 🏃 を入れている間）。
       // 以前はスティックを端まで倒す（0.97 以上）だけで走りになり、タッチでも Proコン でも、ふつうに歩くつもりが走りになっていた。
       if (!P.moving) stillT += dt; else stillT = 0;
@@ -67,7 +68,11 @@ async function boot() {
         const ang = view.camYaw + Math.atan2(mx, mz);
         const tired = game.body.fatigue > 85 ? 0.7 : 1;
         const heavy = game.inv.mass() > 20 ? 0.8 : 1;
-        const speed = (P.swimming ? (P.running ? 1.3 : 0.8) : P.running ? 5.2 : P.crouch ? 0.9 : WALK_SPEED) * tired * heavy * (0.4 + 0.6 * mag);
+        // スティックの倒し具合で速さが変わる：少し＝ゆっくり歩く、半分＝歩く、大きく＝小走り（息を使わない）。全力で走るのは 🏃／B／Shift
+        const g = gaitFor(mag, P.running, P.crouch, P.swimming);
+        P.gait = g.gait; P.speed = g.speed * tired * heavy;
+        const speed = P.speed;
+        const st = $('stick'); st.classList.toggle('jog', P.gait === 'jog'); st.classList.toggle('sprint', P.gait === 'sprint');
         const nx = P.x + Math.sin(ang) * speed * dt, nz = P.z + Math.cos(ang) * speed * dt;
         const target = turnTo(P.facing, ang, dt * 10); P.facing = target;
         const x0 = P.x, z0 = P.z, h0 = game.region.heightAt(x0, z0);
@@ -135,8 +140,6 @@ let started = false;
 let pouch!: Pouch;
 let lastLook = 0; // 自分で視点を動かした時刻
 let stillT = 0;   // 立ち止まっている秒
-/** ふつうに歩く速さ m/s（スティックを端まで倒したとき）。広いフィールドを歩きやすいよう 1.6 → 1.9 */
-const WALK_SPEED = 1.9;
 let setTouchRun: (on: boolean) => void = () => {};
 let inputRef: InputState;
 function setupIntro(env: EnvSnapshot, atlas: Atlas, view: View, game: Game) {
