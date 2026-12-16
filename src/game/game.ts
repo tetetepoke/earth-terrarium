@@ -3,6 +3,7 @@
 import { NODE_ATLAS } from './zukan';
 import { ITEMS, RECIPES, type ItemId, type Recipe } from './data';
 import type { Gait } from './movement';
+import { MapState } from './map';
 import { spendStamina, stepStamina, type StaminaMode } from './stamina';
 import { Body, type Activity } from './survival';
 import { Inventory } from './inventory';
@@ -37,6 +38,9 @@ export class Game {
   eco: Ecology;
   weather: Weather;
   fires: Campfire[] = [];
+  /** 地図（家・目印・探索した範囲） */
+  map!: MapState;
+  private revealAt = { x: 0, z: 0 };
   placed: Placed[] = [];
   thrown: Thrown[] = [];
   player = { x: 0, z: 0, y: 0, facing: 0, crouch: false, running: false, moving: false, swimming: false, grade: 0, gait: 'idle' as Gait, speed: 0 };
@@ -86,6 +90,7 @@ export class Game {
 
   constructor(readonly env: EnvSnapshot, region: Region, seed = 1) {
     this.region = region;
+    this.map = new MapState(region.extent);
     this.eco = new Ecology(this.region, seed);
     this.weather = new Weather(env);
     this.rnd = mulberry(hashStr(env.seed) ^ seed);
@@ -96,6 +101,7 @@ export class Game {
     const s = this.region.spawn;
     Object.assign(this.player, { x: s.x, z: s.z, y: this.region.heightAt(s.x, s.z), facing: this.region.spawnFacing });
     this.eco.ensureAround(s.x, s.z, s);
+    this.map?.reveal(s.x, s.z); this.revealAt = { x: s.x, z: s.z };
   }
   act(name: string, t: number) { this.anim = { name, t }; }
 
@@ -353,7 +359,12 @@ export class Game {
   ghost: Ghost | null = null;
   private placeStructure(kind: BuildKind, x: number, z: number, rot: number) {
     if (kind === 'campfire') this.fires.push({ id: this.nextId++, x, z, lit: false, fuel: 120, cooking: [], cooked: 0 });
-    else this.placed.push({ id: this.nextId++, kind, x, z, rot, ...(kind === 'storage' ? { items: [] } : {}) });
+    else {
+      const id = this.nextId++;
+      this.placed.push({ id, kind, x, z, rot, ...(kind === 'storage' ? { items: [] } : {}) });
+      // 最初に建てた小屋を「家」にする（地図で変えられる）
+      if (kind === 'shelter' && !this.map.home) { this.map.setHome(x, z, id); this.say('🏠 ここを家として地図に登録した（地図で変えられる）'); }
+    }
   }
   /** 建てる物の足もとの角（向きを入れて） */
   footprint(kind: BuildKind, x: number, z: number, rot: number) {
@@ -578,6 +589,8 @@ export class Game {
       const p = this.player, mode: StaminaMode = this.sleeping ? 'sleep' : p.swimming ? (p.running ? 'swimFast' : 'swim') : !p.moving ? 'rest' : p.running ? 'run' : p.crouch ? 'crouch' : p.gait === 'jog' ? 'jog' : 'walk';
       this.staminaDelta = stepStamina(this.body, dt, { mode, grade: p.moving ? p.grade : 0, loadKg: this.inv.mass(), kcal: this.body.kcal, water: this.body.water, fatigue: this.body.fatigue });
     } else this.staminaDelta = 0;
+    // 探索した範囲：前に記録した所から 40 m 動いたら記録する
+    if (Math.hypot(this.player.x - this.revealAt.x, this.player.z - this.revealAt.z) > 40) { this.map.reveal(this.player.x, this.player.z); this.revealAt = { x: this.player.x, z: this.player.z }; }
     // 火
     for (const f of this.fires) {
       if (!f.lit) continue;
@@ -617,6 +630,7 @@ export class Game {
       v: 1, envCell: this.env.cell, seed: this.env.seed, savedAt: Date.now(),
       body: { ...this.body, nutr: { ...this.body.nutr } }, inv: [...this.inv.items.entries()],
       player: { ...this.player }, weather: { minutes: this.weather.minutes, raining: this.weather.raining },
+      map: this.map.save(),
       fires: this.fires, placed: this.placed, thrown: this.thrown, lives: this.lives, nextId: this.nextId, lastDay: this.lastDay,
       eco: this.eco.save(), stocks: this.region.changedStocks(), equipped: this.equipped as ItemId | null, wear: this.wear, gear: this.gear, era: this.era as EraId, dishFood: this.dishFood, knownDishes: this.knownDishes, discovered: [...this.discovered],
     };
@@ -648,6 +662,11 @@ export class Game {
     for (const [id] of this.inv.items) this.discovered.add(ITEMS[id].atlasId);
     this.newlyFound = [];
     this.ecoCell = '';
+    // 地図（以前の保存データには無い：小屋があれば最初の小屋を家にし、今いる所から探索を始める）
+    this.map = new MapState(this.region.extent);
+    this.map.load((s as { map?: unknown }).map);
+    if (!this.map.home) { const sh = this.placed.find(p => p.kind === 'shelter'); if (sh) this.map.setHome(sh.x, sh.z, sh.id); }
+    this.map.reveal(this.player.x, this.player.z); this.revealAt = { x: this.player.x, z: this.player.z };
     this.say('前回の続きから再開した');
     return true;
   }

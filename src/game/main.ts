@@ -12,6 +12,7 @@ import { ITEMS, SPECIES, BUILDS, RECIPES, type ItemId, type BuildKind } from './
 import { MAX_KCAL, MAX_WATER } from './survival';
 import { canRun, staminaMax, needStage } from './stamina';
 import { gaitFor } from './movement';
+import { FullMap, MiniMap } from './map-view';
 import { regionFromBuffers, type EnvSnapshot } from './world';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -28,6 +29,9 @@ async function boot() {
   setupIntro(env, atlas, view, game);
   const input = setupInput(view);
   pouch = new Pouch(game, atlas);
+  // 地図：右上のミニマップ（タップで全画面）と、ポーチの「地図」
+  fullMap = new FullMap(game); pouch.mapView = fullMap; fullMap.onChange = () => saveGame(game);
+  miniMap = new MiniMap(game, () => { if (!pouch.open && started) pouch.show(() => { hudT = -1; hotbarKey = ''; }, 'map'); });
   game.onOpenCooking = () => pouch.openCooking(() => { hudT = -1; hotbarKey = ''; });
   game.onOpenStorage = box => pouch.openStorage(box, () => { hudT = -1; hotbarKey = ''; });
   // 建築：見本の操作（向き・距離・建てる・やめる）
@@ -96,10 +100,11 @@ async function boot() {
     huntHud(game, view);
     hud(game, view);
     staminaRing(game, view, dt, started && !pouch.open);
+    if (!pouch.open) miniMap.draw(view.camYaw);
     requestAnimationFrame(loop);
   }
   requestAnimationFrame(loop);
-  (window as any).__g1 = { game, view, atlas }; // 画面確認の自動テスト用
+  (window as any).__g1 = { game, view, atlas, pouch, fullMap, miniMap }; // 画面確認の自動テスト用
 }
 
 function turnTo(h: number, t: number, k: number) { const d = ((t - h + Math.PI * 3) % (Math.PI * 2)) - Math.PI; return h + Math.max(-k, Math.min(k, d)); }
@@ -309,6 +314,8 @@ function huntHud(game: Game, view: View) {
 }
 
 let hudT = 0;
+let miniMap: MiniMap;
+let fullMap: FullMap;
 /** スタミナの輪（ゼルダのように主人公の横）：減っている間と戻っている間だけ出す。満タンで止まると 1 秒で消える */
 let ringShow = 0;
 function staminaRing(game: Game, view: View, dt: number, active: boolean) {

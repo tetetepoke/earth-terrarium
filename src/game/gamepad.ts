@@ -98,7 +98,7 @@ export class Gamepad {
       } else if (menu) {
         if (down(B.B) || down(B.PLUS)) this.h.closeMenu();
         if (down(B.L) || down(B.R)) this.railStep(down(B.R) ? 1 : -1);
-        if (down(B.MINUS)) this.h.openMenu('zukan');
+        if (down(B.MINUS)) this.h.openMenu('map');
       }
     } else {
       this.setFocus(null);
@@ -119,7 +119,7 @@ export class Gamepad {
       if (down(B.ZL) || down(B.RS)) this.h.camBehind();
       if (down(B.L) || down(B.R)) this.hotbarStep(down(B.R) ? 1 : -1);
       if (down(B.PLUS)) this.h.openMenu();
-      if (down(B.MINUS)) this.h.openMenu('zukan');
+      if (down(B.MINUS)) this.h.openMenu('map');
       if (down(B.UP)) document.getElementById('infoBtn')?.click();
     }
     this.prev = g.buttons.map(b => b.pressed);
