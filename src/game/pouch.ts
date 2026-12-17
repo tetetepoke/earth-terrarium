@@ -275,7 +275,7 @@ export class Pouch {
     if (known) { this.zkSeen.add(e.atlasId); void this.stage.show(e.atlasId); }
     else this.stage.clear();
     $('zkInfo').innerHTML = known
-      ? `<h3>${e.name}<span class="tag ${entry?.status === 'official' ? 'off' : ''}">${entry?.status === 'official' ? '図鑑の正式モデル' : '仮モデル'}</span></h3><small style="opacity:.6">図鑑ID ${e.atlasId}</small>
+      ? `<h3>${e.name}<span class="tag ${entry?.status === 'official' ? 'off' : ''}">${entry?.status === 'official' ? '図鑑の正式モデル' : entry?.status === 'candidate' && entry.model ? '制作室のモデル（レビュー待ち）' : '仮モデル'}</span></h3><small style="opacity:.6">図鑑ID ${e.atlasId}</small>
         <dl><dt>🏞️ すむ所・とれる所</dt><dd>${e.habitat}</dd><dt>🔎 特徴</dt><dd>${e.features}</dd><dt>🛠️ 使い道</dt><dd>${e.uses}</dd>${e.nutrition ? `<dt>🍽️ 栄養</dt><dd>${e.nutrition}</dd>` : ''}</dl>`
       : `<h3>？？？</h3><p style="opacity:.85">まだ見つけていない。<br>ヒント：${e.how}と図鑑に登録される。</p>`;
   }

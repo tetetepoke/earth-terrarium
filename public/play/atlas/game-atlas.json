@@ -1496,37 +1496,37 @@
     "CL-A031": {
       "name": "ブッシュバック",
       "kind": "animal",
-      "model": null,
-      "status": "placeholder",
-      "source": "図鑑 CL-A031（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+      "model": "models/CL-A031_Bushbuck.glb",
+      "status": "candidate",
+      "source": "earth-terrarium-assets submissions/CL-A031（バッチ14・正式番号は未採番）"
     },
     "CL-A032": {
       "name": "ブッシュピッグ",
       "kind": "animal",
-      "model": null,
-      "status": "placeholder",
-      "source": "図鑑 CL-A032（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+      "model": "models/CL-A032_Bushpig.glb",
+      "status": "candidate",
+      "source": "earth-terrarium-assets submissions/CL-A032（バッチ14・正式番号は未採番）"
     },
     "CL-A033": {
       "name": "ブルーダイカー",
       "kind": "animal",
-      "model": null,
-      "status": "placeholder",
-      "source": "図鑑 CL-A033（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+      "model": "models/CL-A033_BlueDuiker.glb",
+      "status": "candidate",
+      "source": "earth-terrarium-assets submissions/CL-A033（バッチ14・正式番号は未採番）"
     },
     "CL-A034": {
       "name": "カンムリホロホロチョウ",
       "kind": "animal",
-      "model": null,
-      "status": "placeholder",
-      "source": "図鑑 CL-A034（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+      "model": "models/CL-A034_Guineafowl.glb",
+      "status": "candidate",
+      "source": "earth-terrarium-assets submissions/CL-A034（バッチ14・正式番号は未採番）"
     },
     "CL-A035": {
       "name": "ヒョウ",
       "kind": "animal",
-      "model": null,
-      "status": "placeholder",
-      "source": "図鑑 CL-A035（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+      "model": "models/CL-A035_Leopard.glb",
+      "status": "candidate",
+      "source": "earth-terrarium-assets submissions/CL-A035（バッチ14・正式番号は未採番）"
     },
     "G3-P001": {
       "name": "ケープイチジク",
