@@ -7,7 +7,8 @@ import { ITEMS, type ItemId } from './data';
 import { mulberry } from './rng';
 
 export type Role = 'wild' | 'follow' | 'wait' | 'resident';
-export type Job = 'gather' | 'farm' | 'hunt' | null;
+export type Job = 'gather' | 'farm' | 'hunt' | 'cook' | 'build' | null;
+export type Skill = Exclude<Job, null>;
 export type Doing = 'idle' | 'walk' | 'gather' | 'eat' | 'sleep' | 'follow' | 'wait' | 'work' | 'hunt' | 'deposit' | 'talk';
 
 export interface Traits { kind: number; brave: number; curious: number; diligent: number; social: number }
@@ -34,6 +35,12 @@ export interface Person {
   think: number;
   lastTalkDay: number; giftsDay: number; giftsToday: number;
   alive: boolean;
+  /** 住んでいる建物（小屋・寝床の id）。無ければ住む所がない（G2-4） */
+  bedId?: number;
+  /** ほかの人との仲の良さ（人の id → −100〜100）（G2-4） */
+  rel?: Record<number, number>;
+  /** 仕事の腕前 0〜1（やるほど上がり、上手な人のそばで働くと早く覚える）（G2-4） */
+  skill?: Partial<Record<Skill, number>>;
 }
 
 export const NAMES_F = ['ミオ', 'ユナ', 'ヒナ', 'アサ', 'サキ', 'ノア', 'リン', 'ハナ', 'ツキ', 'ルナ', 'ナギ', 'ソヨ'];
@@ -138,6 +145,7 @@ export function moodIcon(p: Person) { return p.mood > 0.5 ? '😄' : p.mood > 0.
 /** 今いちばんの欲求 */
 export function topNeed(p: Person): { icon: string; text: string } | null {
   if (p.kcal < 600) return { icon: '🍖', text: 'おなかがすいた' };
+  if (p.role === 'resident' && p.bedId === undefined) return { icon: '🏚️', text: '住む所がない' };
   if (p.energy < 20) return { icon: '💤', text: 'ねむい' };
   if (p.social < 20) return { icon: '💬', text: 'だれかと話したい' };
   return null;
@@ -162,7 +170,14 @@ export function greeting(p: Person, day: number): string {
   if (p.trust >= RECRUIT_TRUST) return 'また会えてうれしい';
   return p.mood > 0.2 ? 'やあ、いい天気だね' : 'ああ、あなたか';
 }
-export const JOB_LABEL: Record<Exclude<Job, null>, string> = { gather: '採集', farm: '畑仕事', hunt: '狩り' };
+export const JOB_LABEL: Record<Exclude<Job, null>, string> = { gather: '採集', farm: '畑仕事', hunt: '狩り', cook: '料理', build: '建築' };
+export const JOB_ICON: Record<Exclude<Job, null>, string> = { gather: '🧺', farm: '🌱', hunt: '🏹', cook: '🍖', build: '🔨' };
+/** 仕事の腕前（無ければ個性から決まる最初の値） */
+export function skillOf(p: Person, s: Skill) { return p.skill?.[s] ?? Math.round((0.1 + (s === 'hunt' ? p.traits.brave : s === 'cook' ? p.traits.kind : p.traits.diligent) * 0.25) * 100) / 100; }
+/** 腕前を上げる（上限 1） */
+export function learn(p: Person, s: Skill, d: number) { p.skill = p.skill ?? {}; p.skill[s] = Math.min(1, skillOf(p, s) + d); }
+export const relOf = (p: Person, q: Person) => p.rel?.[q.id] ?? 0;
+export function befriend(p: Person, q: Person, d: number) { p.rel = p.rel ?? {}; q.rel = q.rel ?? {}; p.rel[q.id] = Math.max(-100, Math.min(100, relOf(p, q) + d)); q.rel[p.id] = Math.max(-100, Math.min(100, relOf(q, p) + d)); }
 
 // ---------------- 暮らし（欲求と時間） ----------------
 /** ゲーム内の dtMin 分ぶん、欲求を進める（位置は動かさない）。夜は眠る */
@@ -173,7 +188,7 @@ export function stepNeeds(p: Person, dtMin: number, hour: number) {
   else p.energy = Math.max(0, p.energy - 100 / (16 * 60) * dtMin);
   p.social = Math.max(0, p.social - 100 / (2 * DAY) * dtMin);
   // 気分：空腹・眠気・孤独で下がり、満ちていればゆっくり上がる
-  const want = (p.kcal < 600 ? -0.5 : 0.2) + (p.energy < 20 ? -0.3 : 0) + (p.social < 20 ? -0.2 : 0);
+  const want = (p.kcal < 600 ? -0.5 : 0.2) + (p.energy < 20 ? -0.3 : 0) + (p.social < 20 ? -0.2 : 0) + (p.role === 'resident' && p.bedId === undefined ? -0.25 : 0);
   p.mood += (clamp(want, -1, 1) - p.mood) * Math.min(1, dtMin / 240);
   // 起きる・眠る
   if (night && p.doing !== 'sleep' && p.role !== 'follow' && p.doing !== 'talk') { p.doing = 'sleep'; p.tx = p.homeX; p.tz = p.homeZ; }
