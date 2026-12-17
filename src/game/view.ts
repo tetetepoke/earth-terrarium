@@ -445,8 +445,8 @@ export class View {
     else if (p.moving) {
       // 歩き方に合わせて動作と速さを変える（スティックの倒し具合で速さが変わるため）
       const v = p.speed || 1.9;
-      if (p.gait === 'sprint' || p.gait === 'jog') { clip = 'Run'; speed = Math.max(0.7, Math.min(1.1, v / 5.2 + 0.15)); }
-      else { clip = 'Walk'; speed = p.crouch ? 0.6 : Math.max(0.45, Math.min(1.2, v / 1.9)); }
+      if (p.gait === 'sprint' || p.gait === 'jog') { clip = 'Run'; speed = Math.max(0.7, Math.min(1.4, v / 6 + 0.2)); }
+      else { clip = 'Walk'; speed = p.crouch ? 0.6 : Math.max(0.45, Math.min(1.35, v / 2.1)); }
     }
     this.play(clip, speed);
     this.hero.children[0].position.y = p.crouch && clip === 'Walk' ? -0.12 : 0;
