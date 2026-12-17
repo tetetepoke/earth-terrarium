@@ -3,7 +3,7 @@
 // 仲間→あなたについて行く（狩りを手伝う）／待つ、住民→仕事（採集・畑仕事・狩り）か自由に暮らす。
 // 取る物は世界の資源（木や茂みの残り・生きている動物・物置）から。無から作らない。
 import type { Game, Placed } from './game';
-import type { ResourceNode } from './world';
+import { nodePlant, type ResourceNode } from './world';
 import type { Animal } from './ecology';
 import { BUILDS, ITEMS, RECIPES, type BuildKind, type ItemId } from './data';
 import { DISHES } from './cooking';
@@ -13,6 +13,9 @@ import { mulberry } from './rng';
 
 const WALK = 1.4;
 const DAY = 1440;
+
+/** 生で食べられる食べ物が残っている植物（植物カタログのどの種でも） */
+const hasFood = (n: ResourceNode) => Object.entries(n.stock).some(([k, v]) => v >= 1 && ITEMS[k]?.category === 'food' && !ITEMS[k].food?.rawRisk);
 
 export class PeopleSim {
   people: Person[] = [];
@@ -76,7 +79,7 @@ export class PeopleSim {
     if (p.kcal < 900) {
       if (!eatFromBag(p)) {
         // 野営地のまわりで食べ物を採る（世界の茂み・クルミの木の残りから）
-        const n = this.findNode(p.homeX, p.homeZ, 120, n => (n.stock.berries ?? 0) >= 1 || (n.stock.walnut ?? 0) >= 1);
+        const n = this.findNode(p.homeX, p.homeZ, 120, hasFood);
         if (n) { this.take(p, n); eatFromBag(p); }
       }
     }
@@ -104,7 +107,7 @@ export class PeopleSim {
     if (p.kcal < 900) {
       if (eatFromBag(p)) { p.doing = 'eat'; p.tx = undefined; p.think = 3; return; }
       if (p.role === 'resident' && this.takeFoodFromStorage(p)) { eatFromBag(p); p.doing = 'eat'; p.think = 3; return; }
-      const n = this.findNode(p.x, p.z, 150, n => (n.stock.berries ?? 0) >= 1 || (n.stock.walnut ?? 0) >= 1);
+      const n = this.findNode(p.x, p.z, 150, hasFood);
       if (n) { p.doing = 'gather'; this.goto(p, n.x, n.z, 1.8); (p as PersonWork).node = n.id; return; }
     }
     if (p.role === 'resident' && p.job) { this.decideJob(p); return; }
@@ -307,7 +310,7 @@ export class PeopleSim {
     if (!fire.lit) { if (!this.boxTake('dry_grass')) return; fire.lit = true; fire.fuel = Math.max(fire.fuel, 30); }
     if (fire.fuel < 60 && this.boxTake('dry_branch')) fire.fuel += 40;
     // 材料の多い料理から（直火焼きで作れる名前のある料理）
-    const dishes = DISHES.filter(d => d.methods.includes('grill')).sort((a, b) => Object.values(b.ingredients).reduce((s, n) => s + (n ?? 0), 0) - Object.values(a.ingredients).reduce((s, n) => s + (n ?? 0), 0));
+    const dishes = DISHES.filter(d => d.methods.includes('grill')).sort((a, b) => Object.values(b.ingredients).reduce((s: number, n) => s + (n ?? 0), 0) - Object.values(a.ingredients).reduce((s: number, n) => s + (n ?? 0), 0));
     const d = dishes.find(d => (Object.entries(d.ingredients) as [ItemId, number][]).every(([id, n]) => this.boxHas(id, n)));
     if (!d) return;
     for (const [id, n] of Object.entries(d.ingredients) as [ItemId, number][]) this.boxTake(id, n);
@@ -363,15 +366,10 @@ export class PeopleSim {
     const k2 = work ? 1 + skillOf(p, 'gather') : 1;
     if (work) this.practice(p, 'gather');
     const pick = (k: ItemId, max: number) => { const have = Math.floor(n.stock[k] ?? 0); const t = Math.min(have, Math.round(max * k2)); if (t > 0) { n.stock[k] -= t; bagAdd(p, k, t); } };
-    switch (n.kind) {
-      case 'bush': pick('berries', 3); if (work) pick('branch', 1); break;
-      case 'walnut_tree': pick('walnut', 3); if (work) { pick('dry_branch', 1); pick('branch', 1); } break;
-      case 'tree': if (work) { pick('dry_branch', 1); pick('branch', 1); } break;
-      case 'nettle': pick('fiber', 2); break;
-      case 'grass': if (!this.g.weather.raining) pick('dry_grass', 2); break;
-      case 'stone': pick('stone', 1); break;
-      case 'flint': pick('flint', 1); break;
-    }
+    // 植物カタログの取れる部分のとおり。仕事でないときは食べ物と繊維・枯れ草だけ、仕事のときは木材も（刃物の要る部分・雨の日の枯れ草は取らない）
+    const plant = nodePlant(n);
+    if (plant) { for (const x of plant.parts) if (!x.blade && !(x.dry && this.g.weather.raining) && (work || !x.wood)) pick(x.item, x.wood ? 1 : x.take); }
+    else if (n.kind === 'stone' || n.kind === 'flint') pick(n.kind, 1);
   }
   private takeFoodFromStorage(p: Person) {
     const v = this.g.village; if (!v) return false;

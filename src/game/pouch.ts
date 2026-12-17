@@ -254,7 +254,7 @@ export class Pouch {
   private zkSeen = new Set<string>();
   private zkWired = false;
   renderZukan() {
-    const g = this.game, all = zukanEntries(g.eco.local.filter(s => s.huntable || g.discovered.has(s.atlasId)));
+    const g = this.game, all = zukanEntries(g.eco.local.filter(s => s.huntable || g.discovered.has(s.atlasId)), g.region.localPlants);
     if (!this.zkWired) {
       this.zkWired = true;
       $('zkTabs').addEventListener('click', e => { const b = (e.target as HTMLElement).closest('button'); if (!b) return; this.zkCat = b.dataset.cat as ZCat; this.zkSel = ''; this.renderZukan(); });
@@ -456,7 +456,10 @@ export class Pouch {
     $('ckFire').classList.toggle('ok', !!fire);
     // 左：食材（選んだ分は数から引いて表示）
     const used = (id: ItemId) => this.slots.filter(x => x === id).length;
-    const ingr = INGREDIENTS.filter(id => g.inv.count(id) > 0).concat(INGREDIENTS.filter(id => g.inv.count(id) <= 0));
+    // 持っている食材を先に。持っていない物は、この土地で取れる物（肉と、この土地の植物の食材）だけを並べる
+    const here = new Set<string>(['raw_meat', 'berries', 'walnut'].filter(id => id === 'raw_meat' || g.region.localPlants.some(p => p.parts.some(x => x.item === id))));
+    for (const p of g.region.localPlants) for (const x of p.parts) here.add(x.item);
+    const ingr = INGREDIENTS.filter(id => g.inv.count(id) > 0).concat(INGREDIENTS.filter(id => g.inv.count(id) <= 0 && here.has(id)));
     $('ckIngr').innerHTML = ingr.map(id => { const left = g.inv.count(id) - used(id); return `<button data-id="${id}" class="cell ${left > 0 ? '' : 'dim'}" aria-label="${ITEMS[id].name}"><img alt="${ITEMS[id].icon}"><i class="n">×${Math.max(0, left)}</i></button>`; }).join('');
     ingr.forEach((id, i) => void this.iconInto($('ckIngr').children[i] as HTMLElement, ITEMS[id].atlasId));
     // 中央：調理のしかた（時代で増える）と調理台

@@ -3,6 +3,7 @@
 //   ここは「データ → ゲームの種（SpeciesDef）」の共通の変換と、「この土地に住めるか」の共通の判定だけを持つ
 // - 住めるかどうかは、地球シミュレーターの気候（気温・降水）と標高・水場、生物地理区で決める（docs/CATALOG_ANIMALS.md）
 import animalsJson from './catalog/animals.json';
+import plantsJson from './catalog/plants.json';
 
 export type Temperament = 'shy' | 'defensive' | 'predator' | 'docile';
 export type Move = 'walk' | 'fly' | 'swim' | 'sea' | 'tiny' | 'domestic';
@@ -103,3 +104,28 @@ export const ALL_SPECIES: SpeciesDef[] = CATALOG.map(toSpecies);
 const byGid = new Map(ALL_SPECIES.map(s => [s.id, s]));
 const byAtlas = new Map(ALL_SPECIES.map(s => [s.atlasId, s]));
 export const speciesById = (id: string) => byGid.get(id) ?? byAtlas.get(id);
+
+// ---------- 植物（G3-2） ----------
+
+export type PlantForm = 'tree' | 'fruit_tree' | 'bush' | 'herb' | 'grass' | 'palm';
+export interface PlantPart { item: string; stock: number; regrow: number; take: number; axe?: number; blade?: boolean; dry?: boolean; wood?: boolean }
+export interface PlantDef {
+  gid: string; id: string; name: string; sci: string; form: PlantForm;
+  habitat: { tempC: [number, number]; precipMm: [number, number]; elevMaxM: number; realms: Realm[]; text: string };
+  abundance: number; colors: { trunk: string | null; leaf: string | null; fruit: string | null };
+  parts: PlantPart[]; label: string; icon: string; features: string; est: boolean;
+}
+export interface PlantFood { item: string; id: string; name: string; icon: string; massKg: number; food: { kcal: number; protein: number; fat: number; carb: number; vitC: number; water: number }; rawRisk: number; note: string }
+
+const pj = plantsJson as unknown as { plants: PlantDef[]; foods: PlantFood[] };
+export const PLANT_CATALOG: PlantDef[] = pj.plants;
+export const PLANT_FOODS: PlantFood[] = pj.foods;
+const plantByGid = new Map(PLANT_CATALOG.map(p => [p.gid, p]));
+export const plantById = (gid: string) => plantByGid.get(gid);
+
+/** その場所の気候で植物が育つか 0〜1（生物地理区・気温・降水・標高） */
+export function plantSuitability(p: PlantDef, c: Climate) {
+  if (!p.habitat.realms.includes(c.realm)) return 0;
+  if (c.elevM > p.habitat.elevMaxM) return 0;
+  return Math.min(trap(c.tempC, p.habitat.tempC), trap(c.precipMm, p.habitat.precipMm));
+}

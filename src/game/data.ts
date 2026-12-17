@@ -7,7 +7,9 @@ export type ItemId =
   | 'berries' | 'walnut' | 'raw_meat' | 'cooked_meat' | 'hide' | 'bone' | 'water_bark'
   | 'fur_hood' | 'fur_vest' | 'fiber_tunic' | 'grass_skirt' | 'fur_leggings' | 'fur_boots' | 'bark_shield'
   | 'meat_skewer' | 'berry_meat' | 'walnut_meat' | 'forest_platter' | 'roasted_walnut' | 'baked_berries' | 'mixed_grill'
-  | 'stone_axe' | 'spear' | 'bark_container' | 'hand_drill';
+  | 'stone_axe' | 'spear' | 'bark_container' | 'hand_drill'
+  // G3-2 から植物カタログの食材（fig・wild_yam など）と、その焼いた物（roast_…）をデータから足す
+  | (string & {});
 
 export interface Nutrition { kcal: number; protein: number; fat: number; carb: number; vitC: number; water: number }
 
@@ -86,6 +88,14 @@ export const ITEMS: Record<ItemId, ItemDef> = {
   hand_drill: { id: 'hand_drill', category: 'tool', durability: 12, holdM: 0.5,  name: '火きり棒', icon: '🥢', atlasId: 'G1-T004', use: '炉のそばで「火をおこす」（両手で回して摩擦で火種を作る）', cond: '持っていれば使える。雨の中ではつきにくい', massKg: 0.3, note: '乾いた棒を板にあてて両手で回し、摩擦熱で火種を作る（きりもみ式）' },
 };
 
+// 植物の食材（G3-2）：植物カタログ（catalog/plants.json）から ITEMS に入れる。食材ごとのプログラムは書かない。
+// 焼いた物（単品の料理「焼いた〇〇」）も同じデータから作る（栄養は cooking.ts が調理法から計算して入れる）
+for (const f of PLANT_FOODS) {
+  const from = PLANT_CATALOG.filter(p => p.parts.some(x => x.item === f.item)).map(p => p.name).join('・');
+  ITEMS[f.item] = { id: f.item, category: 'food', name: f.name, icon: f.icon, atlasId: f.id, massKg: f.massKg, note: f.note, source: `${from}から取る`, food: { ...f.food, ...(f.rawRisk ? { rawRisk: f.rawRisk } : {}) } };
+  ITEMS[`roast_${f.item}`] = { id: `roast_${f.item}`, category: 'dish', name: `焼いた${f.name}`, icon: f.icon, atlasId: `${f.id}C`, massKg: Math.round(f.massKg * 85) / 100, note: `${f.name}を焚き火で焼いた。${f.rawRisk ? '加熱で体に悪い成分が抜け、安全に食べられる' : '香ばしくなり、ビタミンCは減る'}` };
+}
+
 export type BuildKind = 'campfire' | 'bed' | 'shelter' | 'storage' | 'fence' | 'farm' | 'workbench';
 export interface Recipe { id: string; out: ItemId | BuildKind; n: number; need: Partial<Record<ItemId, number>>; tools?: ItemId[]; minutes: number; place?: boolean; note: string }
 
@@ -114,6 +124,7 @@ export const RECIPES: Recipe[] = [
 
 // 動物の種は catalog.ts（データ：catalog/animals.json）から作る。種類ごとの定義はここに書かない（G3-1）
 export { type SpeciesDef, type Temperament, ALL_SPECIES as SPECIES, speciesById } from './catalog';
+import { PLANT_FOODS, PLANT_CATALOG } from './catalog';
 
 // 主人公（承認済みデザインが特定できるまで仮モデル。atlas の 'HERO' を差し替える）
 export const HERO_ATLAS_ID = 'HERO';

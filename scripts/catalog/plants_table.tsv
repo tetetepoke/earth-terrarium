@@ -1,0 +1,20 @@
+# 植物カタログの元表（G3-2）。1行1種。タブ区切り。値は代表値の概数（docs/CATALOG_PLANTS.md）。
+# parts は「持ち物:最初の量:1日に戻る量:1回に取る量[:axe=石斧のときの量][:blade 刃物が要る][:dry 雨の日は取れない][:wood 木材（住民は仕事のときだけ取る）]」を ; で区切る
+# gid	id	name	sci	form	tC	pMm	elevMax	realms	abundance	colors	parts	label	icon	habitat	features
+broadleaf	G1-P001	広葉樹	Angiospermae（広葉樹の仲間）	tree	-10,32	300,9999	3500	PA,NA,AF,IM,NT,AU,MG	1	7a5232,4f9a4a,-	dry_branch:3:1:1:axe=3:wood;branch:2:0.5:1:axe=2:wood;leaves:6:2:3:wood;bark:2:0.3:1:blade:wood	枝・葉を集める	🌳	森・川沿い（その土地の気候に合う広葉樹）	平たい葉を広げる木。枝・樹皮・落ち葉が採れる
+walnut	G1-P002	クルミの木	Juglans（日本のオニグルミを含む）	fruit_tree	5,18	500,2500	2500	PA,NA	1	6e4a2e,6aa848,8a6a3a	walnut:6:1.5:3;dry_branch:3:1:1:axe=3:wood;branch:2:0.5:1:axe=2:wood;leaves:6:2:3:wood;bark:2:0.3:1:blade:wood	クルミ・枝を集める	🌰	北半球の温帯の、日当たりの良い森のふちや川の近く	固い殻の実をつける木。秋に実が落ちる
+berry	G1-P003	ベリーの低木（キイチゴ）	Rubus	bush	0,24	400,3000	3500	PA,NA,AF,IM	1	-,3f8a46,3b4fa8	berries:5:2:3;branch:1:0.3:1:wood	木の実を摘む	🫐	林のふち・開けた所。アフリカでは涼しい高地にもある	甘い実をつける低い木。鳥や動物も実を食べる
+nettle	G1-P004	イラクサ	Urtica	herb	0,24	400,2500	3500	PA,NA,AF	1	-,5f9c3c,-	fiber:4:1.5:3	イラクサから繊維を取る	🌿	湿った肥えた土。水辺や林の中（東アフリカの高地にも近い仲間がある）	茎に細い刺毛がある草。茎の繊維がとても丈夫
+grass	G1-P005	イネ科の草	Poaceae	grass	-10,35	100,9999	4500	PA,NA,AF,IM,NT,AU,MG	1	-,d2b86a,-	dry_grass:4:2:3:dry	枯れ草を刈る	🌾	草原・川原・森の切れ目	細長い葉の草。乾くとよく燃える
+fig	G3-P001	ケープイチジク	Ficus sur	fruit_tree	14,30	600,3000	2500	AF	1	8a7a68,3f8a3a,8a3a5a	fig:8:2:3;dry_branch:3:1:1:axe=3:wood;branch:2:0.5:1:axe=2:wood;leaves:6:2:3:wood;bark:2:0.3:1:blade:wood	イチジク・枝を集める	🟣	サハラ以南のアフリカの川沿いの森・林のふち	幹や太い枝から直接、房になった実をつける野生のイチジク。一年のうち何度も実る
+enset	G3-P002	エンセーテ（ニセバナナ）	Ensete ventricosum	palm	10,24	1100,2500	3200	AF	0.6	6a7a3a,4f8a3a,-	enset_corm:1:0.05:1:blade;fiber:4:0.5:2;leaves:4:1:2:wood	根茎と繊維を取る	🌱	東アフリカの涼しく雨の多い高地	バナナに似た大きな草。実ではなく、でんぷんをためた太い根茎と茎を食べる。葉の筋から丈夫な繊維が取れる
+yam	G3-P003	野生のヤム	Dioscorea	herb	10,30	1000,3500	2000	AF,IM,NT,PA	0.8	-,4a8a3a,a07a4a	wild_yam:2:0.1:1	ヤムイモを掘る	🍠	熱帯・亜熱帯の森のふちや茂み（日本のヤマノイモも仲間）	つるを伸ばす草。土の中の芋はでんぷんが多いが、生では苦く体に悪い成分があり、加熱して食べる
+amaranth	G3-P004	ヒユ（アマランサス）	Amaranthus	herb	15,32	400,2500	2500	AF,IM,NT	1	-,6a9a3a,b04a5a	amaranth:4:1.5:2	葉を摘む	🥬	熱帯・亜熱帯の開けた所や畑のまわり	すぐに育つ草。若い葉は青菜として食べられ、ビタミンCが多い
+aframomum	G3-P005	アフラモムム	Aframomum	herb	18,30	1200,4000	1800	AF	0.7	-,3f8a46,c8403a	aframomum:3:0.8:2	赤い実を摘む	🌶️	西・中央アフリカの低地の雨の多い森	ショウガの仲間。根元に赤い実がなり、中の白い果肉は甘酸っぱい
+oilpalm	G3-P006	アブラヤシ	Elaeis guineensis	palm	22,30	1500,4000	1000	AF	0.6	7a6a4a,3f7a3a,c8603a	palm_fruit:6:0.5:2;leaves:4:1:2:wood	実の房を取る	🌴	西・中央アフリカの低地の雨の多い森と川沿い	大きな房に、油の多いオレンジ色の実がなるヤシ
+coffee	G3-P007	コーヒーノキ（アラビカ）	Coffea arabica	bush	15,24	1200,2500	2500	AF	0.5	-,2f6a3a,c8303a	coffee_cherry:6:1:3;branch:1:0.3:1:wood	赤い実を摘む	🍒	東アフリカ（エチオピア）の高地の森の下ばえ	赤い実の中に2つの種がある低木。実の皮と果肉は少し甘い
+chestnut	G3-P008	クリ	Castanea	fruit_tree	8,18	700,2000	1800	PA,NA	1	6e4a2e,5a9a3a,8a5a2a	chestnut:6:1.5:3;dry_branch:3:1:1:axe=3:wood;branch:2:0.5:1:axe=2:wood;leaves:6:2:3:wood;bark:2:0.3:1:blade:wood	クリ・枝を集める	🌰	北半球の温帯の山すその森	とげのあるいがに包まれた実をつける木。実はでんぷんが多い
+oak	G3-P009	コナラ（ドングリ）	Quercus	fruit_tree	0,20	400,2000	2500	PA,NA	1.5	6e4a2e,4f8a3f,8a6a3a	acorn:10:2:4;dry_branch:3:1:1:axe=3:wood;branch:2:0.5:1:axe=2:wood;leaves:6:2:3:wood;bark:2:0.3:1:blade:wood	ドングリ・枝を集める	🥜	北半球の温帯の森	ドングリをつける木。実は渋み（タンニン）が強く、水にさらして食べる
+hazel	G3-P010	ハシバミ	Corylus	bush	0,18	500,1500	2000	PA,NA	0.8	-,5a9a3a,a07a4a	hazelnut:5:1:3;branch:1:0.3:1:wood	ハシバミの実を摘む	🌰	北半球の温帯の林のふち	小さな木の実（ヘーゼルナッツ）をつける低木
+banana	G3-P011	野生のバナナ	Musa acuminata	palm	20,30	1500,4000	1500	IM,AU	0.8	7a8a4a,5a9a3a,e0c040	banana:6:0.5:3;leaves:4:1:2:wood	バナナを取る	🍌	東南アジア・ニューギニアの熱帯雨林のふち	大きな草。野生の実は種が多いが甘い
+mango	G3-P012	マンゴー	Mangifera indica	fruit_tree	20,30	700,3000	1200	IM	0.6	6e4a2e,3f7a3a,e0a040	mango:4:0.5:2;dry_branch:3:1:1:axe=3:wood;branch:2:0.5:1:axe=2:wood;leaves:6:2:3:wood;bark:2:0.3:1:blade:wood	マンゴー・枝を集める	🥭	南アジアの熱帯の森	甘い大きな実をつける木。ビタミンCが多い

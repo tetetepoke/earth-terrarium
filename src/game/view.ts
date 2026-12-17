@@ -34,8 +34,9 @@ export class View {
   camYaw = 0; camPitch = 0.3; camDist = 6;
   private animalObjs = new Map<number, THREE.Object3D>();
   private protos = new Map<string, THREE.Object3D>();
-  private nodeMeshes = new Map<NodeKind, THREE.InstancedMesh>();
-  private nodeGeos = new Map<NodeKind, THREE.BufferGeometry>();
+  /** 資源の描画：植物の種類（石は形）ごとに1つのインスタンス描画 */
+  private nodeMeshes = new Map<string, THREE.InstancedMesh>();
+  private nodeGeos = new Map<string, THREE.BufferGeometry>();
   private nodeMat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
   private nodeCenter = { x: 1e9, z: 1e9 };
   private shown: ResourceNode[] = [];
@@ -76,7 +77,8 @@ export class View {
     this.scene.add(this.amb, this.hemi, this.sun, this.sun.target, this.fireLight, this.thrownGroup);
     this.sea = new THREE.Mesh(new THREE.PlaneGeometry(30000, 30000), new THREE.MeshLambertMaterial({ color: 0x3a8fc0 }));
     this.sea.rotation.x = -Math.PI / 2; this.sea.position.y = -0.05; this.scene.add(this.sea);
-    for (const k of ['tree', 'walnut_tree', 'bush', 'nettle', 'grass', 'stone', 'flint', 'boulder'] as NodeKind[]) this.nodeGeos.set(k, nodeGeometry(k));
+    for (const k of ['stone', 'flint', 'boulder'] as NodeKind[]) this.nodeGeos.set(k, nodeGeometry(k));
+    for (const p of this.game.region.localPlants) this.nodeGeos.set(p.gid, nodeGeometry(p.form, p));
     const rp = new Float32Array(600 * 6);
     for (let i = 0; i < 600; i++) { const x = (Math.random() - 0.5) * 40, y = Math.random() * 20, z = (Math.random() - 0.5) * 40; rp.set([x, y, z, x + 0.05, y - 0.6, z], i * 6); }
     const rg = new THREE.BufferGeometry(); rg.setAttribute('position', new THREE.BufferAttribute(rp, 3));
@@ -275,8 +277,8 @@ export class View {
     const moved = Math.hypot(p.x - this.nodeCenter.x, p.z - this.nodeCenter.z) > 60;
     if (!moved && !force) return;
     if (moved) { this.nodeCenter = { x: p.x, z: p.z }; this.shown = r.nodesNear(p.x, p.z, NODE_RADIUS); }
-    const by = new Map<NodeKind, ResourceNode[]>();
-    for (const n of this.shown) { if (!by.has(n.kind)) by.set(n.kind, []); by.get(n.kind)!.push(n); }
+    const by = new Map<string, ResourceNode[]>();
+    for (const n of this.shown) { const key = n.plant ?? n.kind; if (!by.has(key)) by.set(key, []); by.get(key)!.push(n); }
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), v = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
     for (const [k, geo] of this.nodeGeos) {
       const list = by.get(k) ?? [];
@@ -290,7 +292,8 @@ export class View {
       list.forEach((n, i) => {
         const left = Object.values(n.stock).reduce((a, b) => a + Math.floor(b), 0);
         const full = Object.values(n.max).reduce((a, b) => a + b, 0);
-        const sc = k === 'tree' || k === 'walnut_tree' || k === 'boulder' ? n.scale : left < 1 ? (k === 'bush' || k === 'nettle' ? n.scale * 0.55 : 0) : n.scale * (k === 'bush' ? 0.75 + 0.25 * left / full : 1);
+        const kind = n.kind;
+        const sc = kind === 'tree' || kind === 'fruit_tree' || kind === 'palm' || kind === 'boulder' ? n.scale : left < 1 ? (kind === 'bush' || kind === 'herb' ? n.scale * 0.55 : 0) : n.scale * (kind === 'bush' ? 0.75 + 0.25 * left / full : 1);
         q.setFromAxisAngle(up, n.rot); s.setScalar(sc); v.set(n.x, r.heightAt(n.x, n.z) - 0.05, n.z);
         mesh!.setMatrixAt(i, m.compose(v, q, s));
       });
