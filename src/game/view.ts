@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import type { Game } from './game';
 import type { NodeKind, ResourceNode, Region } from './world';
 import { nodeGeometry } from './node-geo';
-import { SPECIES, ITEMS, BUILDS, RECIPES, type BuildKind } from './data';
+import { ITEMS, BUILDS, RECIPES, type BuildKind } from './data';
 import type { Atlas } from './atlas';
 import { GearRig } from './gear';
 import { buildMesh, cropMesh } from './structures';
@@ -12,6 +12,7 @@ import { CLOTHS, HAIRS, SKINS } from './people';
 import type { PersonWork } from './people-sim';
 import { RIVER_BANK, RIVER_FREEBOARD } from './world';
 import type { Animal } from './ecology';
+import type { SpeciesDef } from './catalog';
 
 const NODE_RADIUS = 260;        // 木・石を描く範囲 m
 const ANIMAL_RADIUS = 260;
@@ -100,12 +101,19 @@ export class View {
       for (const c of clips) this.actions.set(c.name, this.mixer.clipAction(c));
       this.play('Idle');
     }
-    await Promise.all(SPECIES.map(async sp => {
-      const m = await this.atlas.model(sp.atlasId, sp.heightM * 1.35);
+    // この土地の動物のモデルだけを読む（カタログの全種は読まない）。ほかの種は画面に出たときに読み込む
+    await Promise.all(this.game.eco.local.filter(sp => sp.huntable).map(sp => this.protoFor(sp)));
+    if (this.hero.userData.placeholder) this.placeholderIds.add('HERO');
+  }
+
+  private protoLoading = new Map<string, Promise<void>>();
+  /** 種のモデル（図鑑のGLB、無ければ仮モデル）を一度だけ読み込む */
+  private protoFor(sp: SpeciesDef) {
+    if (!this.protoLoading.has(sp.id)) this.protoLoading.set(sp.id, this.atlas.model(sp.atlasId, sp.heightM * 1.35).then(m => {
       if (m.userData.placeholder) this.placeholderIds.add(sp.atlasId);
       this.protos.set(sp.id, m);
     }));
-    if (this.hero.userData.placeholder) this.placeholderIds.add('HERO');
+    return this.protoLoading.get(sp.id)!;
   }
 
   /** 主人公の動作を切り替える（0.2秒でつなぐ） */
@@ -335,7 +343,7 @@ export class View {
       alive.add(a.uid);
       let o = this.animalObjs.get(a.uid);
       if (!o) {
-        const proto = this.protos.get(a.sp.id); if (!proto) continue;
+        const proto = this.protos.get(a.sp.id); if (!proto) { void this.protoFor(a.sp); continue; }
         o = proto.clone(true); o.add(blob(a.sp.heightM * 0.5));
         this.animalObjs.set(a.uid, o); this.scene.add(o);
       }

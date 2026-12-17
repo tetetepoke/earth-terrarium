@@ -1,9 +1,12 @@
-// 動物（Phase G1）。Three.js と DOM を使わない。
-// - 数には限りがある：最初の数は種の生息密度の代表値から決め、増えるのはロジスティック式の出生だけ（無限に湧かない）
+// 動物（Phase G1 → G3-1）。Three.js と DOM を使わない。
+// - どの種がいるかは、動物カタログ（catalog/animals.json）の生息条件と、その場所の気候（気温は標高で下がる）・降水・水場・生物地理区で決める。
+//   種類ごとのプログラムは書かない（docs/CATALOG_ANIMALS.md）
+// - 数には限りがある：最初の数は種の生息密度の代表値×住みやすさから決め、増えるのはロジスティック式の出生だけ（無限に湧かない）
 // - 狩られた・捕食された個体はいなくなり、地域の数が減る。0 になればその種はいなくなる
 // - 人に気づく距離は、しゃがむ・背後から・草を食べている最中で短く、走ると長い
-// - 警戒：草食は逃げる、イノシシは傷つけられると突進して反撃、オオヤマネコは近づきすぎると威嚇・攻撃する
-import { SPECIES, speciesById, type SpeciesDef } from './data';
+// - 警戒：おとなしい種は逃げる、身を守る種は傷つけられると反撃、肉食の種は近づきすぎると威嚇・攻撃する
+// - 捕食：肉食の種は、自分の体重の 1/50〜1.5 倍の、近くの草食・雑食の種をときどき食べる
+import { ALL_SPECIES as SPECIES, speciesById, suitability, realmAt, type SpeciesDef, type Climate, type Realm } from './catalog';
 import type { Region } from './world';
 import { mulberry } from './rng';
 
@@ -30,8 +33,16 @@ export const FLEE_FACTOR = 0.55;
 /** 逃げるのをやめて振り返る距離＝気づく距離×この係数＋8 m */
 export const FLEE_STOP = 1.3;
 
+/** 小さな動物（0.3 kg 未満：カエル・ネズミなど）は、1区画にこの数まで（にぎわいとして置く。狩りの対象ではない） */
+export const MAX_SMALL_PER_CELL = 3;
+/** カタログの版（古いセーブを読んだら、この土地に合わない種を除いて置き直す） */
+export const ECO_VERSION = 2;
+
 export class Ecology {
   animals: Animal[] = [];
+  /** この地域に住める種（地域全体の気候で一度だけ判定。区画ごとには標高による気温の違いで住みやすさを掛ける） */
+  local: SpeciesDef[] = [];
+  readonly realm: Realm;
   carrying = new Map<string, number>(); // 種ごとの環境収容力（訪れた区画の最初の頭数×1.25）
   visited = new Set<string>();
   private uid = 1;
@@ -41,6 +52,21 @@ export class Ecology {
 
   constructor(private region: Region, seed = 1) {
     this.rnd = mulberry(seed);
+    this.realm = realmAt(region.env.lat, region.env.lon);
+    // 地域の中の標高の幅（-500 m〜+1500 m）で気温が変わるので、どこかで住める種を候補にする
+    const c = this.climateAt(region.spawn.x, region.spawn.z);
+    this.local = SPECIES.filter(sp => [-1500, -800, 0, 800, 1500].some(dh => suitability(sp.profile, { ...c, tempC: c.tempC - 0.0065 * dh, elevM: Math.max(0, c.elevM + dh) }) > 0));
+  }
+
+  /** (x, z) の気候。気温は降り立った場所の値から標高 1,000 m あたり 6.5 ℃ 下がる（気温減率） */
+  climateAt(x: number, z: number): Climate {
+    const e = this.region.env, h = this.region.heightAt(x, z);
+    return { tempC: e.surfaceTemperatureC - 0.0065 * (h - e.elevation), precipMm: e.precipitationMmPerYear, elevM: Math.max(0, h), realm: this.realm, forest: this.region.forest };
+  }
+  /** (x, z) から r m 以内に川・湖・海があるか */
+  nearWater(x: number, z: number, r = 250) {
+    for (const d of [0, r * 0.35, r * 0.7, r]) for (let k = 0; k < 8; k++) if (this.region.waterAt(x + Math.cos(k * Math.PI / 4) * d, z + Math.sin(k * Math.PI / 4) * d)) return true;
+    return false;
   }
 
   /** (x, z) のまわりの区画（3×3）で、まだ動物を置いていない区画に、生息密度ぶんの頭数を置く。 */
@@ -50,10 +76,17 @@ export class Ecology {
       const key = `${ci + di},${cj + dj}`;
       if (this.visited.has(key)) continue;
       this.visited.add(key);
-      for (const sp of SPECIES) {
-        const mean = sp.density * (CELL / 1000) ** 2 * HABITAT * (sp.temperament === 'shy' ? 0.5 + this.region.forest : 1);
+      const x0 = (ci + di) * CELL, z0 = (cj + dj) * CELL;
+      if (!this.region.inBounds(x0 + CELL / 2, z0 + CELL / 2, 0)) continue;
+      const clim = this.climateAt(x0 + CELL / 2, z0 + CELL / 2);
+      for (const sp of this.local) {
+        const suit = suitability(sp.profile, clim);
+        if (suit <= 0) continue;
+        const mean = sp.density * (CELL / 1000) ** 2 * HABITAT * suit;
         let n = Math.floor(mean) + (this.rnd() < mean % 1 ? 1 : 0);
-        n = Math.min(MAX_PER_CELL, n);
+        n = Math.min(sp.huntable ? MAX_PER_CELL : MAX_SMALL_PER_CELL, n);
+        // すでにこの区画にいる同じ種の数は差し引く（古いセーブからの置き直しで二重にしない）
+        n -= this.animals.filter(a => a.sp === sp && a.state !== 'dead' && a.x >= x0 && a.x < x0 + CELL && a.z >= z0 && a.z < z0 + CELL).length;
         let placed = 0;
         for (let k = 0; k < n; k++) if (this.spawnIn((ci + di) * CELL, (cj + dj) * CELL, sp, avoid)) placed++;
         this.carrying.set(sp.id, (this.carrying.get(sp.id) ?? 0) + placed * 1.25);
@@ -67,6 +100,8 @@ export class Ecology {
     for (let t = 0; t < 30; t++) {
       const x = x0 + this.rnd() * CELL, z = z0 + this.rnd() * CELL;
       if (!this.okAt(x, z)) continue;
+      if (sp.water && !this.nearWater(x, z)) continue; // 水辺の種は水場の近くだけ
+      if (suitability(sp.profile, this.climateAt(x, z)) <= 0) continue;
       if (avoid && Math.hypot(x - avoid.x, z - avoid.z) < 45) continue;
       return this.add(sp, x, z);
     }
@@ -86,14 +121,21 @@ export class Ecology {
   }
 
   // 保存・再開
-  save() { return { uid: this.uid, dayAcc: this.dayAcc, visited: [...this.visited], carrying: Object.fromEntries(this.carrying), animals: this.animals.map(a => ({ ...a, sp: a.sp.id })) }; }
-  load(s: ReturnType<Ecology['save']>) {
+  save() { return { ver: ECO_VERSION, uid: this.uid, dayAcc: this.dayAcc, visited: [...this.visited], carrying: Object.fromEntries(this.carrying), animals: this.animals.map(a => ({ ...a, sp: a.sp.id })) }; }
+  load(s: Omit<ReturnType<Ecology['save']>, 'ver'> & { ver?: number }) {
     this.uid = s.uid; this.dayAcc = s.dayAcc; this.visited = new Set(s.visited); this.carrying = new Map(Object.entries(s.carrying));
-    this.animals = s.animals.map(a => ({ ...a, sp: speciesById(a.sp) }));
+    this.animals = s.animals.flatMap(a => { const sp = speciesById(a.sp); return sp ? [{ ...a, sp }] : []; });
+    if ((s.ver ?? 1) < ECO_VERSION) {
+      // G3-1 より前のセーブ：その土地に住めない種（G1 の4種）の生きた個体を除き、訪れた区画をこの土地の種で置き直す。
+      // 倒した亡がらはそのまま残す
+      const ok = new Set(this.local);
+      this.animals = this.animals.filter(a => a.state === 'dead' || ok.has(a.sp));
+      this.visited.clear(); this.carrying.clear();
+    }
   }
 
   living(spId?: string) { return this.animals.filter(a => a.state !== 'dead' && (!spId || a.sp.id === spId)); }
-  counts() { const c: Record<string, number> = {}; for (const sp of SPECIES) c[sp.id] = this.living(sp.id).length; return c; }
+  counts() { const c: Record<string, number> = {}; for (const sp of this.local) c[sp.id] = this.living(sp.id).length; return c; }
 
   /** 人に気づく距離。 */
   detectRange(a: Animal, p: PlayerView, night: boolean) {
@@ -166,7 +208,7 @@ export class Ecology {
   daily(now: number): EcoEvent[] {
     const ev: EcoEvent[] = [];
     const c = this.counts();
-    for (const sp of SPECIES) {
+    for (const sp of this.local) {
       const n = c[sp.id], K = this.carrying.get(sp.id) ?? 1;
       if (n < 2) continue; // 1頭以下では増えない
       const expected = n * sp.birthsPerYear / 365 * Math.max(0, 1 - n / K);
@@ -176,13 +218,16 @@ export class Ecology {
         if (kid) ev.push({ type: 'born', uid: kid.uid, sp: sp.id });
       }
     }
-    // オオヤマネコはウサギを狩る（1頭あたり2日に1回ほど）
-    for (const lynx of this.living('lynx')) {
-      const prey = this.living('rabbit').filter(r => Math.hypot(r.x - lynx.x, r.z - lynx.z) < 1500);
+    // 捕食：肉食の種（1頭あたり2日に1回ほど）は、体重が自分の 1/50〜1.5 倍の、近くの肉食でない種を食べる
+    const living = this.living();
+    for (const pr of living) {
+      if (pr.state === 'dead' || pr.sp.diet !== 'carnivore' || pr.sp.temperament !== 'predator') continue;
+      const prey = living.filter(r => r.state !== 'dead' && r.sp.diet !== 'carnivore' && r.sp.huntable
+        && r.sp.massKg >= pr.sp.massKg / 50 && r.sp.massKg <= pr.sp.massKg * 1.5 && Math.hypot(r.x - pr.x, r.z - pr.z) < 1500);
       if (prey.length && this.rnd() < 0.5) {
         const r = prey[Math.floor(this.rnd() * prey.length)];
         r.state = 'dead'; r.hp = 0; r.deadAt = now; r.butchered = true; // 食べられた（肉は残らない）
-        ev.push({ type: 'predation', uid: r.uid, sp: 'rabbit' });
+        ev.push({ type: 'predation', uid: r.uid, sp: r.sp.id });
       }
     }
     // 亡がら：ゲーム内2日で分解されて消える

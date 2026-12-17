@@ -12,6 +12,7 @@ import { Body, type Activity } from './survival';
 import { Inventory } from './inventory';
 import type { Region, EnvSnapshot, ResourceNode } from './world';
 import { Ecology, type Animal, type EcoEvent } from './ecology';
+import { speciesById } from './catalog';
 import { Weather } from './weather';
 import { mulberry, hashStr } from './rng';
 import { cookNutrition, eraIndex, methodById, resolveDish, type EraId } from './cooking';
@@ -708,7 +709,7 @@ export class Game {
     const ev = this.eco.update(this.sleeping ? Math.min(dt, 0.05) : dt, dtMin, this.now,
       { x: this.player.x, z: this.player.z, crouch: this.player.crouch, running: this.player.running, alive: this.body.alive, facing: this.player.facing }, this.weather.night);
     for (const e of ev) {
-      if (e.type === 'attack' && e.damage) { this.body.hurt(e.damage, this.defense()); this.wake('攻撃されて目が覚めた！'); this.say(`${e.sp === 'boar' ? 'イノシシ' : 'オオヤマネコ'}に攻撃された！`); }
+      if (e.type === 'attack' && e.damage) { this.body.hurt(e.damage, this.defense()); this.wake('攻撃されて目が覚めた！'); this.say(`${speciesById(e.sp)?.name ?? '動物'}に攻撃された！`); }
     }
     // 眠りの終わり：疲れが取れて朝になったら、または寒さ・飢え・渇き
     if (this.sleeping) {

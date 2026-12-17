@@ -40,7 +40,7 @@ const nearest = (g: Game, sp: string) => g.eco.living(sp).sort((a, b) => Math.hy
 describe('G1 狩り', () => {
   it('ウサギは1〜2回、シカは2〜3回ほどの命中で狩れる（石槍・しゃがんで近づく）', () => {
     const res: Record<string, { kills: number; hits: number; throws: number }> = {};
-    for (const sp of ['rabbit', 'deer']) {
+    for (const sp of ['blueduiker', 'bushbuck']) {
       res[sp] = { kills: 0, hits: 0, throws: 0 };
       for (let k = 0; k < 6; k++) {
         const g = new Game(env, regionFromBuffers(env, H, WR), 100 + k);
@@ -49,17 +49,18 @@ describe('G1 狩り', () => {
         if (r.killed) { res[sp].kills++; res[sp].hits += r.hits; res[sp].throws += r.throws; }
       }
     }
-    expect(res.rabbit.kills).toBe(6);
-    expect(res.rabbit.hits / res.rabbit.kills).toBeLessThanOrEqual(2);
-    expect(res.deer.kills).toBeGreaterThanOrEqual(5);
-    const per = res.deer.hits / res.deer.kills;
+    // G3-1：この土地（アフリカ区の雨の多い高地）ではウサギの役はブルーダイカー（5 kg）、シカの役はブッシュバック（40 kg）
+    expect(res.blueduiker.kills).toBe(6);
+    expect(res.blueduiker.hits / res.blueduiker.kills).toBeLessThanOrEqual(2);
+    expect(res.bushbuck.kills).toBeGreaterThanOrEqual(5);
+    const per = res.bushbuck.hits / res.bushbuck.kills;
     expect(per).toBeGreaterThanOrEqual(2); expect(per).toBeLessThanOrEqual(3);
-    expect(res.deer.throws / res.deer.kills).toBeLessThanOrEqual(5);
+    expect(res.bushbuck.throws / res.bushbuck.kills).toBeLessThanOrEqual(5);
   });
   it('近づくと自動で捕捉し、届かないときは「あと何 m」を出す。投げた槍は拾える', () => {
     const g = new Game(env, regionFromBuffers(env, H, WR), 3);
     g.inv.add('spear'); g.equip('spear');
-    const deer = nearest(g, 'deer');
+    const deer = nearest(g, 'bushbuck');
     g.player.x = deer.x - 22; g.player.z = deer.z; g.player.facing = Math.PI / 2;
     expect(g.target()?.uid).toBe(deer.uid);
     expect(g.actions().find(a => a.id === 'attack')!.disabled).toMatch(/あと\d+ m/);
@@ -74,7 +75,7 @@ describe('G1 狩り', () => {
   it('命中すると動物がよろけ、出来事（命中・しとめた）が描画に伝わる', () => {
     const g = new Game(env, regionFromBuffers(env, H, WR), 5);
     g.inv.add('spear'); g.equip('spear');
-    const deer = nearest(g, 'deer'); g.player.x = deer.x - 1.8; g.player.z = deer.z;
+    const deer = nearest(g, 'bushbuck'); g.player.x = deer.x - 1.8; g.player.z = deer.z;
     g.actions().find(x => x.id === 'attack')!.run();
     expect(g.huntEvents.some(e => e.type === 'hit')).toBe(true);
     expect((deer.stunUntil ?? 0) > g.now).toBe(true);
@@ -85,7 +86,7 @@ describe('G1 狩り', () => {
     // 道具と炉の材料は持っている状態から（採集と製作は別のテストで確認）
     for (const [id, n] of [['spear', 1], ['flake', 1], ['hand_drill', 1], ['stone', 3], ['dry_grass', 2], ['dry_branch', 4]] as const) g.inv.add(id, n);
     g.equip('spear');
-    const deer = nearest(g, 'deer');
+    const deer = nearest(g, 'bushbuck');
     const r = hunt(g, deer);
     expect(r.killed).toBe(true);
     // 亡がらへ近づくと「解体する」

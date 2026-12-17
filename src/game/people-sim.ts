@@ -143,7 +143,7 @@ export class PeopleSim {
       if (dead) { p.doing = 'hunt'; this.goto(p, dead.x, dead.z, 1.5); return; }
       // 集落から 400 m 以内の生きているシカ・ウサギ
       const prey = g.eco.animals.find(a => a.uid === w.prey && a.state !== 'dead')
-        ?? g.eco.living().filter(a => (a.sp.id === 'deer' || a.sp.id === 'rabbit') && Math.hypot(a.x - v.x, a.z - v.z) < 400).sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z))[0];
+        ?? g.eco.living().filter(a => a.sp.huntable && a.sp.temperament === 'shy' && a.sp.massKg >= 1 && a.sp.massKg <= 300 && Math.hypot(a.x - v.x, a.z - v.z) < 400).sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z))[0];
       if (prey) { p.doing = 'hunt'; w.prey = prey.uid; this.goto(p, prey.x, prey.z, 10); return; }
     }
     // 仕事が無い：集落の中を歩く

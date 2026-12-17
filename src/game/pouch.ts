@@ -254,7 +254,7 @@ export class Pouch {
   private zkSeen = new Set<string>();
   private zkWired = false;
   renderZukan() {
-    const g = this.game, all = zukanEntries();
+    const g = this.game, all = zukanEntries(g.eco.local.filter(s => s.huntable || g.discovered.has(s.atlasId)));
     if (!this.zkWired) {
       this.zkWired = true;
       $('zkTabs').addEventListener('click', e => { const b = (e.target as HTMLElement).closest('button'); if (!b) return; this.zkCat = b.dataset.cat as ZCat; this.zkSel = ''; this.renderZukan(); });

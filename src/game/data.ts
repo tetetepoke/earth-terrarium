@@ -112,33 +112,8 @@ export const RECIPES: Recipe[] = [
   { id: 'workbench', out: 'workbench', n: 1, need: { branch: 6, bark: 2, cord: 2, stone: 2 }, tools: ['flake'], minutes: 30, place: true, note: '丸太と平たい石の作業台。近くで道具を作ると早くできる（時間が6割）' },
 ];
 
-export type Temperament = 'shy' | 'defensive' | 'predator';
-export interface SpeciesDef {
-  id: string;            // ゲーム内の種の名前（英）
-  atlasId: string;       // 図鑑の共通ID（animals.csv の管理番号）
-  name: string;
-  massKg: number;        // 実在の成体の体重の代表値
-  heightM: number;       // 肩の高さの目安（図鑑モデルをこの大きさに合わせる）
-  walk: number; run: number; // m/s
-  alert: number;         // 人に気づく距離 m（しゃがむと半分）
-  hp: number;
-  temperament: Temperament;
-  attack?: number;       // 反撃・攻撃の強さ（体力の減り）
-  yields: Partial<Record<ItemId, number>>;
-  density: number;       // 1 km² あたりの頭数の目安（G1 の地域の初期の数に使う）
-  birthsPerYear: number; // 1頭あたりの年間の出生の目安（ロジスティックの r の元）
-}
-
-// 体重・速さ・密度は代表値の概数（詳しくは docs/GAMEPLAY_G1.md）。run は実在の全力の速さで、ゲームでは逃げるときに FLEE_FACTOR を掛けて使う（遊びやすさのための近似）。
-// 狩りの手ごたえ：石槍（30）でウサギ1回・シカ2回（外れを入れて2〜3回）・オオヤマネコ2回・イノシシ3回。石（8）ならウサギ2回。肉の量は体重の約40%を 250 g の切り身で数える（上限あり）。
-export const SPECIES: SpeciesDef[] = [
-  { id: 'deer', atlasId: 'A00003', name: 'シカ', massKg: 60, heightM: 0.95, walk: 1.2, run: 12, alert: 26, hp: 60, temperament: 'shy', yields: { raw_meat: 8, hide: 1, bone: 2 }, density: 20, birthsPerYear: 0.8 },
-  { id: 'rabbit', atlasId: 'A00025', name: 'ウサギ', massKg: 2, heightM: 0.22, walk: 0.8, run: 11, alert: 18, hp: 10, temperament: 'shy', yields: { raw_meat: 2, hide: 1 }, density: 60, birthsPerYear: 6 },
-  { id: 'boar', atlasId: 'A00042', name: 'イノシシ', massKg: 80, heightM: 0.8, walk: 1.0, run: 10, alert: 22, hp: 90, temperament: 'defensive', attack: 22, yields: { raw_meat: 10, hide: 1, bone: 2 }, density: 6, birthsPerYear: 1.5 },
-  { id: 'lynx', atlasId: 'A00128', name: 'オオヤマネコ', massKg: 20, heightM: 0.65, walk: 1.1, run: 13, alert: 26, hp: 45, temperament: 'predator', attack: 16, yields: { raw_meat: 3, hide: 1, bone: 1 }, density: 2, birthsPerYear: 0.6 },
-];
-
-export const speciesById = (id: string) => SPECIES.find(s => s.id === id)!;
+// 動物の種は catalog.ts（データ：catalog/animals.json）から作る。種類ごとの定義はここに書かない（G3-1）
+export { type SpeciesDef, type Temperament, ALL_SPECIES as SPECIES, speciesById } from './catalog';
 
 // 主人公（承認済みデザインが特定できるまで仮モデル。atlas の 'HERO' を差し替える）
 export const HERO_ATLAS_ID = 'HERO';

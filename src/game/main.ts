@@ -8,7 +8,7 @@ import { sfx, unlockAudio, buzz } from './sfx';
 import { Pouch } from './pouch';
 import { View } from './view';
 import { Atlas } from './atlas';
-import { ITEMS, SPECIES, BUILDS, RECIPES, type ItemId, type BuildKind } from './data';
+import { ITEMS, BUILDS, RECIPES, type ItemId, type BuildKind } from './data';
 import { MAX_KCAL, MAX_WATER } from './survival';
 import { canRun, staminaMax, needStage } from './stamina';
 import { gaitFor } from './movement';
@@ -161,7 +161,7 @@ function setupIntro(env: EnvSnapshot, atlas: Atlas, view: View, game: Game) {
   }
   addEventListener('visibilitychange', () => { if (document.hidden && started) saveGame(game); });
   addEventListener('pagehide', () => { if (started) saveGame(game); });
-  const rows = ['HERO', ...SPECIES.map(s => s.atlasId)].map(id => {
+  const rows = ['HERO', ...game.eco.local.filter(s => s.huntable).map(s => s.atlasId)].map(id => {
     const e = atlas.entries[id];
     const ph = view.placeholderIds.has(id);
     return `<li><b>${id}</b> ${e?.name ?? ''}：${ph ? '<span class="ph">仮モデル（図鑑のGLB待ち）</span>' : id === 'HERO' ? 'C（冒険者）原始時代の姿・全10動作（制作室の正式データ）' : '図鑑のモデル'}</li>`;
@@ -400,7 +400,7 @@ function hud(game: Game, view: View) {
     $('status').textContent = [b.injury > 5 ? `🩸けが ${Math.round(b.injury)}` : '', b.sick > 0 ? '🤢食あたり' : '', low.length ? `栄養不足：${low.join('・')}` : '', game.player.crouch ? '🫥しゃがみ中' : ''].filter(Boolean).join('　');
     $('clock').textContent = `${w.clock()}　${w.night ? '🌙' : '☀️'}${w.raining ? '🌧️' : ''}　${w.airTemp(game.player.y).toFixed(1)} ℃`;
     const c = game.eco.counts();
-    $('fauna').textContent = SPECIES.map(s => `${s.name}${c[s.id]}`).join(' ');
+    $('fauna').textContent = game.eco.local.filter(s => c[s.id]).map(s => `${s.name}${c[s.id]}`).join(' ');
     // 図鑑に新しく登録されたら上に知らせる（1件ずつ 2.4 秒）
     const nowT = performance.now() / 1000; zkT -= Math.min(0.5, nowT - (zkLast || nowT)); zkLast = nowT;
     if (zkT <= 0 && game.newlyFound.length) {

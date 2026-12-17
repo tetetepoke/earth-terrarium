@@ -123,9 +123,9 @@ describe('仲間と住民', () => {
     const g = newGame(), p = bring(g); p.role = 'follow'; p.traits.brave = 1;
     put(g, 'shelter', 6); g.foundVillage('里'); put(g, 'storage', -3, 3);
     g.command(p, 'resident', 'hunt'); p.kcal = 2400;
-    const before = g.eco.living('deer').length + g.eco.living('rabbit').length;
+    const before = g.eco.living('bushbuck').length + g.eco.living('blueduiker').length;
     step(g, 600, 0.25);
-    const after = g.eco.living('deer').length + g.eco.living('rabbit').length;
+    const after = g.eco.living('bushbuck').length + g.eco.living('blueduiker').length;
     expect(after).toBeLessThan(before);
     expect(g.eco.animals.some(a => a.butchered)).toBe(true);
   });
