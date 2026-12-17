@@ -6,7 +6,7 @@
 
 ## 現在
 
-- 先行プレイ版（2026-12-14〜）：**Phase G1「人類の始まり」** を別ページ `play.html` で並行開発（gameplay/phase-g1、docs/GAMEPLAY_G1.md）。科学エンジンは読むだけで変更しない。G2-alpha.3（2026-12-16）まで：ポーチ・料理・製作・装備・建築・立体図鑑・コントローラー・全画面の共通デザイン・スタミナの見直し・スティックの倒し具合で速さ・地図と帰り道（G2-1）・集落と畑（G2-2）・川の形と渡り方
+- 先行プレイ版（2026-12-14〜）：**Phase G1「人類の始まり」** を別ページ `play.html` で並行開発（gameplay/phase-g1、docs/GAMEPLAY_G1.md）。科学エンジンは読むだけで変更しない。G2-alpha.4（2026-12-17）まで：ポーチ・料理・製作・装備・建築・立体図鑑・コントローラー・全画面の共通デザイン・スタミナの見直し・スティックの倒し具合で速さ・地図と帰り道（G2-1）・集落と畑（G2-2）・川の形と渡り方
 
 - 段階：**Phase 2-8（地殻が厚くなり続ける問題の根本の修正：地殻の還流・浮力による沈み込み・プレートの再編・格子の離散化の修正・地殻とプレートの窓口・46億年の再検証）完了・ユーザーの確認待ち。** 詳細は docs/SIMULATION_MODELS.md §33、docs/TECTONICS_DATA_FOR_RENDER.md、docs/LONG_TERM_SIMULATION_REPORT.md §9。将来構想は docs/FUTURE_WORLD_VISION.md（記録のみ・実装しない）。生命エンジン（src/life/）は環境を読み、変化は共通API（Simulation.applyLifeExchange）でだけ環境へ返す
 - 段階（2026-12-10〜）：**Phase 2-11（地質循環と惑星環境の完成度向上）開発中**（phase/2-11 ブランチ。§36、docs/OXYGENIC_PHOTOSYNTHESIS_DESIGN.md）。main は Phase 2-11 の途中まで（2026-12-10 にマージ）

@@ -91,7 +91,12 @@ async function boot() {
       // 狩りの補助：立ち止まっている間、捕捉した獲物の方へカメラをゆっくり向ける（自分で視点を動かした直後は動かさない）
       const tgt = game.target();
       if (tgt && !P.moving && performance.now() - lastLook > 1500) view.camYaw = turnTo(view.camYaw, Math.atan2(tgt.x - P.x, tgt.z - P.z), dt * 1.6);
-      if (P.swimming && game.body.stamina < 1) game.body.hurt(dt * 1.5);
+      // 息が切れたまま泳ぎ続けると、水を飲んで体力が減る。止まって浮けば体力は減らず、息がゆっくり戻る
+      if (P.swimming && game.body.stamina < 1 && P.moving) {
+        game.body.hurt(dt * 0.4);
+        if (!swimHintShown) { swimHintShown = true; game.say('😮‍💨 息が切れた…止まって浮くと息が戻る（スティックをはなす）'); }
+      }
+      if (!P.swimming) swimHintShown = false;
       game.step(dt);
       saveTimer += dt; if (saveTimer > 20) { saveTimer = 0; saveGame(game); }
     }
@@ -314,6 +319,7 @@ function huntHud(game: Game, view: View) {
 }
 
 let hudT = 0;
+let swimHintShown = false;
 let miniMap: MiniMap;
 let fullMap: FullMap;
 /** スタミナの輪（ゼルダのように主人公の横）：減っている間と戻っている間だけ出す。満タンで止まると 1 秒で消える */

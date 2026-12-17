@@ -130,3 +130,20 @@ describe('スティックの倒し具合で速さが変わる（G1-alpha.15：�
     expect(gaitFor(1, canRun(b), false, false).gait).toBe('jog');
   });
 });
+
+describe('水の中で息切れしたとき（G2-alpha.4）', () => {
+  it('止まって浮くと息がゆっくり戻り（約75秒で全回復）、息切れも解ける', () => {
+    const b: StaminaHolder = { stamina: 0, winded: true, staminaIdle: 0 };
+    const t = secondsUntil(b, { ...base, mode: 'float' }, x => x.stamina >= 100);
+    expect(t).toBeGreaterThan(60); expect(t).toBeLessThan(90); expect(b.winded).toBe(false);
+  });
+  it('ゲームの中：泳いでいて止まると float として計算される', () => {
+    const g = newGame(); const P = g.player;
+    P.swimming = true; P.moving = false; g.body.stamina = 10; g.body.winded = true;
+    for (let t = 0; t < 30; t += DT) g.step(DT);
+    expect(g.body.stamina).toBeGreaterThan(40);
+    P.moving = true; const s0 = g.body.stamina;
+    for (let t = 0; t < 10; t += DT) g.step(DT);
+    expect(g.body.stamina).toBeLessThan(s0);
+  });
+});

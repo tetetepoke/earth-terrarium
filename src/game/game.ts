@@ -635,7 +635,7 @@ export class Game {
     for (let left = dtMin; left > 0 && this.body.alive; left -= 1) this.body.step(Math.min(1, left), act, env());
     // スタミナ（息）：実時間の秒で進める。作業でまとめて進む分（extraMin）は増やしも減らしもしない
     if (dt > 0) {
-      const p = this.player, mode: StaminaMode = this.sleeping ? 'sleep' : p.swimming ? (p.running ? 'swimFast' : 'swim') : !p.moving ? 'rest' : p.running ? 'run' : p.crouch ? 'crouch' : p.gait === 'jog' ? 'jog' : 'walk';
+      const p = this.player, mode: StaminaMode = this.sleeping ? 'sleep' : p.swimming ? (!p.moving ? 'float' : p.running ? 'swimFast' : 'swim') : !p.moving ? 'rest' : p.running ? 'run' : p.crouch ? 'crouch' : p.gait === 'jog' ? 'jog' : 'walk';
       this.staminaDelta = stepStamina(this.body, dt, { mode, grade: p.moving ? p.grade : 0, loadKg: this.inv.mass(), kcal: this.body.kcal, water: this.body.water, fatigue: this.body.fatigue });
     } else this.staminaDelta = 0;
     // 畑の作物（作業でまとめて進む時間・眠っている時間も含めて育つ）
