@@ -37,6 +37,12 @@ print(len(out), 'species')
 MODELS = {
     'CL-A008': ('models/CL-A008_HoneyBadger.glb', 'earth-terrarium-assets submissions/CL-A008（バッチ制作・正式番号は未採番）'),
     'CL-A028': ('models/CL-A028_Gorilla.glb', 'earth-terrarium-assets submissions/CL-A028（バッチ制作・正式番号は未採番）'),
+    # バッチ14（2026-12-17）：この土地の在来種として制作
+    'CL-A031': ('models/CL-A031_Bushbuck.glb', 'earth-terrarium-assets submissions/CL-A031（バッチ14・正式番号は未採番）'),
+    'CL-A032': ('models/CL-A032_Bushpig.glb', 'earth-terrarium-assets submissions/CL-A032（バッチ14・正式番号は未採番）'),
+    'CL-A033': ('models/CL-A033_BlueDuiker.glb', 'earth-terrarium-assets submissions/CL-A033（バッチ14・正式番号は未採番）'),
+    'CL-A034': ('models/CL-A034_Guineafowl.glb', 'earth-terrarium-assets submissions/CL-A034（バッチ14・正式番号は未採番）'),
+    'CL-A035': ('models/CL-A035_Leopard.glb', 'earth-terrarium-assets submissions/CL-A035（バッチ14・正式番号は未採番）'),
 }
 ap = os.path.join(ROOT, 'public/play/atlas/game-atlas.json')
 atlas = json.load(open(ap, encoding='utf-8'))
