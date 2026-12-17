@@ -92,11 +92,11 @@ export const ITEMS: Record<ItemId, ItemDef> = {
 // 焼いた物（単品の料理「焼いた〇〇」）も同じデータから作る（栄養は cooking.ts が調理法から計算して入れる）
 for (const f of PLANT_FOODS) {
   const from = PLANT_CATALOG.filter(p => p.parts.some(x => x.item === f.item)).map(p => p.name).join('・');
-  ITEMS[f.item] = { id: f.item, category: 'food', name: f.name, icon: f.icon, atlasId: f.id, massKg: f.massKg, note: f.note, source: `${from}から取る`, food: { ...f.food, ...(f.rawRisk ? { rawRisk: f.rawRisk } : {}) } };
+  ITEMS[f.item] = { id: f.item, category: 'food', name: f.name, icon: f.icon, atlasId: f.id, massKg: f.massKg, note: f.note, source: from ? `${from}から取る` : '囲いで飼う鳥が産む（えさを食べた日）', food: { ...f.food, ...(f.rawRisk ? { rawRisk: f.rawRisk } : {}) } };
   ITEMS[`roast_${f.item}`] = { id: `roast_${f.item}`, category: 'dish', name: `焼いた${f.name}`, icon: f.icon, atlasId: `${f.id}C`, massKg: Math.round(f.massKg * 85) / 100, note: `${f.name}を焚き火で焼いた。${f.rawRisk ? '加熱で体に悪い成分が抜け、安全に食べられる' : '香ばしくなり、ビタミンCは減る'}` };
 }
 
-export type BuildKind = 'campfire' | 'bed' | 'shelter' | 'storage' | 'fence' | 'farm' | 'workbench';
+export type BuildKind = 'campfire' | 'bed' | 'shelter' | 'storage' | 'fence' | 'farm' | 'workbench' | 'pen';
 export interface Recipe { id: string; out: ItemId | BuildKind; n: number; need: Partial<Record<ItemId, number>>; tools?: ItemId[]; minutes: number; place?: boolean; note: string }
 
 export const RECIPES: Recipe[] = [
@@ -118,7 +118,8 @@ export const RECIPES: Recipe[] = [
   { id: 'shelter', out: 'shelter', n: 1, need: { branch: 8, leaves: 6, cord: 2 }, tools: ['flake'], minutes: 30, place: true, note: '枝を組んで葉でふいた簡易住居。雨と風をしのぎ、中は暖かい' },
   { id: 'storage', out: 'storage', n: 1, need: { branch: 6, bark: 4, cord: 2 }, tools: ['flake'], minutes: 25, place: true, note: '枝の枠に樹皮を張った物置。持ち物をしまっておける' },
   { id: 'fence', out: 'fence', n: 1, need: { branch: 4, cord: 1 }, minutes: 10, place: true, note: '杭を打ってひもで横木を結んだ柵（長さ約2 m）。人も動物も通れない' },
-  { id: 'farm', out: 'farm', n: 1, need: { branch: 4, stone: 2 }, tools: ['flake'], minutes: 40, place: true, note: '土を掘り返して石をよけた小さな畑（3 m 四方）。ベリーの種やクルミを植えて育てる' },
+  { id: 'farm', out: 'farm', n: 1, need: { branch: 4, stone: 2 }, tools: ['flake'], minutes: 40, place: true, note: '土を掘り返して石をよけた小さな畑（3 m 四方）。この土地で育つ実・芋・青菜を植えて育てる' },
+  { id: 'pen', out: 'pen', n: 1, need: { branch: 12, cord: 4 }, tools: ['flake'], minutes: 60, place: true, note: '杭を円く打ってひもで横木を結んだ囲い（直径約6 m）。捕まえた動物を6頭まで飼える' },
   { id: 'workbench', out: 'workbench', n: 1, need: { branch: 6, bark: 2, cord: 2, stone: 2 }, tools: ['flake'], minutes: 30, place: true, note: '丸太と平たい石の作業台。近くで道具を作ると早くできる（時間が6割）' },
 ];
 
@@ -138,4 +139,5 @@ export const BUILDS: Record<BuildKind, { name: string; icon: string; w: number; 
   fence: { name: '柵', icon: '🚧', w: 2.2, d: 0.3, maxRise: 0.9, solid: true, note: '通れない。拠点を囲う' },
   farm: { name: '畑', icon: '🌱', w: 3.0, d: 3.0, maxRise: 0.4, solid: false, note: '種をまいて作物を育てる。雨か水やりで育つ' },
   workbench: { name: '作業台', icon: '🪚', w: 1.4, d: 0.8, maxRise: 0.4, solid: true, note: '近くで道具を作ると早い' },
+  pen: { name: '囲い', icon: '🐐', w: 6.8, d: 6.8, maxRise: 1.0, solid: false, note: '捕まえた動物を飼う。えさを入れると食べ、なれて、増える' },
 };

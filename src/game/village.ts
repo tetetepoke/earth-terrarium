@@ -1,14 +1,19 @@
 // 集落と畑（G2-2）。描画・DOM なし（テストできる計算だけ）。
 // 食べ物・資材は無から作らない：畑は植えた種と時間・気温・水から育ち、集落の在庫は物置に実際にしまってある物を数えるだけ。
 import { ITEMS, type BuildKind, type ItemId } from './data';
+import { PLANT_CATALOG, type PlantDef } from './catalog';
 
 // ---------------- 畑 ----------------
-export type CropKind = 'berries' | 'walnut';
+// G2-5：作物は植物カタログ（catalog/plants.json の crop）から作る。種類ごとのプログラムは書かない
+export type CropKind = string;
+export interface CropDef { name: string; icon: string; seed: ItemId; seedN: number; yieldN: number; days: number; note: string; plant: PlantDef }
 /** 作物（ゲーム用の近似。実際の栽培期間より短く、遊べる長さにしている） */
-export const CROPS: Record<CropKind, { name: string; icon: string; seed: ItemId; seedN: number; yieldN: number; days: number; note: string }> = {
-  berries: { name: 'ベリー', icon: '🫐', seed: 'berries', seedN: 5, yieldN: 25, days: 3, note: 'ベリー5個の種をまく → 約3日で25個' },
-  walnut: { name: 'クルミ', icon: '🌰', seed: 'walnut', seedN: 3, yieldN: 12, days: 4, note: 'クルミ3個を植える → 約4日で12個' },
-};
+export const CROPS: Record<CropKind, CropDef> = Object.fromEntries(PLANT_CATALOG.filter(p => p.crop).map(p => {
+  const c = p.crop!, seed = ITEMS[c.seed];
+  return [p.gid, { name: p.name.replace(/（.*）$/, ''), icon: seed?.icon ?? p.icon, seed: c.seed, seedN: c.seedN, yieldN: c.yieldN, days: c.days, plant: p, note: `${seed?.name ?? c.seed}${c.seedN}個を植える → 約${c.days}日で${c.yieldN}個` }];
+}));
+/** 古いセーブの作物の名前（G2-2 は食材の名前だった） */
+export const LEGACY_CROP: Record<string, CropKind> = { berries: 'berry' };
 export interface Crop { kind: CropKind; growth: number; moist: number; /** 荷物がいっぱいで取りきれなかった残り */ left?: number }
 
 /** 気温による育ちやすさ（0〜1）：5 ℃以下は育たず、15〜28 ℃がいちばん育つ、38 ℃で止まる */
@@ -19,11 +24,13 @@ export function tempFactor(t: number) {
   return (38 - t) / 10;
 }
 /** 畑の作物を dtMin 分進める。雨で土が湿り、晴れが続くと約1日半で乾く。乾いた土ではほとんど育たない */
-export function growCrop(c: Crop, dtMin: number, airTemp: number, raining: boolean) {
+/** climate：その畑の場所の年の気候で、その植物が育つか（0〜1、plantSuitability）。0 なら育たない */
+export function growCrop(c: Crop, dtMin: number, airTemp: number, raining: boolean, climate = 1) {
   if (dtMin <= 0) return;
   c.moist = raining ? 1 : Math.max(0, c.moist - dtMin / (1.5 * 1440));
   const water = c.moist > 0.15 ? 1 : 0.15;
-  c.growth = Math.min(1, c.growth + dtMin / (CROPS[c.kind].days * 1440) * tempFactor(airTemp) * water);
+  const cl = climate <= 0 ? 0 : 0.5 + 0.5 * climate;
+  c.growth = Math.min(1, c.growth + dtMin / (CROPS[c.kind].days * 1440) * tempFactor(airTemp) * water * cl);
   if (c.growth > 1 - 1e-6) c.growth = 1;   // 足し算の誤差で 99.99…% のまま収穫できない、を防ぐ
 }
 export function cropStage(c: Crop) { return c.growth >= 1 ? '実った' : c.growth > 0.6 ? '花が咲いた' : c.growth > 0.25 ? '育っている' : '芽が出た'; }
@@ -46,6 +53,7 @@ export const JOBS = [
   { id: 'farm', icon: '🌱', name: '畑仕事', note: '畑に種をまき、水をやり、収穫する' },
   { id: 'cook', icon: '🍖', name: '料理', note: '物置の生の食材を集落の焚き火で料理して物置に入れる（たきぎ・火口も物置から）' },
   { id: 'build', icon: '🔨', name: '建築', note: '物置の資材を使って、足りない寝床・小屋・物置を建てる' },
+  { id: 'herd', icon: '🐐', name: '牧畜', note: '物置のえさを囲いに入れ、囲いの卵を物置に運ぶ' },
 ] as const;
 export type JobId = typeof JOBS[number]['id'];
 

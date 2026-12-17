@@ -6,13 +6,14 @@ import type { Gait } from './movement';
 import { MapState } from './map';
 import { PeopleSim } from './people-sim';
 import { TALK_R, gift, invite, meet, remember, talk, type Job, type Person } from './people';
-import { CROPS, DEFAULT_VILLAGE_NAME, VILLAGE_R, cleanVillageName, cropStage, growCrop, villageStats, type Crop, type CropKind, type Village } from './village';
+import { CROPS, LEGACY_CROP, DEFAULT_VILLAGE_NAME, VILLAGE_R, cleanVillageName, cropStage, growCrop, villageStats, type Crop, type CropKind, type Village } from './village';
 import { spendStamina, stepStamina, type StaminaMode } from './stamina';
 import { Body, type Activity } from './survival';
 import { Inventory } from './inventory';
 import { nodePlant, NODES_VERSION, type Region, type EnvSnapshot, type ResourceNode } from './world';
 import { Ecology, type Animal, type EcoEvent } from './ecology';
-import { speciesById } from './catalog';
+import { speciesById, plantSuitability } from './catalog';
+import { PEN, capturable, fodderDays, fodderFor, penDay, stepKept, tameLabel, weakEnough } from './livestock';
 import { Weather } from './weather';
 import { mulberry, hashStr } from './rng';
 import { cookNutrition, eraIndex, methodById, resolveDish, type EraId } from './cooking';
@@ -158,11 +159,11 @@ export class Game {
   target(): Animal | null {
     const p = this.player;
     let t = this.eco.animals.find(a => a.uid === this.targetUid) ?? null;
-    if (t && (t.state === 'dead' || Math.hypot(t.x - p.x, t.z - p.z) > (t.hp < t.sp.hp ? LOCK_KEEP * 1.6 : LOCK_KEEP))) t = null; // 傷ついた獲物は遠くまで追える
+    if (t && (t.state === 'dead' || t.kept || Math.hypot(t.x - p.x, t.z - p.z) > (t.hp < t.sp.hp ? LOCK_KEEP * 1.6 : LOCK_KEEP))) t = null; // 傷ついた獲物は遠くまで追える
     if (!t) {
       let best: Animal | null = null, score = Infinity;
       for (const a of this.eco.animals) {
-        if (a.state === 'dead') continue;
+        if (a.state === 'dead' || a.kept) continue;
         const dx = a.x - p.x, dz = a.z - p.z, d = Math.hypot(dx, dz);
         if (d > LOCK_RANGE) continue;
         const ang = Math.abs(((Math.atan2(dx, dz) - p.facing + Math.PI * 3) % (Math.PI * 2)) - Math.PI);
@@ -202,6 +203,10 @@ export class Game {
       const d = Math.hypot(prey.x - p.x, prey.z - p.z);
       const r = this.reachFor(d);
       const mark = at(prey.x, prey.z, prey.sp.heightM * 1.5 + 0.3);
+      // 牧畜：弱った・よろけた動物は、ひもで捕まえられる（人になれる種で、ひもで引ける大きさ）
+      if (capturable(prey.sp) && d <= 2.6 && weakEnough(prey, this.now, p.crouch)) out.push(this.inv.count('cord')
+        ? { id: 'capture', icon: '➰', label: `ひもで${prey.sp.name}を捕まえる`, note: '囲いに連れて行って飼う（弱らせるか、しゃがんでそっと近づく）', at: mark, run: () => this.capture(prey) }
+        : { id: 'capture', icon: '➰', label: `${prey.sp.name}を捕まえる`, disabled: 'ひもが要る（繊維3本で作る）', at: mark, run: () => {} });
       if (r.kind === 'melee') out.push({ id: 'attack', icon: h ? ITEMS[h].icon : '✊', label: `${prey.sp.name}を${h === 'spear' ? '槍で突く' : h ? `${ITEMS[h].name}でたたく` : '素手でたたく'}`, at: mark, run: () => this.attack(prey) });
       else if (r.kind === 'throw') out.push({ id: 'attack', icon: ITEMS[h!].icon, label: `${prey.sp.name}に${h === 'spear' ? '槍' : '石'}を投げる`, note: '自動でねらう・近いほど当たる', at: mark, run: () => this.attack(prey) });
       else if (h !== 'spear' && this.inv.count('spear')) out.push({ id: 'equip', icon: '🔱', label: '石槍を手に持つ', note: `${prey.sp.name}がいる`, at: mark, run: () => this.equip('spear') });
@@ -219,6 +224,8 @@ export class Game {
       if (fire.lit && this.inv.count('raw_meat') > 0) out.push({ id: 'cook', icon: '🥩', label: '肉を焼く', note: '15分で焼ける・焼くと安全', at: fat, run: () => this.cook(fire) });
       if (fire.lit && this.inv.count('dry_branch') > 0 && fire.fuel < 180) out.push({ id: 'feed', icon: '🪵', label: 'たきぎをくべる', note: `あと約${Math.round(fire.fuel)}分燃える`, at: fat, run: () => this.feed(fire) });
     }
+    const pen = this.near(this.placed.filter(o => o.kind === 'pen'), PEN.r + 1.2);
+    if (pen) out.push(...this.penActions(pen, at(pen.x, pen.z, 1.4)));
     const box = this.near(this.placed.filter(o => o.kind === 'storage'), 2);
     if (box) out.push({ id: 'storage', icon: '📦', label: '物置を開く', note: `${box.items?.reduce((a, b) => a + b[1], 0) ?? 0} 個しまってある`, at: at(box.x, box.z, 1.1), run: () => this.onOpenStorage?.(box) });
     // 人：近くにいれば話しかけられる
@@ -227,11 +234,18 @@ export class Game {
     const farm = this.near(this.placed.filter(o => o.kind === 'farm'), 2.6);
     if (farm) {
       const fat = at(farm.x, farm.z, 0.6), c = farm.crop;
-      if (!c) for (const k of Object.keys(CROPS) as CropKind[]) {
-        const cr = CROPS[k], have = this.inv.count(cr.seed);
-        out.push(have >= cr.seedN
-          ? { id: 'plant_' + k, icon: cr.icon, label: `${cr.name}を植える`, note: cr.note, at: fat, run: () => this.plant(farm, k) }
-          : { id: 'plant_' + k, icon: cr.icon, label: `${cr.name}を植える`, disabled: `${ITEMS[cr.seed].name}が${cr.seedN}個いる（あと${cr.seedN - have}個）`, at: fat, run: () => {} });
+      if (!c) {
+        // 植えられる作物：持っている種（食材）の作物と、この土地で育つ作物（植物カタログから。種類ごとの処理は書かない）
+        const ks = (Object.keys(CROPS) as CropKind[]).filter(k => this.inv.count(CROPS[k].seed) > 0 || this.cropSuit(k, farm.x, farm.z) > 0)
+          .sort((a, b) => Number(this.inv.count(CROPS[b].seed) >= CROPS[b].seedN) - Number(this.inv.count(CROPS[a].seed) >= CROPS[a].seedN));
+        for (const k of ks.slice(0, 4)) {
+          const cr = CROPS[k], have = this.inv.count(cr.seed), suit = this.cropSuit(k, farm.x, farm.z);
+          out.push(suit <= 0
+            ? { id: 'plant_' + k, icon: cr.icon, label: `${cr.name}を植える`, disabled: 'この土地の気候では育たない', at: fat, run: () => {} }
+            : have >= cr.seedN
+              ? { id: 'plant_' + k, icon: cr.icon, label: `${cr.name}を植える`, note: cr.note, at: fat, run: () => this.plant(farm, k) }
+              : { id: 'plant_' + k, icon: cr.icon, label: `${cr.name}を植える`, disabled: `${ITEMS[cr.seed].name}が${cr.seedN}個いる（あと${cr.seedN - have}個）`, at: fat, run: () => {} });
+        }
       } else if (c.growth >= 1) out.push({ id: 'harvest', icon: CROPS[c.kind].icon, label: `${CROPS[c.kind].name}を収穫する`, note: `${c.left ?? CROPS[c.kind].yieldN}個`, at: fat, run: () => this.harvest(farm) });
       else {
         if (c.moist < 0.5 && this.inv.count('water_bark')) out.push({ id: 'water', icon: '💧', label: '畑に水をやる', note: '入れ物の水を使う', at: fat, run: () => this.waterFarm(farm) });
@@ -345,9 +359,12 @@ export class Game {
   }
 
   // ---------- 畑 ----------
+  /** その場所の年の気候で、その作物の植物が育つか（0〜1） */
+  cropSuit(k: CropKind, x: number, z: number) { const cr = CROPS[k]; return cr ? plantSuitability(cr.plant, this.region.climateAt(x, z)) : 0; }
   plant(f: Placed, k: CropKind) {
     const cr = CROPS[k];
-    if (f.crop || this.inv.count(cr.seed) < cr.seedN) return false;
+    if (!cr || f.crop || this.inv.count(cr.seed) < cr.seedN) return false;
+    if (this.cropSuit(k, f.x, f.z) <= 0) { this.say(`${cr.name}はこの土地の気候では育たない`); return false; }
     this.inv.remove(cr.seed, cr.seedN);
     f.crop = { kind: k, growth: 0, moist: this.weather.raining ? 1 : 0.6 };
     this.act('Swing', 1.4); this.say(`${cr.icon} ${cr.name}を植えた（雨か水やりで育つ）`); this.work(10);
@@ -360,6 +377,68 @@ export class Game {
     if (got < all) { c.left = all - got; this.say(`荷物がいっぱいで ${got} 個しか持てない（残り ${c.left} 個は畑に残した）`); if (got) this.work(5); return got; }
     f.crop = undefined; this.act('Swing', 1.2); this.say(`${cr.icon} ${cr.name}を ${got} 個収穫した`); this.work(15);
     return got;
+  }
+
+  // ---------- 牧畜（G2-6） ----------
+  pens() { return this.placed.filter(p => p.kind === 'pen'); }
+  /** 連れて歩いている動物 */
+  following() { return this.eco.animals.filter(a => a.kept && a.kept.pen === null && a.state !== 'dead'); }
+  kept(penId?: number) { return this.eco.animals.filter(a => a.kept && a.state !== 'dead' && (penId === undefined || a.kept.pen === penId)); }
+  capture(a: Animal) {
+    if (!capturable(a.sp) || !weakEnough(a, this.now, this.player.crouch) || !this.inv.remove('cord')) return false;
+    a.kept = { pen: null, tame: a.sp.tame, hunger: 0, gen: 1 }; a.state = 'graze'; a.speed = 0; a.angryUntil = 0;
+    if (this.targetUid === a.uid) this.targetUid = 0;
+    this.act('PickUp', 1.2); this.say(`➰ ${a.sp.name}を捕まえた。囲いに連れて行こう（「囲い」は建築でつくる）`); this.work(5);
+    return true;
+  }
+  private penActions(pen: Placed, mark: { x: number; z: number; h: number }): GameAction[] {
+    const out: GameAction[] = [], inPen = this.kept(pen.id), fol = this.following();
+    if (fol.length) out.push(inPen.length + fol.length <= PEN.capacity
+      ? { id: 'penin', icon: '🐐', label: `${fol.map(a => a.sp.name).join('・')}を囲いに入れる`, at: mark, run: () => { for (const a of fol) { a.kept!.pen = pen.id; a.tx = undefined; } this.say(`🐐 囲いに入れた（えさを入れておくと食べて、なれていく）`); } }
+      : { id: 'penin', icon: '🐐', label: '囲いに入れる', disabled: `囲いがいっぱい（${PEN.capacity}頭まで）`, at: mark, run: () => {} });
+    if (inPen.length) {
+      const want = new Set<ItemId>(inPen.flatMap(a => fodderFor(a.sp)));
+      const give = [...this.inv.items.keys()].filter(id => want.has(id) && this.inv.count(id) > 0).sort((a, b) => this.inv.count(b) - this.inv.count(a))[0];
+      const days = fodderDays(pen, this.eco.animals);
+      if (give) out.push({ id: 'fodder', icon: ITEMS[give].icon, label: `えさを入れる（${ITEMS[give].name}×${Math.min(10, this.inv.count(give))}）`, note: `いま約${days === Infinity ? 0 : days.toFixed(1)}日分`, at: mark, run: () => this.feedPen(pen, give) });
+      const eggs = pen.items?.find(x => x[0] === 'egg')?.[1] ?? 0;
+      if (eggs) out.push({ id: 'eggs', icon: '🥚', label: `卵を集める（${eggs}個）`, at: mark, run: () => this.collectEggs(pen) });
+      const meat = [...inPen].sort((a, b) => b.sp.massKg - a.sp.massKg)[0];
+      if (inPen.length >= 2) out.push(this.inv.hasBlade()
+        ? { id: 'slaughter', icon: '🔪', label: `${meat.sp.name}を1頭解体する`, note: `肉${meat.sp.yields.raw_meat ?? 0}切れ（囲いの数が減る）`, at: mark, run: () => this.slaughter(meat) }
+        : { id: 'slaughter', icon: '🔪', label: `${meat.sp.name}を解体する`, disabled: '石の刃が必要', at: mark, run: () => {} });
+      out.push({ id: 'peninfo', icon: '🐐', label: `囲い：${penSummary(inPen)}`, disabled: days < 1 ? 'えさが足りない（3日続くと逃げる）' : `えさ 約${days.toFixed(1)}日分・${tameLabel(inPen.reduce((s, a) => s + a.kept!.tame, 0) / inPen.length)}`, at: mark, run: () => {} });
+    }
+    return out;
+  }
+  feedPen(pen: Placed, id: ItemId) {
+    const n = Math.min(10, this.inv.count(id)); if (!n || !this.inv.remove(id, n)) return 0;
+    pen.items = pen.items ?? []; const e = pen.items.find(x => x[0] === id); if (e) e[1] += n; else pen.items.push([id, n]);
+    this.say(`${ITEMS[id].icon} 囲いにえさを入れた（${ITEMS[id].name}×${n}）`); this.work(3);
+    return n;
+  }
+  collectEggs(pen: Placed) {
+    const e = pen.items?.find(x => x[0] === 'egg'); if (!e) return 0;
+    const got = this.inv.add('egg', e[1]); e[1] -= got; pen.items = pen.items!.filter(x => x[1] > 0);
+    this.say(`🥚 卵を ${got} 個集めた`); this.work(2); return got;
+  }
+  slaughter(a: Animal) {
+    if (!a.kept || !this.inv.hasBlade()) return false;
+    a.kept = undefined; a.state = 'dead'; a.hp = 0; a.deadAt = this.now;
+    this.butcher(a);
+    return true;
+  }
+  private penDaily() {
+    const ev = penDay(this.pens(), this.eco.animals, this.rnd, (sp, x, z) => this.eco.spawnAt(sp, x, z));
+    const near = (id: number) => { const p = this.placed.find(x => x.id === id); return !!p && Math.hypot(p.x - this.player.x, p.z - this.player.z) < 400; };
+    for (const e of ev) {
+      const name = speciesById(e.sp)?.name ?? '動物';
+      if (e.type === 'born') this.say(`🐣 囲いで${name}の子が生まれた`);
+      if (e.type === 'escaped') this.say(`💨 えさが無く、${name}が囲いから逃げた`);
+      if (e.type === 'egg' && near(e.pen)) this.discover(ITEMS.egg.atlasId);
+    }
+    const hungry = ev.filter(e => e.type === 'hungry').length;
+    if (hungry) this.say(`⚠️ 囲いの動物 ${hungry} 頭がえさを食べられなかった（えさを入れよう）`);
   }
 
   // ---------- 人 ----------
@@ -676,7 +755,7 @@ export class Game {
       this.staminaDelta = stepStamina(this.body, dt, { mode, grade: p.moving ? p.grade : 0, loadKg: this.inv.mass(), kcal: this.body.kcal, water: this.body.water, fatigue: this.body.fatigue });
     } else this.staminaDelta = 0;
     // 畑の作物（作業でまとめて進む時間・眠っている時間も含めて育つ）
-    for (const f of this.placed) if (f.crop) growCrop(f.crop, dtMin, this.weather.airTemp(this.region.heightAt(f.x, f.z)), this.weather.raining);
+    for (const f of this.placed) if (f.crop) growCrop(f.crop, dtMin, this.weather.airTemp(this.region.heightAt(f.x, f.z)), this.weather.raining, this.cropSuit(f.crop.kind, f.x, f.z));
     // 探索した範囲：前に記録した所から 40 m 動いたら記録する
     if (Math.hypot(this.player.x - this.revealAt.x, this.player.z - this.revealAt.z) > 40) { this.map.reveal(this.player.x, this.player.z); this.revealAt = { x: this.player.x, z: this.player.z }; }
     // 火
@@ -692,7 +771,9 @@ export class Game {
     // 植物の再生
     const day = this.weather.day;
     if (day !== this.lastDay) {
+      const passed = Math.max(1, day - this.lastDay);
       this.region.regrow(day - this.lastDay); this.lastDay = day; this.say(`☀️ ${day}日目の朝をむかえた`);
+      for (let i = 0; i < Math.min(passed, 30); i++) this.penDaily();
       // 集落の食べ物と住まい（住民がいるとき）
       const res = this.people.residents().length;
       if (this.village && res) {
@@ -708,6 +789,7 @@ export class Game {
     this.people.step(this.sleeping ? 0 : dt, dtMin);
     if (!this.sleeping) this.people.helpHunt(this.target());
     for (const m of this.people.events.splice(0)) this.say(m);
+    stepKept(this.eco.animals, this.pens(), this.player, this.sleeping ? Math.min(dt, 0.05) : dt, this.rnd);
     const ev = this.eco.update(this.sleeping ? Math.min(dt, 0.05) : dt, dtMin, this.now,
       { x: this.player.x, z: this.player.z, crouch: this.player.crouch, running: this.player.running, alive: this.body.alive, facing: this.player.facing }, this.weather.night);
     for (const e of ev) {
@@ -772,7 +854,7 @@ export class Game {
     // 集落（以前の保存データには無い）。おかしな値は読み飛ばす
     const vv = (s as { village?: Village | null }).village;
     this.village = vv && Number.isFinite(vv.x) && Number.isFinite(vv.z) && cleanVillageName(String(vv.name)) ? { name: cleanVillageName(String(vv.name))!, x: vv.x, z: vv.z, r: Number.isFinite(vv.r) ? vv.r : VILLAGE_R, founded: Number.isFinite(vv.founded) ? vv.founded : 0 } : null;
-    for (const p of this.placed) if (p.crop && !(p.crop.kind in CROPS)) p.crop = undefined;
+    for (const p of this.placed) if (p.crop) { if (LEGACY_CROP[p.crop.kind]) p.crop.kind = LEGACY_CROP[p.crop.kind]; if (!(p.crop.kind in CROPS)) p.crop = undefined; }
     // 人（以前の保存データには無い：まわりに暮らす人を種から決め直す）
     this.people = new PeopleSim(this, this.seedNum);
     this.people.load((s as { people?: unknown }).people);
@@ -783,6 +865,8 @@ export class Game {
   }
 }
 
+/** 囲いの中の動物（種と数） */
+export function penSummary(list: Animal[]) { const m = new Map<string, number>(); for (const a of list) m.set(a.sp.name, (m.get(a.sp.name) ?? 0) + 1); return [...m].map(([k, n]) => `${k}${n}`).join('・') || 'からっぽ'; }
 export function nodeIcon(n: ResourceNode) { return nodePlant(n)?.icon ?? { stone: '🪨', flint: '🔷' }[n.kind as string] ?? ''; }
 export function nodeLabel(n: ResourceNode) {
   return nodePlant(n)?.label ?? { stone: '石を拾う', flint: 'チャート（青い石）を拾う' }[n.kind as string] ?? '';

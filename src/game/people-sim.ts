@@ -8,6 +8,7 @@ import type { Animal } from './ecology';
 import { BUILDS, ITEMS, RECIPES, type BuildKind, type ItemId } from './data';
 import { DISHES } from './cooking';
 import { CROPS, type CropKind } from './village';
+import { PEN, fodderDays, fodderFor } from './livestock';
 import { NAMES_F, NAMES_M, bagAdd, bagCount, bagRemove, bagSize, befriend, eatFromBag, foodKcal, learn, peopleForCell, relOf, remember, skillOf, stepNeeds, PCELL, PEOPLE_ACTIVE, type Person, type Skill } from './people';
 import { mulberry } from './rng';
 
@@ -15,6 +16,7 @@ const WALK = 1.4;
 const DAY = 1440;
 
 /** 生で食べられる食べ物が残っている植物（植物カタログのどの種でも） */
+const w_anim = (p: Person, now: number) => { const w = p as PersonWork; w.anim = 'PickUp'; w.animUntil = now + 1.2; };
 const hasFood = (n: ResourceNode) => Object.entries(n.stock).some(([k, v]) => v >= 1 && ITEMS[k]?.category === 'food' && !ITEMS[k].food?.rawRisk);
 
 export class PeopleSim {
@@ -128,7 +130,7 @@ export class PeopleSim {
     if (p.job === 'cook') { if (this.decideCook(p)) return; }
     else if (p.job === 'build') { if (this.decideBuild(p)) return; }
     else if (p.job === 'gather') {
-      const n = this.findNode(v.x, v.z, v.r + 90, n => ['branch', 'dry_branch', 'fiber', 'dry_grass', 'stone', 'flint', 'berries', 'walnut'].some(k => (n.stock[k] ?? 0) >= 1));
+      const n = this.findNode(v.x, v.z, v.r + 90, n => Object.values(n.stock).some(v => v >= 1));
       if (n) { p.doing = 'work'; this.goto(p, n.x, n.z, 1.8); w.node = n.id; return; }
     } else if (p.job === 'farm') {
       const farms = g.placed.filter(f => f.kind === 'farm' && Math.hypot(f.x - v.x, f.z - v.z) <= v.r);
@@ -136,10 +138,15 @@ export class PeopleSim {
       const dry = farms.find(f => f.crop && f.crop.growth < 1 && f.crop.moist < 0.4);
       const empty = farms.find(f => !f.crop);
       const box = this.nearestStorage(p);
-      const seed = (Object.keys(CROPS) as CropKind[]).find(k => bagCount(p, CROPS[k].seed) >= CROPS[k].seedN || (box?.items ?? []).some(([id, n]) => id === CROPS[k].seed && n >= CROPS[k].seedN));
+      const seed = (Object.keys(CROPS) as CropKind[]).find(k => g.cropSuit(k, v.x, v.z) > 0 && (bagCount(p, CROPS[k].seed) >= CROPS[k].seedN || (box?.items ?? []).some(([id, n]) => id === CROPS[k].seed && n >= CROPS[k].seedN)));
       const water = bagCount(p, 'water_bark') > 0 || (box?.items ?? []).some(([id]) => id === 'water_bark');
       const f = ripe ?? (dry && water ? dry : undefined) ?? (empty && seed ? empty : undefined);
       if (f) { p.doing = 'work'; this.goto(p, f.x, f.z, 2.2); w.farm = f.id; return; }
+    } else if (p.job === 'herd') {
+      // 牧畜：卵のある囲い、えさが2日分を切った囲い（物置にえさがあるとき）へ
+      const pens = g.placed.filter(f => f.kind === 'pen' && Math.hypot(f.x - v.x, f.z - v.z) <= v.r);
+      const f = pens.find(f => f.items?.some(x => x[0] === 'egg' && x[1] > 0)) ?? pens.find(f => fodderDays(f, g.eco.animals) < 2 && this.fodderInBox(f).length > 0);
+      if (f) { p.doing = 'work'; this.goto(p, f.x, f.z, PEN.r); w.pen = f.id; return; }
     } else if (p.job === 'hunt') {
       // しとめた獲物があれば先に解体しに行く
       const dead = g.eco.animals.find(a => a.uid === w.prey && a.state === 'dead' && !a.butchered);
@@ -186,6 +193,10 @@ export class PeopleSim {
         if (n && Math.hypot(p.x - g.player.x, p.z - g.player.z) < 60) this.events.push(`📦 ${p.name}が物置に ${n} 個しまった`);
       }
       p.doing = 'idle'; p.tx = undefined;
+    } else if (p.doing === 'work' && w.pen !== undefined) {
+      const f = g.placed.find(x => x.id === w.pen); w.pen = undefined;
+      p.doing = 'idle'; p.tx = undefined;
+      if (f) this.herdWork(p, f);   // 卵を持ったら物置へ（herdWork が行き先を決める）
     } else if (p.doing === 'work' && w.farm !== undefined) {
       const f = g.placed.find(x => x.id === w.farm); w.farm = undefined;
       if (f) this.farmWork(p, f);
@@ -222,6 +233,29 @@ export class PeopleSim {
     this.goto(p, a.x, a.z, 10);
   }
 
+  /** 物置にある、その囲いの動物が食べるえさ */
+  private fodderInBox(pen: Placed) {
+    const want = new Set<ItemId>(this.g.eco.animals.filter(a => a.kept?.pen === pen.id && a.state !== 'dead').flatMap(a => fodderFor(a.sp)));
+    const v = this.g.village;
+    return this.g.placed.filter(b => b.kind === 'storage' && b.items && (!v || Math.hypot(b.x - v.x, b.z - v.z) <= v.r)).flatMap(b => b.items!.filter(x => want.has(x[0]) && x[1] > 0).map(x => ({ box: b, e: x })));
+  }
+  /** 牧畜：卵を集め（物置へ運ぶ）、物置のえさを囲いに入れる（最大8個）。運んだ分だけ物置から減る */
+  private herdWork(p: Person, pen: Placed) {
+    this.practice(p, 'herd');
+    const g = this.g, egg = pen.items?.find(x => x[0] === 'egg');
+    if (egg && egg[1] > 0) { bagAdd(p, 'egg', egg[1]); if (Math.hypot(p.x - g.player.x, p.z - g.player.z) < 80) this.events.push(`🥚 ${p.name}が卵を ${egg[1]} 個集めた`); egg[1] = 0; }
+    let moved = 0;
+    for (const { box, e } of this.fodderInBox(pen)) {
+      const t = Math.min(e[1], 8 - moved); if (t <= 0) break;
+      e[1] -= t; box.items = box.items!.filter(x => x[1] > 0); moved += t;
+      pen.items = pen.items ?? []; const q = pen.items.find(x => x[0] === e[0]); if (q) q[1] += t; else pen.items.push([e[0], t]);
+    }
+    pen.items = (pen.items ?? []).filter(x => x[1] > 0);
+    if (moved && Math.hypot(p.x - g.player.x, p.z - g.player.z) < 80) this.events.push(`🐐 ${p.name}が囲いにえさを ${moved} 個入れた`);
+    w_anim(p, g.now);
+    if (bagCount(p, 'egg')) { const box = this.nearestStorage(p); if (box) { p.doing = 'deposit'; this.goto(p, box.x, box.z, 1.6); (p as PersonWork).box = box.id; } }
+  }
+
   private farmWork(p: Person, f: Placed) {
     this.practice(p, 'farm');
     const g = this.g, box = this.nearestStorage(p);
@@ -233,7 +267,7 @@ export class PeopleSim {
     } else if (c && c.moist < 0.4) {
       if (bagCount(p, 'water_bark') || fromBox('water_bark', 1)) { bagRemove(p, 'water_bark', 1); c.moist = 1; }
     } else if (!c) {
-      const k = (Object.keys(CROPS) as CropKind[]).find(k => bagCount(p, CROPS[k].seed) >= CROPS[k].seedN || fromBox(CROPS[k].seed, CROPS[k].seedN));
+      const k = (Object.keys(CROPS) as CropKind[]).find(k => g.cropSuit(k, f.x, f.z) > 0 && (bagCount(p, CROPS[k].seed) >= CROPS[k].seedN || fromBox(CROPS[k].seed, CROPS[k].seedN)));
       if (k && bagRemove(p, CROPS[k].seed, CROPS[k].seedN)) f.crop = { kind: k, growth: 0, moist: g.weather.raining ? 1 : 0.6 };
     }
     (p as PersonWork).anim = 'PickUp'; (p as PersonWork).animUntil = g.now + 1.4;
@@ -420,10 +454,10 @@ export class PeopleSim {
 }
 
 /** 保存しない作業中の値 */
-interface PersonWork extends Person { node?: string | number; box?: number; farm?: number; prey?: number; near?: number; moving?: boolean; anim?: string; animUntil?: number; throwCd?: number; busySince?: number; cook?: number; plan?: { kind: BuildKind; x: number; z: number; rot: number } }
+interface PersonWork extends Person { node?: string | number; box?: number; farm?: number; prey?: number; near?: number; moving?: boolean; anim?: string; animUntil?: number; throwCd?: number; busySince?: number; cook?: number; pen?: number; plan?: { kind: BuildKind; x: number; z: number; rot: number } }
 function pick(p: PersonWork): Person {
-  const { node, box, farm, prey, near, moving, anim, animUntil, throwCd, busySince, cook, plan, ...rest } = p;
-  void node; void box; void farm; void prey; void near; void moving; void anim; void animUntil; void throwCd; void busySince; void cook; void plan;
+  const { node, box, farm, prey, near, moving, anim, animUntil, throwCd, busySince, cook, plan, pen, ...rest } = p;
+  void node; void box; void farm; void prey; void near; void moving; void anim; void animUntil; void throwCd; void busySince; void cook; void plan; void pen;
   return rest;
 }
 export type { PersonWork };

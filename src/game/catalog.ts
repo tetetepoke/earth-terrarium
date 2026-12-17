@@ -114,6 +114,8 @@ export interface PlantDef {
   habitat: { tempC: [number, number]; precipMm: [number, number]; elevMaxM: number; realms: Realm[]; text: string };
   abundance: number; colors: { trunk: string | null; leaf: string | null; fruit: string | null };
   parts: PlantPart[]; label: string; icon: string; features: string; est: boolean;
+  /** 畑で育てるとき（植える物・数・とれる数・日数）。無ければ畑では育てない */
+  crop?: { seed: string; seedN: number; yieldN: number; days: number };
 }
 export interface PlantFood { item: string; id: string; name: string; icon: string; massKg: number; food: { kcal: number; protein: number; fat: number; carb: number; vitC: number; water: number }; rawRisk: number; note: string }
 

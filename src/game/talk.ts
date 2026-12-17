@@ -46,7 +46,7 @@ export class Talk {
       else {
         if (p.role !== 'follow') opts.push('<button data-act="follow"><span>🚶</span>ついて来て</button>');
         if (p.role !== 'wait') opts.push('<button data-act="wait"><span>✋</span>ここで待って</button>');
-        const jobs: [Job, string][] = [[null, '🏡 自由'], ['gather', '🧺 採集'], ['farm', '🌱 畑'], ['hunt', '🏹 狩り'], ['cook', '🍖 料理'], ['build', '🔨 建築']];
+        const jobs: [Job, string][] = [[null, '🏡 自由'], ['gather', '🧺 採集'], ['farm', '🌱 畑'], ['hunt', '🏹 狩り'], ['cook', '🍖 料理'], ['build', '🔨 建築'], ['herd', '🐐 牧畜']];
         opts.push(`<div class="tkJobs"><b>🏘️ ${g.village ? esc(g.village.name) + 'に住んで' : '集落に住んで'}</b>${jobs.map(([j, l]) => `<button data-job="${j ?? 'free'}" ${g.village ? '' : 'disabled'} class="${p.role === 'resident' && p.job === j ? 'on' : ''}">${l}${j ? `<small>${stars(skillOf(p, j))}</small>` : ''}</button>`).join('')}${g.village ? '' : '<small>先に集落をつくろう</small>'}</div>`);
       }
       opts.push('<button data-act="bye"><span>👋</span>さようなら</button>');
