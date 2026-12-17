@@ -5,7 +5,7 @@
 // 数値は遊びやすさの暫定目標（平地で走り続けて約75秒、立ち止まって約12秒で全回復、歩くと約35秒で全回復）。
 // 生理学の検証はしていないゲーム用の近似。
 
-export type StaminaMode = 'rest' | 'walk' | 'jog' | 'run' | 'crouch' | 'swim' | 'swimFast' | 'sleep' | 'work';
+export type StaminaMode = 'rest' | 'walk' | 'jog' | 'run' | 'crouch' | 'swim' | 'swimFast' | 'float' | 'sleep' | 'work';
 
 export const STAMINA = {
   max: 100,
@@ -20,6 +20,8 @@ export const STAMINA = {
   walkRegen: 100 / 35,
   /** 小走り（スティックを大きく倒す）：息は使わず、ゆっくり戻る（約60秒で全回復） */
   jogRegen: 100 / 60,
+  /** 水の中で止まって浮く：ゆっくり息が戻る（約75秒で全回復）。息切れしても、浮いて休めば泳ぎ出せる */
+  floatRegen: 100 / 75,
   /** 小走りでも息が上がる坂 */
   jogSteep: 0.12,
   /** 減るのが止まってから回復が始まるまで（秒） */
@@ -72,7 +74,7 @@ export function staminaRate(i: StaminaInput): number {
   else if (i.mode === 'jog' && up > STAMINA.jogSteep) drain = (up - STAMINA.jogSteep) * 6;
   else if ((i.mode === 'walk' || i.mode === 'crouch') && up > STAMINA.walkSteep) drain = (up - STAMINA.walkSteep) * 5;   // 急な上り坂は歩いても息が上がる
   if (drain > 0) return -drain * loadDrain * DRAIN_BY_STAGE[stage];
-  const regen = i.mode === 'jog' ? STAMINA.jogRegen : i.mode === 'walk' ? STAMINA.walkRegen : i.mode === 'crouch' ? STAMINA.crouchRegen : STAMINA.restRegen;   // rest / sleep / work
+  const regen = i.mode === 'float' ? STAMINA.floatRegen : i.mode === 'jog' ? STAMINA.jogRegen : i.mode === 'walk' ? STAMINA.walkRegen : i.mode === 'crouch' ? STAMINA.crouchRegen : STAMINA.restRegen;   // rest / sleep / work
   return regen * loadRegen * REGEN_BY_STAGE[stage];
 }
 
