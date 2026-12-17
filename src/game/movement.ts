@@ -11,7 +11,7 @@ export const MOVE = {
   walkTilt: 0.7,
   /** ここから先は走る（息があるとき） */
   jogTilt: 0.92,
-  slow: 0.7, walk: 1.9, jog: 3.6, sprint: 5.2,
+  slow: 0.9, walk: 2.3, jog: 4.6, sprint: 7.2,
   crouch: 0.9, swim: 1.0, swimFast: 1.5,
 } as const;
 
@@ -28,5 +28,5 @@ export function gaitFor(mag: number, canRun: boolean, crouch: boolean, swimming:
   if (mag <= MOVE.walkTilt) return { speed: lerp(MOVE.slow, MOVE.walk, (mag - MOVE.dead) / (MOVE.walkTilt - MOVE.dead)), gait: 'walk' };
   const t = Math.min(1, (mag - MOVE.walkTilt) / (MOVE.jogTilt - MOVE.walkTilt));
   const speed = lerp(MOVE.walk, MOVE.jog, t * t * (3 - 2 * t));
-  return { speed, gait: speed > 2.6 ? 'jog' : 'walk' };
+  return { speed, gait: speed > 3.2 ? 'jog' : 'walk' };
 }

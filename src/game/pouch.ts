@@ -121,7 +121,7 @@ export class Pouch {
     void craftable; if (this.tab === 'craft') this.tab = 'weapon';
     $('phTabs').innerHTML = CATEGORIES.map(c => ({ id: c.id as Tab, icon: c.icon, name: c.name, n: this.items(c.id).length }))
       .map(t => `<button data-tab="${t.id}" class="${this.tab === t.id ? 'on' : ''} ${t.n ? '' : 'none'}"><span>${t.icon}</span><small>${t.name}</small>${t.id === 'craft' && t.n ? `<b>${t.n}</b>` : ''}</button>`).join('');
-    $('phMass').textContent = `${g.inv.mass().toFixed(1)} / ${CARRY_KG} kg`;
+    $('phMass').textContent = `${g.inv.mass().toFixed(1)} kg${g.inv.mass() > CARRY_KG ? '（重い）' : ''}`;
     const grid = $('phGrid');
     if ((this.tab as Tab) === 'craft') {
       grid.innerHTML = RECIPES.map(r => {
@@ -290,7 +290,10 @@ export class Pouch {
     if (!v) {
       const why = g.map.home ? '' : '先に小屋を建てるか、地図で「ここを家に」して家を決めよう';
       el.className = 'vg-body vg-new';
+      const step = (ok: boolean, t: string) => `<li class="${ok ? 'ok' : ''}">${ok ? '✅' : '⬜'} ${t}${ok ? '<b>済み</b>' : ''}</li>`;
+      const shelters = g.placed.filter(p => p.kind === 'shelter').length;
       el.innerHTML = `<div class="vgCard"><div class="vgBig">⛺</div><h3>自分の集落をつくる</h3>
+        <ol class="vgSteps">${step(shelters > 0, `🛖 簡易住居を建てる（建築 → 簡易住居：枝8・落ち葉6・ひも2・石の刃）${shelters > 1 ? `　${shelters}軒` : ''}`)}${step(!!g.map.home, '🏠 家を決める（最初の簡易住居が自動で家になる）')}${step(false, '✏️ 下で名前を付けて「集落をつくる」を押す')}</ol>
         <p>家のまわり（半径 45 m）が集落になります。建物・畑・物置の在庫をまとめて見られます。仲間が住むと仕事を任せられ、集落が育ちます。</p>
         <label>集落の名前 <input id="vgNameIn" maxlength="16" value="${DEFAULT_VILLAGE_NAME}"></label>
         <button id="vgFound" class="big" ${why ? 'disabled' : ''}>🏘️ 集落をつくる</button>${why ? `<small class="why">${why}</small>` : ''}</div>`;

@@ -71,7 +71,7 @@ async function boot() {
       if (P.moving) {
         const ang = view.camYaw + Math.atan2(mx, mz);
         const tired = game.body.fatigue > 85 ? 0.7 : 1;
-        const heavy = game.inv.mass() > 20 ? 0.8 : 1;
+        const heavy = game.inv.mass() > 30 ? 0.9 : 1;   // 重い荷物は少しだけ遅くなる
         // スティックの倒し具合で速さが変わる：少し＝ゆっくり歩く、半分＝歩く、端まで＝走る（息を使う）
         const g = gaitFor(mag, canRun(game.body), P.crouch, P.swimming, input.run || input.padRun);
         P.gait = g.gait; P.running = g.gait === 'sprint' || g.gait === 'swimFast'; P.speed = g.speed * tired * heavy;

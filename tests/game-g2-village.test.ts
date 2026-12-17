@@ -114,3 +114,24 @@ describe('集落', () => {
     const m = newGame(); expect(m.load(bad)).toBe(true); expect(m.village).toBeNull(); expect(m.placed.find(p => p.id === f.id)!.crop).toBeUndefined();
   });
 });
+
+describe('持ち物の重さ（2026-12-17：上限をなくした）', () => {
+  it('重くても持てる（25 kg を超えても拾える）。重さは速さと息にだけ効く', () => {
+    const g = newGame();
+    expect(g.inv.add('stone', 200)).toBe(200);
+    expect(g.inv.mass()).toBeGreaterThan(25);
+    expect(g.inv.add('berries', 5)).toBe(5);
+  });
+});
+
+describe('集落の手順ガイド', () => {
+  it('家（簡易住居）があって集落が無いと、集落をつくる案内が出て、作ると消える', () => {
+    const g = newGame();
+    const P = g.player;
+    g.placeStructure('shelter', P.x, P.z + 7, 0);
+    expect(g.map.home).toBeTruthy();
+    expect(g.hint()).toContain('集落');
+    g.foundVillage('テスト村');
+    expect(g.hint()).not.toContain('集落・仲間');
+  });
+});

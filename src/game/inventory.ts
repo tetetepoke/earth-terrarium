@@ -1,14 +1,15 @@
 // 持ち物と作り方の判定（Three.js と DOM を使わない）。
 import { ITEMS, RECIPES, type ItemId, type Recipe } from './data';
 
-export const CARRY_KG = 25; // 素手で持ち運べる重さの目安
+/** 重さの目安 kg。これを超えると歩くのが少し遅くなり、走ると息が早く減る（持てる量の上限は無い。2026-12-17 ユーザーの要望で上限をなくした） */
+export const CARRY_KG = 25;
 
 export class Inventory {
   items = new Map<ItemId, number>();
   count(id: ItemId) { return this.items.get(id) ?? 0; }
   add(id: ItemId, n = 1): number {
-    const room = Math.floor((CARRY_KG - this.mass()) / ITEMS[id].massKg + 1e-9);
-    const k = Math.max(0, Math.min(n, room));
+    // 持てる量に上限は無い（重さは移動の速さと息の減り方にだけ効く）
+    const k = Math.max(0, Math.floor(n));
     if (k > 0) this.items.set(id, this.count(id) + k);
     return k;
   }

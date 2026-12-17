@@ -273,6 +273,8 @@ export class Game {
     if (b.water < 0.8) return '💧 のどが渇いた。川の水を飲もう（川の岸でアクション）';
     if (b.kcal < 600) return '🍖 おなかがすいた。木の実を摘むか、焼いた肉を食べよう';
     if (b.temp < 35.6) return '🥶 体が冷えている。焚き火のそばへ行こう';
+    // 集落：家（簡易住居）があってまだ集落が無ければ、作り方を出す（集落の画面に手順と「済み」）
+    if (this.map.home && !this.village) return '🏘️ ポーチの「集落・仲間」で名前を付けて、集落をつくろう';
     if (!inv.count('flake') && !inv.count('stone_axe') && !inv.count('spear')) {
       if (!inv.count('flint')) return '🔷 青い石「チャート」を探して拾おう（川原に多い）';
       if (!inv.count('stone')) return '🪨 灰色の石を拾おう（チャートをたたく道具）';
@@ -317,7 +319,6 @@ export class Game {
     if (axe && (n.kind === 'tree' || n.kind === 'walnut_tree') && got.length) this.useTool('stone_axe');
     if (this.inv.count('bark') > barkBefore && !axe) this.useTool(this.inv.count('flake') ? 'flake' : 'stone_axe');
     if (got.length) this.say(`${got.join('・')} を手に入れた`);
-    else if (this.inv.mass() > 24) this.say('荷物が重くてこれ以上持てない');
     else if (n.kind === 'tree' && !this.inv.hasBlade() && (n.stock.bark ?? 0) >= 1) this.say('樹皮をはぐには刃物が必要');
     this.work(2);
   }
@@ -498,7 +499,6 @@ export class Game {
     const e = box.items?.find(x => x[0] === id); if (!e) return;
     const k = this.inv.add(id, Math.min(n, e[1])); e[1] -= k;
     if (e[1] <= 0) box.items = box.items!.filter(x => x !== e);
-    if (k < 1) this.say('荷物が重くて持てない');
   }
   /** 物置の画面を開く（描画側が設定する） */
   onOpenStorage?: (box: Placed) => void;
