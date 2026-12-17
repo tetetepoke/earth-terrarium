@@ -2,7 +2,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { Game } from '../src/game/game';
-import { peopleForCell, meet, talk, gift, invite, stepNeeds, eatFromBag, bagCount, RECRUIT_TRUST, PCELL, type Person } from '../src/game/people';
+import { peopleForCell, meet, talk, gift, invite, stepNeeds, eatFromBag, bagCount, skillOf, relOf, RECRUIT_TRUST, PCELL, type Person } from '../src/game/people';
 import { regionFromBuffers, type EnvSnapshot } from '../src/game/world';
 import { mulberry } from '../src/game/rng';
 
@@ -150,5 +150,69 @@ describe('セーブ', () => {
     put(g, 'shelter', 6); g.foundVillage('里');
     g.restart();
     expect(p.met).toBe(false); expect(p.trust).toBe(0); expect(p.role).toBe('resident');
+  });
+});
+
+describe('集落の維持（G2-4）', () => {
+  const village = (g: Game) => { put(g, 'shelter', 6); g.foundVillage('里'); return put(g, 'storage', -3, 3); };
+  const residents = (g: Game, n: number, job: Person['job'] = null) => {
+    const out: Person[] = [];
+    for (let k = 0; out.length < n && k < 60; k++) { g.people.ensureAround(g.player.x + k * PCELL, g.player.z + (k % 3) * PCELL); for (const p of g.people.living()) if (!out.includes(p) && out.length < n) out.push(p); }
+    for (const p of out) { p.role = 'follow'; p.x = g.player.x + 2; p.z = g.player.z + 1; p.kcal = 2400; g.command(p, 'resident', job); }
+    return out;
+  };
+  it('住む所：家の小屋はあなたの分を除いて1人、寝床は1人。足りない人は「住む所がない」', () => {
+    const g = newGame(); village(g); const rs = residents(g, 3);
+    g.people.assignHomes();
+    expect(g.people.housing()).toMatchObject({ beds: 1, housed: 1, unhoused: 2 });
+    const no = rs.find(p => p.bedId === undefined)!;
+    expect(no).toBeTruthy();
+    put(g, 'bed', -6, -4); put(g, 'shelter', 10, -8); g.people.assignHomes();
+    expect(g.people.housing()).toMatchObject({ beds: 4, housed: 3, unhoused: 0 });
+  });
+  it('建築の係：住む所の無い人がいて、物置に資材があれば寝床を建てる（資材が物置から減る）', () => {
+    const g = newGame(), box = village(g); const [b] = residents(g, 2, 'build');
+    box.items = [['dry_grass', 20], ['leaves', 20], ['branch', 20], ['hide', 4], ['cord', 6], ['bark', 6], ['stone', 6], ['fiber', 10]];
+    const n0 = g.placed.filter(x => x.kind === 'bed' || x.kind === 'shelter').length, total0 = box.items.reduce((s, x) => s + x[1], 0);
+    step(g, 120, 0.2);
+    expect(g.placed.filter(x => x.kind === 'bed' || x.kind === 'shelter').length).toBeGreaterThan(n0);
+    expect(box.items.reduce((s, x) => s + x[1], 0)).toBeLessThan(total0);
+    expect(skillOf(b, 'build')).toBeGreaterThan(0);
+  });
+  it('料理の係：物置の材料と火口で集落の焚き火をおこし、名前のある料理を物置に入れる', () => {
+    const g = newGame(), box = village(g); put(g, 'campfire', 2, -5); const [c] = residents(g, 1, 'cook'); c.skill = { cook: 1 };
+    box.items = [['raw_meat', 2], ['berries', 1], ['walnut', 1], ['dry_grass', 2], ['dry_branch', 2]];
+    step(g, 90, 0.2);
+    const ids = (box.items ?? []).map(x => x[0]);
+    expect(ids.some(id => ['forest_platter', 'berry_meat', 'walnut_meat', 'cooked_meat'].includes(id))).toBe(true);
+    expect((box.items.find(x => x[0] === 'raw_meat')?.[1] ?? 0)).toBeLessThan(2);
+    expect(g.fires.some(f => f.lit)).toBe(true);
+  });
+  it('人どうしは近くで暮らすと仲良くなる。上手な人のそばで同じ仕事をすると早く覚える', () => {
+    const g = newGame(); village(g); const [a, b] = residents(g, 2, 'gather');
+    a.skill = { gather: 0.9 }; b.skill = { gather: 0.1 };
+    for (const p of [a, b]) { p.job = null; p.doing = 'idle'; }
+    a.job = 'gather'; b.job = 'gather';
+    const s0 = skillOf(b, 'gather');
+    // 二人を同じ所に置いて時間を進める（住民の暮らしの計算だけ）
+    for (let k = 0; k < 200; k++) { a.x = b.x = g.player.x + 3; a.z = b.z = g.player.z; (g.people as unknown as { socialize(m: number): void }).socialize(1); }
+    expect(relOf(a, b)).toBeGreaterThan(1);
+    expect(skillOf(b, 'gather')).toBeGreaterThan(s0);
+  });
+  it('食べ物が何日分あるかは、あなたと住民の人数で割る', () => {
+    const g = newGame(), box = village(g); residents(g, 1);
+    box.items = [['cooked_meat', 10]];
+    const kcal = g.villageInfo()!.kcal;
+    expect(g.villageDays()).toBeCloseTo(kcal / 4000, 5);
+  });
+});
+
+describe('名前', () => {
+  it('同じ世界に同じ名前の人はいない（見分けられる）', () => {
+    const g = newGame();
+    for (let k = 0; k < 30; k++) g.people.ensureAround(g.player.x + k * PCELL, g.player.z + (k % 5) * PCELL);
+    const names = g.people.people.map(p => p.name);
+    expect(new Set(names).size).toBe(names.length);
+    expect(names.length).toBeGreaterThan(10);
   });
 });

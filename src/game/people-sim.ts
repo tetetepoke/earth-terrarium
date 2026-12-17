@@ -5,9 +5,10 @@
 import type { Game, Placed } from './game';
 import type { ResourceNode } from './world';
 import type { Animal } from './ecology';
-import { ITEMS, type ItemId } from './data';
+import { BUILDS, ITEMS, RECIPES, type BuildKind, type ItemId } from './data';
+import { DISHES } from './cooking';
 import { CROPS, type CropKind } from './village';
-import { bagAdd, bagCount, bagRemove, bagSize, eatFromBag, foodKcal, peopleForCell, remember, stepNeeds, PCELL, PEOPLE_ACTIVE, type Person } from './people';
+import { NAMES_F, NAMES_M, bagAdd, bagCount, bagRemove, bagSize, befriend, eatFromBag, foodKcal, learn, peopleForCell, relOf, remember, skillOf, stepNeeds, PCELL, PEOPLE_ACTIVE, type Person, type Skill } from './people';
 import { mulberry } from './rng';
 
 const WALK = 1.4;
@@ -17,6 +18,7 @@ export class PeopleSim {
   people: Person[] = [];
   visited = new Set<string>();
   private nextId = 1;
+  private houseT = 0;
   private rnd: () => number;
   /** 起きたこと（画面に出す） */
   events: string[] = [];
@@ -31,7 +33,14 @@ export class PeopleSim {
       this.visited.add(key);
       const ps = peopleForCell(this.seed, ci + di, cj + dj, this.nextId,
         (px, pz) => r.inBounds(px, pz, 400) && !r.waterAt(px, pz) && r.slopeAt(px, pz) < 0.25 && Math.hypot(px - this.g.player.x, pz - this.g.player.z) > 120);
-      this.nextId += ps.length; this.people.push(...ps);
+      // 同じ名前の人がいると見分けにくいので、まだ使われていない名前にする（すべて使われていたら番号を付ける）
+      for (const q of ps) {
+        const used = new Set(this.people.map(x => x.name)); if (!used.has(q.name)) { this.people.push(q); continue; }
+        const pool = q.sex === 'f' ? NAMES_F : NAMES_M, free = pool.filter(n => !used.has(n));
+        q.name = free.length ? free[(q.id * 7) % free.length] : `${q.name}${[...used].filter(n => n.startsWith(q.name)).length + 1}`;
+        this.people.push(q);
+      }
+      this.nextId += ps.length;
     }
   }
   living() { return this.people.filter(p => p.alive); }
@@ -47,6 +56,8 @@ export class PeopleSim {
   /** dt＝実時間の秒（移動）、dtMin＝ゲーム内の分（欲求） */
   step(dt: number, dtMin: number) {
     const g = this.g, P = g.player, hour = g.weather.hour;
+    this.houseT -= dt + dtMin * 0.05; if (this.houseT <= 0) { this.houseT = 3; this.assignHomes(); }
+    if (dtMin > 0) this.socialize(dtMin);
     for (const p of this.people) {
       if (!p.alive) continue;
       if (dtMin > 0) stepNeeds(p, dtMin, hour);
@@ -73,7 +84,13 @@ export class PeopleSim {
 
   // ---------- 考える ----------
   private decide(p: Person) {
-    const g = this.g, P = g.player;
+    const g = this.g, P = g.player, w = p as PersonWork;
+    // 運んでいる途中・仕事に向かっている途中は、着くまで考え直さない（60 秒たっても着かなければやめる）
+    if ((p.doing === 'deposit' || p.doing === 'work' || p.doing === 'gather') && p.tx !== undefined && p.role !== 'follow') {
+      w.busySince = w.busySince ?? g.now;
+      if (g.now - w.busySince < 60) return;
+    }
+    w.busySince = undefined;
     if (p.doing === 'sleep') { this.goto(p, p.homeX, p.homeZ, 1.5); return; }
     if (p.role === 'follow') {
       if (p.kcal < 700) eatFromBag(p);
@@ -105,7 +122,9 @@ export class PeopleSim {
       const box = this.nearestStorage(p);
       if (box) { p.doing = 'deposit'; this.goto(p, box.x, box.z, 1.6); w.box = box.id; return; }
     }
-    if (p.job === 'gather') {
+    if (p.job === 'cook') { if (this.decideCook(p)) return; }
+    else if (p.job === 'build') { if (this.decideBuild(p)) return; }
+    else if (p.job === 'gather') {
       const n = this.findNode(v.x, v.z, v.r + 90, n => ['branch', 'dry_branch', 'fiber', 'dry_grass', 'stone', 'flint', 'berries', 'walnut'].some(k => (n.stock[k] ?? 0) >= 1));
       if (n) { p.doing = 'work'; this.goto(p, n.x, n.z, 1.8); w.node = n.id; return; }
     } else if (p.job === 'farm') {
@@ -158,8 +177,9 @@ export class PeopleSim {
     } else if (p.doing === 'deposit') {
       const box = g.placed.find(b => b.id === w.box); w.box = undefined;
       if (box?.items) {
-        const keep = 2; let n = 0;
-        for (const [id, k] of [...p.bag]) { const put = foodKcal(id) > 0 ? Math.max(0, k - keep) : k; if (put > 0 && bagRemove(p, id, put)) { const e = box.items.find(x => x[0] === id); if (e) e[1] += put; else box.items.push([id, put]); n += put; } }
+        // 自分で食べる分（生でない食べ物を2個）だけ残す。料理の係は作った物を全部しまう
+        const keep = p.job === 'cook' ? 0 : 2; let n = 0;
+        for (const [id, k] of [...p.bag]) { const put = foodKcal(id) > 0 && !ITEMS[id].food?.rawRisk ? Math.max(0, k - keep) : k; if (put > 0 && bagRemove(p, id, put)) { const e = box.items.find(x => x[0] === id); if (e) e[1] += put; else box.items.push([id, put]); n += put; } }
         if (n && Math.hypot(p.x - g.player.x, p.z - g.player.z) < 60) this.events.push(`📦 ${p.name}が物置に ${n} 個しまった`);
       }
       p.doing = 'idle'; p.tx = undefined;
@@ -169,6 +189,10 @@ export class PeopleSim {
       p.doing = 'idle'; p.tx = undefined;
     } else if (p.doing === 'hunt') {
       this.huntStep(p);
+    } else if (p.doing === 'work' && w.cook) {
+      p.doing = 'idle'; p.tx = undefined; this.cookAt(p);   // 作ったら物置へ運ぶ（cookAt が行き先を決める）
+    } else if (p.doing === 'work' && w.plan) {
+      this.buildAt(p); p.doing = 'idle'; p.tx = undefined;
     } else if (p.doing !== 'follow' && p.doing !== 'sleep') { p.tx = undefined; if (p.doing === 'walk') p.doing = 'idle'; }
   }
 
@@ -188,13 +212,15 @@ export class PeopleSim {
     const d = Math.hypot(a.x - p.x, a.z - p.z);
     if (d < 13 && (w.throwCd ?? 0) <= g.now) {
       w.throwCd = g.now + 3; w.anim = 'Swing'; w.animUntil = g.now + 0.8;
-      if (this.rnd() < 0.22 + p.traits.brave * 0.25) g.eco.damage(a, 40 + this.rnd() * 30, g.now);
+      this.practice(p, 'hunt');
+      if (this.rnd() < 0.15 + p.traits.brave * 0.15 + skillOf(p, 'hunt') * 0.3) g.eco.damage(a, 40 + this.rnd() * 30, g.now);
       else if (a.state !== 'flee' && a.sp.temperament === 'shy') a.state = 'flee';
     }
     this.goto(p, a.x, a.z, 10);
   }
 
   private farmWork(p: Person, f: Placed) {
+    this.practice(p, 'farm');
     const g = this.g, box = this.nearestStorage(p);
     const fromBox = (id: ItemId, n: number) => { const e = box?.items?.find(x => x[0] === id); if (!e || e[1] < n) return false; e[1] -= n; if (!e[1]) box!.items = box!.items!.filter(x => x[1] > 0); bagAdd(p, id, n); return true; };
     const c = f.crop;
@@ -210,9 +236,133 @@ export class PeopleSim {
     (p as PersonWork).anim = 'PickUp'; (p as PersonWork).animUntil = g.now + 1.4;
   }
 
+  // ---------- 住まい（G2-4） ----------
+  /** 住民に寝る所を割り当てる。小屋は2人、寝床は1人（家の小屋はあなたの分を除いて1人）。集落の中の建物だけ */
+  assignHomes() {
+    const g = this.g, v = g.village, res = this.residents();
+    if (!v) { for (const p of res) p.bedId = undefined; return; }
+    const homes = g.placed.filter(b => (b.kind === 'shelter' || b.kind === 'bed') && Math.hypot(b.x - v.x, b.z - v.z) <= v.r);
+    const cap = (b: Placed) => (b.kind === 'shelter' ? 2 : 1) - (g.map.home?.placedId === b.id ? 1 : 0);
+    const used = new Map<number, number>();
+    for (const p of res) { const b = homes.find(h => h.id === p.bedId); if (b && (used.get(b.id) ?? 0) < cap(b)) used.set(b.id, (used.get(b.id) ?? 0) + 1); else p.bedId = undefined; }
+    for (const p of this.people) if (p.role !== 'resident') p.bedId = undefined;
+    for (const p of res) {
+      if (p.bedId !== undefined) continue;
+      const b = homes.find(h => (used.get(h.id) ?? 0) < cap(h)); if (!b) continue;
+      p.bedId = b.id; used.set(b.id, (used.get(b.id) ?? 0) + 1);
+      p.homeX = b.x + Math.sin(p.id) * 1.2; p.homeZ = b.z + Math.cos(p.id) * 1.2;
+      remember(p, { day: g.weather.day, kind: 'joined', note: `${b.kind === 'shelter' ? '小屋' : '寝床'}に住めるようになった`, trust: 2 }); p.trust = Math.min(100, p.trust + 2);
+    }
+  }
+  /** 住む所の数（空き・足りない人数） */
+  housing() {
+    const g = this.g, v = g.village; if (!v) return { beds: 0, housed: 0, unhoused: 0 };
+    const homes = g.placed.filter(b => (b.kind === 'shelter' || b.kind === 'bed') && Math.hypot(b.x - v.x, b.z - v.z) <= v.r);
+    const beds = homes.reduce((s, b) => s + (b.kind === 'shelter' ? 2 : 1) - (g.map.home?.placedId === b.id ? 1 : 0), 0);
+    const res = this.residents(), housed = res.filter(p => p.bedId !== undefined).length;
+    return { beds, housed, unhoused: res.length - housed };
+  }
+
+  // ---------- 人どうしの仲（G2-4） ----------
+  /** 近くにいて手のあいている人どうしは、話して仲良くなり、人恋しさが満たされる。同じ仕事を上手な人のそばですると早く覚える */
+  private socialize(dtMin: number) {
+    const ps = this.people.filter(p => p.alive && p.role !== 'wild' && p.doing !== 'sleep');
+    for (let i = 0; i < ps.length; i++) for (let j = i + 1; j < ps.length; j++) {
+      const a = ps[i], b = ps[j];
+      if (Math.hypot(a.x - b.x, a.z - b.z) > 6) continue;
+      const chat = (a.traits.social + b.traits.social) / 2;
+      befriend(a, b, dtMin * 0.02 * (0.5 + chat) * (a.mood + b.mood > -0.5 ? 1 : -0.5));
+      a.social = Math.min(100, a.social + dtMin * 0.3); b.social = Math.min(100, b.social + dtMin * 0.3);
+      if (a.job && a.job === b.job) { const s = a.job, hi = skillOf(a, s) > skillOf(b, s) ? a : b, lo = hi === a ? b : a; if (skillOf(hi, s) - skillOf(lo, s) > 0.1) learn(lo, s, dtMin * 0.0005); }
+    }
+  }
+  /** 仕事をすると腕前が少し上がる（うまくなるほど上がりにくい） */
+  private practice(p: Person, s: Skill) { learn(p, s, 0.01 * (1 - skillOf(p, s))); }
+  /** いちばん仲の良い人 */
+  bestFriend(p: Person) { let best: Person | null = null; for (const q of this.people) if (q !== p && q.alive && relOf(p, q) > 10 && (!best || relOf(p, q) > relOf(p, best))) best = q; return best; }
+
+  // ---------- 料理の係（G2-4） ----------
+  private villageFire() { const v = this.g.village; return v ? this.g.fires.filter(f => Math.hypot(f.x - v.x, f.z - v.z) <= v.r).sort((a, b) => Number(b.lit) - Number(a.lit))[0] : undefined; }
+  private boxHas(id: ItemId, n = 1) { const v = this.g.village; return this.g.placed.some(b => b.kind === 'storage' && b.items && (!v || Math.hypot(b.x - v.x, b.z - v.z) <= v.r) && (b.items.find(x => x[0] === id)?.[1] ?? 0) >= n); }
+  private boxTake(id: ItemId, n = 1) {
+    const v = this.g.village;
+    for (const b of this.g.placed) {
+      if (b.kind !== 'storage' || !b.items || (v && Math.hypot(b.x - v.x, b.z - v.z) > v.r)) continue;
+      const e = b.items.find(x => x[0] === id); if (!e || e[1] < n) continue;
+      e[1] -= n; if (!e[1]) b.items = b.items.filter(x => x[1] > 0); return true;
+    }
+    return false;
+  }
+  private decideCook(p: Person) {
+    const fire = this.villageFire(); if (!fire) return false;
+    if (!this.boxHas('raw_meat')) return false;
+    const canLight = fire.lit || this.boxHas('dry_grass');
+    if (!canLight) return false;
+    p.doing = 'work'; this.goto(p, fire.x, fire.z, 1.8); (p as PersonWork).cook = fire.id; return true;
+  }
+  /** 焚き火で、物置の材料から作れるいちばん良い料理を作って物置へ（材料・たきぎは物置から減る） */
+  private cookAt(p: Person) {
+    const g = this.g, w = p as PersonWork, fire = g.fires.find(f => f.id === w.cook); w.cook = undefined;
+    if (!fire) return;
+    if (!fire.lit) { if (!this.boxTake('dry_grass')) return; fire.lit = true; fire.fuel = Math.max(fire.fuel, 30); }
+    if (fire.fuel < 60 && this.boxTake('dry_branch')) fire.fuel += 40;
+    // 材料の多い料理から（直火焼きで作れる名前のある料理）
+    const dishes = DISHES.filter(d => d.methods.includes('grill')).sort((a, b) => Object.values(b.ingredients).reduce((s, n) => s + (n ?? 0), 0) - Object.values(a.ingredients).reduce((s, n) => s + (n ?? 0), 0));
+    const d = dishes.find(d => (Object.entries(d.ingredients) as [ItemId, number][]).every(([id, n]) => this.boxHas(id, n)));
+    if (!d) return;
+    for (const [id, n] of Object.entries(d.ingredients) as [ItemId, number][]) this.boxTake(id, n);
+    // うまい人は焦がさない：失敗すると材料は焼けるが「ごちゃまぜ焼き」になる
+    const out: ItemId = this.rnd() < 0.6 + skillOf(p, 'cook') * 0.4 ? d.id : 'mixed_grill';
+    bagAdd(p, out, 1); this.practice(p, 'cook');
+    w.anim = 'Swing'; w.animUntil = g.now + 1.5;
+    if (Math.hypot(p.x - g.player.x, p.z - g.player.z) < 60) this.events.push(`🍖 ${p.name}が${ITEMS[out].name}を作った`);
+    const box = this.nearestStorage(p); if (box) { p.doing = 'deposit'; this.goto(p, box.x, box.z, 1.6); w.box = box.id; }
+  }
+
+  // ---------- 建築の係（G2-4） ----------
+  /** 足りない物を建てる：住む所が無い人がいれば寝床→（2人以上なら）小屋、物置が無ければ物置。資材は物置から */
+  private decideBuild(p: Person) {
+    const g = this.g, v = g.village; if (!v) return false;
+    const h = this.housing(), hasBox = g.placed.some(b => b.kind === 'storage' && Math.hypot(b.x - v.x, b.z - v.z) <= v.r);
+    const want: BuildKind[] = [];
+    if (h.unhoused >= 2) want.push('shelter');
+    if (h.unhoused >= 1) want.push('bed');
+    if (!hasBox) want.push('storage');
+    for (const k of want) {
+      const r = RECIPES.find(x => x.out === k); if (!r) continue;
+      if (!(Object.entries(r.need) as [ItemId, number][]).every(([id, n]) => this.boxHas(id, n))) continue;
+      const spot = this.findSpot(k); if (!spot) continue;
+      p.doing = 'work'; this.goto(p, spot.x, spot.z, 2.5); (p as PersonWork).plan = { kind: k, ...spot }; return true;
+    }
+    return false;
+  }
+  private findSpot(k: BuildKind) {
+    const g = this.g, v = g.village!;
+    for (let ring = 6; ring <= v.r - 4; ring += 4) for (let a = 0; a < 12; a++) {
+      const an = a / 12 * Math.PI * 2 + ring * 0.37, x = v.x + Math.sin(an) * ring, z = v.z + Math.cos(an) * ring, rot = an + Math.PI;
+      if (!g.buildProblem(k, x, z, rot) && !this.people.some(q => Math.hypot(q.x - x, q.z - z) < 1.5 && q.doing === 'work')) return { x, z, rot };
+    }
+    return null;
+  }
+  private buildAt(p: Person) {
+    const g = this.g, w = p as PersonWork, plan = w.plan!; w.plan = undefined;
+    const r = RECIPES.find(x => x.out === plan.kind)!;
+    if (g.buildProblem(plan.kind, plan.x, plan.z, plan.rot)) return;
+    if (!(Object.entries(r.need) as [ItemId, number][]).every(([id, n]) => this.boxHas(id, n))) return;
+    for (const [id, n] of Object.entries(r.need) as [ItemId, number][]) this.boxTake(id, n);
+    g.placeStructure(plan.kind, plan.x, plan.z, plan.rot);
+    this.practice(p, 'build');
+    w.anim = 'Swing'; w.animUntil = g.now + 2;
+    this.events.push(`🔨 ${p.name}が${BUILDS[plan.kind].name}を建てた`);
+    this.assignHomes();
+  }
+
   /** 資源から取る（木・茂み・石の残りが減る。プレイヤーと同じ資源） */
   private take(p: Person, n: ResourceNode, work = false) {
-    const pick = (k: ItemId, max: number) => { const have = Math.floor(n.stock[k] ?? 0); const t = Math.min(have, max); if (t > 0) { n.stock[k] -= t; bagAdd(p, k, t); } };
+    // 腕前が上がると一度に多く採れる（最大 2 倍）。採った分だけ資源の残りが減る
+    const k2 = work ? 1 + skillOf(p, 'gather') : 1;
+    if (work) this.practice(p, 'gather');
+    const pick = (k: ItemId, max: number) => { const have = Math.floor(n.stock[k] ?? 0); const t = Math.min(have, Math.round(max * k2)); if (t > 0) { n.stock[k] -= t; bagAdd(p, k, t); } };
     switch (n.kind) {
       case 'bush': pick('berries', 3); if (work) pick('branch', 1); break;
       case 'walnut_tree': pick('walnut', 3); if (work) { pick('dry_branch', 1); pick('branch', 1); } break;
@@ -272,10 +422,10 @@ export class PeopleSim {
 }
 
 /** 保存しない作業中の値 */
-interface PersonWork extends Person { node?: string | number; box?: number; farm?: number; prey?: number; near?: number; moving?: boolean; anim?: string; animUntil?: number; throwCd?: number }
+interface PersonWork extends Person { node?: string | number; box?: number; farm?: number; prey?: number; near?: number; moving?: boolean; anim?: string; animUntil?: number; throwCd?: number; busySince?: number; cook?: number; plan?: { kind: BuildKind; x: number; z: number; rot: number } }
 function pick(p: PersonWork): Person {
-  const { node, box, farm, prey, near, moving, anim, animUntil, throwCd, ...rest } = p;
-  void node; void box; void farm; void prey; void near; void moving; void anim; void animUntil; void throwCd;
+  const { node, box, farm, prey, near, moving, anim, animUntil, throwCd, busySince, cook, plan, ...rest } = p;
+  void node; void box; void farm; void prey; void near; void moving; void anim; void animUntil; void throwCd; void busySince; void cook; void plan;
   return rest;
 }
 export type { PersonWork };

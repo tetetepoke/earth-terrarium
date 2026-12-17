@@ -44,7 +44,8 @@ export const JOBS = [
   { id: 'hunt', icon: '🏹', name: '狩り', note: '動物を狩って肉と毛皮を物置に入れる' },
   { id: 'gather', icon: '🧺', name: '採集', note: '枝・草・木の実を集めて物置に入れる' },
   { id: 'farm', icon: '🌱', name: '畑仕事', note: '畑に種をまき、水をやり、収穫する' },
-  { id: 'build', icon: '🔨', name: '建築', note: '物置の資材を使って建物を建てる' },
+  { id: 'cook', icon: '🍖', name: '料理', note: '物置の生の食材を集落の焚き火で料理して物置に入れる（たきぎ・火口も物置から）' },
+  { id: 'build', icon: '🔨', name: '建築', note: '物置の資材を使って、足りない寝床・小屋・物置を建てる' },
 ] as const;
 export type JobId = typeof JOBS[number]['id'];
 

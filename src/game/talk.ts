@@ -2,7 +2,7 @@
 // 開いている間はゲームの時間が止まる（main.ts）。文字を読まなくても分かるよう、気分・信頼・個性・欲求は絵とゲージで出す。
 import type { Game } from './game';
 import { ITEMS, type ItemId } from './data';
-import { JOB_LABEL, greeting, moodIcon, topNeed, traitIcons, trustLabel, RECRUIT_TRUST, type Job, type Person } from './people';
+import { JOB_LABEL, skillOf, greeting, moodIcon, topNeed, traitIcons, trustLabel, RECRUIT_TRUST, type Job, type Person } from './people';
 
 const $ = (id: string) => document.getElementById(id)!;
 const esc = (t: string) => t.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' } as Record<string, string>)[c]);
@@ -46,17 +46,18 @@ export class Talk {
       else {
         if (p.role !== 'follow') opts.push('<button data-act="follow"><span>🚶</span>ついて来て</button>');
         if (p.role !== 'wait') opts.push('<button data-act="wait"><span>✋</span>ここで待って</button>');
-        const jobs: [Job, string][] = [[null, '🏡 自由に暮らす'], ['gather', '🧺 採集'], ['farm', '🌱 畑仕事'], ['hunt', '🏹 狩り']];
-        opts.push(`<div class="tkJobs"><b>🏘️ ${g.village ? esc(g.village.name) + 'に住んで' : '集落に住んで'}</b>${jobs.map(([j, l]) => `<button data-job="${j ?? 'free'}" ${g.village ? '' : 'disabled'} class="${p.role === 'resident' && p.job === j ? 'on' : ''}">${l}</button>`).join('')}${g.village ? '' : '<small>先に集落をつくろう</small>'}</div>`);
+        const jobs: [Job, string][] = [[null, '🏡 自由'], ['gather', '🧺 採集'], ['farm', '🌱 畑'], ['hunt', '🏹 狩り'], ['cook', '🍖 料理'], ['build', '🔨 建築']];
+        opts.push(`<div class="tkJobs"><b>🏘️ ${g.village ? esc(g.village.name) + 'に住んで' : '集落に住んで'}</b>${jobs.map(([j, l]) => `<button data-job="${j ?? 'free'}" ${g.village ? '' : 'disabled'} class="${p.role === 'resident' && p.job === j ? 'on' : ''}">${l}${j ? `<small>${stars(skillOf(p, j))}</small>` : ''}</button>`).join('')}${g.village ? '' : '<small>先に集落をつくろう</small>'}</div>`);
       }
       opts.push('<button data-act="bye"><span>👋</span>さようなら</button>');
     }
+    const friend = g.people.bestFriend(p);
     const mem = [...p.memories].reverse().slice(0, 3).map(m => `<li>${m.trust > 0 ? '💗' : m.trust < 0 ? '💔' : '・'} ${esc(m.note)}<small>${m.day}日目</small></li>`).join('');
     $('talk').innerHTML = `<div class="tkCard">
       <div class="tkHead">
         <div class="tkFace">${moodIcon(p)}</div>
         <div class="tkWho"><b>${esc(p.name)}</b><small>${p.sex === 'f' ? '女性' : '男性'}・${p.age}歳・${p.role === 'wild' ? '旅の人' : p.role === 'resident' ? (p.job ? JOB_LABEL[p.job] + 'の係' : '住民') : '仲間'}</small>
-          <div class="tkTraits">${traitIcons(p.traits).map(t => `<span>${t}</span>`).join('')}${need ? `<span class="need">${need.icon} ${need.text}</span>` : ''}</div></div>
+          <div class="tkTraits">${traitIcons(p.traits).map(t => `<span>${t}</span>`).join('')}${need ? `<span class="need">${need.icon} ${need.text}</span>` : ''}${friend ? `<span>🤝 ${esc(friend.name)}と仲良し</span>` : ''}</div></div>
         <div class="tkTrust" title="あなたへの信頼"><span>💗</span><i><u style="width:${Math.round(p.trust)}%"></u>${p.role === 'wild' ? `<em style="left:${RECRUIT_TRUST}%"></em>` : ''}</i><small>${trustLabel(p.trust)}</small></div>
       </div>
       <div class="tkSay">「${esc(this.line)}」</div>
@@ -104,3 +105,6 @@ function chat(p: Person): string {
   };
   const list = L[top]; return list[(p.lastTalkDay + p.id) % list.length];
 }
+
+/** 腕前を★で（0〜1 → ★1〜5） */
+function stars(v: number) { const n = Math.max(1, Math.min(5, Math.round(v * 5))); return '★'.repeat(n) + '☆'.repeat(5 - n); }

@@ -384,6 +384,8 @@ export class Game {
     this.say(`🏘️ 「${n}」をつくった`); return null;
   }
   renameVillage(name: string): string | null { if (!this.village) return '集落がまだ無い'; const n = cleanVillageName(name); if (!n) return '名前は1〜16文字'; this.village.name = n; return null; }
+  /** 集落の物置の食べ物で、あなたと住民が何日食べられるか（1人1日 2000 kcal） */
+  villageDays() { const i = this.villageInfo(); return i ? i.kcal / (2000 * (1 + this.people.residents().length)) : 0; }
   villageInfo() { return this.village ? villageStats(this.village, this.placed, this.fires, id => this.foodOf(id)?.kcal ?? 0) : null; }
 
   ignite(f: Campfire) {
@@ -436,7 +438,7 @@ export class Game {
 
   // ---------- 建築 ----------
   ghost: Ghost | null = null;
-  private placeStructure(kind: BuildKind, x: number, z: number, rot: number) {
+  placeStructure(kind: BuildKind, x: number, z: number, rot: number) {
     if (kind === 'campfire') this.fires.push({ id: this.nextId++, x, z, lit: false, fuel: 120, cooking: [], cooked: 0 });
     else {
       const id = this.nextId++;
@@ -686,7 +688,16 @@ export class Game {
     }
     // 植物の再生
     const day = this.weather.day;
-    if (day !== this.lastDay) { this.region.regrow(day - this.lastDay); this.lastDay = day; this.say(`☀️ ${day}日目の朝をむかえた`); }
+    if (day !== this.lastDay) {
+      this.region.regrow(day - this.lastDay); this.lastDay = day; this.say(`☀️ ${day}日目の朝をむかえた`);
+      // 集落の食べ物と住まい（住民がいるとき）
+      const res = this.people.residents().length;
+      if (this.village && res) {
+        const days = this.villageDays();
+        if (days < 2) this.say(`⚠️ ${this.village.name}の食べ物が残り約${days.toFixed(1)}日分（物置に食べ物を）`);
+        const h = this.people.housing(); if (h.unhoused) this.say(`🏚️ 住む所がない住民が ${h.unhoused} 人いる（寝床・小屋を建てよう）`);
+      }
+    }
     // 動物：初めて近づいた区画に、その区画の頭数を置く
     const cell = `${Math.floor(this.player.x / 1000)},${Math.floor(this.player.z / 1000)}`;
     if (cell !== this.ecoCell) { this.ecoCell = cell; this.eco.ensureAround(this.player.x, this.player.z, this.player); this.people.ensureAround(this.player.x, this.player.z); }

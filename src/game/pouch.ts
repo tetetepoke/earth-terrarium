@@ -8,8 +8,7 @@ import { PouchStage } from './pouch-stage';
 import { CARRY_KG } from './inventory';
 import { buildMesh } from './structures';
 import { CROPS, JOBS, cropStage, villageStage, DEFAULT_VILLAGE_NAME } from './village';
-import { JOB_LABEL, moodIcon, topNeed } from './people';
-const JOB_ICON = { gather: '🧺', farm: '🌱', hunt: '🏹' } as const;
+import { JOB_ICON, JOB_LABEL, moodIcon, topNeed } from './people';
 import { DISHES, ERAS, INGREDIENTS, MAX_SLOTS, METHODS, cookNutrition, eraIndex, methodById, resolveDish } from './cooking';
 
 export type Screen = 'pouch' | 'map' | 'village' | 'cook' | 'craft' | 'equip' | 'build' | 'zukan' | 'store';
@@ -304,7 +303,7 @@ export class Pouch {
     $('vgName').textContent = `${st.icon} ${v.name}`;
     el.className = 'vg-body';
     const kinds = Object.keys(BUILDS) as BuildKind[];
-    const days = info.kcal / 2000;
+    const days = g.villageDays(), hs = g.people.housing();
     const stock = info.stock.slice(0, 15).map(([id, n]) => `<div class="cell" title="${ITEMS[id].name}"><img alt=""><b>${n}</b></div>`).join('');
     el.innerHTML = `
       <div class="vgCol vgSum">
@@ -313,6 +312,7 @@ export class Pouch {
         <div class="vgStage">${st.name}</div>
         <div class="vgStat"><span>👤</span><b>${pop}</b><small>人（あなた${res.length ? `と住民${res.length}人` : ''}）</small></div>
         <div class="vgStat"><span>🏠</span><b>${info.nBuild}</b><small>建物</small></div>
+        <div class="vgStat"><span>🛏️</span><b>${hs.housed}/${res.length}</b><small>住む所（空き ${Math.max(0, hs.beds - hs.housed)}）</small></div>
         <div class="vgStat"><span>⭕</span><b>${v.r}</b><small>m（家から）</small></div>
         ${st.next ? `<div class="vgNext">次は ${st.next.icon} ${st.next.name}：${[st.next.needPop ? `仲間 あと${st.next.needPop}人` : '', st.next.needBuilds ? `建物 あと${st.next.needBuilds}` : ''].filter(Boolean).join('・')}</div>` : ''}
       </div>
@@ -323,13 +323,13 @@ export class Pouch {
         ${info.farms.length ? info.farms.map(f => f.crop ? `<div class="vgFarm"><span>${CROPS[f.crop.kind].icon}</span><i><u style="width:${Math.round(f.crop.growth * 100)}%"></u></i><small>${cropStage(f.crop)}${f.crop.moist <= 0.15 ? '・💧乾いている' : ''}</small></div>` : `<div class="vgFarm empty"><span>🟫</span><small>何も植えていない</small></div>`).join('') : '<p class="vgEmpty">畑はまだ無い（建築 → 畑）</p>'}
       </div>
       <div class="vgCol">
-        <h4>📦 物置の在庫 <small>🍖 ${Math.round(info.kcal).toLocaleString()} kcal（1人 約${days < 1 ? days.toFixed(1) : Math.floor(days)}日分）</small></h4>
+        <h4>📦 物置の在庫 <small>🍖 ${Math.round(info.kcal).toLocaleString()} kcal（${pop}人で 約${days < 1 ? days.toFixed(1) : Math.floor(days)}日分）${days < 2 && res.length ? ' ⚠️' : ''}</small></h4>
         <div class="grid vgStock">${stock || '<p class="vgEmpty">集落の物置は空（物置にしまった物だけを数える）</p>'}</div>
       </div>
       <div class="vgCol">
         <h4>🧑‍🌾 仕事</h4>
-        <div class="vgJobs">${JOBS.map(j => { const who = res.filter(r => r.job === j.id); const ready = j.id !== 'build'; return `<div class="${who.length ? 'on' : ''}" title="${j.note}"><span>${j.icon}</span>${j.name}<b>${ready ? who.length + '人' : '準備中'}</b><small>${who.map(r => esc(r.name)).join('・')}</small></div>`; }).join('')}</div>
-        <small class="why">住民に話しかけて、仕事を頼めます（建築はまだ任せられません）</small>
+        <div class="vgJobs">${JOBS.map(j => { const who = res.filter(r => r.job === j.id); const ready = true; return `<div class="${who.length ? 'on' : ''}" title="${j.note}"><span>${j.icon}</span>${j.name}<b>${ready ? who.length + '人' : '準備中'}</b><small>${who.map(r => esc(r.name)).join('・')}</small></div>`; }).join('')}</div>
+        <small class="why">住民に話しかけて、仕事を頼めます</small>
         ${this.peopleList()}
       </div>`;
     info.stock.slice(0, 15).forEach(([id], i) => void this.iconInto($('vgBody').querySelectorAll('.vgStock .cell')[i] as HTMLElement, ITEMS[id].atlasId));
