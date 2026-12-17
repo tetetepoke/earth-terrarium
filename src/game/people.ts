@@ -7,7 +7,7 @@ import { ITEMS, type ItemId } from './data';
 import { mulberry } from './rng';
 
 export type Role = 'wild' | 'follow' | 'wait' | 'resident';
-export type Job = 'gather' | 'farm' | 'hunt' | 'cook' | 'build' | null;
+export type Job = 'gather' | 'farm' | 'hunt' | 'cook' | 'build' | 'herd' | null;
 export type Skill = Exclude<Job, null>;
 export type Doing = 'idle' | 'walk' | 'gather' | 'eat' | 'sleep' | 'follow' | 'wait' | 'work' | 'hunt' | 'deposit' | 'talk';
 
@@ -170,8 +170,8 @@ export function greeting(p: Person, day: number): string {
   if (p.trust >= RECRUIT_TRUST) return 'また会えてうれしい';
   return p.mood > 0.2 ? 'やあ、いい天気だね' : 'ああ、あなたか';
 }
-export const JOB_LABEL: Record<Exclude<Job, null>, string> = { gather: '採集', farm: '畑仕事', hunt: '狩り', cook: '料理', build: '建築' };
-export const JOB_ICON: Record<Exclude<Job, null>, string> = { gather: '🧺', farm: '🌱', hunt: '🏹', cook: '🍖', build: '🔨' };
+export const JOB_LABEL: Record<Exclude<Job, null>, string> = { gather: '採集', farm: '畑仕事', hunt: '狩り', cook: '料理', build: '建築', herd: '牧畜' };
+export const JOB_ICON: Record<Exclude<Job, null>, string> = { gather: '🧺', farm: '🌱', hunt: '🏹', cook: '🍖', build: '🔨', herd: '🐐' };
 /** 仕事の腕前（無ければ個性から決まる最初の値） */
 export function skillOf(p: Person, s: Skill) { return p.skill?.[s] ?? Math.round((0.1 + (s === 'hunt' ? p.traits.brave : s === 'cook' ? p.traits.kind : p.traits.diligent) * 0.25) * 100) / 100; }
 /** 腕前を上げる（上限 1） */

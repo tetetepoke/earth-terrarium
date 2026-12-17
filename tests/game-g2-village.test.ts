@@ -18,12 +18,12 @@ describe('畑の育ち方', () => {
     expect(tempFactor(0)).toBe(0); expect(tempFactor(10)).toBeCloseTo(0.5); expect(tempFactor(20)).toBe(1); expect(tempFactor(33)).toBeCloseTo(0.5); expect(tempFactor(40)).toBe(0);
   });
   it('暖かく湿っていれば、ベリーは約3日で実る', () => {
-    const c: Crop = { kind: 'berries', growth: 0, moist: 1 };
+    const c: Crop = { kind: 'berry', growth: 0, moist: 1 };
     for (let m = 0; m < 3 * 1440; m += 10) growCrop(c, 10, 20, true);
     expect(c.growth).toBe(1);
   });
   it('雨が降らず水もやらないと、乾いてほとんど育たない', () => {
-    const wet: Crop = { kind: 'berries', growth: 0, moist: 1 }, dry: Crop = { kind: 'berries', growth: 0, moist: 1 };
+    const wet: Crop = { kind: 'berry', growth: 0, moist: 1 }, dry: Crop = { kind: 'berry', growth: 0, moist: 1 };
     for (let m = 0; m < 3 * 1440; m += 10) { growCrop(wet, 10, 20, m % 1440 < 60); growCrop(dry, 10, 20, false); }
     expect(dry.moist).toBe(0); expect(dry.growth).toBeLessThan(0.75); expect(wet.growth).toBe(1);
   });
@@ -42,24 +42,24 @@ describe('畑と作業台（ゲームの中）', () => {
   it('植える：種の分だけ持ち物から減り、足りなければ植えられない', () => {
     const g = newGame(), f = put(g, 'farm');
     g.inv.add('berries', 3);
-    expect(g.plant(f, 'berries')).toBe(false); expect(g.inv.count('berries')).toBe(3);
+    expect(g.plant(f, 'berry')).toBe(false); expect(g.inv.count('berries')).toBe(3);
     g.inv.add('berries', 4);
-    expect(g.plant(f, 'berries')).toBe(true); expect(g.inv.count('berries')).toBe(7 - CROPS.berries.seedN); expect(f.crop?.kind).toBe('berries');
-    expect(g.plant(f, 'berries')).toBe(false);   // もう植えてある
+    expect(g.plant(f, 'berry')).toBe(true); expect(g.inv.count('berries')).toBe(7 - CROPS.berry.seedN); expect(f.crop?.kind).toBe('berry');
+    expect(g.plant(f, 'berry')).toBe(false);   // もう植えてある
   });
   it('育ちきるまで収穫できず、育つと決まった数だけ取れて畑は空に戻る', () => {
     const g = newGame(), f = put(g, 'farm');
-    g.inv.add('berries', 5); g.plant(f, 'berries');
+    g.inv.add('berries', 5); g.plant(f, 'berry');
     expect(g.harvest(f)).toBe(0);
     f.crop!.growth = 1;
     const before = g.inv.count('berries');
-    expect(g.harvest(f)).toBe(CROPS.berries.yieldN);
-    expect(g.inv.count('berries')).toBe(before + CROPS.berries.yieldN); expect(f.crop).toBeUndefined();
+    expect(g.harvest(f)).toBe(CROPS.berry.yieldN);
+    expect(g.inv.count('berries')).toBe(before + CROPS.berry.yieldN); expect(f.crop).toBeUndefined();
     expect(g.harvest(f)).toBe(0);   // 二度は取れない
   });
   it('ゲームの時間が進むと畑が育つ（眠っている間も）', () => {
     const g = newGame(), f = put(g, 'farm');
-    g.inv.add('walnut', 3); g.plant(f, 'walnut');
+    g.inv.add('wild_yam', 1); expect(g.plant(f, 'yam')).toBe(true);
     const g0 = f.crop!.growth;
     g.step(0, 600, 'rest');
     expect(f.crop!.growth).toBeGreaterThanOrEqual(g0);
@@ -103,7 +103,7 @@ describe('集落', () => {
   });
   it('集落・畑の作物はセーブして再開すると戻る。古いセーブ・おかしな値も読める', () => {
     const g = newGame(); put(g, 'shelter', 6); g.foundVillage('川辺の里');
-    const f = put(g, 'farm', -4); g.inv.add('berries', 5); g.plant(f, 'berries'); f.crop!.growth = 0.4;
+    const f = put(g, 'farm', -4); g.inv.add('berries', 5); g.plant(f, 'berry'); f.crop!.growth = 0.4;
     const data = JSON.parse(JSON.stringify(g.save()));
     const h = newGame(); expect(h.load(data)).toBe(true);
     expect(h.village).toEqual(g.village);
@@ -112,6 +112,9 @@ describe('集落', () => {
     const k = newGame(); expect(k.load(old)).toBe(true); expect(k.village).toBeNull();
     const bad = JSON.parse(JSON.stringify(data)); bad.village = { name: '', x: 'a' }; bad.placed.find((p: { id: number }) => p.id === f.id).crop.kind = 'tomato';
     const m = newGame(); expect(m.load(bad)).toBe(true); expect(m.village).toBeNull(); expect(m.placed.find(p => p.id === f.id)!.crop).toBeUndefined();
+    // G2-2 のセーブは作物の名前が食材の名前（berries）だった → ベリーの低木（berry）として読む
+    const g22 = JSON.parse(JSON.stringify(data)); g22.placed.find((p: { id: number }) => p.id === f.id).crop.kind = 'berries';
+    const q = newGame(); expect(q.load(g22)).toBe(true); expect(q.placed.find(p => p.id === f.id)!.crop!.kind).toBe('berry');
   });
 });
 

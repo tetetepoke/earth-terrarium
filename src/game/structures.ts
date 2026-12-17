@@ -1,5 +1,6 @@
 // 建物の形（ローポリ・フラット）。フィールド・建てる前の見本・建築の画面の3D画像で同じ形を使う。
 import * as THREE from 'three';
+import { CROPS } from './village';
 import type { BuildKind } from './data';
 
 /** 建物の形（ローポリ）。向きは +Z が正面 */
@@ -36,6 +37,18 @@ export function buildMesh(kind: BuildKind): THREE.Group {
     add(new THREE.BoxGeometry(3.0, 0.08, 3.0), 0x7a5536, 0, 0.04, 0);
     for (const x of [-1.05, -0.35, 0.35, 1.05]) add(new THREE.BoxGeometry(0.42, 0.12, 2.7), 0x8d6440, x, 0.1, 0);
     for (let i = 0; i < 10; i++) { const a = i / 10 * Math.PI * 2; const st = add(new THREE.DodecahedronGeometry(0.11, 0), 0x9a948a, Math.cos(a) * 1.62, 0.06, Math.sin(a) * 1.62); st.scale.y = 0.6; }
+  } else if (kind === 'pen') {
+    // 囲い：杭を円く打ち（直径約6.4 m）、ひもで横木を2段に結ぶ。正面に出入り口。中に落ち葉を敷いたえさ場
+    const R = 3.2, n = 14;
+    for (let i = 0; i < n; i++) {
+      const a = (i + 0.5) / n * Math.PI * 2; if (Math.abs(Math.sin(a / 2 - Math.PI / 2)) < 0.12) continue; // 出入り口（+Z）
+      add(new THREE.CylinderGeometry(0.05, 0.06, 1.15, 5), 0x7a5232, Math.sin(a) * R, 0.57, Math.cos(a) * R);
+      const b = (i + 1.5) / n * Math.PI * 2; if (Math.abs(Math.sin(b / 2 - Math.PI / 2)) < 0.12) continue;
+      const mx = (Math.sin(a) + Math.sin(b)) / 2 * R, mz = (Math.cos(a) + Math.cos(b)) / 2 * R, len = 2 * R * Math.sin(Math.PI / n);
+      for (const y of [0.4, 0.85]) add(new THREE.CylinderGeometry(0.03, 0.03, len, 4), 0x8a6038, mx, y, mz, 0, -(a + b) / 2, Math.PI / 2);
+    }
+    const trough = add(new THREE.CylinderGeometry(0.5, 0.42, 0.18, 8), 0x8a6038, 0, 0.09, -1.6); trough.scale.z = 0.6;
+    for (let i = 0; i < 4; i++) add(new THREE.IcosahedronGeometry(0.16, 0), i % 2 ? 0xd2b86a : 0xb5642c, -0.25 + i * 0.16, 0.2, -1.6);
   } else if (kind === 'workbench') {
     // 作業台：2本の丸太の上に平たい石
     for (const z of [-0.25, 0.25]) add(new THREE.CylinderGeometry(0.16, 0.17, 1.3, 7), 0x7a5232, 0, 0.17, z, 0, 0, Math.PI / 2);
@@ -47,15 +60,18 @@ export function buildMesh(kind: BuildKind): THREE.Group {
 }
 
 /** 畑の作物（育ち具合 0〜1 で大きさと実が変わる） */
-export function cropMesh(kind: 'berries' | 'walnut', growth: number): THREE.Group {
-  const o = new THREE.Group(), g = Math.max(0.15, growth);
-  const leaf = new THREE.MeshLambertMaterial({ color: kind === 'walnut' ? 0x5f8f3a : 0x4f9a46, flatShading: true });
-  const fruit = new THREE.MeshLambertMaterial({ color: kind === 'walnut' ? 0x8a6a3a : 0x4a4aa0, flatShading: true });
+/** 畑の作物の見た目：植物カタログの形・葉と実の色（G2-5） */
+export function cropMesh(kind: string, growth: number): THREE.Group {
+  const o = new THREE.Group(), g = Math.max(0.15, growth), p = CROPS[kind]?.plant;
+  const hx = (c: string | null | undefined, d: number) => c ? parseInt(c.slice(1), 16) : d;
+  const tall = p?.form === 'fruit_tree' || p?.form === 'palm' || p?.form === 'bush';
+  const leaf = new THREE.MeshLambertMaterial({ color: hx(p?.colors.leaf, 0x4f9a46), flatShading: true });
+  const fruit = new THREE.MeshLambertMaterial({ color: hx(p?.colors.fruit, 0x4a4aa0), flatShading: true });
   for (const x of [-1.05, -0.35, 0.35, 1.05]) for (const z of [-0.9, 0, 0.9]) {
     const b = new THREE.Mesh(new THREE.IcosahedronGeometry(0.22, 0), leaf);
-    b.scale.setScalar(g * (kind === 'walnut' ? 1.3 : 1)); b.scale.y *= kind === 'walnut' ? 1.6 : 0.9;
+    b.scale.setScalar(g * (tall ? 1.3 : 1)); b.scale.y *= tall ? 1.6 : 0.9;
     b.position.set(x, 0.16 + b.scale.y * 0.2, z); o.add(b);
-    if (growth >= 1) for (let k = 0; k < 3; k++) { const f = new THREE.Mesh(new THREE.IcosahedronGeometry(0.05, 0), fruit); f.position.set(x + (k - 1) * 0.09, b.position.y + 0.12, z + ((k * 7) % 3 - 1) * 0.08); o.add(f); }
+    if (growth >= 1 && p?.colors.fruit) for (let k = 0; k < 3; k++) { const f = new THREE.Mesh(new THREE.IcosahedronGeometry(0.05, 0), fruit); f.position.set(x + (k - 1) * 0.09, b.position.y + 0.12, z + ((k * 7) % 3 - 1) * 0.08); o.add(f); }
   }
   return o;
 }

@@ -9,6 +9,7 @@
 import { ALL_SPECIES as SPECIES, speciesById, suitability, realmAt, type SpeciesDef, type Climate, type Realm } from './catalog';
 import type { Region } from './world';
 import { mulberry } from './rng';
+import type { Kept } from './livestock';
 
 export type AnimalState = 'graze' | 'wander' | 'alert' | 'flee' | 'charge' | 'dead';
 export interface Animal {
@@ -19,6 +20,10 @@ export interface Animal {
   stunUntil?: number;
   /** 最後に命中した時刻（描画の反応用） */
   hitAt?: number;
+  /** 飼っている動物（G2-6 牧畜）。野生の数には数えない */
+  kept?: Kept;
+  /** 囲いの中で歩いて行く先 */
+  tx?: number; tz?: number;
 }
 export interface PlayerView { x: number; z: number; crouch: boolean; running: boolean; alive: boolean; facing: number }
 export interface EcoEvent { type: 'attack' | 'born' | 'predation' | 'decay'; uid: number; damage?: number; sp: string }
@@ -134,7 +139,10 @@ export class Ecology {
     }
   }
 
-  living(spId?: string) { return this.animals.filter(a => a.state !== 'dead' && (!spId || a.sp.id === spId)); }
+  /** 野生の生きている動物（飼っている動物は除く） */
+  living(spId?: string) { return this.animals.filter(a => a.state !== 'dead' && !a.kept && (!spId || a.sp.id === spId)); }
+  /** (x, z) に1頭置く（囲いで生まれた子など） */
+  spawnAt(sp: SpeciesDef, x: number, z: number) { return this.add(sp, x, z); }
   counts() { const c: Record<string, number> = {}; for (const sp of this.local) c[sp.id] = this.living(sp.id).length; return c; }
 
   /** 人に気づく距離。 */
@@ -155,7 +163,7 @@ export class Ecology {
   update(dt: number, dtMin: number, now: number, p: PlayerView, night: boolean): EcoEvent[] {
     const ev: EcoEvent[] = [];
     for (const a of this.animals) {
-      if (a.state === 'dead') continue;
+      if (a.state === 'dead' || a.kept) continue; // 飼っている動物は livestock.ts が動かす
       if (Math.abs(a.x - p.x) > ACTIVE_RADIUS || Math.abs(a.z - p.z) > ACTIVE_RADIUS) continue;
       const dx = p.x - a.x, dz = p.z - a.z, d = Math.hypot(dx, dz);
       const sees = p.alive && d < this.detectRange(a, p, night);

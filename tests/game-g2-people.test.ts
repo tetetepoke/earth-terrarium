@@ -117,7 +117,7 @@ describe('仲間と住民', () => {
     box.items = [['berries', 5]];
     g.command(p, 'resident', 'farm'); p.kcal = 2400;
     step(g, 60, 0.2);
-    expect(farm.crop?.kind).toBe('berries'); expect((box.items ?? []).find(x => x[0] === 'berries')).toBeUndefined();
+    expect(farm.crop?.kind).toBe('berry'); expect((box.items ?? []).find(x => x[0] === 'berries')).toBeUndefined();
   });
   it('狩りの係は、生きている動物をしとめて解体する（その動物はいなくなる）', () => {
     const g = newGame(), p = bring(g); p.role = 'follow'; p.traits.brave = 1;

@@ -1779,6 +1779,20 @@
       "model": null,
       "status": "placeholder",
       "source": "植物の食材 G3-F012 を焼いた物（GLB未入手）"
+    },
+    "G3-F013": {
+      "name": "卵",
+      "kind": "item",
+      "model": null,
+      "status": "placeholder",
+      "source": "植物の食材 G3-F013（GLB未入手）"
+    },
+    "G3-F013C": {
+      "name": "焼いた卵",
+      "kind": "item",
+      "model": null,
+      "status": "placeholder",
+      "source": "植物の食材 G3-F013 を焼いた物（GLB未入手）"
     }
   }
 }

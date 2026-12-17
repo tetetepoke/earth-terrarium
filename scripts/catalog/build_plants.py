@@ -7,8 +7,8 @@ def rows(name):
         if line.strip() and not line.startswith('#'): yield line.rstrip('\n').split('\t')
 plants = []
 for v in rows('plants_table.tsv'):
-    assert len(v) == 16, v[0]
-    gid, pid, name, sci, form, tC, pMm, elev, realms, ab, colors, parts, label, icon, habitat, features = v
+    assert len(v) == 17, v[0]
+    gid, pid, name, sci, form, tC, pMm, elev, realms, ab, colors, parts, label, icon, habitat, features, crop = v
     ps = []
     for p in parts.split(';'):
         f = p.split(':'); d = {'item': f[0], 'stock': float(f[1]), 'regrow': float(f[2]), 'take': int(f[3])}
@@ -19,7 +19,8 @@ for v in rows('plants_table.tsv'):
     c = [('#' + x) if x != '-' else None for x in colors.split(',')]
     plants.append({'gid': gid, 'id': pid, 'name': name, 'sci': sci, 'form': form,
         'habitat': {'tempC': [float(x) for x in tC.split(',')], 'precipMm': [float(x) for x in pMm.split(',')], 'elevMaxM': float(elev), 'realms': realms.split(','), 'text': habitat},
-        'abundance': float(ab), 'colors': {'trunk': c[0], 'leaf': c[1], 'fruit': c[2]}, 'parts': ps, 'label': label, 'icon': icon, 'features': features, 'est': True})
+        'abundance': float(ab), 'colors': {'trunk': c[0], 'leaf': c[1], 'fruit': c[2]}, 'parts': ps, 'label': label, 'icon': icon, 'features': features, 'est': True,
+        **({'crop': dict(zip(['seed', 'seedN', 'yieldN', 'days'], [crop.split(':')[0]] + [float(x) for x in crop.split(':')[1:]]))} if crop != '-' else {})})
 foods = []
 for v in rows('foods_table.tsv'):
     assert len(v) == 13, v[0]
