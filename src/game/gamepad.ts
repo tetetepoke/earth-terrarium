@@ -29,7 +29,7 @@ const dz = (v: number) => (Math.abs(v) < DEAD ? 0 : (v - Math.sign(v) * DEAD) / 
 /** 今いちばん手前にある画面（メニュー・はじめの画面・建築のバー・倒れた画面） */
 function activeLayer(menuOpen: boolean, building: boolean): HTMLElement | null {
   const vis = (id: string) => { const e = document.getElementById(id); return e && !e.hidden && e.getClientRects().length > 0 ? e : null; };
-  return vis('intro') ?? vis('dead') ?? (menuOpen ? vis('pouch') : null) ?? (building ? vis('buildBar') : null);
+  return vis('intro') ?? vis('dead') ?? vis('talk') ?? (menuOpen ? vis('pouch') : null) ?? (building ? vis('buildBar') : null);
 }
 function buttonsIn(layer: HTMLElement): HTMLElement[] {
   return Array.from(layer.querySelectorAll<HTMLElement>('button')).filter(b => {

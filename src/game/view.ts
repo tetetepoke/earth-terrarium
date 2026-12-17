@@ -8,6 +8,8 @@ import { SPECIES, ITEMS, BUILDS, RECIPES, type BuildKind } from './data';
 import type { Atlas } from './atlas';
 import { GearRig } from './gear';
 import { buildMesh, cropMesh } from './structures';
+import { CLOTHS, HAIRS, SKINS } from './people';
+import type { PersonWork } from './people-sim';
 import { RIVER_BANK, RIVER_FREEBOARD } from './world';
 import type { Animal } from './ecology';
 
@@ -38,6 +40,8 @@ export class View {
   private shown: ResourceNode[] = [];
   private fireObjs = new Map<number, THREE.Group>();
   private placedObjs = new Map<number, THREE.Object3D>();
+  /** 人（G2-3）：近くの人だけ作る。主人公と同じ人間のモデルを、肌・髪・服の色を変えて使う */
+  private personObjs = new Map<number, PersonObj>();
   private thrownGroup = new THREE.Group();
   private groundObjs = new Map<object, THREE.Object3D>();
   private fireLight = new THREE.PointLight(0xffa040, 0, 14, 1.6);
@@ -286,6 +290,42 @@ export class View {
     }
   }
 
+  private syncPeople(dt: number) {
+    const g = this.game, P = g.player, r = g.region;
+    for (const p of g.people.people) {
+      const d = Math.hypot(p.x - P.x, p.z - P.z);
+      let e = this.personObjs.get(p.id);
+      if (!p.alive || d > 220) { if (e && !e.loading) { this.scene.remove(e.o); this.personObjs.delete(p.id); } continue; }
+      if (!e) {
+        const ent: PersonObj = { o: new THREE.Group(), acts: new Map(), cur: '', label: nameSprite(p.name), loading: true };
+        this.personObjs.set(p.id, ent);
+        void this.atlas.model('HERO', (this.atlas.entries.HERO?.heightM ?? 1.6) * (p.sex === 'f' ? 0.96 : 1.02)).then(m => {
+          m.traverse(o => { const mesh = o as THREE.Mesh; if (!mesh.isMesh) return; const mats = (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).map(mt => { const c = (mt as THREE.MeshStandardMaterial).clone(); const n = c.name;
+            if (n === 'Skin') c.color.setHex(SKINS[p.look.skin]); else if (n === 'Hair') c.color.setHex(HAIRS[p.look.hair]); else if (n === 'Paint') c.color.setHex(CLOTHS[p.look.cloth]); return c; });
+            mesh.material = Array.isArray(mesh.material) ? mats : mats[0]; });
+          m.add(blob(0.4)); ent.label.position.y = 2.05; m.add(ent.label);
+          const clips = (m.userData.animations ?? []) as THREE.AnimationClip[];
+          if (clips.length) { ent.mixer = new THREE.AnimationMixer(m.children[0]); for (const c of clips) ent.acts.set(c.name, ent.mixer.clipAction(c)); }
+          ent.o = m; ent.loading = false; this.scene.add(m);
+        });
+        e = ent;
+      }
+      if (e.loading) continue;
+      const w = p as PersonWork, swim = r.depthAt(p.x, p.z) > 1.1;
+      const y = swim ? r.waterSurfaceAt(p.x, p.z)! - 1.05 : r.heightAt(p.x, p.z);
+      e.o.position.set(p.x, y, p.z); e.o.rotation.y = p.facing;
+      e.label.visible = p.met && d < 30;
+      const busyAnim = w.anim && (w.animUntil ?? 0) > g.now ? w.anim : '';
+      const clip = busyAnim || (swim ? 'Swim' : w.moving ? (p.doing === 'follow' && d > 8 ? 'Run' : 'Walk') : p.doing === 'sleep' ? 'Sleep' : p.doing === 'eat' ? 'Eat' : 'Idle');
+      if (clip !== e.cur) {
+        const next = e.acts.get(clip), prev = e.acts.get(e.cur);
+        if (next) { next.reset(); if (clip === 'Sleep') { next.setLoop(THREE.LoopOnce, 1); next.clampWhenFinished = true; } else next.setLoop(THREE.LoopRepeat, Infinity); next.play(); if (prev) prev.crossFadeTo(next, 0.25, false); }
+        e.cur = clip;
+      }
+      if (d < 120) e.mixer?.update(dt);
+    }
+  }
+
   private syncAnimals() {
     const g = this.game, px = g.player.x, pz = g.player.z;
     const alive = new Set<number>();
@@ -441,6 +481,7 @@ export class View {
       if (k >= 1) { this.scene.remove(f.obj); this.flights.splice(this.flights.indexOf(f), 1); }
     }
     this.syncAnimals();
+    this.syncPeople(dt);
     this.syncStructures();
     this.lighting();
     this.renderer.render(this.scene, this.camera);
@@ -460,3 +501,18 @@ function blob(r: number) {
   return m;
 }
 
+
+/** 名前の札（近くの、知っている人の頭の上） */
+function nameSprite(name: string): THREE.Sprite {
+  const c = document.createElement('canvas'); c.width = 256; c.height = 64;
+  const x = c.getContext('2d')!; x.font = '800 34px system-ui, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
+  const w = Math.min(250, x.measureText(name).width + 34);
+  x.fillStyle = 'rgba(36,30,24,.78)'; x.beginPath(); x.roundRect((256 - w) / 2, 8, w, 48, 22); x.fill();
+  x.fillStyle = '#fff4d0'; x.fillText(name, 128, 33);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, transparent: true }));
+  s.scale.set(1.7, 0.425, 1); s.renderOrder = 10; s.visible = false;
+  return s;
+}
+
+interface PersonObj { o: THREE.Object3D; mixer?: THREE.AnimationMixer; acts: Map<string, THREE.AnimationAction>; cur: string; label: THREE.Sprite; loading?: boolean }

@@ -13,6 +13,7 @@ import { MAX_KCAL, MAX_WATER } from './survival';
 import { canRun, staminaMax, needStage } from './stamina';
 import { gaitFor } from './movement';
 import { FullMap, MiniMap } from './map-view';
+import { Talk } from './talk';
 import { regionFromBuffers, type EnvSnapshot } from './world';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -34,6 +35,8 @@ async function boot() {
   miniMap = new MiniMap(game, () => { if (!pouch.open && started) pouch.show(() => { hudT = -1; hotbarKey = ''; }, 'map'); });
   game.onOpenCooking = () => pouch.openCooking(() => { hudT = -1; hotbarKey = ''; });
   game.onOpenStorage = box => pouch.openStorage(box, () => { hudT = -1; hotbarKey = ''; });
+  talk = new Talk(game, () => { hudT = -1; saveGame(game); });
+  game.onTalk = p => { if (!pouch.open) talk.show(p); };
   // 建築：見本の操作（向き・距離・建てる・やめる）
   const rot = (d: number) => { if (game.ghost) game.ghost.rot += d; };
   const dist = (d: number) => { if (game.ghost) game.ghost.dist = Math.max(1.5, Math.min(8, game.ghost.dist + d)); };
@@ -44,8 +47,8 @@ async function boot() {
   setupHud(game, view);
   // コントローラー（Proコンなど）
   const pad = new Gamepad(input, {
-    menuOpen: () => pouch.open,
-    closeMenu: () => pouch.hide(),
+    menuOpen: () => pouch.open || talk.open,
+    closeMenu: () => { if (talk.open) talk.hide(); else pouch.hide(); },
     openMenu: scr => { const close = () => { hudT = -1; hotbarKey = ''; }; if (!pouch.open) pouch.show(close, (scr ?? 'pouch') as Screen); else if (scr) pouch.go(scr as Screen); hudT = -1; },
     building: () => !!game.ghost,
     look: (dx, dy) => { if (!dx && !dy) return; lastLook = performance.now(); view.camYaw -= dx * 0.045; view.camPitch = clamp(view.camPitch + dy * 0.03, -0.1, 1.2); },
@@ -57,7 +60,7 @@ async function boot() {
   function loop(t: number) {
     const dt = Math.min(0.1, (t - last) / 1000); last = t;
     pad.poll(dt);
-    if (started && !pouch.open) {
+    if (started && !pouch.open && !talk.open) {
       // 移動（カメラの向きに対して）
       const busy = game.now < game.busyUntil || game.sleeping || !game.body.alive;
       const mx = busy ? 0 : input.moveX, mz = busy ? 0 : input.moveZ;
@@ -104,8 +107,8 @@ async function boot() {
     pouch.frame(dt);
     huntHud(game, view);
     hud(game, view);
-    staminaRing(game, view, dt, started && !pouch.open);
-    if (!pouch.open) miniMap.draw(view.camYaw);
+    staminaRing(game, view, dt, started && !pouch.open && !talk.open);
+    if (!pouch.open && !talk.open) miniMap.draw(view.camYaw);
     requestAnimationFrame(loop);
   }
   requestAnimationFrame(loop);
@@ -321,6 +324,7 @@ function huntHud(game: Game, view: View) {
 let hudT = 0;
 let swimHintShown = false;
 let miniMap: MiniMap;
+let talk: Talk;
 let fullMap: FullMap;
 /** スタミナの輪（ゼルダのように主人公の横）：減っている間と戻っている間だけ出す。満タンで止まると 1 秒で消える */
 let ringShow = 0;
