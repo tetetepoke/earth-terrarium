@@ -4,6 +4,8 @@ import { NODE_ATLAS } from './zukan';
 import { ITEMS, RECIPES, type ItemId, type Recipe } from './data';
 import type { Gait } from './movement';
 import { MapState } from './map';
+import { PeopleSim } from './people-sim';
+import { TALK_R, gift, invite, meet, remember, talk, type Job, type Person } from './people';
 import { CROPS, DEFAULT_VILLAGE_NAME, VILLAGE_R, cleanVillageName, cropStage, growCrop, villageStats, type Crop, type CropKind, type Village } from './village';
 import { spendStamina, stepStamina, type StaminaMode } from './stamina';
 import { Body, type Activity } from './survival';
@@ -43,6 +45,11 @@ export class Game {
   map!: MapState;
   /** 自分の集落（まだ無ければ null） */
   village: Village | null = null;
+  private seedNum = 1;
+  /** この世界に暮らす人（仲間・住民） */
+  people!: PeopleSim;
+  /** 話しかけたとき（main.ts で会話の画面を開く） */
+  onTalk?: (p: Person) => void;
   private revealAt = { x: 0, z: 0 };
   placed: Placed[] = [];
   thrown: Thrown[] = [];
@@ -95,8 +102,10 @@ export class Game {
     this.region = region;
     this.map = new MapState(region.extent);
     this.eco = new Ecology(this.region, seed);
+    this.people = new PeopleSim(this, seed);
     this.weather = new Weather(env);
     this.rnd = mulberry(hashStr(env.seed) ^ seed);
+    this.seedNum = seed;
     this.placePlayer();
   }
 
@@ -105,6 +114,7 @@ export class Game {
     Object.assign(this.player, { x: s.x, z: s.z, y: this.region.heightAt(s.x, s.z), facing: this.region.spawnFacing });
     this.eco.ensureAround(s.x, s.z, s);
     this.map?.reveal(s.x, s.z); this.revealAt = { x: s.x, z: s.z };
+    this.people?.ensureAround(s.x, s.z);
   }
   act(name: string, t: number) { this.anim = { name, t }; }
 
@@ -210,6 +220,9 @@ export class Game {
     }
     const box = this.near(this.placed.filter(o => o.kind === 'storage'), 2);
     if (box) out.push({ id: 'storage', icon: '📦', label: '物置を開く', note: `${box.items?.reduce((a, b) => a + b[1], 0) ?? 0} 個しまってある`, at: at(box.x, box.z, 1.1), run: () => this.onOpenStorage?.(box) });
+    // 人：近くにいれば話しかけられる
+    const person = this.people.nearest(p.x, p.z, TALK_R);
+    if (person) out.push({ id: 'talk', icon: '💬', label: person.met ? `${person.name}と話す` : '話しかける', note: person.met ? undefined : '知らない人がいる', at: at(person.x, person.z, 1.9), run: () => { meet(person, this.weather.day); this.onTalk?.(person); } });
     const farm = this.near(this.placed.filter(o => o.kind === 'farm'), 2.6);
     if (farm) {
       const fat = at(farm.x, farm.z, 0.6), c = farm.crop;
@@ -343,6 +356,23 @@ export class Game {
     if (got < all) { c.left = all - got; this.say(`荷物がいっぱいで ${got} 個しか持てない（残り ${c.left} 個は畑に残した）`); if (got) this.work(5); return got; }
     f.crop = undefined; this.act('Swing', 1.2); this.say(`${cr.icon} ${cr.name}を ${got} 個収穫した`); this.work(15);
     return got;
+  }
+
+  // ---------- 人 ----------
+  talkTo(q: Person) { meet(q, this.weather.day); const d = talk(q, this.weather.day); this.work(5); return d; }
+  giftTo(q: Person, id: ItemId) { if (!this.inv.remove(id)) return null; return gift(q, id, this.weather.day); }
+  inviteP(q: Person) { const r = invite(q, this.weather.day, this.rnd); if (r.ok) this.say(`🤝 ${q.name}が仲間になった！`); return r; }
+  /** 仲間への頼みごと：ついて来て／ここで待って／集落に住んで（仕事つき） */
+  command(q: Person, role: 'follow' | 'wait' | 'resident', job: Job = null): string | null {
+    if (q.role === 'wild') return 'まだ仲間ではない';
+    if (role === 'resident') {
+      if (!this.village) return '先に集落をつくろう（ポーチ → 集落）';
+      if (q.role !== 'resident') remember(q, { day: this.weather.day, kind: 'joined', note: `${this.village.name}に住みはじめた`, trust: 0 });
+      q.homeX = this.village.x + Math.sin(q.id) * 6; q.homeZ = this.village.z + Math.cos(q.id) * 6;
+    }
+    if (role === 'wait') { q.homeX = q.x; q.homeZ = q.z; }
+    q.role = role; q.job = role === 'resident' ? job : null; q.doing = 'idle'; q.think = 0;
+    return null;
   }
 
   // ---------- 集落 ----------
@@ -614,6 +644,8 @@ export class Game {
     this.body = new Body(); this.inv = new Inventory(); this.sleeping = false; this.thrown = []; this.equipped = null; this.wear = {}; this.gear = {};
     this.region = keep.region; this.eco = keep.eco; this.weather = keep.weather;
     this.lives++;
+    // 新しい人間は、世界の人にとって知らない人（住民は集落で暮らし続ける。ついて来ていた人は集落か自分の野営地へ）
+    for (const q of this.people.people) { q.met = false; q.trust = 0; if (q.role === 'follow' || q.role === 'wait') q.role = this.village ? 'resident' : 'wild'; if (q.role === 'resident' && this.village) { q.homeX = this.village.x; q.homeZ = this.village.z; } }
     this.placePlayer();
     this.say(`${this.lives}人目の人間として、同じ地球に降り立った（世界はそのまま続いている）`);
   }
@@ -657,7 +689,11 @@ export class Game {
     if (day !== this.lastDay) { this.region.regrow(day - this.lastDay); this.lastDay = day; this.say(`☀️ ${day}日目の朝をむかえた`); }
     // 動物：初めて近づいた区画に、その区画の頭数を置く
     const cell = `${Math.floor(this.player.x / 1000)},${Math.floor(this.player.z / 1000)}`;
-    if (cell !== this.ecoCell) { this.ecoCell = cell; this.eco.ensureAround(this.player.x, this.player.z, this.player); }
+    if (cell !== this.ecoCell) { this.ecoCell = cell; this.eco.ensureAround(this.player.x, this.player.z, this.player); this.people.ensureAround(this.player.x, this.player.z); }
+    // 人の暮らし（眠っている間は移動を止めて時間だけ進める）
+    this.people.step(this.sleeping ? 0 : dt, dtMin);
+    if (!this.sleeping) this.people.helpHunt(this.target());
+    for (const m of this.people.events.splice(0)) this.say(m);
     const ev = this.eco.update(this.sleeping ? Math.min(dt, 0.05) : dt, dtMin, this.now,
       { x: this.player.x, z: this.player.z, crouch: this.player.crouch, running: this.player.running, alive: this.body.alive, facing: this.player.facing }, this.weather.night);
     for (const e of ev) {
@@ -681,7 +717,7 @@ export class Game {
       v: 1, envCell: this.env.cell, seed: this.env.seed, savedAt: Date.now(),
       body: { ...this.body, nutr: { ...this.body.nutr } }, inv: [...this.inv.items.entries()],
       player: { ...this.player }, weather: { minutes: this.weather.minutes, raining: this.weather.raining },
-      map: this.map.save(), village: this.village,
+      map: this.map.save(), village: this.village, people: this.people.save(),
       fires: this.fires, placed: this.placed, thrown: this.thrown, lives: this.lives, nextId: this.nextId, lastDay: this.lastDay,
       eco: this.eco.save(), stocks: this.region.changedStocks(), equipped: this.equipped as ItemId | null, wear: this.wear, gear: this.gear, era: this.era as EraId, dishFood: this.dishFood, knownDishes: this.knownDishes, discovered: [...this.discovered],
     };
@@ -721,6 +757,10 @@ export class Game {
     const vv = (s as { village?: Village | null }).village;
     this.village = vv && Number.isFinite(vv.x) && Number.isFinite(vv.z) && cleanVillageName(String(vv.name)) ? { name: cleanVillageName(String(vv.name))!, x: vv.x, z: vv.z, r: Number.isFinite(vv.r) ? vv.r : VILLAGE_R, founded: Number.isFinite(vv.founded) ? vv.founded : 0 } : null;
     for (const p of this.placed) if (p.crop && !(p.crop.kind in CROPS)) p.crop = undefined;
+    // 人（以前の保存データには無い：まわりに暮らす人を種から決め直す）
+    this.people = new PeopleSim(this, this.seedNum);
+    this.people.load((s as { people?: unknown }).people);
+    this.people.ensureAround(this.player.x, this.player.z);
     this.map.reveal(this.player.x, this.player.z); this.revealAt = { x: this.player.x, z: this.player.z };
     this.say('前回の続きから再開した');
     return true;

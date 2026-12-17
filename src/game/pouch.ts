@@ -8,6 +8,8 @@ import { PouchStage } from './pouch-stage';
 import { CARRY_KG } from './inventory';
 import { buildMesh } from './structures';
 import { CROPS, JOBS, cropStage, villageStage, DEFAULT_VILLAGE_NAME } from './village';
+import { JOB_LABEL, moodIcon, topNeed } from './people';
+const JOB_ICON = { gather: '🧺', farm: '🌱', hunt: '🏹' } as const;
 import { DISHES, ERAS, INGREDIENTS, MAX_SLOTS, METHODS, cookNutrition, eraIndex, methodById, resolveDish } from './cooking';
 
 export type Screen = 'pouch' | 'map' | 'village' | 'cook' | 'craft' | 'equip' | 'build' | 'zukan' | 'store';
@@ -15,7 +17,7 @@ export type Screen = 'pouch' | 'map' | 'village' | 'cook' | 'craft' | 'equip' | 
 const SCREENS: { id: Screen; icon: string; name: string }[] = [
   { id: 'pouch', icon: '🎒', name: '持ち物' },
   { id: 'map', icon: '🗺️', name: '地図' },
-  { id: 'village', icon: '🏘️', name: '集落' },
+  { id: 'village', icon: '🏘️', name: '集落・仲間' },
   { id: 'cook', icon: '🍖', name: '料理' },
   { id: 'craft', icon: '🛠️', name: '製作' },
   { id: 'equip', icon: '🧥', name: '装備' },
@@ -293,11 +295,12 @@ export class Pouch {
         <p>家のまわり（半径 45 m）が集落になります。建物・畑・物置の在庫をまとめて見られます。仲間が住むと仕事を任せられ、集落が育ちます。</p>
         <label>集落の名前 <input id="vgNameIn" maxlength="16" value="${DEFAULT_VILLAGE_NAME}"></label>
         <button id="vgFound" class="big" ${why ? 'disabled' : ''}>🏘️ 集落をつくる</button>${why ? `<small class="why">${why}</small>` : ''}</div>`;
+      el.insertAdjacentHTML('beforeend', `<div class="vgCol">${this.peopleList()}</div>`);
       $('vgFound').onclick = () => { const err = g.foundVillage(($('vgNameIn') as HTMLInputElement).value); if (err) g.say(err); this.renderVillage(); };
       $('vgName').textContent = '';
       return;
     }
-    const info = g.villageInfo()!, pop = 1, st = villageStage(pop, info.nBuild);
+    const info = g.villageInfo()!, res = g.people.residents(), pop = 1 + res.length, st = villageStage(pop, info.nBuild);
     $('vgName').textContent = `${st.icon} ${v.name}`;
     el.className = 'vg-body';
     const kinds = Object.keys(BUILDS) as BuildKind[];
@@ -308,7 +311,7 @@ export class Pouch {
         <div class="vgBig">${st.icon}</div>
         <div class="vgTitle"><b id="vgShowName">${esc(v.name)}</b><button id="vgRename" aria-label="名前を変える">✏️</button></div>
         <div class="vgStage">${st.name}</div>
-        <div class="vgStat"><span>👤</span><b>${pop}</b><small>人（あなた）</small></div>
+        <div class="vgStat"><span>👤</span><b>${pop}</b><small>人（あなた${res.length ? `と住民${res.length}人` : ''}）</small></div>
         <div class="vgStat"><span>🏠</span><b>${info.nBuild}</b><small>建物</small></div>
         <div class="vgStat"><span>⭕</span><b>${v.r}</b><small>m（家から）</small></div>
         ${st.next ? `<div class="vgNext">次は ${st.next.icon} ${st.next.name}：${[st.next.needPop ? `仲間 あと${st.next.needPop}人` : '', st.next.needBuilds ? `建物 あと${st.next.needBuilds}` : ''].filter(Boolean).join('・')}</div>` : ''}
@@ -322,9 +325,12 @@ export class Pouch {
       <div class="vgCol">
         <h4>📦 物置の在庫 <small>🍖 ${Math.round(info.kcal).toLocaleString()} kcal（1人 約${days < 1 ? days.toFixed(1) : Math.floor(days)}日分）</small></h4>
         <div class="grid vgStock">${stock || '<p class="vgEmpty">集落の物置は空（物置にしまった物だけを数える）</p>'}</div>
-        <h4>🧑‍🌾 仕事を任せる</h4>
-        <div class="vgJobs">${JOBS.map(j => `<button disabled title="${j.note}"><span>${j.icon}</span>${j.name}<small>住民 0人</small></button>`).join('')}</div>
-        <small class="why">仲間が住むと、狩り・採集・畑仕事・建築を任せられます（次の段階）</small>
+      </div>
+      <div class="vgCol">
+        <h4>🧑‍🌾 仕事</h4>
+        <div class="vgJobs">${JOBS.map(j => { const who = res.filter(r => r.job === j.id); const ready = j.id !== 'build'; return `<div class="${who.length ? 'on' : ''}" title="${j.note}"><span>${j.icon}</span>${j.name}<b>${ready ? who.length + '人' : '準備中'}</b><small>${who.map(r => esc(r.name)).join('・')}</small></div>`; }).join('')}</div>
+        <small class="why">住民に話しかけて、仕事を頼めます（建築はまだ任せられません）</small>
+        ${this.peopleList()}
       </div>`;
     info.stock.slice(0, 15).forEach(([id], i) => void this.iconInto($('vgBody').querySelectorAll('.vgStock .cell')[i] as HTMLElement, ITEMS[id].atlasId));
     $('vgRename').onclick = () => {
@@ -332,6 +338,17 @@ export class Pouch {
       ($('vgNameIn') as HTMLInputElement).focus();
       $('vgNameOk').onclick = () => { const err = g.renameVillage(($('vgNameIn') as HTMLInputElement).value); if (err) g.say(err); this.renderVillage(); };
     };
+  }
+
+  /** 出会った人の一覧（気分・信頼・役目・距離・欲求） */
+  private peopleList() {
+    const g = this.game, P = g.player, met = g.people.people.filter(p => p.met && p.alive);
+    if (!met.length) return '<h4>👥 出会った人</h4><p class="vgEmpty">まだだれにも会っていない。地図の外へ歩くと、旅の人に出会うことがある</p>';
+    const order = { resident: 0, follow: 1, wait: 2, wild: 3 } as const;
+    return `<h4>👥 出会った人 <small>${met.length}人</small></h4><div class="vgPeople">${met.sort((a, b) => order[a.role] - order[b.role] || b.trust - a.trust).map(p => {
+      const need = topNeed(p), d = Math.hypot(p.x - P.x, p.z - P.z);
+      const role = p.role === 'resident' ? (p.job ? JOB_ICON[p.job] + ' ' + JOB_LABEL[p.job] : '🏡 住民') : p.role === 'follow' ? '🚶 同行' : p.role === 'wait' ? '✋ 待機' : '🌿 旅の人';
+      return `<div><span class="f">${moodIcon(p)}</span><b>${esc(p.name)}</b><small>${role}・${d < 1000 ? Math.round(d) + ' m' : (d / 1000).toFixed(1) + ' km'}${need ? '・' + need.icon : ''}</small><i title="信頼"><u style="width:${Math.round(p.trust)}%"></u></i></div>`; }).join('')}</div>`;
   }
 
   renderStore() {

@@ -424,6 +424,34 @@ body.menu #miniWrap { display: none; }
 .vgCard h3 { margin: 2px 0; color: #ffe39a; } .vgCard p { font-size: 13px; margin: 6px 0 10px; } .vgCard label { display: block; margin-bottom: 10px; font-weight: 800; }
 .vgCard button.big { min-height: var(--tap-main); padding: 0 22px; border: 0; border-radius: 14px; background: #f2c24e; color: #3a2a10; font-weight: 800; font-size: 16px; } .vgCard button.big:disabled { opacity: .4; }
 #vgName { color: #f4ead6; font-weight: 800; margin-left: auto; }
+
+/* ===== 会話（G2-3） ===== */
+#talk { position: fixed; inset: 0; z-index: 60; display: flex; align-items: flex-end; justify-content: center; padding: calc(8px + var(--sa-t)) calc(8px + var(--sa-r)) calc(8px + var(--sa-b)) calc(8px + var(--sa-l)); background: linear-gradient(transparent 30%, rgba(0,0,0,.45)); }
+#talk[hidden] { display: none; }
+.tkCard { width: min(820px, 100%); max-height: 100%; overflow-y: auto; background: rgba(36,30,24,.95); color: #f4ead6; border-radius: 20px; padding: 10px 14px; box-shadow: 0 6px 24px rgba(0,0,0,.5); }
+.tkHead { display: flex; align-items: center; gap: 10px; }
+.tkFace { font-size: 40px; line-height: 1; }
+.tkWho { flex: 1; min-width: 0; } .tkWho b { font-size: 20px; } .tkWho small { display: block; font-size: 12px; opacity: .8; }
+.tkTraits { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 3px; } .tkTraits span { font-size: 11px; background: rgba(255,255,255,.1); border-radius: 8px; padding: 1px 6px; } .tkTraits .need { background: rgba(240,120,60,.35); }
+.tkTrust { width: 150px; text-align: center; } .tkTrust span { font-size: 18px; } .tkTrust i { position: relative; display: block; height: 12px; background: rgba(0,0,0,.4); border-radius: 7px; overflow: hidden; } .tkTrust u { display: block; height: 100%; background: #f28aa8; } .tkTrust em { position: absolute; top: 0; bottom: 0; width: 2px; background: #fff; } .tkTrust small { font-size: 11px; }
+.tkSay { margin: 8px 2px; font-size: 16px; font-weight: 700; color: #fff4d0; }
+.tkBody { display: flex; gap: 10px; align-items: flex-start; }
+.tkOpts { flex: 1; display: flex; flex-wrap: wrap; gap: 6px; }
+.tkOpts > button, .tkJobs button { min-height: var(--tap-main); min-width: 96px; border: 0; border-radius: 14px; background: #f4ead6; color: #3a2a10; font-weight: 800; font-size: 14px; padding: 4px 12px; }
+.tkOpts > button span { font-size: 18px; margin-right: 4px; } .tkOpts > button small { display: block; font-size: 10px; font-weight: 600; }
+.tkOpts button:disabled { opacity: .4; } .tkOpts button.hot { background: #ffd36b; } .tkJobs button.on { background: #7fe08a; }
+.tkJobs { width: 100%; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; background: rgba(255,255,255,.06); border-radius: 14px; padding: 6px; } .tkJobs b { font-size: 13px; margin-right: 4px; } .tkJobs small { font-size: 11px; opacity: .8; }
+.tkMem { width: 190px; margin: 0; padding: 6px 8px; list-style: none; background: rgba(255,255,255,.06); border-radius: 12px; font-size: 12px; } .tkMem b { display: block; color: #ffe39a; margin-bottom: 2px; } .tkMem small { margin-left: 4px; opacity: .6; }
+.tkNone { font-size: 13px; opacity: .8; }
+
+.vg-body { grid-template-columns: 24% 1fr 1fr 1fr; }
+.vg-body.vg-new { grid-template-columns: 1.3fr 1fr; place-items: stretch; }
+.vg-body.vg-new .vgCard { align-self: center; justify-self: center; }
+.vgJobs div { background: rgba(255,255,255,.07); border-radius: 12px; padding: 4px 6px; font-size: 13px; font-weight: 800; opacity: .55; } .vgJobs div.on { opacity: 1; background: rgba(127,224,138,.18); }
+.vgJobs div span { font-size: 17px; margin-right: 3px; } .vgJobs div b { float: right; } .vgJobs div small { display: block; font-size: 10px; font-weight: 600; }
+.vgPeople div { display: grid; grid-template-columns: 26px 1fr; grid-template-rows: auto auto auto; column-gap: 6px; padding: 4px 0; border-bottom: 1px solid rgba(255,255,255,.08); }
+.vgPeople .f { grid-row: 1 / 4; font-size: 22px; } .vgPeople b { font-size: 14px; } .vgPeople small { font-size: 11px; opacity: .85; }
+.vgPeople i { height: 6px; background: rgba(0,0,0,.35); border-radius: 4px; overflow: hidden; } .vgPeople u { display: block; height: 100%; background: #f28aa8; }
 </style>
 </head>
 <body>
@@ -444,6 +472,7 @@ body.menu #miniWrap { display: none; }
   <div id="fauna"></div>
   <div><button class="icon-btn" id="infoBtn">ℹ️ 説明</button></div>
 </div>
+<div id="talk" hidden></div>
 <div id="toast"></div>
 <svg id="staRing" hidden viewBox="0 0 44 44" aria-label="スタミナ"><circle cx="22" cy="22" r="17" class="bg"/><circle id="staCap" cx="22" cy="22" r="17" class="cap"/><circle id="staVal" cx="22" cy="22" r="17" class="val"/></svg>
 <div id="stick"><div id="knob"></div></div>
@@ -583,7 +612,7 @@ body.menu #miniWrap { display: none; }
     </div>
   </div>
   <div id="scrVillage" class="scr" hidden>
-    <div class="ph-top"><div class="scrTitle">🏘️ 集落</div><div id="vgName"></div><span class="pauseChip" title="メニューを開いている間、ゲームの時間は止まっています">⏸<small>停止中</small></span><button class="phClose" aria-label="閉じる">✕</button></div>
+    <div class="ph-top"><div class="scrTitle">🏘️ 集落・仲間</div><div id="vgName"></div><span class="pauseChip" title="メニューを開いている間、ゲームの時間は止まっています">⏸<small>停止中</small></span><button class="phClose" aria-label="閉じる">✕</button></div>
     <div id="vgBody" class="vg-body"></div>
   </div>
   <div id="scrMap" class="scr" hidden>
