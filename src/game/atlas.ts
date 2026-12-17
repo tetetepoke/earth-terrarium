@@ -12,6 +12,7 @@ import { nodeGeometry } from './node-geo';
 import { NODE_ATLAS } from './zukan';
 import type { NodeKind } from './world';
 import { ITEMS, type ItemId } from './data';
+import { speciesById, type SpeciesDef } from './catalog';
 
 export interface AtlasEntry { name: string; kind: string; model: string | null; status: 'official' | 'placeholder' | 'candidate' | 'design-approved'; source?: string; heightM?: number; note?: string; base?: string }
 
@@ -153,11 +154,64 @@ export function placeholder(id: string): THREE.Object3D {
     ball(g, 0xd59a8a, 0, 0.56, 0.84, 0.08, 0.07, 0.03, 0);
     for (const s of [-1, 1]) { cone(g, CREAM, s * 0.1, 0.52, 0.76, 0.02, 0.1, 0, s * 0.6); ball(g, body, s * 0.17, 0.84, 0.48, 0.08, 0.08, 0.04); }
     eyes(g, 0.12, 0.7, 0.66, 0.03);
+  } else if (speciesById(id)) { // 動物カタログの種：体のつくり（body）と色から共通の形で作る
+    generic(g, speciesById(id)!);
   } else { // 不明な ID：灰色の箱に目（図鑑のモデル待ち）
     ball(g, 0xb0aaa0, 0, 0.5, 0, 0.4, 0.4, 0.4); eyes(g, 0.13, 0.55, 0.35, 0.04);
   }
   g.userData.placeholder = true;
   return g;
+}
+
+const hex = (c: string | undefined, d: number) => c ? parseInt(c.replace('#', ''), 16) : d;
+
+/**
+ * 動物カタログの種の仮モデル（図鑑のGLBが届くまで）。体のつくり body ごとの共通の形に、カタログの色（体・腹）を塗る。
+ * 大きさは atlas.model が肩の高さに合わせるので、ここでは形の比率だけを決める。正面は +Z。
+ */
+function generic(g: THREE.Group, sp: SpeciesDef) {
+  const c = hex(sp.color[0], 0xa89070), c2 = hex(sp.color[1], CREAM);
+  const quad = (o: { leg: number; body: [number, number, number]; neck: number; head: number; snout: number; ears: 'up' | 'round' | 'long' | 'none'; tail: number; horn?: boolean; trunk?: boolean; mane?: boolean }) => {
+    const L = o.leg, [bw, bh, bl] = o.body, y = L + bh * 0.8;
+    legs(g, c, bw * 0.6, bl * 0.65, L + bh * 0.3, Math.max(0.05, bw * 0.28));
+    ball(g, c, 0, y, 0, bw, bh, bl);
+    ball(g, c2, 0, y - bh * 0.45, 0, bw * 0.75, bh * 0.5, bl * 0.75);
+    const hy = y + o.neck, hz = bl * 0.95 + o.head * 0.4;
+    if (o.neck > 0.15) ball(g, c, 0, y + o.neck * 0.5, bl * 0.85, o.head * 0.45, o.neck * 0.6, o.head * 0.45);
+    if (o.mane) ball(g, c2, 0, hy, hz - o.head * 0.3, o.head * 1.35, o.head * 1.3, o.head * 1.1);
+    ball(g, c, 0, hy, hz, o.head, o.head * 0.95, o.head);
+    ball(g, CREAM, 0, hy - o.head * 0.3, hz + o.head * 0.7, o.head * 0.45, o.head * 0.35, o.snout);
+    ball(g, INK, 0, hy - o.head * 0.15, hz + o.head * 0.62 + o.snout * 0.9, o.head * 0.12, o.head * 0.09, o.head * 0.08, 0);
+    eyes(g, o.head * 0.42, hy + o.head * 0.15, hz + o.head * 0.78, o.head * 0.14);
+    for (const s of [-1, 1]) {
+      if (o.ears === 'up') { cone(g, c, s * o.head * 0.55, hy + o.head * 0.95, hz - o.head * 0.1, o.head * 0.28, o.head * 0.6, 0, -s * 0.25); }
+      if (o.ears === 'round') { ball(g, c, s * o.head * 0.7, hy + o.head * 0.75, hz - o.head * 0.15, o.head * 0.28, o.head * 0.28, o.head * 0.12); ball(g, EAR_IN, s * o.head * 0.7, hy + o.head * 0.75, hz - o.head * 0.08, o.head * 0.17, o.head * 0.17, o.head * 0.05); }
+      if (o.ears === 'long') { ball(g, c, s * o.head * 0.35, hy + o.head * 1.3, hz - o.head * 0.2, o.head * 0.22, o.head * 0.8, o.head * 0.12); ball(g, EAR_IN, s * o.head * 0.35, hy + o.head * 1.3, hz - o.head * 0.13, o.head * 0.13, o.head * 0.6, o.head * 0.05); }
+      if (o.horn) cone(g, 0x6b4a2e, s * o.head * 0.35, hy + o.head * 1.1, hz - o.head * 0.1, o.head * 0.1, o.head * 0.9, 0, -s * 0.2);
+    }
+    if (o.trunk) { const t = ball(g, c, 0, hy - o.head * 0.9, hz + o.head * 1.0, o.head * 0.22, o.head * 1.0, o.head * 0.22); t.rotation.x = 0.25; for (const s of [-1, 1]) ball(g, c, s * o.head * 1.0, hy, hz - o.head * 0.3, o.head * 0.1, o.head * 0.9, o.head * 0.7); }
+    if (o.tail > 0) { const t = ball(g, c, 0, y + bh * 0.2, -bl * 1.05 - o.tail * 0.4, bw * 0.15, bw * 0.15, o.tail); t.rotation.x = -0.5; }
+  };
+  switch (sp.body) {
+    case 'deer': quad({ leg: 0.55, body: [0.22, 0.22, 0.45], neck: 0.35, head: 0.15, snout: 0.09, ears: 'up', tail: 0.06, horn: sp.massKg > 20 }); break;
+    case 'horse': quad({ leg: 0.65, body: [0.25, 0.26, 0.55], neck: 0.45, head: 0.15, snout: 0.15, ears: 'up', tail: 0.35, mane: false }); break;
+    case 'tall': quad({ leg: 1.0, body: [0.25, 0.27, 0.48], neck: sp.massKg > 600 ? 1.4 : 0.5, head: 0.15, snout: 0.12, ears: 'up', tail: 0.3, horn: true }); break;
+    case 'big': quad({ leg: 0.6, body: [0.5, 0.45, 0.7], neck: 0.1, head: 0.35, snout: 0.15, ears: sp.id === 'elephant' ? 'none' : 'round', tail: 0.2, trunk: sp.id === 'elephant' }); break;
+    case 'pig': quad({ leg: 0.25, body: [0.3, 0.28, 0.5], neck: 0.05, head: 0.24, snout: 0.2, ears: 'up', tail: 0.08 }); break;
+    case 'cat': quad({ leg: 0.35, body: [0.22, 0.2, 0.48], neck: 0.15, head: 0.2, snout: 0.07, ears: 'round', tail: 0.45, mane: sp.id === 'lion' }); break;
+    case 'dog': case 'fox': quad({ leg: 0.38, body: [0.2, 0.2, 0.42], neck: 0.18, head: 0.17, snout: 0.15, ears: 'up', tail: 0.35 }); break;
+    case 'bear': quad({ leg: 0.3, body: [0.42, 0.4, 0.55], neck: 0.1, head: 0.28, snout: 0.12, ears: 'round', tail: 0.05 }); break;
+    case 'weasel': quad({ leg: 0.12, body: [0.18, 0.15, 0.48], neck: 0.05, head: 0.16, snout: 0.08, ears: 'round', tail: 0.3 }); break;
+    case 'rabbit': quad({ leg: 0.08, body: [0.25, 0.25, 0.3], neck: 0.15, head: 0.2, snout: 0.06, ears: 'long', tail: 0.06 }); break;
+    case 'small': quad({ leg: 0.06, body: [0.25, 0.22, 0.35], neck: 0.1, head: 0.2, snout: 0.07, ears: 'round', tail: 0.25 }); break;
+    case 'kangaroo': quad({ leg: 0.25, body: [0.22, 0.35, 0.3], neck: 0.4, head: 0.14, snout: 0.1, ears: 'long', tail: 0.5 }); break;
+    case 'turtle': { ball(g, c, 0, 0.3, 0, 0.5, 0.3, 0.6); ball(g, c2, 0, 0.12, 0, 0.45, 0.1, 0.55); ball(g, c2, 0, 0.25, 0.65, 0.18, 0.16, 0.2); eyes(g, 0.08, 0.3, 0.8, 0.035); for (const sx of [-1, 1]) for (const sz of [-1, 1]) ball(g, c2, sx * 0.4, 0.08, sz * 0.4, 0.1, 0.08, 0.12); break; }
+    case 'reptile': case 'snake': { const n = sp.body === 'snake' ? 6 : 3; for (let i = 0; i < n; i++) ball(g, c, Math.sin(i) * 0.1, 0.15, 0.3 - i * 0.35, 0.2 - i * 0.02, 0.13, 0.25); ball(g, c, 0, 0.18, 0.55, 0.18, 0.13, 0.25); ball(g, c2, 0, 0.08, 0.1, 0.18, 0.05, 0.5); eyes(g, 0.1, 0.27, 0.7, 0.035); if (sp.body === 'reptile') for (const sx of [-1, 1]) for (const sz of [-1, 1]) ball(g, c, sx * 0.25, 0.06, sz * 0.25 + 0.1, 0.07, 0.07, 0.09); break; }
+    case 'amph': { ball(g, c, 0, 0.3, 0, 0.45, 0.3, 0.45); ball(g, c2, 0, 0.18, 0.15, 0.35, 0.15, 0.3); eyes(g, 0.2, 0.58, 0.3, 0.08); for (const s of [-1, 1]) { ball(g, c, s * 0.42, 0.12, -0.2, 0.18, 0.12, 0.3); ball(g, c, s * 0.25, 0.1, 0.35, 0.1, 0.1, 0.12); } break; }
+    case 'primate': { legs(g, c, 0.16, 0.2, 0.35, 0.08); ball(g, c, 0, 0.55, 0, 0.26, 0.3, 0.32); ball(g, c2, 0, 0.5, 0.12, 0.18, 0.2, 0.2); ball(g, c, 0, 0.92, 0.25, 0.22, 0.21, 0.2); ball(g, c2, 0, 0.88, 0.4, 0.15, 0.13, 0.07); eyes(g, 0.08, 0.94, 0.43, 0.035); for (const s of [-1, 1]) ball(g, c2, s * 0.22, 0.95, 0.24, 0.07, 0.08, 0.04); if (sp.id !== 'gorilla') { const t = ball(g, c, 0, 0.6, -0.5, 0.05, 0.05, 0.3); t.rotation.x = -0.7; } break; }
+    case 'bird': { const leg = sp.heightM > 0.8 ? 0.55 : 0.2; for (const s of [-1, 1]) { ball(g, 0x7a6048, s * 0.1, leg * 0.5, 0, 0.025, leg * 0.5, 0.025); ball(g, 0x7a6048, s * 0.1, 0.02, 0.05, 0.05, 0.02, 0.08); } ball(g, c, 0, leg + 0.2, 0, 0.22, 0.2, 0.3); ball(g, c2, 0, leg + 0.15, 0.08, 0.16, 0.14, 0.2); const nk = sp.heightM > 0.8 ? 0.4 : 0.15; ball(g, c, 0, leg + 0.25 + nk * 0.5, 0.25, 0.06, nk * 0.6, 0.06); ball(g, c, 0, leg + 0.3 + nk, 0.3, 0.13, 0.13, 0.13); cone(g, 0xe0b040, 0, leg + 0.28 + nk, 0.48, 0.045, 0.16, Math.PI / 2); eyes(g, 0.07, leg + 0.33 + nk, 0.4, 0.03); const t = ball(g, c, 0, leg + 0.22, -0.35, 0.14, 0.05, 0.18); t.rotation.x = 0.4; break; }
+    default: ball(g, c, 0, 0.5, 0, 0.4, 0.4, 0.4); ball(g, c2, 0, 0.35, 0.2, 0.3, 0.2, 0.2); eyes(g, 0.13, 0.55, 0.35, 0.04);
+  }
 }
 
 /** 角の丸い箱（主人公の積み木のような顔・体に使う） */

@@ -1,7 +1,7 @@
 // 立体図鑑（ゲーム内）：見つけた動物・植物・食べ物・鉱物・道具を、3D図鑑と同じ共通IDで登録する。
 // モデルは Atlas（game-atlas.json）から読むので、図鑑側の正式 GLB が対応表に入れば図鑑画面も自動で差し替わる。
 // 文章は実在の生き物・素材の一般的な性質（G1 の簡略化：地域の気候との厳密な対応はまだ見ていない）。
-import { ITEMS, SPECIES, type ItemId } from './data';
+import { ITEMS, SPECIES, type ItemId, type SpeciesDef } from './data';
 import type { NodeKind } from './world';
 
 export type ZCat = 'animal' | 'plant' | 'food' | 'mineral' | 'craft';
@@ -26,6 +26,11 @@ const ANIMAL_TEXT: Record<string, { habitat: string; features: string }> = {
   rabbit: { habitat: '草原や林のふち。やぶの近く', features: '大きな耳で音を聞き分け、ジグザグに走って逃げる。夜明けと夕方に活発' },
   boar: { habitat: '森・やぶ・水辺。泥浴びをする', features: '何でも食べる雑食。鼻で土を掘る。追い詰められると突進してくる' },
   lynx: { habitat: '深い森。岩場や倒木の多い所', features: '単独で狩りをする肉食獣。耳の先の黒い房毛と短い尾が目印' },
+};
+
+const DIET: Record<string, string> = {
+  grazer: '草を食べる', browser: '木の葉や芽を食べる', frugivore: '果実や種を食べる', omnivore: '植物も動物も食べる雑食',
+  carnivore: 'ほかの動物を狩って食べる肉食', insectivore: '虫を食べる', filter: '水中の小さな生き物をこして食べる', nectar: '花のみつを吸う', herbivore: '植物を食べる', detritivore: '落ち葉や死がいを食べる',
 };
 
 /** 資源（フィールドの木・草・石）→ 図鑑ID。石と火打ち石は持ち物と同じID */
@@ -58,11 +63,12 @@ function catOf(id: ItemId): ZCat {
 }
 
 /** 図鑑の全項目（表示順）。料理の栄養は cooking.ts が読み込み時に入れるので、呼ぶたびに作る */
-export function zukanEntries(): ZEntry[] {
-  const animals: ZEntry[] = SPECIES.map(s => ({
+/** species：図鑑に並べる動物（ふつうはこの土地に住む種。省略するとカタログの全種） */
+export function zukanEntries(species: SpeciesDef[] = SPECIES): ZEntry[] {
+  const animals: ZEntry[] = species.map(s => ({
     atlasId: s.atlasId, cat: 'animal', name: s.name,
-    habitat: ANIMAL_TEXT[s.id]?.habitat ?? '—', features: `${ANIMAL_TEXT[s.id]?.features ?? ''}（体重 約${s.massKg} kg・肩の高さ 約${s.heightM} m）`,
-    uses: Object.keys(s.yields).map(k => ITEMS[k as ItemId].name).join('・') + '（解体して得る）', how: '近くで見かける',
+    habitat: ANIMAL_TEXT[s.id]?.habitat ?? s.profile.habitat.text, features: `${ANIMAL_TEXT[s.id]?.features ?? `${s.sci}。${DIET[s.diet] ?? ''}`}（体重 約${s.massKg} kg・肩の高さ 約${s.heightM} m）`,
+    uses: Object.keys(s.yields).length ? Object.keys(s.yields).map(k => ITEMS[k as ItemId].name).join('・') + '（解体して得る）' : '小さすぎて狩りの対象にならない', how: '近くで見かける',
   }));
   const seen = new Set<string>();
   const items: ZEntry[] = [];

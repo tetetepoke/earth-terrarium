@@ -95,13 +95,13 @@ describe('G1 一連の操作：採集 → 製作 → 狩猟 → 火 → 調理 �
     expect(g.inv.count('spear')).toBe(1);
     expect(g.fires.length).toBe(1); expect(g.placed.some(p => p.kind === 'bed')).toBe(true);
     // 狩り：シカの近くで槍を突く
-    const deer = g.eco.living('deer')[0];
-    const before = g.eco.living('deer').length;
+    const deer = g.eco.living('bushbuck')[0];
+    const before = g.eco.living('bushbuck').length;
     for (let i = 0; i < 6 && deer.state !== 'dead'; i++) {
       walkTo(g, deer.x - Math.sin(0) * 1.5, deer.z - 1.5); g.player.facing = 0; g.attack();
     }
     expect(deer.state).toBe('dead');
-    expect(g.eco.living('deer').length).toBe(before - 1); // 数が減る
+    expect(g.eco.living('bushbuck').length).toBe(before - 1); // 数が減る
     walkTo(g, deer.x + 0.5, deer.z); g.butcher(deer);
     expect(g.inv.count('raw_meat')).toBeGreaterThan(0);
     // 火：炉のそばで火をおこす（乾いた日）
@@ -126,19 +126,19 @@ describe('G1 一連の操作：採集 → 製作 → 狩猟 → 火 → 調理 �
   });
   it('動物は無限に湧かない：狩りつくすと増えない', () => {
     const g = newGame(5);
-    for (const a of g.eco.living('boar')) g.eco.damage(a, 999, g.now);
+    for (const a of g.eco.living('bushpig')) g.eco.damage(a, 999, g.now);
     const before = g.eco.animals.length;
     for (let d = 0; d < 30; d++) g.eco.daily(g.now);
-    expect(g.eco.living('boar').length).toBe(0);
+    expect(g.eco.living('bushpig').length).toBe(0);
     // 同じ場所に居続けても新しい区画は増えない（無限に湧かない）
     g.step(1); expect(g.eco.animals.length).toBeLessThanOrEqual(before + 30);
-    const deer = g.eco.living('deer').length;
+    const deer = g.eco.living('bushbuck').length;
     for (let d = 0; d < 60; d++) g.eco.daily(g.now);
-    expect(g.eco.living('deer').length).toBeLessThanOrEqual(g.eco.carrying.get('deer')!);
+    expect(g.eco.living('bushbuck').length).toBeLessThanOrEqual(g.eco.carrying.get('bushbuck')!);
     expect(deer).toBeGreaterThan(0);
   });
   it('しゃがむと気づかれにくく、走ると気づかれやすい', () => {
-    const g = newGame(); const a = g.eco.living('deer')[0];
+    const g = newGame(); const a = g.eco.living('bushbuck')[0];
     const p = { x: a.x + 10, z: a.z, crouch: false, running: false, alive: true, facing: 0 };
     const walk = g.eco.detectRange(a, p, false), crouch = g.eco.detectRange(a, { ...p, crouch: true }, false), run = g.eco.detectRange(a, { ...p, running: true }, false);
     expect(crouch).toBeLessThan(walk); expect(run).toBeGreaterThan(walk);
@@ -164,13 +164,13 @@ describe('G1 一連の操作：採集 → 製作 → 狩猟 → 火 → 調理 �
   });
   it('収支：出生は環境収容力を超えず、捕食でウサギが減り、採った資源は増えない石と再生する植物に分かれる', () => {
     const g = newGame(9);
-    const K = g.eco.carrying.get('rabbit')!;
-    const r0 = g.eco.living('rabbit').length;
+    const K = g.eco.carrying.get('blueduiker')!;
+    const r0 = g.eco.living('blueduiker').length;
     let born = 0, eaten = 0;
-    for (let d = 0; d < 120; d++) for (const e of g.eco.daily(g.now)) { if (e.type === 'born' && e.sp === 'rabbit') born++; if (e.type === 'predation') eaten++; }
-    expect(g.eco.living('rabbit').length).toBe(r0 + born - eaten);
-    expect(g.eco.living('rabbit').length).toBeLessThanOrEqual(Math.ceil(K));
-    if (g.eco.living('lynx').length) expect(eaten).toBeGreaterThan(0);
+    for (let d = 0; d < 120; d++) for (const e of g.eco.daily(g.now)) { if (e.type === 'born' && e.sp === 'blueduiker') born++; if (e.type === 'predation') eaten++; }
+    expect(g.eco.living('blueduiker').length).toBe(r0 + born - eaten);
+    expect(g.eco.living('blueduiker').length).toBeLessThanOrEqual(Math.ceil(K));
+    if (g.eco.living('leopard').length) expect(eaten).toBeGreaterThan(0);
     const stone = g.region.nodesNear(g.player.x, g.player.z, 300).find(n => n.kind === 'stone')!;
     const bush = g.region.nodesNear(g.player.x, g.player.z, 300).find(n => n.kind === 'bush')!;
     stone.stock.stone = 0; bush.stock.berries = 0; g.region.regrow(3);
@@ -178,11 +178,11 @@ describe('G1 一連の操作：採集 → 製作 → 狩猟 → 火 → 調理 �
   });
   it('死んで再スタートしても、採った資源と減った動物はそのまま', () => {
     const g = newGame(); const n = g.region.nodesNear(g.player.x, g.player.z, 200).find(o => o.kind === 'flint')!;
-    n.stock.flint = 0; const deer = g.eco.living('deer')[0]; g.eco.damage(deer, 999, g.now);
-    const living = g.eco.living('deer').length;
+    n.stock.flint = 0; const deer = g.eco.living('bushbuck')[0]; g.eco.damage(deer, 999, g.now);
+    const living = g.eco.living('bushbuck').length;
     g.body.hurt(1000); g.restart();
     expect(g.region.nodesNear(n.x, n.z, 1).find(o => o.id === n.id)!.stock.flint).toBe(0);
-    expect(g.eco.living('deer').length).toBe(living);
+    expect(g.eco.living('bushbuck').length).toBe(living);
   });
   it('空腹の速さ：満腹から空腹（500 kcal）まで、歩き回って実時間30〜60分、安静ならもっと長く、走るともっと短い', () => {
     const env0 = { airC: 22, wet: false, fireHeat: 0, bed: false, shelter: false, clothing: 0 };
@@ -199,7 +199,7 @@ describe('G1 一連の操作：採集 → 製作 → 狩猟 → 火 → 調理 �
     g.inv.add('stone_axe'); g.equip('stone_axe');
     expect(g.actions().find(a => a.id === 'gather')!.label).toContain('石斧');
     // 槍を持って動物の近くへ：突く／投げる。持っていなければ「槍を手に持つ」
-    const deer = g.eco.living('deer')[0];
+    const deer = g.eco.living('bushbuck')[0];
     g.inv.add('spear'); g.equip(null);
     walkTo(g, deer.x + 8, deer.z);
     expect(g.actions().some(a => a.id === 'equip' && a.label.includes('槍'))).toBe(true);
@@ -208,7 +208,7 @@ describe('G1 一連の操作：採集 → 製作 → 狩猟 → 火 → 調理 �
     walkTo(g, deer.x + 2, deer.z);
     expect(g.actions().find(a => a.id === 'attack')!.label).toContain('突く');
     // 刃物が無いと解体は押せず、理由が出る
-    const h = newGame(4); const d2 = h.eco.living('deer')[0]; h.eco.damage(d2, 999, h.now); walkTo(h, d2.x + 1, d2.z);
+    const h = newGame(4); const d2 = h.eco.living('bushbuck')[0]; h.eco.damage(d2, 999, h.now); walkTo(h, d2.x + 1, d2.z);
     const b = h.actions().find(a => a.id === 'butcher')!; expect(b.disabled).toContain('石の刃');
   });
   it('道具を作ると手に持ち、道具には名前・使い方・条件がある', () => {
@@ -241,7 +241,7 @@ describe('G1 一連の操作：採集 → 製作 → 狩猟 → 火 → 調理 �
   });
   it('データ：作り方の材料はすべて実在の持ち物、動物は図鑑のIDを持つ', () => {
     for (const r of RECIPES) for (const k of Object.keys(r.need)) expect(ITEMS[k as keyof typeof ITEMS]).toBeTruthy();
-    for (const s of SPECIES) expect(s.atlasId).toMatch(/^A\d{5}$/);
+    for (const s of SPECIES) expect(s.atlasId).toMatch(/^(A\d{5}|CL-A\d{3})$/); // 図鑑の正式番号か、素材制作室の仮ID
   });
 });
 
@@ -257,7 +257,7 @@ describe('G1 道具の耐久', () => {
   });
   it('槍で突くと傷み、壊れたら素手に戻る。耐久は保存される', () => {
     const g = newGame(); g.inv.add('spear'); g.equip('spear');
-    const deer = g.eco.living('deer')[0];
+    const deer = g.eco.living('bushbuck')[0];
     g.wear.spear = 24; g.player.x = deer.x - 1.8; g.player.z = deer.z;
     g.attack(deer);
     expect(g.inv.count('spear')).toBe(0); expect(g.held()).toBeNull();

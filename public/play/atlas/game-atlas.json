@@ -337,6 +337,1196 @@
       "model": null,
       "status": "placeholder",
       "source": "図鑑の植物・岩の GLB 待ち（正式IDも未確認）。ゲームがフィールドと同じ形で作る仮モデル"
+    },
+    "A00001": {
+      "name": "キツネ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00001（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00002": {
+      "name": "ヒグマ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00002（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00004": {
+      "name": "ハリネズミ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00004（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00005": {
+      "name": "フクロウ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00005（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00006": {
+      "name": "パンダ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00006（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00007": {
+      "name": "ライオン",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00007（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00008": {
+      "name": "ゾウ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00008（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00009": {
+      "name": "キリン",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00009（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00010": {
+      "name": "サイ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00010（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00011": {
+      "name": "シマウマ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00011（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00012": {
+      "name": "ミーアキャット",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00012（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00013": {
+      "name": "マガモ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00013（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00014": {
+      "name": "カエル",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00014（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00015": {
+      "name": "カワウソ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00015（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00016": {
+      "name": "カバ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00016（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00017": {
+      "name": "フラミンゴ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00017（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00018": {
+      "name": "ワニ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00018（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00019": {
+      "name": "クジラ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00019（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00020": {
+      "name": "イルカ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00020（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00021": {
+      "name": "タコ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00021（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00022": {
+      "name": "カニ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00022（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00023": {
+      "name": "ペンギン",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00023（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00024": {
+      "name": "アザラシ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00024（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00026": {
+      "name": "青い小鳥",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00026（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00027": {
+      "name": "カメ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00027（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00028": {
+      "name": "リス",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00028（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00029": {
+      "name": "ミツバチ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00029（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00030": {
+      "name": "モンシロチョウ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00030（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00031": {
+      "name": "バッタ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00031（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00032": {
+      "name": "ミミズ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00032（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00033": {
+      "name": "ウシ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00033（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00034": {
+      "name": "ブタ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00034（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00035": {
+      "name": "ヒツジ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00035（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00036": {
+      "name": "ニワトリ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00036（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00037": {
+      "name": "ノネズミ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00037（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00038": {
+      "name": "カタツムリ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00038（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00039": {
+      "name": "サケ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00039（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00040": {
+      "name": "エビ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00040（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00041": {
+      "name": "オオカミ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00041（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00043": {
+      "name": "アライグマ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00043（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00044": {
+      "name": "キツツキ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00044（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00045": {
+      "name": "ウマ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00045（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00046": {
+      "name": "ヤギ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00046（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00047": {
+      "name": "アルパカ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00047（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00048": {
+      "name": "タカ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00048（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00049": {
+      "name": "ビーバー",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00049（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00050": {
+      "name": "赤トンボ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00050（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00051": {
+      "name": "クマノミ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00051（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00052": {
+      "name": "イカ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00052（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00053": {
+      "name": "ホッキョクグマ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00053（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00054": {
+      "name": "セイウチ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00054（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00055": {
+      "name": "ニシツノメドリ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00055（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00056": {
+      "name": "ホッキョクウサギ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00056（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00057": {
+      "name": "ヒトコブラクダ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00057（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00058": {
+      "name": "フェネック",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00058（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00059": {
+      "name": "サソリ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00059（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00060": {
+      "name": "トビネズミ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00060（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00061": {
+      "name": "オニオオハシ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00061（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00062": {
+      "name": "アカメアマガエル",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00062（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00063": {
+      "name": "ジャガー",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00063（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00064": {
+      "name": "ナマケモノ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00064（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00065": {
+      "name": "シャチ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00065（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00066": {
+      "name": "マンタ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00066（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00067": {
+      "name": "ヒトデ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00067（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00068": {
+      "name": "クラゲ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00068（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00069": {
+      "name": "コアラ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00069（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00070": {
+      "name": "カンガルー",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00070（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00071": {
+      "name": "カモノハシ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00071（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00072": {
+      "name": "ウォンバット",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00072（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00073": {
+      "name": "トラ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00073（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00074": {
+      "name": "レッサーパンダ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00074（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00075": {
+      "name": "サル",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00075（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00076": {
+      "name": "バク",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00076（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00077": {
+      "name": "柴犬",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00077（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00078": {
+      "name": "三毛猫",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00078（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00079": {
+      "name": "ロバ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00079（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00080": {
+      "name": "ヒヨコ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00080（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00081": {
+      "name": "テントウムシ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00081（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00082": {
+      "name": "カブトムシ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00082（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00083": {
+      "name": "クワガタムシ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00083（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00084": {
+      "name": "ホタル",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00084（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00085": {
+      "name": "スズメ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00085（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00086": {
+      "name": "コンゴウインコ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00086（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00087": {
+      "name": "クジャク",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00087（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00088": {
+      "name": "ハクチョウ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00088（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00089": {
+      "name": "タヌキ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00089（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00090": {
+      "name": "モグラ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00090（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00091": {
+      "name": "スカンク",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00091（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00092": {
+      "name": "アルマジロ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00092（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00093": {
+      "name": "カピバラ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00093（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00094": {
+      "name": "オカピ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00094（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00095": {
+      "name": "ワオキツネザル",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00095（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00096": {
+      "name": "アメリカバイソン",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00096（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00097": {
+      "name": "マンボウ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00097（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00098": {
+      "name": "ハリセンボン",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00098（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00099": {
+      "name": "タツノオトシゴ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00099（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00100": {
+      "name": "ウーパールーパー",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00100（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00101": {
+      "name": "タンチョウ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00101（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00102": {
+      "name": "カワセミ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00102（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00103": {
+      "name": "オシドリ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00103（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00104": {
+      "name": "ツバメ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00104（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00105": {
+      "name": "イッカク",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00105（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00106": {
+      "name": "シュモクザメ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00106（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00107": {
+      "name": "ロブスター",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00107（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00108": {
+      "name": "アシカ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00108（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00109": {
+      "name": "コウモリ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00109（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00110": {
+      "name": "カメレオン",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00110（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00111": {
+      "name": "センザンコウ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00111（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00112": {
+      "name": "オオアリクイ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00112（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00113": {
+      "name": "モモイロペリカン",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00113（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00114": {
+      "name": "ユリカモメ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00114（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00115": {
+      "name": "ハシビロコウ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00115（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00116": {
+      "name": "アオサギ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00116（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00117": {
+      "name": "カブトガニ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00117（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00118": {
+      "name": "アオウミウシ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00118（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00119": {
+      "name": "ヤドカリ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00119（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00120": {
+      "name": "オウムガイ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00120（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00121": {
+      "name": "クロマグロ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00121（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00122": {
+      "name": "ニシキゴイ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00122（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00123": {
+      "name": "ニホンウナギ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00123（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00124": {
+      "name": "メカジキ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00124（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00125": {
+      "name": "トナカイ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00125（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00126": {
+      "name": "アイベックス",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00126（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00127": {
+      "name": "ヤク",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00127（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00129": {
+      "name": "アナグマ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00129（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00130": {
+      "name": "プレーリードッグ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00130（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00131": {
+      "name": "ゴールデンハムスター",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00131（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00132": {
+      "name": "ヤマアラシ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00132（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00133": {
+      "name": "オオサイチョウ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00133（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00134": {
+      "name": "ヘビクイワシ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00134（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00135": {
+      "name": "キーウィ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00135（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00136": {
+      "name": "キバタン",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00136（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00137": {
+      "name": "オオカマキリ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00137（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00138": {
+      "name": "クロオオアリ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00138（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00139": {
+      "name": "ハエトリグモ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00139（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "A00140": {
+      "name": "アブラゼミ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 A00140（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "CL-A002": {
+      "name": "ユキヒョウ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 CL-A002（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "CL-A003": {
+      "name": "ツチブタ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 CL-A003（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "CL-A004": {
+      "name": "ブチハイエナ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 CL-A004（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "CL-A005": {
+      "name": "ハリモグラ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 CL-A005（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "CL-A006": {
+      "name": "エリマキトカゲ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 CL-A006（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "CL-A007": {
+      "name": "クオッカ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 CL-A007（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "CL-A008": {
+      "name": "ラーテル",
+      "kind": "animal",
+      "model": "models/CL-A008_HoneyBadger.glb",
+      "status": "candidate",
+      "source": "earth-terrarium-assets submissions/CL-A008（バッチ制作・正式番号は未採番）"
+    },
+    "CL-A009": {
+      "name": "エミュー",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 CL-A009（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "CL-A010": {
+      "name": "ハナミノカサゴ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 CL-A010（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "CL-A011": {
+      "name": "ジュゴン",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 CL-A011（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "CL-A012": {
+      "name": "ナナフシモドキ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 CL-A012（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "CL-A013": {
+      "name": "ダイオウグソクムシ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 CL-A013（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "CL-A014": {
+      "name": "トビハゼ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 CL-A014（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "CL-A015": {
+      "name": "ヒラメ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 CL-A015（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "CL-A016": {
+      "name": "クマムシ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 CL-A016（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "CL-A017": {
+      "name": "ノドアカハチドリ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 CL-A017（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "CL-A018": {
+      "name": "マナマコ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 CL-A018（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "CL-A019": {
+      "name": "ムササビ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 CL-A019（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "CL-A020": {
+      "name": "オオサンショウウオ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 CL-A020（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "CL-A021": {
+      "name": "アオダイショウ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 CL-A021（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "CL-A022": {
+      "name": "ミナミハコフグ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 CL-A022（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "CL-A023": {
+      "name": "トビズムカデ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 CL-A023（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "CL-A024": {
+      "name": "クリオネ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 CL-A024（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "CL-A025": {
+      "name": "チョウチンアンコウ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 CL-A025（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "CL-A026": {
+      "name": "タガメ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 CL-A026（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "CL-A027": {
+      "name": "シーラカンス",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 CL-A027（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "CL-A028": {
+      "name": "ニシローランドゴリラ",
+      "kind": "animal",
+      "model": "models/CL-A028_Gorilla.glb",
+      "status": "candidate",
+      "source": "earth-terrarium-assets submissions/CL-A028（バッチ制作・正式番号は未採番）"
+    },
+    "CL-A029": {
+      "name": "ムラサキウニ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 CL-A029（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "CL-A030": {
+      "name": "マナマズ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 CL-A030（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "CL-A031": {
+      "name": "ブッシュバック",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 CL-A031（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "CL-A032": {
+      "name": "ブッシュピッグ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 CL-A032（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "CL-A033": {
+      "name": "ブルーダイカー",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 CL-A033（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "CL-A034": {
+      "name": "カンムリホロホロチョウ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 CL-A034（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "CL-A035": {
+      "name": "ヒョウ",
+      "kind": "animal",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑 CL-A035（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
     }
   }
 }

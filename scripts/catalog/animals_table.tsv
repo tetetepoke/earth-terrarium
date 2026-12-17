@@ -1,0 +1,176 @@
+# 動物カタログの元表（G3-1）。1行1種。列はタブ区切り。値は代表値の概数で、出典は docs/CATALOG_ANIMALS.md。
+# id	gid	name	sci	cls	move	body	massKg	heightM	walk	run	tC	pMm	elevMax	biomes	realms	guild	temper	alertM	attack	group	perKm2	birthsY	tame	water	color	habitat
+A00001	fox	キツネ	Vulpes vulpes	mammal	walk	quad	6	0.4	1.2	13	-10,20	200,1800	3500	forest,grassland,tundra	PA,NA	omnivore	shy	30	0	1,2	2	4	0.2	0	c8642e,f2e6d6	北半球の森・草原・ツンドラ・人里まで広く
+A00002	bear	ヒグマ	Ursus arctos	mammal	walk	bear	250	1.1	1.3	13	-12,15	250,2000	5000	forest,tundra,mountain	PA,NA	omnivore	defensive	30	35	1,1	0.05	0.8	0	0	6b4a32,8a6a50	北半球の寒い森・山・ツンドラ
+A00003	deer	シカ	Cervus spp.	mammal	walk	deer	60	0.95	1.2	12	-5,25	400,3000	3000	forest,grassland	PA,NA,IM,NT	browser	shy	26	0	1,6	8	0.8	0.2	0	a8683a,f2e6d6	ユーラシア・アメリカの森と草原（サハラ以南のアフリカにはいない）
+A00004	hedgehog	ハリネズミ	Erinaceinae	mammal	walk	small	0.8	0.15	0.4	2	0,28	200,1500	2500	forest,grassland,savanna	PA,AF	insectivore	shy	6	0	1,1	10	4	0.5	0	8a7560,e8dcc8	ユーラシアの森の縁・草地、アフリカのサバンナ（熱帯雨林を除く）
+A00005	owl	フクロウ	Strigidae	bird	fly	bird	0.8	0.4	0	0	-10,30	200,3000	4000	forest	PA,NA,AF,IM,NT,AU	carnivore	shy	20	0	1,1	1	2	0.1	0	8a7458,e8dcc8	世界の森（空を飛ぶため地上には置かない）
+A00006	panda	パンダ	Ailuropoda melanoleuca	mammal	walk	bear	100	0.75	0.8	8	0,15	500,2000	4000	forest,mountain	PA,IM	browser	defensive	20	20	1,1	0.1	0.4	0	0	f2f0ea,2a2628	中国の山地のタケの多い森
+A00007	lion	ライオン	Panthera leo	mammal	walk	cat	190	1.15	1.4	22	15,32	100,1500	3000	savanna,grassland	AF,IM	carnivore	predator	40	40	2,8	0.1	0.6	0	0	c89a5a,f2e6d6	アフリカのサバンナ（深い熱帯雨林は避ける）、インドのギル
+A00008	elephant	ゾウ	Loxodonta / Elephas	mammal	walk	big	4000	3	1.5	7	12,32	200,3500	4500	forest,savanna	AF,IM	browser	defensive	30	60	3,12	0.3	0.2	0	1	8f8a86,b5aea8	アフリカ・南アジアの森とサバンナ。水場の近く
+A00009	giraffe	キリン	Giraffa	mammal	walk	tall	1000	4.5	1.5	15	15,32	200,1300	2500	savanna	AF	browser	shy	60	0	2,10	0.3	0.4	0	0	d9a050,f2e6d6	アフリカのサバンナ
+A00010	rhino	サイ	Rhinocerotidae	mammal	walk	big	2000	1.7	1.3	15	15,32	250,2500	2500	savanna,grassland,wetland	AF,IM	grazer	defensive	25	55	1,2	0.05	0.3	0	1	8c8680,a8a29c	アフリカのサバンナ、南アジアの草原と湿地
+A00011	zebra	シマウマ	Equus quagga	mammal	walk	horse	300	1.4	1.4	18	12,32	200,1300	3000	savanna,grassland	AF	grazer	shy	45	0	5,20	2	0.5	0.05	0	f2f0ea,2a2628	アフリカ東部・南部の草原とサバンナ
+A00012	meerkat	ミーアキャット	Suricata suricatta	mammal	walk	small	0.75	0.3	0.6	9	15,28	50,600	2000	desert,savanna	AF	insectivore	shy	25	0	5,20	10	3	0.3	0	c8a878,f2e6d6	南部アフリカの乾いた草原と半砂漠
+A00013	mallard	マガモ	Anas platyrhynchos	bird	walk	bird	1.1	0.35	0.5	2	-5,25	200,2500	3000	wetland,river	PA,NA	omnivore	shy	20	0	2,10	5	6	0.5	1	6a7a4a,2f6b3a	北半球の池・川・湿地
+A00014	frog	カエル	Anura	amphibian	walk	amph	0.05	0.05	0.2	1	5,30	500,4000	3000	wetland,forest	PA,NA,AF,IM,NT,AU,MG	insectivore	shy	3	0	1,1	200	20	0	1	6aa04a,e8e0a0	世界の水辺と湿った森
+A00015	otter	カワウソ	Lutrinae	mammal	walk	weasel	8	0.3	1	8	-5,30	300,4000	3000	river,wetland	PA,NA,AF,IM,NT	carnivore	shy	25	0	1,3	1	2	0.2	1	6b4a32,c8b090	世界の川・湖・海岸（アフリカのツメナシカワウソを含む）
+A00016	hippo	カバ	Hippopotamus amphibius	mammal	walk	big	1500	1.5	1.2	8	15,32	300,3000	2500	river,wetland,savanna	AF	grazer	defensive	25	55	5,20	2	0.4	0	1	8a7a80,d6a0a0	サハラ以南のアフリカの川と湖。昼は水中、夜に岸の草を食べる
+A00017	flamingo	フラミンゴ	Phoenicopteridae	bird	walk	bird	3	1.2	0.8	4	10,32	0,1000	4500	wetland	AF,PA,NT,IM	filter	shy	40	0	20,200	5	0.5	0	1	f2a0a8,f2e6d6	塩分の多い浅い湖と干潟
+A00018	crocodile	ワニ	Crocodylus	reptile	walk	reptile	400	0.5	1	4	17,32	300,4000	1500	river,wetland	AF,IM,AU,NT	carnivore	predator	15	45	1,3	1	1.5	0	1	5a6a3e,a8a070	熱帯の川・湖・湿地の岸
+A00019	whale	クジラ	Cetacea	mammal	sea	whale	40000	3	2	8	-2,30	0,9999	0	ocean	OC	filter	shy	50	0	1,4	0	0.3	0	2	4a5a6a,c8d0d8	海
+A00020	dolphin	イルカ	Delphinidae	mammal	sea	whale	150	0.6	2	10	5,30	0,9999	0	ocean	OC	carnivore	shy	30	0	5,30	0	0.3	0	2	7a8a9a,e0e6ea	海
+A00021	octopus	タコ	Octopoda	cephalopod	sea	blob	5	0.3	0.3	2	0,30	0,9999	0	ocean	OC	carnivore	shy	5	0	1,1	0	2	0	2	c86a5a,e8c0b0	海
+A00022	crab	カニ	Brachyura	crustacean	tiny	small	0.3	0.08	0.3	1	0,32	0,9999	500	coast	OC	omnivore	shy	4	0	1,1	0	10	0	2	c8503a,f0d0b0	海岸・川
+A00023	penguin	ペンギン	Spheniscidae	bird	sea	bird	10	0.7	0.4	2	-20,20	0,9999	0	ocean,coast	AN,OC	carnivore	shy	10	0	10,1000	0	1	0	2	2a2628,f2f0ea	南半球の海と海岸
+A00024	seal	アザラシ	Phocidae	mammal	sea	seal	90	0.5	0.4	3	-20,15	0,9999	0	ocean,coast	OC,AN	carnivore	shy	20	0	1,20	0	0.8	0	2	8a8a86,c8c8c0	寒い海と海岸
+A00025	rabbit	ウサギ	Leporidae	mammal	walk	rabbit	2	0.22	0.8	11	-5,30	100,2000	4000	grassland,savanna,forest	PA,NA,AF	grazer	shy	18	0	1,4	20	6	0.4	0	b49a7e,f2e6d6	草原・森の縁（多雨の熱帯林を除く）
+A00026	bluebird	青い小鳥	Sialia	bird	fly	bird	0.03	0.1	0	0	0,25	300,1800	2500	forest,grassland	NA	insectivore	shy	10	0	1,4	20	6	0	0	4a7ac8,c8804a	北アメリカの林と草地（飛ぶため地上には置かない）
+A00027	turtle	カメ	Testudines	reptile	walk	turtle	5	0.2	0.2	0.4	10,32	100,3000	2000	forest,wetland,grassland	PA,NA,AF,IM,NT,AU	omnivore	shy	5	0	1,1	5	3	0.4	1	6a7040,a8a070	暖かい地域の池・川・森
+A00028	squirrel	リス	Sciuridae	mammal	walk	small	0.4	0.15	0.6	5	-10,30	300,3500	3500	forest	PA,NA,NT,IM,AF	frugivore	shy	12	0	1,2	30	3	0.3	0	b0703e,f2e6d6	世界の森（アフリカの森にもいる）
+A00029	bee	ミツバチ	Apis	insect	tiny	tiny	0.0001	0.01	0	0	0,32	0,9999	3000	forest,grassland	PA,AF,IM	nectar	shy	0	0	1,1	0	0	0	0	e0b040,2a2628	花のある場所
+A00030	butterfly	モンシロチョウ	Pieris rapae	insect	tiny	tiny	0.0001	0.01	0	0	0,30	0,9999	3000	grassland	PA,NA,AU	nectar	shy	0	0	1,1	0	0	0	0	f2f0ea,2a2628	草地・畑
+A00031	grasshopper	バッタ	Caelifera	insect	tiny	tiny	0.001	0.02	0	0	5,32	0,9999	3000	grassland	PA,NA,AF,IM,NT,AU	grazer	shy	0	0	1,1	0	0	0	0	7aa04a,c8c070	草地
+A00032	earthworm	ミミズ	Lumbricina	annelid	tiny	tiny	0.005	0.01	0	0	0,30	300,9999	3000	forest,grassland	PA,NA,AF,IM,NT,AU	detritivore	shy	0	0	1,1	0	0	0	0	c88070,e0a0a0	土の中
+A00033	cow	ウシ	Bos taurus	mammal	domestic	big	600	1.4	1	8	-10,32	200,3000	4000	grassland	DOM	grazer	docile	10	20	1,20	0	0.8	1	0	2a2628,f2f0ea	家畜（野生にはいない）
+A00034	pig	ブタ	Sus domesticus	mammal	domestic	pig	150	0.8	0.8	5	0,32	200,3000	3000	grassland	DOM	omnivore	docile	10	10	1,10	0	2	1	0	f0b0a8,e08a80	家畜（野生にはいない）
+A00035	sheep	ヒツジ	Ovis aries	mammal	domestic	quad	60	0.8	0.8	8	-10,28	200,2500	4000	grassland	DOM	grazer	docile	10	0	5,50	0	1	1	0	f2f0ea,4a4044	家畜（野生にはいない）
+A00036	hen	ニワトリ	Gallus domesticus	bird	domestic	bird	2	0.4	0.5	3	0,32	0,3000	3000	grassland	DOM	omnivore	docile	5	0	1,20	0	20	1	0	f2f0ea,c8403a	家畜（野生の祖先は南アジアのセキショクヤケイ）
+A00037	mouse	ノネズミ	Apodemus	mammal	walk	small	0.03	0.04	0.3	3	-10,30	200,3000	3500	forest,grassland	PA,AF,IM	omnivore	shy	3	0	1,1	300	12	0	0	9a7a5e,e8dcc8	森・草地
+A00038	snail	カタツムリ	Stylommatophora	mollusc	tiny	tiny	0.01	0.03	0	0	5,30	600,9999	3000	forest	PA,NA,AF,IM,NT,AU	herbivore	shy	0	0	1,1	0	0	0	0	c8a070,e8dcc8	湿った森
+A00039	salmon	サケ	Oncorhynchus	fish	swim	fish	4	0.2	0	3	0,15	0,9999	1500	river,ocean	PA,NA,OC	carnivore	shy	5	0	1,100	0	0	0	2	b0b8c0,e08a70	北の海と川
+A00040	shrimp	エビ	Caridea	crustacean	swim	tiny	0.01	0.02	0	1	0,32	0,9999	0	ocean,river	OC	omnivore	shy	2	0	1,1	0	0	0	2	e08a70,f0c0b0	海と川
+A00041	wolf	オオカミ	Canis lupus	mammal	walk	dog	40	0.8	1.5	16	-15,20	100,2000	4500	forest,tundra,grassland	PA,NA	carnivore	predator	40	30	3,8	0.03	1	0.1	0	8a8a86,e0dcd4	北半球の森・ツンドラ・草原
+A00042	boar	イノシシ	Sus scrofa	mammal	walk	pig	80	0.8	1	10	0,28	300,2500	3000	forest	PA,IM	omnivore	defensive	22	22	1,10	4	1.5	0.3	0	5a4636,8a6c5a	ユーラシアの森（サハラ以南のアフリカにはいない）
+A00043	raccoon	アライグマ	Procyon lotor	mammal	walk	small	7	0.3	0.8	7	0,28	400,2500	2500	forest,wetland	NA,NT	omnivore	shy	15	0	1,3	10	3	0.3	1	8a8680,2a2628	北・中央アメリカの水辺の森
+A00044	woodpecker	キツツキ	Picidae	bird	fly	bird	0.1	0.2	0	0	-10,30	300,3500	3500	forest	PA,NA,AF,IM,NT	insectivore	shy	10	0	1,1	5	3	0	0	2a2628,c8403a	世界の森（飛ぶため地上には置かない）
+A00045	horse	ウマ	Equus caballus	mammal	domestic	horse	450	1.5	1.5	18	-10,32	200,2500	4000	grassland	DOM	grazer	docile	30	15	1,20	0	0.5	1	0	8a5a3a,2a2628	家畜（野生の群れは絶滅）
+A00046	goat	ヤギ	Capra hircus	mammal	domestic	quad	50	0.7	1	10	-5,32	100,2500	5000	grassland,mountain	DOM	browser	docile	20	5	1,20	0	1.5	1	0	f2f0ea,8a7458	家畜
+A00047	alpaca	アルパカ	Vicugna pacos	mammal	domestic	quad	65	0.9	1	10	-5,20	200,1500	5000	grassland,mountain	DOM	grazer	docile	20	0	1,20	0	0.7	1	0	f0e0c0,c8a878	家畜（アンデスの高地）
+A00048	hawk	タカ	Accipitridae	bird	fly	bird	1	0.5	0	0	-10,32	0,9999	5000	forest,grassland	PA,NA,AF,IM,NT,AU	carnivore	shy	40	0	1,1	0.5	1	0	0	8a6a4a,f2e6d6	世界中（飛ぶため地上には置かない）
+A00049	beaver	ビーバー	Castor	mammal	walk	small	20	0.35	0.6	4	-10,18	300,1500	3000	river,wetland	PA,NA	browser	shy	15	0	2,8	0.5	2	0.2	1	6b4a32,4a3a2a	北半球の川と湖
+A00050	dragonfly	赤トンボ	Sympetrum	insect	tiny	tiny	0.0005	0.01	0	0	0,30	300,9999	3000	wetland,grassland	PA	insectivore	shy	0	0	1,1	0	0	0	1	c8403a,f2e6d6	東アジアの水辺と草地
+A00051	clownfish	クマノミ	Amphiprioninae	fish	sea	fish	0.05	0.05	0	1	24,30	0,9999	0	ocean	OC	omnivore	shy	1	0	1,6	0	0	0	2	e0803a,f2f0ea	熱帯の海のサンゴ礁
+A00052	squid	イカ	Teuthida	cephalopod	sea	fish	1	0.3	0	3	0,30	0,9999	0	ocean	OC	carnivore	shy	5	0	1,100	0	0	0	2	f0e0d8,c88070	海
+A00053	polarbear	ホッキョクグマ	Ursus maritimus	mammal	walk	bear	450	1.4	1.3	11	-25,-5	0,600	500	tundra,coast	PA,NA	carnivore	predator	50	50	1,1	0.005	0.4	0	1	f2f0ea,e0dcd4	北極の海氷と海岸
+A00054	walrus	セイウチ	Odobenus rosmarus	mammal	sea	seal	1200	1.2	0.3	2	-20,0	0,9999	0	ocean,coast	OC	carnivore	defensive	20	30	10,100	0	0.3	0	2	b0806a,f2e6d6	北極の海と海岸
+A00055	puffin	ニシツノメドリ	Fratercula arctica	bird	sea	bird	0.5	0.3	0.3	2	-5,12	0,9999	0	coast,ocean	OC	carnivore	shy	15	0	10,1000	0	1	0	2	2a2628,e0803a	北大西洋の海と崖
+A00056	arctichare	ホッキョクウサギ	Lepus arcticus	mammal	walk	rabbit	4	0.3	0.8	12	-25,-2	100,800	2000	tundra	NA	grazer	shy	25	0	1,100	2	4	0.2	0	f2f0ea,2a2628	北アメリカ北部とグリーンランドのツンドラ
+A00057	camel	ヒトコブラクダ	Camelus dromedarius	mammal	domestic	tall	500	1.9	1.3	15	15,35	0,500	3000	desert	DOM	browser	docile	30	15	1,20	0	0.4	1	0	d0a870,f2e6d6	家畜（乾燥地）
+A00058	fennec	フェネック	Vulpes zerda	mammal	walk	fox	1.2	0.2	0.8	10	18,30	0,300	2000	desert	PA	omnivore	shy	20	0	1,4	1	2	0.4	0	f0d8a8,f2e6d6	サハラ砂漠と北アフリカの砂漠
+A00059	scorpion	サソリ	Scorpiones	arachnid	tiny	tiny	0.02	0.03	0	0	15,35	0,1500	2000	desert,savanna	PA,AF,IM,NT,AU,NA	carnivore	defensive	0	3	1,1	0	0	0	0	c8a050,6a4a2a	乾燥地・熱帯
+A00060	jerboa	トビネズミ	Dipodidae	mammal	walk	small	0.06	0.08	0.5	7	10,30	0,400	3000	desert	PA	omnivore	shy	8	0	1,1	5	4	0	0	e0c8a0,f2e6d6	北アフリカ・アジアの砂漠
+A00061	toucan	オニオオハシ	Ramphastos toco	bird	fly	bird	0.6	0.5	0	0	18,30	800,3000	1500	forest,savanna	NT	frugivore	shy	20	0	1,6	2	2	0	0	2a2628,e0803a	南アメリカの森と林地（飛ぶため地上には置かない）
+A00062	treefrog	アカメアマガエル	Agalychnis callidryas	amphibian	tiny	amph	0.01	0.03	0	0	22,30	1500,5000	1200	forest	NT	insectivore	shy	0	0	1,1	0	0	0	1	6ac04a,e04a3a	中央アメリカの熱帯雨林
+A00063	jaguar	ジャガー	Panthera onca	mammal	walk	cat	80	0.7	1.2	18	18,30	1000,4000	2000	forest,wetland	NT	carnivore	predator	35	40	1,1	0.04	0.6	0	1	d8a04a,2a2628	中央・南アメリカの熱帯林と湿地
+A00064	sloth	ナマケモノ	Folivora	mammal	walk	primate	5	0.3	0.05	0.1	22,30	1500,4500	1500	forest	NT	browser	shy	3	0	1,1	5	0.6	0.2	0	a89878,6a5a48	中央・南アメリカの熱帯雨林の木の上
+A00065	orca	シャチ	Orcinus orca	mammal	sea	whale	5000	1.5	2	12	-2,30	0,9999	0	ocean	OC	carnivore	predator	50	50	3,15	0	0.2	0	2	2a2628,f2f0ea	海
+A00066	manta	マンタ	Mobula	fish	sea	fish	1500	0.5	1	4	20,30	0,9999	0	ocean	OC	filter	shy	10	0	1,10	0	0	0	2	2a2628,f2f0ea	熱帯の海
+A00067	starfish	ヒトデ	Asteroidea	echinoderm	sea	tiny	0.2	0.05	0	0	-2,30	0,9999	0	ocean	OC	carnivore	shy	0	0	1,1	0	0	0	2	e0803a,f0c0a0	海
+A00068	jellyfish	クラゲ	Medusozoa	cnidarian	sea	blob	0.5	0.2	0	0	0,30	0,9999	0	ocean	OC	carnivore	shy	0	0	1,100	0	0	0	2	e0e8f8,c8b0e0	海
+A00069	koala	コアラ	Phascolarctos cinereus	mammal	walk	bear	9	0.4	0.4	3	10,28	250,1500	1000	forest	AU	browser	shy	10	0	1,1	1	0.6	0.2	0	9a9a9a,f2f0ea	オーストラリア東部のユーカリの森
+A00070	kangaroo	カンガルー	Macropus	mammal	walk	kangaroo	60	1.2	1	15	10,32	150,1500	2000	grassland,savanna	AU	grazer	shy	40	10	3,30	10	0.8	0.1	0	b0704a,f2e6d6	オーストラリアの草原と林地
+A00071	platypus	カモノハシ	Ornithorhynchus anatinus	mammal	walk	small	1.5	0.15	0.3	1	5,25	400,2500	2000	river	AU	insectivore	shy	8	0	1,1	2	1	0	1	6b4a32,4a3a2a	オーストラリア東部の川
+A00072	wombat	ウォンバット	Vombatidae	mammal	walk	pig	30	0.4	0.6	10	8,20	500,1500	1800	forest,grassland	AU	grazer	shy	15	5	1,1	1	0.5	0.2	0	8a7a6a,a89a88	オーストラリア南東部の森と草原
+A00073	tiger	トラ	Panthera tigris	mammal	walk	cat	200	1	1.4	17	-5,30	500,4000	3500	forest,wetland	IM,PA	carnivore	predator	35	45	1,1	0.02	0.5	0	1	e0803a,2a2628	南・東アジアの森とマングローブ
+A00074	redpanda	レッサーパンダ	Ailurus fulgens	mammal	walk	small	5	0.3	0.5	4	0,15	1500,3500	4800	forest,mountain	IM,PA	browser	shy	12	0	1,1	1	1	0.2	0	c8503a,2a2628	ヒマラヤから中国の山地の森
+A00075	monkey	サル	Cercopithecidae	mammal	walk	primate	8	0.5	1	8	5,30	500,4000	3500	forest,savanna	AF,IM,PA	omnivore	shy	30	5	5,30	15	0.5	0.3	0	8a7a68,e0c8b0	アフリカ・アジアの森（日本のニホンザルを含む）
+A00076	tapir	バク	Tapirus	mammal	walk	pig	250	1	1	8	20,30	1500,4500	2500	forest,wetland	NT,IM	browser	shy	25	0	1,1	0.3	0.4	0.1	1	4a4446,f2f0ea	熱帯の湿った森と水辺
+A00077	shiba	柴犬	Canis familiaris	mammal	domestic	dog	10	0.4	1.2	12	-10,32	0,9999	3000	grassland	DOM	carnivore	docile	30	5	1,1	0	1	1	0	d08a4a,f2e6d6	家畜（人と暮らす）
+A00078	calico	三毛猫	Felis catus	mammal	domestic	cat	4	0.25	1	12	-5,32	0,9999	3000	grassland	DOM	carnivore	docile	15	2	1,1	0	2	1	0	f2f0ea,d08a4a	家畜（人と暮らす）
+A00079	donkey	ロバ	Equus asinus	mammal	domestic	horse	250	1.1	1.2	14	5,35	50,2000	4000	grassland,desert	DOM	grazer	docile	20	10	1,10	0	0.5	1	0	8a8680,f2f0ea	家畜
+A00080	chick	ヒヨコ	Gallus domesticus	bird	domestic	bird	0.1	0.1	0.3	1	10,32	0,3000	3000	grassland	DOM	omnivore	docile	3	0	1,20	0	0	1	0	f0e060,e0a040	家畜（ニワトリのひな）
+A00081	ladybug	テントウムシ	Coccinellidae	insect	tiny	tiny	0.00003	0.005	0	0	0,32	200,9999	3000	grassland,forest	PA,NA,AF,IM,NT,AU	insectivore	shy	0	0	1,1	0	0	0	0	c8403a,2a2628	草地と森
+A00082	beetle	カブトムシ	Trypoxylus dichotomus	insect	tiny	tiny	0.01	0.03	0	0	10,26	1000,3000	1500	forest	PA,IM	herbivore	shy	0	0	1,1	0	0	0	0	6a3a2a,2a2628	東アジアの広葉樹の森
+A00083	stagbeetle	クワガタムシ	Lucanidae	insect	tiny	tiny	0.005	0.02	0	0	5,30	600,3500	2000	forest	PA,IM,AF,NT,NA	herbivore	shy	0	0	1,1	0	0	0	0	4a2a1a,2a2628	世界の広葉樹の森
+A00084	firefly	ホタル	Lampyridae	insect	tiny	tiny	0.00002	0.01	0	0	8,30	800,4000	2000	wetland,forest	PA,NA,IM,NT,AF	carnivore	shy	0	0	1,1	0	0	0	1	2a2628,e0e070	水辺の草地と森
+A00085	sparrow	スズメ	Passer	bird	fly	bird	0.03	0.1	0	0	-5,32	100,3000	3000	grassland	PA,IM,AF	omnivore	shy	8	0	1,20	20	6	0	0	9a7a5e,e8dcc8	人里と草地（飛ぶため地上には置かない）
+A00086	parrot	コンゴウインコ	Ara	bird	fly	bird	1	0.8	0	0	20,30	1200,4000	1500	forest	NT	frugivore	shy	30	0	2,20	1	0.5	0.3	0	d8403a,3a7ac8	中央・南アメリカの熱帯雨林（飛ぶため地上には置かない）
+A00087	peafowl	クジャク	Pavo cristatus	bird	walk	bird	4.5	1	0.6	4	15,32	300,3000	2000	forest,grassland	IM	omnivore	shy	30	0	3,6	5	2	0.4	0	3a6ab0,4a8a5a	南アジアの林と農地
+A00088	swan	ハクチョウ	Cygnus	bird	walk	bird	10	1	0.5	3	-10,20	200,2000	2000	wetland,river	PA,NA	grazer	defensive	20	5	2,20	0.5	1	0.3	1	f2f0ea,e0a040	北半球の湖と川
+A00089	tanuki	タヌキ	Nyctereutes procyonoides	mammal	walk	dog	6	0.35	0.8	8	-5,22	800,2500	2500	forest	PA	omnivore	shy	15	0	1,2	5	4	0.3	0	8a7458,2a2628	東アジアの森と里山
+A00090	mole	モグラ	Talpidae	mammal	tiny	small	0.1	0.05	0	0	0,25	400,2500	2500	grassland,forest	PA,NA	insectivore	shy	0	0	1,1	0	0	0	0	2a2628,c88070	土の中（地上にはほとんど出ない）
+A00091	skunk	スカンク	Mephitidae	mammal	walk	weasel	2.5	0.25	0.5	4	0,28	300,2000	3000	forest,grassland	NA,NT	omnivore	defensive	10	5	1,1	5	5	0.2	0	2a2628,f2f0ea	北・中央アメリカの林と草地
+A00092	armadillo	アルマジロ	Dasypodidae	mammal	walk	turtle	5	0.25	0.6	4	15,30	500,2500	3000	forest,grassland	NT,NA	insectivore	shy	10	0	1,1	10	1	0.2	0	a89878,c8b0a0	南・北アメリカの林と草地
+A00093	capybara	カピバラ	Hydrochoerus hydrochaeris	mammal	walk	pig	50	0.6	0.8	8	18,30	800,3500	1200	wetland,river,grassland	NT	grazer	shy	25	0	5,20	3	1.5	0.5	1	9a6a4a,6a4a3a	南アメリカの川と湿地の草原
+A00094	okapi	オカピ	Okapia johnstoni	mammal	walk	tall	250	1.6	1.2	14	20,28	1200,3000	1500	forest	AF	browser	shy	40	0	1,1	0.3	0.4	0.1	0	5a3a3a,f2f0ea	コンゴ盆地北東部の熱帯雨林
+A00095	lemur	ワオキツネザル	Lemur catta	mammal	walk	primate	2.5	0.3	0.8	6	15,28	300,1000	1500	forest	MG	frugivore	shy	15	0	5,25	100	0.8	0.3	0	a8a29c,2a2628	マダガスカル南部の乾いた森
+A00096	bison	アメリカバイソン	Bison bison	mammal	walk	big	700	1.8	1.2	15	-5,20	250,1000	3000	grassland	NA	grazer	defensive	40	40	10,200	2	0.5	0	0	5a3a2a,8a6a50	北アメリカの草原
+A00097	sunfish	マンボウ	Mola mola	fish	sea	fish	1000	2	0	1	10,30	0,9999	0	ocean	OC	carnivore	shy	2	0	1,1	0	0	0	2	a8b0b8,e0e6ea	海
+A00098	pufferfish	ハリセンボン	Diodontidae	fish	sea	fish	1	0.2	0	1	15,30	0,9999	0	ocean	OC	carnivore	shy	2	0	1,1	0	0	0	2	c8b070,f2f0ea	暖かい海
+A00099	seahorse	タツノオトシゴ	Hippocampus	fish	sea	fish	0.01	0.1	0	0	10,30	0,9999	0	ocean	OC	carnivore	shy	1	0	1,1	0	0	0	2	e0a040,f0d0a0	浅い海
+A00100	axolotl	ウーパールーパー	Ambystoma mexicanum	amphibian	swim	amph	0.1	0.05	0	0	14,20	500,1000	2300	river	NT	carnivore	shy	1	0	1,1	0	0	0	2	f0b8c0,e08a90	メキシコ盆地の湖と水路だけ
+A00101	crane	タンチョウ	Grus japonensis	bird	walk	bird	9	1.5	0.6	5	-10,18	400,1500	1500	wetland	PA	omnivore	shy	50	0	2,4	0.2	0.5	0.1	1	f2f0ea,c8403a	東アジア北部の湿地
+A00102	kingfisher	カワセミ	Alcedo atthis	bird	fly	bird	0.04	0.15	0	0	-5,30	300,3500	2000	river	PA,IM,AF	carnivore	shy	15	0	1,1	2	5	0	1	3a8ac8,e0803a	川と池（飛ぶため地上には置かない）
+A00103	mandarinduck	オシドリ	Aix galericulata	bird	walk	bird	0.6	0.3	0.4	2	-5,22	800,2500	2000	river,wetland,forest	PA	omnivore	shy	20	0	2,10	2	6	0.3	1	e0803a,3a6a5a	東アジアの森の中の池と川
+A00104	swallow	ツバメ	Hirundo rustica	bird	fly	bird	0.02	0.1	0	0	-5,32	0,9999	3000	grassland	PA,NA,AF,IM	insectivore	shy	5	0	1,10	10	6	0	0	2a2a4a,c8403a	世界の農地と水辺（飛ぶため地上には置かない）
+A00105	narwhal	イッカク	Monodon monoceros	mammal	sea	whale	1500	1	1	5	-15,0	0,9999	0	ocean	OC	carnivore	shy	30	0	5,20	0	0.3	0	2	a8a8b0,f2f0ea	北極の海
+A00106	hammerhead	シュモクザメ	Sphyrna	fish	sea	fish	300	0.5	0	5	18,30	0,9999	0	ocean	OC	carnivore	predator	10	30	1,100	0	0	0	2	8a9aa8,e0e6ea	暖かい海
+A00107	lobster	ロブスター	Nephropidae	crustacean	sea	tiny	1	0.1	0	0	0,25	0,9999	0	ocean	OC	omnivore	defensive	2	2	1,1	0	0	0	2	c8403a,e08a70	海
+A00108	sealion	アシカ	Otariinae	mammal	sea	seal	200	0.8	0.8	4	5,25	0,9999	0	ocean,coast	OC	carnivore	defensive	20	15	5,50	0	0.5	0.2	2	8a6a4a,c8a888	海と海岸
+A00109	bat	コウモリ	Chiroptera	mammal	fly	tiny	0.02	0.05	0	0	0,32	200,9999	3000	forest	PA,NA,AF,IM,NT,AU,MG	insectivore	shy	0	0	10,1000	0	1	0	0	4a3a3a,8a6a5a	世界の森と洞窟（飛ぶため地上には置かない）
+A00110	chameleon	カメレオン	Chamaeleonidae	reptile	walk	reptile	0.15	0.08	0.1	0.2	15,30	500,3000	3000	forest,savanna	AF,MG,PA	insectivore	shy	3	0	1,1	20	6	0	0	6ab04a,c8d070	アフリカ・マダガスカルの森と林地
+A00111	pangolin	センザンコウ	Manidae	mammal	walk	turtle	10	0.3	0.4	1.5	16,30	300,3000	2000	forest,savanna	AF,IM	insectivore	shy	6	0	1,1	3	0.5	0.1	0	a87a50,c8a070	アフリカ・アジアの森とサバンナ
+A00112	anteater	オオアリクイ	Myrmecophaga tridactyla	mammal	walk	quad	30	0.6	0.6	8	18,30	800,3000	2000	grassland,forest	NT	insectivore	defensive	15	20	1,1	0.5	0.5	0	0	6a5a4a,f2f0ea	中央・南アメリカの草原と森
+A00113	pelican	モモイロペリカン	Pelecanus onocrotalus	bird	walk	bird	10	1	0.5	3	15,32	200,3000	2000	wetland,river,coast	AF,PA,IM	carnivore	shy	30	0	5,50	1	0.5	0	1	f2e0e0,e0a040	アフリカ・ユーラシアの湖・川・海岸
+A00114	gull	ユリカモメ	Chroicocephalus ridibundus	bird	fly	bird	0.3	0.3	0	0	-5,25	0,9999	1500	coast,wetland	PA	omnivore	shy	15	0	5,100	2	2	0	1	f2f0ea,4a3a3a	ユーラシアの海岸と湖（飛ぶため地上には置かない）
+A00115	shoebill	ハシビロコウ	Balaeniceps rex	bird	walk	bird	6	1.2	0.3	2	18,30	700,2500	1500	wetland	AF	carnivore	shy	25	0	1,1	0.1	0.3	0	1	8a9aa8,c8c070	東アフリカ中部のパピルスの湿地
+A00116	heron	アオサギ	Ardea cinerea	bird	walk	bird	1.5	1	0.4	3	-5,30	200,3500	3000	wetland,river,coast	PA,AF,IM	carnivore	shy	30	0	1,10	1	2	0	1	a8a8b0,f2f0ea	ユーラシア・アフリカの水辺
+A00117	horseshoecrab	カブトガニ	Tachypleus tridentatus	chelicerate	sea	turtle	3	0.15	0.1	0.2	15,30	0,9999	0	coast	OC	omnivore	shy	2	0	1,1	0	0	0	2	6a5a3a,8a7a5a	アジアの干潟と浅い海
+A00118	seaslug	アオウミウシ	Hypselodoris festiva	mollusc	sea	tiny	0.01	0.02	0	0	10,28	0,9999	0	ocean	OC	carnivore	shy	0	0	1,1	0	0	0	2	3a6ac8,e0c040	浅い海の岩場
+A00119	hermitcrab	ヤドカリ	Paguroidea	crustacean	tiny	tiny	0.05	0.05	0.1	0.3	10,32	0,9999	0	coast	OC	omnivore	shy	2	0	1,1	0	0	0	2	e08a70,f0d0b0	海岸
+A00120	nautilus	オウムガイ	Nautilus	cephalopod	sea	tiny	1	0.2	0	0	15,28	0,9999	0	ocean	OC	carnivore	shy	2	0	1,1	0	0	0	2	f2e6d6,c8703a	熱帯の深い海
+A00121	tuna	クロマグロ	Thunnus	fish	sea	fish	250	0.6	0	10	5,28	0,9999	0	ocean	OC	carnivore	shy	10	0	10,100	0	0	0	2	3a4a6a,c8d0d8	海
+A00122	koi	ニシキゴイ	Cyprinus rubrofuscus	fish	domestic	fish	4	0.2	0	1	5,30	0,9999	1500	river	DOM	omnivore	docile	3	0	1,20	0	0	1	2	f2f0ea,e0603a	人が育てたコイ（池）
+A00123	eel	ニホンウナギ	Anguilla japonica	fish	swim	fish	0.5	0.05	0	1	10,28	800,9999	1000	river,ocean	PA	carnivore	shy	2	0	1,1	0	0	0	2	4a4a3a,c8c0a0	東アジアの川と海
+A00124	swordfish	メカジキ	Xiphias gladius	fish	sea	fish	200	0.5	0	10	10,28	0,9999	0	ocean	OC	carnivore	shy	10	0	1,1	0	0	0	2	4a5a6a,c8d0d8	海
+A00125	reindeer	トナカイ	Rangifer tarandus	mammal	walk	deer	120	1.1	1.2	15	-20,5	200,1000	2500	tundra,forest	PA,NA	grazer	shy	40	0	10,200	2	0.6	0.3	0	8a7a68,f2f0ea	北極に近いツンドラと北の森
+A00126	ibex	アイベックス	Capra ibex / nubiana	mammal	walk	quad	70	0.9	1	12	-10,25	50,1500	6700	mountain	PA	browser	shy	40	10	5,20	2	0.7	0.1	0	a8805a,f2e6d6	ヨーロッパ・中東・北東アフリカの山の岩場
+A00127	yak	ヤク	Bos mutus	mammal	walk	big	600	1.7	1	10	-15,8	200,1000	6000	mountain,grassland	PA	grazer	defensive	40	40	5,30	0.3	0.4	0.2	0	3a302a,f2f0ea	チベット高原
+A00128	lynx	オオヤマネコ	Lynx lynx	mammal	walk	cat	20	0.65	1.1	13	-15,15	300,2000	4000	forest,mountain	PA,NA	carnivore	predator	26	16	1,1	0.03	0.6	0	0	c89a6a,f2e6d6	ユーラシア・北アメリカの北の森と山
+A00129	badger	アナグマ	Meles	mammal	walk	weasel	12	0.3	0.6	5	0,20	400,2000	3000	forest,grassland	PA	omnivore	defensive	12	12	1,6	5	2	0.2	0	8a8680,2a2628	ユーラシアの森と草地
+A00130	prairiedog	プレーリードッグ	Cynomys	mammal	walk	small	1	0.3	0.5	5	5,20	250,700	3000	grassland	NA	grazer	shy	20	0	10,1000	30	4	0.3	0	c8a070,f2e6d6	北アメリカの乾いた草原
+A00131	hamster	ゴールデンハムスター	Mesocricetus auratus	mammal	domestic	small	0.15	0.06	0.3	2	10,25	200,600	1500	grassland	DOM	omnivore	docile	3	0	1,1	0	0	1	0	e0a050,f2f0ea	ペットとして飼われる（野生はシリアの乾いた草地）
+A00132	porcupine	ヤマアラシ	Hystrix	mammal	walk	small	15	0.35	0.5	3	8,32	100,2500	3500	forest,savanna,grassland	AF,IM,PA	browser	defensive	10	15	1,4	2	1	0.2	0	3a302a,f2f0ea	アフリカ・南アジア・南ヨーロッパの森とサバンナ
+A00133	hornbill	オオサイチョウ	Buceros bicornis	bird	fly	bird	3	0.8	0	0	18,30	1500,4000	1500	forest	IM	frugivore	shy	30	0	1,4	0.5	0.3	0	0	2a2628,e0c040	南・東南アジアの熱帯林（飛ぶため地上には置かない）
+A00134	secretarybird	ヘビクイワシ	Sagittarius serpentarius	bird	walk	bird	4	1.3	0.8	6	15,32	200,1500	3000	savanna,grassland	AF	carnivore	shy	40	0	1,2	0.1	1	0	0	a8a8b0,2a2628	サハラ以南のアフリカのサバンナと草原
+A00135	kiwi	キーウィ	Apteryx	bird	walk	bird	2.5	0.3	0.4	3	8,18	1000,4000	1500	forest	AU	insectivore	shy	8	0	1,1	2	1	0	0	8a6a4a,c8a070	ニュージーランドの森
+A00136	cockatoo	キバタン	Cacatua galerita	bird	fly	bird	0.8	0.5	0	0	10,30	300,3000	1500	forest	AU	frugivore	shy	30	0	5,50	2	0.5	0.3	0	f2f0ea,f0d040	オーストラリアとニューギニアの林（飛ぶため地上には置かない）
+A00137	mantis	オオカマキリ	Tenodera sinensis	insect	tiny	tiny	0.005	0.05	0	0	5,30	500,3000	2000	grassland	PA,IM	carnivore	shy	0	0	1,1	0	0	0	0	6ab04a,c8d070	東アジアの草地
+A00138	ant	クロオオアリ	Camponotus japonicus	insect	tiny	tiny	0.00001	0.005	0	0	5,30	500,3000	2000	grassland,forest	PA	omnivore	shy	0	0	1,1	0	0	0	0	2a2628,4a3a3a	東アジアの草地と林
+A00139	spider	ハエトリグモ	Salticidae	arachnid	tiny	tiny	0.0001	0.005	0	0	0,32	0,9999	3000	forest,grassland	PA,NA,AF,IM,NT,AU	carnivore	shy	0	0	1,1	0	0	0	0	4a3a3a,c8a070	世界中
+A00140	cicada	アブラゼミ	Graptopsaltria nigrofuscata	insect	tiny	tiny	0.002	0.04	0	0	10,26	800,3000	1500	forest	PA	herbivore	shy	0	0	1,1	0	0	0	0	6a4a3a,c8b0a0	東アジアの林と人里
+CL-A002	snowleopard	ユキヒョウ	Panthera uncia	mammal	walk	cat	45	0.6	1.2	18	-15,8	100,800	6000	mountain	PA,IM	carnivore	predator	40	35	1,1	0.02	0.5	0	0	c8c4bc,4a4446	中央アジア・南アジアの高山の岩場
+CL-A003	aardvark	ツチブタ	Orycteropus afer	mammal	walk	pig	60	0.65	0.6	6	15,32	100,1800	3000	savanna,grassland	AF	insectivore	shy	15	5	1,1	0.5	0.6	0.1	0	b08a6a,d8b8a0	サハラ以南のアフリカの草原・サバンナ（西・中央アフリカの熱帯雨林を除く）
+CL-A004	hyena	ブチハイエナ	Crocuta crocuta	mammal	walk	dog	60	0.8	1.2	16	12,32	100,1800	4000	savanna,grassland,mountain	AF	carnivore	predator	40	35	3,20	0.2	0.6	0	0	b8925a,4a3a2a	サハラ以南のアフリカの開けた土地（熱帯雨林を除く）
+CL-A005	echidna	ハリモグラ	Tachyglossus aculeatus	mammal	walk	small	4.5	0.2	0.3	1	5,30	150,2500	2000	forest,grassland,desert	AU	insectivore	shy	5	0	1,1	2	0.3	0.1	0	3a302a,e8dcc8	オーストラリアとニューギニア
+CL-A006	frilledlizard	エリマキトカゲ	Chlamydosaurus kingii	reptile	walk	reptile	0.5	0.15	0.5	4	22,32	600,2000	1000	forest,savanna	AU	insectivore	shy	10	0	1,1	5	10	0	0	8a6a4a,e0803a	オーストラリア北部とニューギニア南部の林
+CL-A007	quokka	クオッカ	Setonix brachyurus	mammal	walk	kangaroo	3	0.3	0.6	6	15,20	600,1000	300	forest,wetland	AU	browser	shy	8	0	1,1	30	1	0.3	0	9a7a5e,c8b0a0	西オーストラリア州南西部と島
+CL-A008	honeybadger	ラーテル	Mellivora capensis	mammal	walk	weasel	10	0.28	0.8	8	5,32	50,3500	4000	savanna,forest,desert,mountain	AF,IM,PA	omnivore	defensive	15	25	1,2	0.1	1	0	0	2a2628,e0dcd4	サハラ以南のアフリカ・アラビア・西アジア・インド（乾燥地から熱帯雨林、山地まで）
+CL-A009	emu	エミュー	Dromaius novaehollandiae	bird	walk	bird	40	1.7	1	13	10,30	200,1500	2000	savanna,grassland,forest	AU	omnivore	shy	50	10	1,10	0.5	3	0.2	0	6a5a4a,4a6a8a	オーストラリアのほぼ全域
+CL-A010	lionfish	ハナミノカサゴ	Pterois volitans	fish	sea	fish	1	0.1	0	1	22,30	0,9999	0	ocean	OC	carnivore	defensive	2	5	1,1	0	0	0	2	c8403a,f2f0ea	熱帯の海のサンゴ礁
+CL-A011	dugong	ジュゴン	Dugong dugon	mammal	sea	whale	400	0.6	0.5	3	20,30	0,9999	0	ocean	OC	grazer	shy	20	0	1,10	0	0.2	0	2	9a8a86,c8c0b8	インド洋・太平洋の熱帯の浅い海
+CL-A012	stickinsect	ナナフシモドキ	Ramulus mikado	insect	tiny	tiny	0.002	0.05	0	0	10,26	800,3000	1500	forest	PA	browser	shy	0	0	1,1	0	0	0	0	6a8a4a,a8a070	本州・四国・九州の林
+CL-A013	giantisopod	ダイオウグソクムシ	Bathynomus giganteus	crustacean	sea	tiny	1.5	0.1	0	0	4,12	0,9999	0	ocean	OC	detritivore	shy	0	0	1,1	0	0	0	2	c8c0b0,a8a090	深海
+CL-A014	mudskipper	トビハゼ	Periophthalmus modestus	fish	tiny	fish	0.01	0.03	0	0	15,30	0,9999	0	coast	OC	carnivore	shy	2	0	1,1	0	0	0	2	8a7a5e,c8b090	東アジアの干潟
+CL-A015	flounder	ヒラメ	Paralichthys olivaceus	fish	sea	fish	5	0.05	0	2	5,25	0,9999	0	ocean	OC	carnivore	shy	3	0	1,1	0	0	0	2	8a7a5e,e8dcc8	北西太平洋の海底
+CL-A016	tardigrade	クマムシ	Ramazzottius varieornatus	tardigrade	tiny	tiny	0.000000001	0.0005	0	0	-20,30	0,9999	6000	wetland	PA,NA,AF,IM,NT,AU,AN	herbivore	shy	0	0	1,1	0	0	0	0	e0c8a0,c8a880	コケや水の中（目に見えない大きさ）
+CL-A017	hummingbird	ノドアカハチドリ	Archilochus colubris	bird	fly	bird	0.003	0.05	0	0	5,28	500,2000	2000	forest	NA,NT	nectar	shy	5	0	1,1	2	2	0	0	3a8a5a,c8403a	北アメリカ東部の林（飛ぶため地上には置かない）
+CL-A018	seacucumber	マナマコ	Apostichopus japonicus	echinoderm	sea	tiny	0.2	0.05	0	0	5,25	0,9999	0	ocean	OC	detritivore	shy	0	0	1,1	0	0	0	2	3a5a6a,8a9a8a	北西太平洋の浅い海底
+CL-A019	flyingsquirrel	ムササビ	Petaurista leucogenys	mammal	walk	small	1.2	0.2	0.4	3	5,20	1000,3000	2000	forest	PA	browser	shy	10	0	1,1	10	1	0	0	8a6a4a,f2e6d6	本州・四国・九州の森と社寺林
+CL-A020	giantsalamander	オオサンショウウオ	Andrias japonicus	amphibian	swim	amph	25	0.25	0.2	0.5	8,18	1200,3000	1000	river	PA	carnivore	defensive	3	10	1,1	0	0.1	0	2	5a4a3a,8a7a5e	本州西部・四国・九州の冷たい山の川
+CL-A021	ratsnake	アオダイショウ	Elaphe climacophora	reptile	walk	snake	1	0.08	0.3	1	5,22	800,3000	1500	forest,grassland	PA	carnivore	shy	5	2	1,1	5	1	0	0	6a7a4a,c8c070	日本の森・里山
+CL-A022	boxfish	ミナミハコフグ	Ostracion cubicus	fish	sea	fish	0.5	0.1	0	1	22,30	0,9999	0	ocean	OC	omnivore	shy	2	0	1,1	0	0	0	2	e0c040,2a2628	熱帯の海
+CL-A023	centipede	トビズムカデ	Scolopendra mutilans	myriapod	tiny	tiny	0.02	0.02	0	0	10,30	800,3000	1500	forest	PA,IM	carnivore	defensive	0	3	1,1	0	0	0	0	c8603a,2a2628	東アジアの林
+CL-A024	clione	クリオネ	Clione limacina	mollusc	sea	tiny	0.001	0.03	0	0	-2,10	0,9999	0	ocean	OC	carnivore	shy	0	0	1,1	0	0	0	2	f0e8f0,e08a90	寒い海
+CL-A025	anglerfish	チョウチンアンコウ	Himantolophus groenlandicus	fish	sea	fish	1	0.1	0	0	2,10	0,9999	0	ocean	OC	carnivore	shy	0	0	1,1	0	0	0	2	2a2628,4a4446	深海
+CL-A026	giantwaterbug	タガメ	Kirkaldyia deyrolli	insect	tiny	tiny	0.005	0.03	0	0	10,28	800,3000	1000	wetland	PA,IM	carnivore	shy	0	0	1,1	0	0	0	1	6a5a3a,a8906a	東アジアの池と水田
+CL-A027	coelacanth	シーラカンス	Latimeria chalumnae	fish	sea	fish	80	0.4	0	1	14,22	0,9999	0	ocean	OC	carnivore	shy	2	0	1,1	0	0	0	2	3a4a6a,f2f0ea	西インド洋の深い海
+CL-A028	gorilla	ニシローランドゴリラ	Gorilla gorilla gorilla	mammal	walk	primate	160	1.3	0.8	8	20,28	1200,3500	1600	forest	AF	browser	defensive	20	40	3,15	1	0.25	0	0	5b4d4a,aea59e	中央アフリカのコンゴ盆地の熱帯雨林（低地）
+CL-A029	seaurchin	ムラサキウニ	Heliocidaris crassispina	echinoderm	sea	tiny	0.1	0.05	0	0	10,25	0,9999	0	coast	OC	herbivore	shy	0	0	1,1	0	0	0	2	4f3553,6a4a6c	岩場の浅い海
+CL-A030	catfish	マナマズ	Silurus asotus	fish	swim	fish	2	0.1	0	1	5,28	600,3000	1000	river	PA	carnivore	shy	2	0	1,1	0	0	0	2	5f5546,e6dcc8	東アジアの湖・川・田んぼ
+CL-A031	bushbuck	ブッシュバック	Tragelaphus scriptus	mammal	walk	deer	40	0.8	1.2	14	10,30	300,3000	4000	forest,savanna	AF	browser	shy	30	8	1,2	4	0.8	0.1	0	9a5a32,f2f0ea	サハラ以南のアフリカの森・林・川沿いの茂み（標高4,000 m まで）
+CL-A032	bushpig	ブッシュピッグ	Potamochoerus larvatus	mammal	walk	pig	70	0.7	1	10	10,30	500,3000	4000	forest,savanna	AF	omnivore	defensive	22	20	4,10	3	2	0.2	0	8a5a3a,d8d0c8	東・南アフリカの森・茂み・山地の林
+CL-A033	blueduiker	ブルーダイカー	Philantomba monticola	mammal	walk	deer	5	0.35	1	10	15,30	900,3500	3000	forest	AF	frugivore	shy	18	0	1,2	30	1	0.2	0	6a5a5e,c8c0b8	中央・東・南アフリカの森の下ばえ
+CL-A034	guineafowl	カンムリホロホロチョウ	Guttera pucherani	bird	walk	bird	1.2	0.4	0.6	6	15,30	700,3000	3000	forest	AF	omnivore	shy	20	0	5,20	10	6	0.4	0	2a3040,4a6ac8	サハラ以南のアフリカの森と茂み
+CL-A035	leopard	ヒョウ	Panthera pardus	mammal	walk	cat	55	0.65	1.2	16	0,32	50,4000	5000	forest,savanna,mountain	AF,IM,PA	carnivore	predator	30	35	1,1	0.1	0.6	0	0	d8a050,2a2628	アフリカ・アジアの森・サバンナ・山地（最も広く分布する大型のネコ）
