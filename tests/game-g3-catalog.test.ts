@@ -95,3 +95,52 @@ describe('数と捕食（共通の仕組み）', () => {
     expect(h.eco.living().length).toBeGreaterThan(30);
   });
 });
+
+describe('植物カタログ（G3-2）', () => {
+  it('この土地（アフリカ区の雨の多い高地）：イチジク・エンセーテ・ヤム・ヒユ・コーヒー。クルミ・ドングリ・クリ・バナナは育たない', async () => {
+    const { plantSuitability, PLANT_CATALOG } = await import('../src/game/catalog');
+    const g = newGame(), ids = new Set(g.region.localPlants.map(p => p.gid));
+    for (const yes of ['broadleaf', 'berry', 'nettle', 'grass', 'fig', 'enset', 'yam', 'amaranth', 'coffee']) expect(ids.has(yes), yes).toBe(true);
+    for (const no of ['walnut', 'oak', 'chestnut', 'hazel', 'banana', 'mango']) expect(ids.has(no), no).toBe(false);
+    // 日本の気候ならクルミ・コナラ・クリ・ヤム（ヤマノイモ）
+    const jp = { tempC: 15, precipMm: 1700, elevM: 200, realm: 'PA' as const, forest: 0.8 };
+    const jpIds = PLANT_CATALOG.filter(p => plantSuitability(p, jp) > 0).map(p => p.gid);
+    for (const yes of ['walnut', 'oak', 'chestnut', 'yam', 'berry']) expect(jpIds, yes).toContain(yes);
+    expect(jpIds).not.toContain('fig');
+  });
+  it('置かれた植物の取れる物はカタログのとおり。採ると減り、日がたつと戻る（石は戻らない）', () => {
+    const g = newGame();
+    const nodes = g.region.nodesNear(g.player.x, g.player.z, 500);
+    const yam = nodes.find(n => n.plant === 'yam')!, fig = nodes.find(n => n.plant === 'fig')!;
+    expect(yam).toBeTruthy(); expect(fig).toBeTruthy();
+    expect(Object.keys(yam.stock)).toEqual(['wild_yam']);
+    expect(fig.stock.fig).toBe(8);
+    g.player.x = fig.x + 0.5; g.player.z = fig.z; g.gather(fig);
+    expect(g.inv.count('fig')).toBe(3); expect(fig.stock.fig).toBe(5);
+    g.region.regrow(1); expect(fig.stock.fig).toBe(7);
+  });
+  it('野生のヤムは生では危なく、焼くと「焼いた野生のヤム」になって安全', async () => {
+    const { ITEMS } = await import('../src/game/data');
+    const { resolveDish, cookNutrition, methodById, INGREDIENTS } = await import('../src/game/cooking');
+    expect(ITEMS.wild_yam.food!.rawRisk).toBeGreaterThan(0);
+    expect(INGREDIENTS).toContain('wild_yam'); expect(INGREDIENTS).toContain('fig');
+    expect(resolveDish(['wild_yam'], 'grill')).toEqual({ dish: 'roast_wild_yam', named: true });
+    const n = cookNutrition(['wild_yam'], methodById('grill')!);
+    expect(n.kcal).toBeGreaterThan(300); expect(n.vitC).toBeLessThan(ITEMS.wild_yam.food!.vitC);
+    expect(ITEMS.roast_wild_yam.name).toBe('焼いた野生のヤム');
+  });
+  it('古いセーブ（G3-2 より前）の採った量は読まない（同じ場所に別の植物が生えるため）', () => {
+    const g = newGame();
+    const s = g.save() as unknown as { nodesVer?: number; stocks: Record<string, Record<string, number>> };
+    const n = g.region.nodesNear(g.player.x, g.player.z, 50)[0];
+    s.stocks = { [n.id]: { walnut: 1 } }; delete s.nodesVer;
+    const h = newGame(); expect(h.load(s as never)).toBe(true);
+    const m = h.region.nodesNear(h.player.x, h.player.z, 50).find(x => x.id === n.id)!;
+    expect(m.stock.walnut).toBeUndefined();
+  });
+  it('図鑑：植物・食材はすべて対応表にある', async () => {
+    const { zukanEntries } = await import('../src/game/zukan');
+    const g = newGame();
+    for (const e of zukanEntries(g.eco.local, g.region.localPlants)) expect(atlas.entries[e.atlasId], e.atlasId).toBeDefined();
+  });
+});

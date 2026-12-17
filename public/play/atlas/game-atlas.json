@@ -1527,6 +1527,258 @@
       "model": null,
       "status": "placeholder",
       "source": "図鑑 CL-A035（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+    },
+    "G3-P001": {
+      "name": "ケープイチジク",
+      "kind": "plant",
+      "model": null,
+      "status": "placeholder",
+      "source": "植物カタログ G3-P001（GLB未入手。形 fruit_tree と色から仮モデル）"
+    },
+    "G3-P002": {
+      "name": "エンセーテ（ニセバナナ）",
+      "kind": "plant",
+      "model": null,
+      "status": "placeholder",
+      "source": "植物カタログ G3-P002（GLB未入手。形 palm と色から仮モデル）"
+    },
+    "G3-P003": {
+      "name": "野生のヤム",
+      "kind": "plant",
+      "model": null,
+      "status": "placeholder",
+      "source": "植物カタログ G3-P003（GLB未入手。形 herb と色から仮モデル）"
+    },
+    "G3-P004": {
+      "name": "ヒユ（アマランサス）",
+      "kind": "plant",
+      "model": null,
+      "status": "placeholder",
+      "source": "植物カタログ G3-P004（GLB未入手。形 herb と色から仮モデル）"
+    },
+    "G3-P005": {
+      "name": "アフラモムム",
+      "kind": "plant",
+      "model": null,
+      "status": "placeholder",
+      "source": "植物カタログ G3-P005（GLB未入手。形 herb と色から仮モデル）"
+    },
+    "G3-P006": {
+      "name": "アブラヤシ",
+      "kind": "plant",
+      "model": null,
+      "status": "placeholder",
+      "source": "植物カタログ G3-P006（GLB未入手。形 palm と色から仮モデル）"
+    },
+    "G3-P007": {
+      "name": "コーヒーノキ（アラビカ）",
+      "kind": "plant",
+      "model": null,
+      "status": "placeholder",
+      "source": "植物カタログ G3-P007（GLB未入手。形 bush と色から仮モデル）"
+    },
+    "G3-P008": {
+      "name": "クリ",
+      "kind": "plant",
+      "model": null,
+      "status": "placeholder",
+      "source": "植物カタログ G3-P008（GLB未入手。形 fruit_tree と色から仮モデル）"
+    },
+    "G3-P009": {
+      "name": "コナラ（ドングリ）",
+      "kind": "plant",
+      "model": null,
+      "status": "placeholder",
+      "source": "植物カタログ G3-P009（GLB未入手。形 fruit_tree と色から仮モデル）"
+    },
+    "G3-P010": {
+      "name": "ハシバミ",
+      "kind": "plant",
+      "model": null,
+      "status": "placeholder",
+      "source": "植物カタログ G3-P010（GLB未入手。形 bush と色から仮モデル）"
+    },
+    "G3-P011": {
+      "name": "野生のバナナ",
+      "kind": "plant",
+      "model": null,
+      "status": "placeholder",
+      "source": "植物カタログ G3-P011（GLB未入手。形 palm と色から仮モデル）"
+    },
+    "G3-P012": {
+      "name": "マンゴー",
+      "kind": "plant",
+      "model": null,
+      "status": "placeholder",
+      "source": "植物カタログ G3-P012（GLB未入手。形 fruit_tree と色から仮モデル）"
+    },
+    "G3-F001": {
+      "name": "野生のイチジク",
+      "kind": "item",
+      "model": null,
+      "status": "placeholder",
+      "source": "植物の食材 G3-F001（GLB未入手）"
+    },
+    "G3-F002": {
+      "name": "エンセーテの根茎",
+      "kind": "item",
+      "model": null,
+      "status": "placeholder",
+      "source": "植物の食材 G3-F002（GLB未入手）"
+    },
+    "G3-F003": {
+      "name": "野生のヤム",
+      "kind": "item",
+      "model": null,
+      "status": "placeholder",
+      "source": "植物の食材 G3-F003（GLB未入手）"
+    },
+    "G3-F004": {
+      "name": "ヒユの葉",
+      "kind": "item",
+      "model": null,
+      "status": "placeholder",
+      "source": "植物の食材 G3-F004（GLB未入手）"
+    },
+    "G3-F005": {
+      "name": "アフラモムムの実",
+      "kind": "item",
+      "model": null,
+      "status": "placeholder",
+      "source": "植物の食材 G3-F005（GLB未入手）"
+    },
+    "G3-F006": {
+      "name": "アブラヤシの実",
+      "kind": "item",
+      "model": null,
+      "status": "placeholder",
+      "source": "植物の食材 G3-F006（GLB未入手）"
+    },
+    "G3-F007": {
+      "name": "コーヒーの実",
+      "kind": "item",
+      "model": null,
+      "status": "placeholder",
+      "source": "植物の食材 G3-F007（GLB未入手）"
+    },
+    "G3-F008": {
+      "name": "クリ",
+      "kind": "item",
+      "model": null,
+      "status": "placeholder",
+      "source": "植物の食材 G3-F008（GLB未入手）"
+    },
+    "G3-F009": {
+      "name": "ドングリ",
+      "kind": "item",
+      "model": null,
+      "status": "placeholder",
+      "source": "植物の食材 G3-F009（GLB未入手）"
+    },
+    "G3-F010": {
+      "name": "ハシバミの実",
+      "kind": "item",
+      "model": null,
+      "status": "placeholder",
+      "source": "植物の食材 G3-F010（GLB未入手）"
+    },
+    "G3-F011": {
+      "name": "野生のバナナ",
+      "kind": "item",
+      "model": null,
+      "status": "placeholder",
+      "source": "植物の食材 G3-F011（GLB未入手）"
+    },
+    "G3-F012": {
+      "name": "マンゴー",
+      "kind": "item",
+      "model": null,
+      "status": "placeholder",
+      "source": "植物の食材 G3-F012（GLB未入手）"
+    },
+    "G3-F001C": {
+      "name": "焼いた野生のイチジク",
+      "kind": "item",
+      "model": null,
+      "status": "placeholder",
+      "source": "植物の食材 G3-F001 を焼いた物（GLB未入手）"
+    },
+    "G3-F002C": {
+      "name": "焼いたエンセーテの根茎",
+      "kind": "item",
+      "model": null,
+      "status": "placeholder",
+      "source": "植物の食材 G3-F002 を焼いた物（GLB未入手）"
+    },
+    "G3-F003C": {
+      "name": "焼いた野生のヤム",
+      "kind": "item",
+      "model": null,
+      "status": "placeholder",
+      "source": "植物の食材 G3-F003 を焼いた物（GLB未入手）"
+    },
+    "G3-F004C": {
+      "name": "焼いたヒユの葉",
+      "kind": "item",
+      "model": null,
+      "status": "placeholder",
+      "source": "植物の食材 G3-F004 を焼いた物（GLB未入手）"
+    },
+    "G3-F005C": {
+      "name": "焼いたアフラモムムの実",
+      "kind": "item",
+      "model": null,
+      "status": "placeholder",
+      "source": "植物の食材 G3-F005 を焼いた物（GLB未入手）"
+    },
+    "G3-F006C": {
+      "name": "焼いたアブラヤシの実",
+      "kind": "item",
+      "model": null,
+      "status": "placeholder",
+      "source": "植物の食材 G3-F006 を焼いた物（GLB未入手）"
+    },
+    "G3-F007C": {
+      "name": "焼いたコーヒーの実",
+      "kind": "item",
+      "model": null,
+      "status": "placeholder",
+      "source": "植物の食材 G3-F007 を焼いた物（GLB未入手）"
+    },
+    "G3-F008C": {
+      "name": "焼いたクリ",
+      "kind": "item",
+      "model": null,
+      "status": "placeholder",
+      "source": "植物の食材 G3-F008 を焼いた物（GLB未入手）"
+    },
+    "G3-F009C": {
+      "name": "焼いたドングリ",
+      "kind": "item",
+      "model": null,
+      "status": "placeholder",
+      "source": "植物の食材 G3-F009 を焼いた物（GLB未入手）"
+    },
+    "G3-F010C": {
+      "name": "焼いたハシバミの実",
+      "kind": "item",
+      "model": null,
+      "status": "placeholder",
+      "source": "植物の食材 G3-F010 を焼いた物（GLB未入手）"
+    },
+    "G3-F011C": {
+      "name": "焼いた野生のバナナ",
+      "kind": "item",
+      "model": null,
+      "status": "placeholder",
+      "source": "植物の食材 G3-F011 を焼いた物（GLB未入手）"
+    },
+    "G3-F012C": {
+      "name": "焼いたマンゴー",
+      "kind": "item",
+      "model": null,
+      "status": "placeholder",
+      "source": "植物の食材 G3-F012 を焼いた物（GLB未入手）"
     }
   }
 }

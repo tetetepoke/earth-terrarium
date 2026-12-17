@@ -4,6 +4,7 @@
 // - 栄養は食材の合計に調理方法の変化を掛ける（ゲーム用の近似）：加熱で食あたりの危険がなくなり、
 //   ビタミンC・水分が減り、直火・串焼きは脂が落ちる。消化しやすくなる分としてエネルギーをわずかに増やす
 import { ITEMS, type ItemId, type Nutrition } from './data';
+import { PLANT_FOODS } from './catalog';
 
 export type EraId = 'stone' | 'pottery' | 'metal';
 export const ERAS: { id: EraId; name: string; icon: string }[] = [
@@ -41,7 +42,10 @@ export const DISHES: DishDef[] = [
   { id: 'roasted_walnut', ingredients: { walnut: 2 }, methods: ['stone_bake', 'grill'] },
   { id: 'baked_berries', ingredients: { berries: 2 }, methods: ['stone_bake', 'skewer'] },
 ];
-export const INGREDIENTS: ItemId[] = ['raw_meat', 'berries', 'walnut'];
+// 植物の食材の「焼いた〇〇」（単品・直火か石焼き）。データから作る（G3-2）
+for (const f of PLANT_FOODS) DISHES.push({ id: `roast_${f.item}`, ingredients: { [f.item]: 1 }, methods: ['grill', 'stone_bake'] });
+/** 料理に使える食材：肉と、食べ物の食材すべて（水は除く） */
+export const INGREDIENTS: ItemId[] = ['raw_meat', ...Object.values(ITEMS).filter(it => it.category === 'food' && it.id !== 'raw_meat' && it.id !== 'water_bark').map(it => it.id)];
 export const MAX_SLOTS = 4;
 
 /** 食材の合計に調理方法の変化を掛けた栄養（1皿ぶん）。食あたりの危険はなくなる */

@@ -9,10 +9,8 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as skeletonClone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { clothingIcon } from './gear';
 import { nodeGeometry } from './node-geo';
-import { NODE_ATLAS } from './zukan';
-import type { NodeKind } from './world';
 import { ITEMS, type ItemId } from './data';
-import { speciesById, type SpeciesDef } from './catalog';
+import { speciesById, PLANT_CATALOG, PLANT_FOODS, type SpeciesDef } from './catalog';
 
 export interface AtlasEntry { name: string; kind: string; model: string | null; status: 'official' | 'placeholder' | 'candidate' | 'design-approved'; source?: string; heightM?: number; note?: string; base?: string }
 
@@ -121,7 +119,7 @@ function legs(g: THREE.Group, c: number, w: number, d: number, h: number, r: num
 }
 
 export function placeholder(id: string): THREE.Object3D {
-  if (id.startsWith('G1-')) return itemPlaceholder(id);
+  if (id.startsWith('G1-') || id.startsWith('G3-')) return itemPlaceholder(id);
   const g = new THREE.Group();
   if (id === 'HERO') return hero();
   if (id === 'A00003') { // シカ：茶色、白い尻、細い脚、小さな角
@@ -281,9 +279,20 @@ function box(g: THREE.Group, c: number, x: number, y: number, z: number, w: numb
   const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat(c)); m.position.set(x, y, z); m.rotation.set(0, ry, rz); g.add(m); return m;
 }
 export function itemPlaceholder(id: string): THREE.Object3D {
-  const node = (Object.entries(NODE_ATLAS) as [NodeKind, string][]).find(([k, a]) => a === id && (id.startsWith('G1-P') || id.startsWith('G1-R')));
-  if (node) { const m = new THREE.Mesh(nodeGeometry(node[0]), new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true })); const g = new THREE.Group(); g.add(m); g.userData.placeholder = true; return g; }
+  const plant = PLANT_CATALOG.find(p => p.id === id);
+  if (plant || id === 'G1-R001') { const m = new THREE.Mesh(plant ? nodeGeometry(plant.form, plant) : nodeGeometry('boulder'), new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true })); const g = new THREE.Group(); g.add(m); g.userData.placeholder = true; return g; }
   if (id.startsWith('G1-A')) { const it = Object.values(ITEMS).find(x => x.atlasId === id); if (it) return clothingIcon(it.id as ItemId); }
+  // 植物の食材（G3-F…）と、その焼いた物（…C）：植物カタログの実の色で、小さな山（焼いた物は平たい石の上で焦げ色）
+  const food = PLANT_FOODS.find(f => f.id === id || f.id + 'C' === id);
+  if (food) {
+    const g = new THREE.Group(), cooked = id.endsWith('C');
+    const pl = PLANT_CATALOG.find(p => p.parts.some(x => x.item === food.item));
+    let c = hex(pl?.colors.fruit ?? undefined, 0xb08a58);
+    if (cooked) { c = new THREE.Color(c).multiplyScalar(0.6).getHex(); ball(g, 0x8a847a, 0, 0.05, 0, 0.45, 0.06, 0.38, 0); }
+    const big = food.massKg >= 0.25;
+    for (let i = 0; i < (big ? 1 : 6); i++) ball(g, c, big ? 0 : Math.cos(i * 1.1) * 0.15 * (i ? 1 : 0), (cooked ? 0.1 : 0) + (big ? 0.22 : 0.12 + (i % 3) * 0.06), big ? 0 : Math.sin(i * 1.1) * 0.15 * (i ? 1 : 0), big ? 0.32 : 0.11, big ? 0.2 : 0.1, big ? 0.22 : 0.11, 1);
+    g.userData.placeholder = true; return g;
+  }
   const g = new THREE.Group();
   const WOOD = 0x8a6038, DRY = 0xb08a58, CORD = 0xc9b07a, STONE = 0x9c968c, FLINT = 0x4a5a78;
   switch (id) {

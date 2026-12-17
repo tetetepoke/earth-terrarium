@@ -33,8 +33,9 @@ describe('G1 環境スナップショットと地域', () => {
     const g = newGame(); const { region } = g;
     expect(region.waterAt(region.spawn.x, region.spawn.z)).toBeNull();
     expect(region.nearWater(region.spawn.x, region.spawn.z, region.step * 1.3)).toBe('river');
-    const kinds = new Set(region.nodesNear(region.spawn.x, region.spawn.z, 400).map(n => n.kind));
-    for (const k of ['tree', 'bush', 'nettle', 'grass', 'stone', 'flint']) expect(kinds.has(k as never), k).toBe(true);
+    const kinds = new Set(region.nodesNear(region.spawn.x, region.spawn.z, 400).map(n => n.plant ?? n.kind));
+    // G3-2：植物は植物カタログの種（広葉樹・ベリーの低木・イラクサ・イネ科の草）
+    for (const k of ['broadleaf', 'berry', 'nettle', 'grass', 'stone', 'flint']) expect(kinds.has(k as never), k).toBe(true);
   });
   it('同じ種なら同じ資源の配置になる（区画ごとに必要な時だけ作る）', () => {
     const a = newGame(), b = newGame();
@@ -43,7 +44,7 @@ describe('G1 環境スナップショットと地域', () => {
   });
   it('保存して再開すると、位置・持ち物・体・動物が戻る', () => {
     const g = newGame(); g.inv.add('stone', 3); g.player.x += 20; g.body.kcal = 900;
-    const n = g.region.nodesNear(g.player.x, g.player.z, 200).find(o => o.kind === 'bush')!; g.gather(n);
+    const n = g.region.nodesNear(g.player.x, g.player.z, 200).find(o => o.plant === 'berry')!; g.gather(n);
     const data = JSON.parse(JSON.stringify(g.save()));
     const h = newGame(); expect(h.load(data)).toBe(true);
     expect(h.player.x).toBe(g.player.x); expect(h.inv.count('stone')).toBe(3); expect(h.body.kcal).toBeCloseTo(g.body.kcal, 5);
@@ -82,11 +83,11 @@ describe('G1 一連の操作：採集 → 製作 → 狩猟 → 火 → 調理 �
   it('最後まで通して遊べる', () => {
     const g = newGame(3);
     const visit = (kind: string, times: number) => {
-      const nodes = g.region.nodesNear(g.player.x, g.player.z, 400).filter(n => n.kind === kind).sort((a, b) => Math.hypot(a.x - g.player.x, a.z - g.player.z) - Math.hypot(b.x - g.player.x, b.z - g.player.z));
+      const nodes = g.region.nodesNear(g.player.x, g.player.z, 400).filter(n => (n.plant ?? n.kind) === kind).sort((a, b) => Math.hypot(a.x - g.player.x, a.z - g.player.z) - Math.hypot(b.x - g.player.x, b.z - g.player.z));
       for (let i = 0; i < times; i++) { const n = nodes[i % nodes.length]; walkTo(g, n.x + 0.5, n.z); g.gather(n); }
     };
     expect(g.inv.list().length).toBe(0); // 何も持たずに降り立つ
-    visit('flint', 2); visit('stone', 5); visit('nettle', 4); visit('tree', 6); visit('grass', 2); visit('bush', 2);
+    visit('flint', 2); visit('stone', 5); visit('nettle', 4); visit('broadleaf', 6); visit('grass', 2); visit('berry', 2);
     if (g.inv.count('dry_grass') < 2) { g.weather.raining = false; visit('grass', 3); }
     for (const id of ['flake', 'cord', 'cord', 'cord', 'hand_drill', 'spear', 'axe', 'campfire', 'bed']) {
       const r = recipeById(id)!; const ok = g.craft(r);
@@ -172,7 +173,7 @@ describe('G1 一連の操作：採集 → 製作 → 狩猟 → 火 → 調理 �
     expect(g.eco.living('blueduiker').length).toBeLessThanOrEqual(Math.ceil(K));
     if (g.eco.living('leopard').length) expect(eaten).toBeGreaterThan(0);
     const stone = g.region.nodesNear(g.player.x, g.player.z, 300).find(n => n.kind === 'stone')!;
-    const bush = g.region.nodesNear(g.player.x, g.player.z, 300).find(n => n.kind === 'bush')!;
+    const bush = g.region.nodesNear(g.player.x, g.player.z, 300).find(n => n.plant === 'berry')!;
     stone.stock.stone = 0; bush.stock.berries = 0; g.region.regrow(3);
     expect(stone.stock.stone).toBe(0); expect(bush.stock.berries).toBeGreaterThan(0);
   });
@@ -193,7 +194,7 @@ describe('G1 一連の操作：採集 → 製作 → 狩猟 → 火 → 調理 �
   });
   it('できること：近くの物と手に持った道具で自動で変わる', () => {
     const g = newGame(4);
-    const tree = g.region.nodesNear(g.player.x, g.player.z, 400).find(n => n.kind === 'tree')!;
+    const tree = g.region.nodesNear(g.player.x, g.player.z, 400).find(n => n.plant === 'broadleaf')!;
     walkTo(g, tree.x + 0.8, tree.z);
     expect(g.actions().some(a => a.id === 'gather' && a.label.includes('枝'))).toBe(true);
     g.inv.add('stone_axe'); g.equip('stone_axe');
@@ -297,7 +298,7 @@ describe('G1 建築', () => {
     for (let a = 0; a < 64; a++) { const x = g.player.x + Math.cos(a) * (10 + a * 3), z = g.player.z + Math.sin(a) * (10 + a * 3); if (r.waterAt(x, z)) { wx = x; wz = z; break; } }
     expect(g.buildProblem('storage', wx, wz, 0)).toContain('水');
     // 木の上
-    const tree = r.nodesNear(g.player.x, g.player.z, 300).find(n => n.kind === 'tree')!;
+    const tree = r.nodesNear(g.player.x, g.player.z, 300).find(n => n.plant === 'broadleaf')!;
     expect(g.buildProblem('shelter', tree.x, tree.z, 0)).toMatch(/木|傾き/);
     // 見本で建てる（向き・距離を変えながら置ける所を探す）
     g.beginBuild('storage');
@@ -333,7 +334,7 @@ describe('G1 立体図鑑', () => {
     expect(new Set(all.map(e => e.atlasId)).size).toBe(all.length);
     const g = newGame();
     g.step(1);
-    const tree = g.region.nodesNear(g.player.x, g.player.z, 400).find(n => n.kind === 'tree')!;
+    const tree = g.region.nodesNear(g.player.x, g.player.z, 400).find(n => n.plant === 'broadleaf')!;
     g.player.x = tree.x + 2; g.player.z = tree.z; g.step(1);
     expect(g.discovered.has('G1-P001')).toBe(true);
     g.inv.add('walnut', 2); g.step(1);

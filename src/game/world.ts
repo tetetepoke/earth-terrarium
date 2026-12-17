@@ -4,7 +4,9 @@
 // 地域は全球の1セル（約156 km 四方）。格子の間隔は約153 m で、その間は双線形補間する。
 // 木・草・石などの置き場所は、まだ生態系エンジンと同期していないため、気候（降水・気温）・岩石・傾斜・水辺から
 // 種で決める推定（将来は生態系・資源の分布と同期させる）。
+// G3-2 から、木・草の種類は植物カタログ（catalog/plants.json）と、その場所の気候（気温は標高で下がる）・生物地理区で決める。
 import { mulberry, hashStr } from './rng';
+import { PLANT_CATALOG, plantById, plantSuitability, realmAt, type Climate, type PlantDef, type PlantForm, type Realm } from './catalog';
 
 export interface RegionMeta {
   size: number; spacing: number; heightScale: number;
@@ -19,10 +21,15 @@ export interface EnvSnapshot {
   region: RegionMeta;
 }
 
-export type NodeKind = 'tree' | 'walnut_tree' | 'bush' | 'nettle' | 'grass' | 'stone' | 'flint' | 'boulder';
+/** 資源の形：植物の形（tree・fruit_tree・bush・herb・grass・palm）と石の種類。植物の種類は ResourceNode.plant */
+export type NodeKind = PlantForm | 'stone' | 'flint' | 'boulder';
+/** 木・草を置く区画の版（植物の決め方を変えたら上げる。古いセーブの「採った量」は版が違えば読まない） */
+export const NODES_VERSION = 2;
 export type WaterKind = 'sea' | 'lake' | 'river';
 export interface ResourceNode {
   id: string; kind: NodeKind; x: number; z: number; r: number;
+  /** 植物カタログの種（石には無い） */
+  plant?: string;
   stock: Record<string, number>; max: Record<string, number>; regrowPerDay: Record<string, number>;
   scale: number; rot: number;
 }
@@ -37,6 +44,8 @@ export class Region {
   readonly forest: number;
   readonly riverDepth: number;
   readonly spawn: { x: number; z: number };
+  /** 生物地理区（catalog.realmAt：現実の地球の緯度・経度を代理に使う推定） */
+  readonly realm: Realm;
   /** 降り立った時の向き（川の方を向く） */
   spawnFacing = 0;
   private chunks = new Map<string, ResourceNode[]>();
@@ -50,7 +59,21 @@ export class Region {
     this.seed = hashStr(env.seed + ':g1');
     this.forest = Math.max(0.08, Math.min(0.8, (env.precipitationMmPerYear - 350) / 1300)) * (env.surfaceTemperatureC < 3 ? 0.3 : 1);
     this.riverDepth = env.region.river?.depth ?? 2;
+    this.realm = realmAt(env.lat, env.lon);
     this.spawn = this.findSpawn();
+    const c = this.climateAt(this.spawn.x, this.spawn.z);
+    this.localPlants.push(...PLANT_CATALOG.filter(p => [-1500, -800, 0, 800, 1500].some(dh => plantSuitability(p, { ...c, tempC: c.tempC - 0.0065 * dh, elevM: Math.max(0, c.elevM + dh) }) > 0)));
+  }
+
+  /** (x, z) の気候。気温は科学エンジンの地表気温（降り立った地点の標高の値）から、標高 1,000 m あたり 6.5 ℃ 下がる（気温減率） */
+  climateAt(x: number, z: number): Climate {
+    const e = this.env, h = this.heightAt(x, z);
+    return { tempC: e.surfaceTemperatureC - 0.0065 * (h - e.elevation), precipMm: e.precipitationMmPerYear, elevM: Math.max(0, h), realm: this.realm, forest: this.forest };
+  }
+  /** この地域のどこかで育つ植物（標高の幅 −1,500〜+1,500 m の気温で判定） */
+  readonly localPlants: PlantDef[] = [];
+  private plantsFor(form: PlantForm, c: Climate) {
+    return this.localPlants.filter(p => p.form === form).map(p => ({ p, w: p.abundance * plantSuitability(p, c) })).filter(o => o.w > 0);
   }
 
   // ---------- 地形 ----------
@@ -163,27 +186,35 @@ export class Region {
     list = [];
     const rnd = mulberry(this.seed ^ Math.imul(cx, 73856093) ^ Math.imul(cz, 19349663));
     const area = CHUNK * CHUNK;
+    const f = this.forest;
+    // 形ごとの数（G1 の量を引きつぐ）。どの種類にするかは、区画の中心の気候で育つ植物から、多さ×育ちやすさの重みで選ぶ
     const counts: Record<NodeKind, number> = {
-      tree: area / 170 * this.forest, walnut_tree: area / 170 * this.forest * 0.04,
-      bush: 14 * (0.4 + this.forest), nettle: 14 * (0.4 + this.forest), grass: 22 * (1.1 - this.forest * 0.6),
+      tree: area / 170 * f, fruit_tree: area / 170 * f * 0.06, bush: 14 * (0.4 + f), herb: 18 * (0.4 + f), palm: 4 * f, grass: 22 * (1.1 - f * 0.6),
       stone: 14, flint: 2.5, boulder: 3,
     };
+    const clim = this.climateAt((cx + 0.5) * CHUNK, (cz + 0.5) * CHUNK);
     let k = 0;
     for (const kind of Object.keys(counts) as NodeKind[]) {
+      const isPlant = kind !== 'stone' && kind !== 'flint' && kind !== 'boulder';
+      const choices = isPlant ? this.plantsFor(kind as PlantForm, clim) : [];
+      if (isPlant && !choices.length) continue;
+      const total = choices.reduce((a, o) => a + o.w, 0);
       const want = Math.floor(counts[kind]) + (rnd() < counts[kind] % 1 ? 1 : 0);
       for (let n = 0, tries = 0; n < want && tries < want * 8; tries++) {
         const x = (cx + rnd()) * CHUNK, z = (cz + rnd()) * CHUNK;
         if (!this.inBounds(x, z, 50) || this.waterAt(x, z) || this.heightAt(x, z) < 0.5) continue;
         const slope = this.slopeAt(x, z), h = this.heightAt(x, z), rock = this.rockAt(x, z);
         // 木：急斜面・高すぎる所（森林限界の目安 2,800 m）・海辺には生えにくい。森は区画内でまとまる
-        if ((kind === 'tree' || kind === 'walnut_tree') && (slope > 0.6 || h > 2800 || this.nearWater(x, z, 6) === 'sea' || rnd() > 0.85)) continue;
-        if ((kind === 'bush' || kind === 'nettle') && slope > 0.7) continue;
+        if ((kind === 'tree' || kind === 'fruit_tree' || kind === 'palm') && (slope > 0.6 || h > 2800 || this.nearWater(x, z, 6) === 'sea' || rnd() > 0.85)) continue;
+        if ((kind === 'bush' || kind === 'herb') && slope > 0.7) continue;
         // チャート（フリント）は堆積岩・川原に多い（そのほかでは少ない）
         if (kind === 'flint' && !(rock === ROCK.SEDIMENT || this.nearWater(x, z, 40) === 'river') && rnd() > 0.25) continue;
         // 岩の塊は急な所・岩盤の所に多い
         if (kind === 'boulder' && slope < 0.15 && rnd() > 0.3) continue;
-        const r = kind === 'tree' || kind === 'walnut_tree' ? 0.45 : kind === 'boulder' ? 1.3 : 0;
-        list.push(makeNode(`${key}:${k++}`, kind, x, z, r, rnd));
+        let plant: PlantDef | undefined;
+        if (isPlant) { let t = rnd() * total; plant = choices.find(o => (t -= o.w) <= 0)?.p ?? choices[choices.length - 1].p; }
+        const r = kind === 'tree' || kind === 'fruit_tree' ? 0.45 : kind === 'palm' ? 0.35 : kind === 'boulder' ? 1.3 : 0;
+        list.push(makeNode(`${key}:${k++}`, kind, x, z, r, rnd, plant));
         n++;
       }
     }
@@ -209,20 +240,14 @@ export class Region {
   }
 }
 
-function makeNode(id: string, kind: NodeKind, x: number, z: number, r: number, rnd: () => number): ResourceNode {
-  const S: Record<NodeKind, [Record<string, number>, Record<string, number>]> = {
-    tree: [{ branch: 2, dry_branch: 3, leaves: 6, bark: 2 }, { branch: 0.5, dry_branch: 1, leaves: 2, bark: 0.3 }],
-    walnut_tree: [{ walnut: 6, branch: 2, dry_branch: 3, leaves: 6, bark: 2 }, { walnut: 1.5, branch: 0.5, dry_branch: 1, leaves: 2, bark: 0.3 }],
-    bush: [{ berries: 5, branch: 1 }, { berries: 2, branch: 0.3 }],
-    nettle: [{ fiber: 4 }, { fiber: 1.5 }],
-    grass: [{ dry_grass: 4 }, { dry_grass: 2 }],
-    stone: [{ stone: 2 }, {}],
-    flint: [{ flint: 2 }, {}],
-    boulder: [{}, {}],
-  };
-  const [stock, regrow] = S[kind];
-  return { id, kind, x, z, r, stock: { ...stock }, max: { ...stock }, regrowPerDay: regrow, scale: 0.75 + rnd() * 0.6, rot: rnd() * Math.PI * 2 };
+function makeNode(id: string, kind: NodeKind, x: number, z: number, r: number, rnd: () => number, plant?: PlantDef): ResourceNode {
+  const stock: Record<string, number> = {}, regrow: Record<string, number> = {};
+  if (plant) for (const p of plant.parts) { stock[p.item] = p.stock; if (p.regrow) regrow[p.item] = p.regrow; }
+  else if (kind === 'stone' || kind === 'flint') stock[kind] = 2; // 石は増えない
+  return { id, kind, x, z, r, plant: plant?.gid, stock: { ...stock }, max: { ...stock }, regrowPerDay: regrow, scale: 0.75 + rnd() * 0.6, rot: rnd() * Math.PI * 2 };
 }
+/** 資源の植物（石は undefined） */
+export const nodePlant = (n: ResourceNode) => n.plant ? plantById(n.plant) : undefined;
 
 /** 地域のデータを読む（ブラウザ：fetch、テスト：Buffer を渡す） */
 export function regionFromBuffers(env: EnvSnapshot, height: ArrayBuffer, waterRock: ArrayBuffer) {

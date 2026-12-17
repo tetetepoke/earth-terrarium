@@ -2,7 +2,8 @@
 // モデルは Atlas（game-atlas.json）から読むので、図鑑側の正式 GLB が対応表に入れば図鑑画面も自動で差し替わる。
 // 文章は実在の生き物・素材の一般的な性質（G1 の簡略化：地域の気候との厳密な対応はまだ見ていない）。
 import { ITEMS, SPECIES, type ItemId, type SpeciesDef } from './data';
-import type { NodeKind } from './world';
+import type { ResourceNode } from './world';
+import { PLANT_CATALOG, plantById, type PlantDef } from './catalog';
 
 export type ZCat = 'animal' | 'plant' | 'food' | 'mineral' | 'craft';
 export const ZCATS: { id: ZCat; icon: string; name: string }[] = [
@@ -33,19 +34,18 @@ const DIET: Record<string, string> = {
   carnivore: 'ほかの動物を狩って食べる肉食', insectivore: '虫を食べる', filter: '水中の小さな生き物をこして食べる', nectar: '花のみつを吸う', herbivore: '植物を食べる', detritivore: '落ち葉や死がいを食べる',
 };
 
-/** 資源（フィールドの木・草・石）→ 図鑑ID。石と火打ち石は持ち物と同じID */
-export const NODE_ATLAS: Record<NodeKind, string> = {
-  tree: 'G1-P001', walnut_tree: 'G1-P002', bush: 'G1-P003', nettle: 'G1-P004', grass: 'G1-P005',
-  stone: 'G1-M001', flint: 'G1-M002', boulder: 'G1-R001',
-};
+/** 資源（フィールドの木・草・石）→ 図鑑ID。植物は植物カタログのID、石と火打ち石は持ち物と同じID */
+export function nodeAtlasId(n: ResourceNode) {
+  return n.plant ? plantById(n.plant)?.id ?? '' : ({ stone: 'G1-M001', flint: 'G1-M002', boulder: 'G1-R001' } as Record<string, string>)[n.kind] ?? '';
+}
 
-const PLANTS: ZEntry[] = [
-  { atlasId: 'G1-P001', cat: 'plant', name: '広葉樹', habitat: '雨の多い低地の森。川沿い', features: '平たい葉を広げる木。枝・樹皮・落ち葉が採れる', uses: '生木の枝（道具の柄・柵）、枯れ枝（燃料）、樹皮（ひも・入れ物）', how: '木に近づく' },
-  { atlasId: 'G1-P002', cat: 'plant', name: 'クルミの木', habitat: '日当たりの良い森のふち、川の近く', features: '固い殻の実をつける木。秋に実が落ちる', uses: 'クルミ（脂質の多い食べ物）、枝', how: 'クルミの木に近づく' },
-  { atlasId: 'G1-P003', cat: 'plant', name: 'ベリーの低木', habitat: '林のふち・開けた所', features: '甘い実をつける低い木。鳥や動物も実を食べる', uses: '木の実（ビタミンC）', how: '低木に近づく' },
-  { atlasId: 'G1-P004', cat: 'plant', name: 'イラクサ', habitat: '湿った肥えた土。水辺や林の中', features: '茎に細い刺毛がある草。茎の繊維がとても丈夫', uses: '植物の繊維 → ひも・衣服', how: 'イラクサに近づく' },
-  { atlasId: 'G1-P005', cat: 'plant', name: 'イネ科の草', habitat: '草原・川原', features: '細長い葉の草。乾くとよく燃える', uses: '枯れ草（火口）、腰みの', how: '草むらに近づく' },
-];
+/** 植物の図鑑の項目（植物カタログから。species と同じく、ふつうはこの土地に育つ植物） */
+function plantEntries(list: PlantDef[]): ZEntry[] {
+  return list.map(p => ({
+    atlasId: p.id, cat: 'plant' as ZCat, name: p.name, habitat: p.habitat.text, features: `${p.sci}。${p.features}`,
+    uses: p.parts.map(x => ITEMS[x.item]?.name).filter(Boolean).join('・'), how: `${p.name}に近づく`,
+  }));
+}
 const ROCKS: ZEntry[] = [
   { atlasId: 'G1-R001', cat: 'mineral', name: '大岩', habitat: '斜面・川原。その土地の岩盤が地表に出たもの', features: '動かせない大きな岩。割れた石が周りに転がっていることが多い', uses: '目印・風よけ（建物は重ねて建てられない）', how: '大岩に近づく' },
 ];
@@ -64,7 +64,7 @@ function catOf(id: ItemId): ZCat {
 
 /** 図鑑の全項目（表示順）。料理の栄養は cooking.ts が読み込み時に入れるので、呼ぶたびに作る */
 /** species：図鑑に並べる動物（ふつうはこの土地に住む種。省略するとカタログの全種） */
-export function zukanEntries(species: SpeciesDef[] = SPECIES): ZEntry[] {
+export function zukanEntries(species: SpeciesDef[] = SPECIES, plants: PlantDef[] = PLANT_CATALOG): ZEntry[] {
   const animals: ZEntry[] = species.map(s => ({
     atlasId: s.atlasId, cat: 'animal', name: s.name,
     habitat: ANIMAL_TEXT[s.id]?.habitat ?? s.profile.habitat.text, features: `${ANIMAL_TEXT[s.id]?.features ?? `${s.sci}。${DIET[s.diet] ?? ''}`}（体重 約${s.massKg} kg・肩の高さ 約${s.heightM} m）`,
@@ -77,5 +77,5 @@ export function zukanEntries(species: SpeciesDef[] = SPECIES): ZEntry[] {
     items.push({ atlasId: it.atlasId, cat: catOf(it.id), name: it.name, habitat: it.source ?? (it.category === 'dish' ? '焚き火の「料理」で作る' : '「製作」で作る'), features: it.note, uses: it.use ?? (it.wear ? `身につける（保温 ${it.wear.insulation}・防御 ${it.wear.defense}）` : it.food ? '食べる・料理の材料' : '製作・建築の材料'), nutrition: foodLine(it.id), how: '手に入れる' });
   }
   const order: ZCat[] = ZCATS.map(c => c.id);
-  return [...animals, ...PLANTS, ...items, ...ROCKS].sort((a, b) => order.indexOf(a.cat) - order.indexOf(b.cat));
+  return [...animals, ...plantEntries(plants), ...items, ...ROCKS].sort((a, b) => order.indexOf(a.cat) - order.indexOf(b.cat));
 }

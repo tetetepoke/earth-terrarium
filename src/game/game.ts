@@ -1,6 +1,6 @@
 // Phase G1 のゲームの状態と操作（Three.js と DOM を使わない）。描画（src/game/view.ts）はこれを読むだけ。
 // 時間：実時間 1 秒 = ゲーム内 1 分（1日 = 24 分）。眠っている間は 1 秒 = 30 分。
-import { NODE_ATLAS } from './zukan';
+import { nodeAtlasId } from './zukan';
 import { ITEMS, RECIPES, type ItemId, type Recipe } from './data';
 import type { Gait } from './movement';
 import { MapState } from './map';
@@ -10,7 +10,7 @@ import { CROPS, DEFAULT_VILLAGE_NAME, VILLAGE_R, cleanVillageName, cropStage, gr
 import { spendStamina, stepStamina, type StaminaMode } from './stamina';
 import { Body, type Activity } from './survival';
 import { Inventory } from './inventory';
-import type { Region, EnvSnapshot, ResourceNode } from './world';
+import { nodePlant, NODES_VERSION, type Region, type EnvSnapshot, type ResourceNode } from './world';
 import { Ecology, type Animal, type EcoEvent } from './ecology';
 import { speciesById } from './catalog';
 import { Weather } from './weather';
@@ -91,7 +91,7 @@ export class Game {
   scanDiscoveries() {
     const { x, z } = this.player;
     for (const a of this.eco.animals) if (Math.hypot(a.x - x, a.z - z) < 20) this.discover(a.sp.atlasId);
-    for (const n of this.region.nodesNear(x, z, 6)) if (Math.hypot(n.x - x, n.z - z) < 6 + n.r) this.discover(NODE_ATLAS[n.kind]);
+    for (const n of this.region.nodesNear(x, z, 6)) if (Math.hypot(n.x - x, n.z - z) < 6 + n.r) { const id = nodeAtlasId(n); if (id) this.discover(id); }
     for (const [id] of this.inv.items) this.discover(ITEMS[id].atlasId);
   }
   /** 料理の画面を開く（描画側が設定する） */
@@ -246,15 +246,18 @@ export class Game {
     }
     const node = this.nearNode();
     if (node) {
-      const tree = node.kind === 'tree' || node.kind === 'walnut_tree';
+      const tree = node.kind === 'tree' || node.kind === 'fruit_tree';
       const mark = at(node.x, node.z, tree ? 3 : 0.9);
       if (tree && h === 'stone_axe') out.push({ id: 'gather', icon: '🪓', label: '石斧で枝を切る', note: '枝・枯れ枝が多く取れる', at: mark, run: () => this.gather(node) });
-      else out.push({ id: 'gather', icon: NODE_ICON[node.kind], label: nodeLabel(node), note: tree && this.inv.count('stone_axe') ? '石斧を手に持つと多く取れる' : tree && !this.inv.hasBlade() ? '石の刃があれば樹皮もはげる' : undefined, at: mark, run: () => this.gather(node) });
+      else out.push({ id: 'gather', icon: nodeIcon(node), label: nodeLabel(node), note: tree && this.inv.count('stone_axe') ? '石斧を手に持つと多く取れる' : tree && !this.inv.hasBlade() ? '石の刃があれば樹皮もはげる' : undefined, at: mark, run: () => this.gather(node) });
     }
     // 食べる：おなかがすいていて、食べ物を持っていれば
     if (this.body.kcal < 1600) {
-      const food = (['forest_platter', 'walnut_meat', 'berry_meat', 'meat_skewer', 'cooked_meat', 'mixed_grill', 'roasted_walnut', 'baked_berries', 'walnut', 'berries', 'water_bark', 'raw_meat'] as ItemId[]).find(id => this.inv.count(id) > 0 && (id !== 'water_bark' || this.body.water < 2));
-      if (food) out.push({ id: 'eat', icon: ITEMS[food].icon, label: `${ITEMS[food].name}を${food === 'water_bark' ? '飲む' : '食べる'}`, note: food === 'raw_meat' ? '生肉はおなかをこわすことがある' : `${Math.round(this.foodOf(food)!.kcal)} kcal`, run: () => this.eat(food) });
+      // 料理 → 生で食べられる食材 → 水 → 生では危ない物（生肉・野生のヤムなど）の順。同じ順なら kcal の多い物から
+      const rank = (id: ItemId) => ITEMS[id].category === 'dish' ? 0 : id === 'water_bark' ? 2 : ITEMS[id].food?.rawRisk ? 3 : 1;
+      const food = [...this.inv.items.keys()].filter(id => ITEMS[id]?.food && this.inv.count(id) > 0 && (id !== 'water_bark' || this.body.water < 2))
+        .sort((a, b) => rank(a) - rank(b) || (this.foodOf(b)?.kcal ?? 0) - (this.foodOf(a)?.kcal ?? 0))[0];
+      if (food) out.push({ id: 'eat', icon: ITEMS[food].icon, label: `${ITEMS[food].name}を${food === 'water_bark' ? '飲む' : '食べる'}`, note: food === 'raw_meat' ? '生肉はおなかをこわすことがある' : ITEMS[food].food?.rawRisk ? '生ではおなかをこわすことがある。焼くと安全' : `${Math.round(this.foodOf(food)!.kcal)} kcal`, run: () => this.eat(food) });
     }
     if (this.body.fatigue > 25 || this.weather.night) out.push({ id: 'sleep', icon: '💤', label: this.onBed() ? '寝床で眠る' : '眠る', note: this.onBed() ? 'よく休める' : '寝床があるとよく休める', run: () => this.sleep() });
     // 押せる物を先に
@@ -304,23 +307,22 @@ export class Game {
       if (added > 0) { n.stock[k] -= added; got.push(`${ITEMS[k].icon}${ITEMS[k].name}×${added}`); }
     };
     const axe = this.equipped === 'stone_axe' && this.inv.count('stone_axe') > 0;
-    switch (n.kind) {
-      case 'tree': case 'walnut_tree':
-        take('dry_branch', axe ? 3 : 1); take('branch', axe ? 2 : 1); take('leaves', 3); if (n.kind === 'walnut_tree') take('walnut', 3);
-        if (this.inv.hasBlade()) take('bark', 1);
-        break;
-      case 'bush': take('berries', 3); take('branch', 1); break;
-      case 'nettle': take('fiber', 3); break;
-      case 'grass': take('dry_grass', this.weather.raining ? 0 : 3); if (this.weather.raining) this.say('雨で草がぬれていて、火口に使える枯れ草が取れない'); break;
-      case 'stone': take('stone', 1); break;
-      case 'flint': take('flint', 1); break;
+    const plant = nodePlant(n), woody = n.kind === 'tree' || n.kind === 'fruit_tree';
+    let wet = false, needBlade = false;
+    // 植物の取れる部分はカタログのデータ（parts）どおり。種類ごとの処理は書かない
+    if (plant) for (const p of plant.parts) {
+      if (p.dry && this.weather.raining) { if ((n.stock[p.item] ?? 0) >= 1) wet = true; continue; }
+      if (p.blade && !this.inv.hasBlade()) { if ((n.stock[p.item] ?? 0) >= 1) needBlade = true; continue; }
+      take(p.item, axe && p.axe ? p.axe : p.take);
     }
-    this.act(n.kind === 'tree' || n.kind === 'walnut_tree' ? (axe ? 'Swing' : 'PickUp') : 'PickUp', 1.3);
+    else if (n.kind === 'stone' || n.kind === 'flint') take(n.kind, 1);
+    if (wet) this.say('雨で草がぬれていて、火口に使える枯れ草が取れない');
+    this.act(woody ? (axe ? 'Swing' : 'PickUp') : 'PickUp', 1.3);
     const barkBefore = this.inv.count('bark');
-    if (axe && (n.kind === 'tree' || n.kind === 'walnut_tree') && got.length) this.useTool('stone_axe');
+    if (axe && woody && got.length) this.useTool('stone_axe');
     if (this.inv.count('bark') > barkBefore && !axe) this.useTool(this.inv.count('flake') ? 'flake' : 'stone_axe');
     if (got.length) this.say(`${got.join('・')} を手に入れた`);
-    else if (n.kind === 'tree' && !this.inv.hasBlade() && (n.stock.bark ?? 0) >= 1) this.say('樹皮をはぐには刃物が必要');
+    else if (needBlade) this.say(n.kind === 'palm' ? '根茎を切り出すには刃物が必要' : '樹皮をはぐには刃物が必要');
     this.work(2);
   }
 
@@ -423,7 +425,7 @@ export class Game {
     this.act('Eat', 1.6);
     const sick = this.body.eat(f, this.rnd());
     if (id === 'water_bark') this.inv.add('bark_container');
-    this.say(sick ? `${ITEMS[id].name}を食べたが、おなかをこわした…（生肉は焼くと安全）` : `${ITEMS[id].icon} ${ITEMS[id].name}を${f.kcal ? '食べた' : '飲んだ'}（${Math.round(f.kcal)} kcal）`);
+    this.say(sick ? `${ITEMS[id].name}を食べたが、おなかをこわした…（焼けば安全に食べられる）` : `${ITEMS[id].icon} ${ITEMS[id].name}を${f.kcal ? '食べた' : '飲んだ'}（${Math.round(f.kcal)} kcal）`);
     this.work(id === 'water_bark' ? 1 : 3);
   }
 
@@ -731,7 +733,7 @@ export class Game {
       player: { ...this.player }, weather: { minutes: this.weather.minutes, raining: this.weather.raining },
       map: this.map.save(), village: this.village, people: this.people.save(),
       fires: this.fires, placed: this.placed, thrown: this.thrown, lives: this.lives, nextId: this.nextId, lastDay: this.lastDay,
-      eco: this.eco.save(), stocks: this.region.changedStocks(), equipped: this.equipped as ItemId | null, wear: this.wear, gear: this.gear, era: this.era as EraId, dishFood: this.dishFood, knownDishes: this.knownDishes, discovered: [...this.discovered],
+      eco: this.eco.save(), stocks: this.region.changedStocks(), nodesVer: NODES_VERSION, equipped: this.equipped as ItemId | null, wear: this.wear, gear: this.gear, era: this.era as EraId, dishFood: this.dishFood, knownDishes: this.knownDishes, discovered: [...this.discovered],
     };
   }
   load(s: ReturnType<Game['save']>) {
@@ -742,7 +744,9 @@ export class Game {
     this.body.winded = !!this.body.winded && this.body.stamina < 35; this.body.staminaIdle = 99;
     this.weather.minutes = s.weather.minutes; this.weather.raining = s.weather.raining;
     this.fires = s.fires; this.placed = s.placed; this.thrown = s.thrown; this.lives = s.lives; this.nextId = s.nextId; this.lastDay = s.lastDay;
-    this.eco.load(s.eco); this.region.restoreStocks(s.stocks);
+    this.eco.load(s.eco);
+    // 木・草の決め方が変わった古いセーブ（G3-2 より前）は、採った量を読まない（同じ場所に別の植物が生えるため）
+    if ((s as { nodesVer?: number }).nodesVer === NODES_VERSION) this.region.restoreStocks(s.stocks);
     this.equipped = (s as { equipped?: ItemId | null }).equipped ?? null; // 以前の保存データには無い（素手で再開）
     this.era = (s as { era?: EraId }).era ?? 'stone';
     // 身につけた物は確かめてから戻す（知らない物・部位の違う物・持っていない物は外す）
@@ -779,7 +783,7 @@ export class Game {
   }
 }
 
-export const NODE_ICON: Record<string, string> = { tree: '🌳', walnut_tree: '🌰', bush: '🫐', nettle: '🌿', grass: '🌾', stone: '🪨', flint: '🔷', boulder: '' };
+export function nodeIcon(n: ResourceNode) { return nodePlant(n)?.icon ?? { stone: '🪨', flint: '🔷' }[n.kind as string] ?? ''; }
 export function nodeLabel(n: ResourceNode) {
-  return { tree: '枝・葉を集める', walnut_tree: 'クルミ・枝を集める', bush: '木の実を摘む', nettle: 'イラクサから繊維を取る', grass: '枯れ草を刈る', stone: '石を拾う', flint: 'チャート（青い石）を拾う', boulder: '' }[n.kind];
+  return nodePlant(n)?.label ?? { stone: '石を拾う', flint: 'チャート（青い石）を拾う' }[n.kind as string] ?? '';
 }

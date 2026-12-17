@@ -49,11 +49,11 @@ function detailMap(game: Game, x0: number, z0: number, x1: number, z1: number, w
   ctx.putImageData(img, 0, 0);
   // 木・やぶ・石（その範囲が広すぎないときだけ）
   if (dots && x1 - x0 < 900) {
-    const col: Record<string, string> = { tree: '#2f6b3a', walnut_tree: '#3d5a2a', bush: '#4e8f3d', stone: '#8a8a86', flint: '#5c7fb8', boulder: '#77746e', nettle: '#5f9a4a', grass: '#a3b768' };
+    const col: Record<string, string> = { tree: '#2f6b3a', fruit_tree: '#3d5a2a', palm: '#4a7a3a', bush: '#4e8f3d', stone: '#8a8a86', flint: '#5c7fb8', boulder: '#77746e', herb: '#5f9a4a', grass: '#a3b768' };
     for (const n of r.nodesNear((x0 + x1) / 2, (z0 + z1) / 2, (x1 - x0) / 2)) {
       if (n.kind === 'grass') continue;
       ctx.fillStyle = col[n.kind] ?? '#555';
-      const px = (n.x - x0) / sx, pz = (n.z - z0) / sz, rr = n.kind === 'tree' || n.kind === 'walnut_tree' ? 1.6 : 1.1;
+      const px = (n.x - x0) / sx, pz = (n.z - z0) / sz, rr = n.kind === 'tree' || n.kind === 'fruit_tree' ? 1.6 : 1.1;
       ctx.beginPath(); ctx.arc(px, pz, rr, 0, Math.PI * 2); ctx.fill();
     }
   }
