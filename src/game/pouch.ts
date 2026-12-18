@@ -1,7 +1,7 @@
 // ポーチ（持ち物の画面）：カテゴリー別のグリッド、選んだ物の大きな3Dプレビュー（指で回せる）、名前・説明・用途・性能・栄養、
 // 装備する／外す・食べる・捨てる・つくる。開いている間はゲームの時間を止める（main.ts）。
 import { BUILDS, CATEGORIES, ITEMS, RECIPES, SLOTS, type BuildKind, type Category, type ItemId, type Recipe, type Slot } from './data';
-import { HOTBAR, type Game, type Placed } from './game';
+import { HOTBAR, isDwelling, type Game, type Placed } from './game';
 import { ZCATS, zukanEntries, type ZCat } from './zukan';
 import type { Atlas } from './atlas';
 import { PouchStage } from './pouch-stage';
@@ -294,9 +294,9 @@ export class Pouch {
       const why = g.map.home ? '' : '先に小屋を建てるか、地図で「ここを家に」して家を決めよう';
       el.className = 'vg-body vg-new';
       const step = (ok: boolean, t: string) => `<li class="${ok ? 'ok' : ''}">${ok ? '✅' : '⬜'} ${t}${ok ? '<b>済み</b>' : ''}</li>`;
-      const shelters = g.placed.filter(p => p.kind === 'shelter').length;
+      const shelters = g.placed.filter(p => isDwelling(p.kind)).length;
       el.innerHTML = `<div class="vgCard"><div class="vgBig">⛺</div><h3>自分の集落をつくる</h3>
-        <ol class="vgSteps">${step(shelters > 0, `🛖 簡易住居を建てる（建築 → 簡易住居：枝8・落ち葉6・ひも2・石の刃）${shelters > 1 ? `　${shelters}軒` : ''}`)}${step(!!g.map.home, '🏠 家を決める（最初の簡易住居が自動で家になる）')}${step(false, '✏️ 下で名前を付けて「集落をつくる」を押す')}</ol>
+        <ol class="vgSteps">${step(shelters > 0, `🛖 簡易住居を建てる（建築 → 簡易住居：枝8・落ち葉6・ひも2・石の刃）か、丸太で家を作る${shelters > 1 ? `　${shelters}軒` : ''}`)}${step(!!g.map.home, '🏠 家を決める（最初の簡易住居が自動で家になる）')}${step(false, '✏️ 下で名前を付けて「集落をつくる」を押す')}</ol>
         <p>家のまわり（半径 45 m）が集落になります。建物・畑・物置の在庫をまとめて見られます。仲間が住むと仕事を任せられ、集落が育ちます。</p>
         <label>集落の名前 <input id="vgNameIn" maxlength="16" value="${DEFAULT_VILLAGE_NAME}"></label>
         <button id="vgFound" class="big" ${why ? 'disabled' : ''}>🏘️ 集落をつくる</button>${why ? `<small class="why">${why}</small>` : ''}</div>`;

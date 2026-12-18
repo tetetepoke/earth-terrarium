@@ -278,7 +278,8 @@ export class View {
     if (!moved && !force) return;
     if (moved) { this.nodeCenter = { x: p.x, z: p.z }; this.shown = r.nodesNear(p.x, p.z, NODE_RADIUS); }
     const by = new Map<string, ResourceNode[]>();
-    for (const n of this.shown) { const key = n.plant ?? n.kind; if (!by.has(key)) by.set(key, []); by.get(key)!.push(n); }
+    const stumps: ResourceNode[] = [];
+    for (const n of this.shown) { if (n.felled) { stumps.push(n); continue; } const key = n.plant ?? n.kind; if (!by.has(key)) by.set(key, []); by.get(key)!.push(n); }
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), v = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
     for (const [k, geo] of this.nodeGeos) {
       const list = by.get(k) ?? [];
@@ -298,6 +299,69 @@ export class View {
         mesh!.setMatrixAt(i, m.compose(v, q, s));
       });
       mesh.instanceMatrix.needsUpdate = true;
+    }
+    // 切り株（G2-8）
+    if (!this.stumpMesh || this.stumpMesh.instanceMatrix.count < stumps.length) {
+      if (this.stumpMesh) { this.scene.remove(this.stumpMesh); this.stumpMesh.dispose(); }
+      const geo = new THREE.CylinderGeometry(0.24, 0.3, 0.42, 7); geo.translate(0, 0.21, 0);
+      this.stumpMesh = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial({ color: 0x8a6038, flatShading: true }), Math.max(16, stumps.length * 2));
+      this.stumpMesh.frustumCulled = false; this.scene.add(this.stumpMesh);
+    }
+    this.stumpMesh.count = stumps.length;
+    stumps.forEach((n, i) => { q.setFromAxisAngle(up, n.rot); s.setScalar(n.scale); v.set(n.x, r.heightAt(n.x, n.z) - 0.05, n.z); this.stumpMesh!.setMatrixAt(i, m.compose(v, q, s)); });
+    this.stumpMesh.instanceMatrix.needsUpdate = true;
+  }
+  private stumpMesh?: THREE.InstancedMesh;
+
+  // ---------- 丸太（G2-8） ----------
+  private logMesh?: THREE.InstancedMesh;
+  private logVer = -1;
+  private logGhostObj?: THREE.Mesh;
+  private falls: { o: THREE.Object3D; t: number; dir: number }[] = [];
+  private logGeo() {
+    // 円柱（軸は Y、長さ 1）。木口（両端）は明るい色、側面は樹皮の色
+    const g = new THREE.CylinderGeometry(1, 1, 1, 8).toNonIndexed(); const n = g.attributes.normal, c: number[] = [];
+    for (let i = 0; i < n.count; i++) { const cap = Math.abs(n.getY(i)) > 0.9, k = cap ? [0.85, 0.7, 0.48] : [0.48, 0.33, 0.2]; c.push(...k); }
+    g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3)); return g;
+  }
+  private logMatrix(l: { x: number; y: number; z: number; yaw: number; pitch: number; len: number; r: number }, m: THREE.Matrix4) {
+    const cp = Math.cos(l.pitch), axis = new THREE.Vector3(Math.sin(l.yaw) * cp, Math.sin(l.pitch), Math.cos(l.yaw) * cp).normalize();
+    const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), axis);
+    return m.compose(new THREE.Vector3(l.x, l.y, l.z), q, new THREE.Vector3(l.r, l.len, l.r));
+  }
+  private syncLogs(dt: number) {
+    const g = this.game, m = new THREE.Matrix4();
+    if (this.logVer !== g.logsVer) {
+      this.logVer = g.logsVer;
+      if (!this.logMesh || this.logMesh.instanceMatrix.count < g.logs.length) {
+        if (this.logMesh) { this.scene.remove(this.logMesh); this.logMesh.dispose(); }
+        this.logMesh = new THREE.InstancedMesh(this.logGeo(), new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), Math.max(32, g.logs.length * 2));
+        this.logMesh.frustumCulled = false; this.scene.add(this.logMesh);
+      }
+      this.logMesh.count = g.logs.length;
+      g.logs.forEach((l, i) => this.logMesh!.setMatrixAt(i, this.logMatrix(l, m)));
+      this.logMesh.instanceMatrix.needsUpdate = true;
+    }
+    // 置く前の見本（置けるなら緑、置けないなら赤）
+    const gl = g.ghostLog();
+    if (gl) {
+      if (!this.logGhostObj) { this.logGhostObj = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 8), this.ghostMat); this.scene.add(this.logGhostObj); }
+      this.logGhostObj.visible = true;
+      this.logMatrix(gl, m).decompose(this.logGhostObj.position, this.logGhostObj.quaternion, this.logGhostObj.scale);
+      this.ghostMat.color.set(g.logProblem(gl) ? 0xe0533a : 0x6fe07a);
+    } else if (this.logGhostObj) this.logGhostObj.visible = false;
+    // 切り倒した木が倒れる（1.6 秒）
+    for (const e of g.fellEvents.splice(0)) {
+      const o = new THREE.Group(), trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.26, e.h, 7), new THREE.MeshLambertMaterial({ color: 0x7a5232, flatShading: true }));
+      trunk.position.y = e.h / 2; o.add(trunk);
+      const crown = new THREE.Mesh(new THREE.IcosahedronGeometry(e.h * 0.28, 0), new THREE.MeshLambertMaterial({ color: 0x4f8a3e, flatShading: true })); crown.position.y = e.h; o.add(crown);
+      o.position.set(e.x, this.game.region.heightAt(e.x, e.z) + 0.4, e.z); o.rotation.order = 'YXZ'; o.rotation.y = e.dir;
+      this.scene.add(o); this.falls.push({ o, t: 0, dir: e.dir });
+    }
+    for (const f of [...this.falls]) {
+      f.t += dt; const k = Math.min(1, f.t / 1.6);
+      f.o.rotation.x = Math.PI / 2 * k * k;
+      if (f.t > 2.6) { this.scene.remove(f.o); this.falls.splice(this.falls.indexOf(f), 1); }
     }
   }
 
@@ -494,6 +558,7 @@ export class View {
     this.syncAnimals();
     this.syncPeople(dt);
     this.syncStructures();
+    this.syncLogs(dt);
     this.lighting();
     this.renderer.render(this.scene, this.camera);
     this.frames++; if (dt > 1 / 28) this.slowFrames++;
