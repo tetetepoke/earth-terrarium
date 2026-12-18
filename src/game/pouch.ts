@@ -5,17 +5,19 @@ import { HOTBAR, type Game, type Placed } from './game';
 import { ZCATS, zukanEntries, type ZCat } from './zukan';
 import type { Atlas } from './atlas';
 import { PouchStage } from './pouch-stage';
+import { ALL_GOALS, GOALS, nextIn } from './goals';
 import { CARRY_KG } from './inventory';
 import { buildMesh } from './structures';
 import { CROPS, JOBS, cropStage, villageStage, DEFAULT_VILLAGE_NAME } from './village';
 import { JOB_ICON, JOB_LABEL, moodIcon, topNeed } from './people';
 import { DISHES, ERAS, INGREDIENTS, MAX_SLOTS, METHODS, cookNutrition, eraIndex, methodById, resolveDish } from './cooking';
 
-export type Screen = 'pouch' | 'rest' | 'map' | 'village' | 'cook' | 'craft' | 'equip' | 'build' | 'zukan' | 'store';
+export type Screen = 'pouch' | 'goals' | 'rest' | 'map' | 'village' | 'cook' | 'craft' | 'equip' | 'build' | 'zukan' | 'store';
 /** 左の列の画面（完成したものだけ並べる） */
 const SCREENS: { id: Screen; icon: string; name: string }[] = [
   { id: 'pouch', icon: '🎒', name: '持ち物' },
   { id: 'rest', icon: '🛏️', name: '休む・家' },
+  { id: 'goals', icon: '📜', name: 'やること' },
   { id: 'map', icon: '🗺️', name: '地図' },
   { id: 'village', icon: '🏘️', name: '集落・仲間' },
   { id: 'cook', icon: '🍖', name: '料理' },
@@ -74,11 +76,11 @@ export class Pouch {
   go(scr: Screen) {
     this.screen = scr;
     $('phRail').innerHTML = SCREENS.concat(scr === 'store' ? [{ id: 'store', icon: '📦', name: '物置' }] : []).map(x => `<button data-scr="${x.id}" class="${x.id === scr ? 'on' : ''}"><span>${x.icon}</span><small>${x.name}</small></button>`).join('');
-    $('scrPouch').hidden = scr !== 'pouch'; $('scrCook').hidden = scr !== 'cook'; $('scrCraft').hidden = scr !== 'craft'; $('scrEquip').hidden = scr !== 'equip'; $('scrBuild').hidden = scr !== 'build'; $('scrStore').hidden = scr !== 'store'; $('scrZukan').hidden = scr !== 'zukan'; $('scrMap').hidden = scr !== 'map'; $('scrVillage').hidden = scr !== 'village'; $('scrRest').hidden = scr !== 'rest';
+    $('scrPouch').hidden = scr !== 'pouch'; $('scrCook').hidden = scr !== 'cook'; $('scrCraft').hidden = scr !== 'craft'; $('scrEquip').hidden = scr !== 'equip'; $('scrBuild').hidden = scr !== 'build'; $('scrStore').hidden = scr !== 'store'; $('scrZukan').hidden = scr !== 'zukan'; $('scrMap').hidden = scr !== 'map'; $('scrVillage').hidden = scr !== 'village'; $('scrRest').hidden = scr !== 'rest'; $('scrGoals').hidden = scr !== 'goals';
     // 3D表示の置き場所を、開いた画面に移す
     this.viewEl().append(this.stage.canvas);
     this.stage.clear();
-    if (scr === 'pouch') this.render(); else if (scr === 'cook') this.renderCook(); else if (scr === 'craft') this.renderCraft(); else if (scr === 'equip') this.renderEquip(); else if (scr === 'build') this.renderBuild(); else if (scr === 'zukan') this.renderZukan(); else if (scr === 'map') this.mapView?.open(); else if (scr === 'village') this.renderVillage(); else if (scr === 'rest') this.renderRest(); else this.renderStore();
+    if (scr === 'pouch') this.render(); else if (scr === 'cook') this.renderCook(); else if (scr === 'craft') this.renderCraft(); else if (scr === 'equip') this.renderEquip(); else if (scr === 'build') this.renderBuild(); else if (scr === 'zukan') this.renderZukan(); else if (scr === 'map') this.mapView?.open(); else if (scr === 'village') this.renderVillage(); else if (scr === 'rest') this.renderRest(); else if (scr === 'goals') this.renderGoals(); else this.renderStore();
     this.railBadges();
     this.layout();
   }
@@ -391,6 +393,18 @@ export class Pouch {
       const d = dests.find(x => x.key === b.dataset.go);
       if (d) { if (g.goTo(d.x, d.z, d.label)) this.hide(); else this.renderRest(); }
     };
+  }
+  /** やること（goals.ts）：分野ごとに、達成 ✅ と次の一歩 */
+  renderGoals() {
+    const g = this.game, done = ALL_GOALS.filter(x => g.achieved.has(x.id)).length;
+    $('glCount').textContent = `${done} / ${ALL_GOALS.length}`;
+    $('glBody').innerHTML = GOALS.map(gr => {
+      const next = nextIn(g, gr), n = gr.goals.filter(x => g.achieved.has(x.id)).length;
+      return `<section class="glCard"><h4>${gr.icon} ${gr.name}<small>${n}/${gr.goals.length}</small></h4><ul>${gr.goals.map(x => {
+        const ok = g.achieved.has(x.id), isNext = x === next;
+        return `<li class="${ok ? 'ok' : isNext ? 'next' : ''}"><span>${ok ? '✅' : isNext ? '👉' : '⬜'}</span><div><b>${esc(x.title)}</b>${isNext ? `<small>${esc(x.hint)}</small>` : ''}</div></li>`;
+      }).join('')}</ul>${next ? '' : '<p class="glAll">ぜんぶ達成！</p>'}</section>`;
+    }).join('');
   }
   /** セーブする（main.ts が入れる） */
   onSave?: () => void;

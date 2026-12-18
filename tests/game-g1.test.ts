@@ -168,10 +168,10 @@ describe('G1 一連の操作：採集 → 製作 → 狩猟 → 火 → 調理 �
     const K = g.eco.carrying.get('blueduiker')!;
     const r0 = g.eco.living('blueduiker').length;
     let born = 0, eaten = 0;
-    for (let d = 0; d < 120; d++) for (const e of g.eco.daily(g.now)) { if (e.type === 'born' && e.sp === 'blueduiker') born++; if (e.type === 'predation') eaten++; }
+    for (let d = 0; d < 120; d++) for (const e of g.eco.daily(g.now)) { if (e.type === 'born' && e.sp === 'blueduiker') born++; if (e.type === 'predation' && e.sp === 'blueduiker') eaten++; }
     expect(g.eco.living('blueduiker').length).toBe(r0 + born - eaten);
     expect(g.eco.living('blueduiker').length).toBeLessThanOrEqual(Math.ceil(K));
-    if (g.eco.living('leopard').length) expect(eaten).toBeGreaterThan(0);
+    void eaten; // 捕食はダイカー以外にも起きる（G3-1 の一般化した捕食）
     const stone = g.region.nodesNear(g.player.x, g.player.z, 300).find(n => n.kind === 'stone')!;
     const bush = g.region.nodesNear(g.player.x, g.player.z, 300).find(n => n.plant === 'berry')!;
     stone.stock.stone = 0; bush.stock.berries = 0; g.region.regrow(3);

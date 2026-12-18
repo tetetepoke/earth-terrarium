@@ -40,6 +40,11 @@ export const FLEE_STOP = 1.3;
 
 /** 小さな動物（0.3 kg 未満：カエル・ネズミなど）は、1区画にこの数まで（にぎわいとして置く。狩りの対象ではない） */
 export const MAX_SMALL_PER_CELL = 3;
+/**
+ * 1区画に置く上限（体の大きさ別）。小さな動物（リス・ダイカーなど）は実際の生息密度が高く、そのまま置くと
+ * 近くに100頭以上になって画面が重く、見た目も多すぎるため、遊びやすさのために減らす（実際の密度より少ない）。2026-12-18
+ */
+export function cellCap(sp: SpeciesDef) { return !sp.huntable ? MAX_SMALL_PER_CELL : sp.massKg < 2 ? 4 : sp.massKg < 10 ? 6 : MAX_PER_CELL; }
 /** カタログの版（古いセーブを読んだら、この土地に合わない種を除いて置き直す） */
 export const ECO_VERSION = 2;
 
@@ -89,7 +94,7 @@ export class Ecology {
         if (suit <= 0) continue;
         const mean = sp.density * (CELL / 1000) ** 2 * HABITAT * suit;
         let n = Math.floor(mean) + (this.rnd() < mean % 1 ? 1 : 0);
-        n = Math.min(sp.huntable ? MAX_PER_CELL : MAX_SMALL_PER_CELL, n);
+        n = Math.min(cellCap(sp), n);
         // すでにこの区画にいる同じ種の数は差し引く（古いセーブからの置き直しで二重にしない）
         n -= this.animals.filter(a => a.sp === sp && a.state !== 'dead' && a.x >= x0 && a.x < x0 + CELL && a.z >= z0 && a.z < z0 + CELL).length;
         let placed = 0;
@@ -126,10 +131,37 @@ export class Ecology {
   }
 
   // 保存・再開
-  save() { return { ver: ECO_VERSION, uid: this.uid, dayAcc: this.dayAcc, visited: [...this.visited], carrying: Object.fromEntries(this.carrying), animals: this.animals.map(a => ({ ...a, sp: a.sp.id })) }; }
+  /**
+   * 保存（2026-12-18 から小さく）：遠く（near m より先）にいて、けがも怒りもない野生の生きた動物は、1頭ずつではなく
+   * 「区画ごと・種ごとの頭数」だけ保存する（dormant）。読み込むとき、その頭数だけその区画の住める場所に置き直す。
+   * 数は変わらないので、無から増えも減りもしない。広く歩き回るとセーブが数 MB になりブラウザに保存できなくなるのを防ぐ
+   */
+  save(px = 0, pz = 0, near = 1500) {
+    const keep: Animal[] = [], dormant: Record<string, Record<string, number>> = {};
+    for (const a of this.animals) {
+      const quiet = a.state !== 'dead' && !a.kept && a.hp >= a.sp.hp && a.angryUntil <= 0 && Math.hypot(a.x - px, a.z - pz) > near;
+      if (!quiet) { keep.push(a); continue; }
+      const key = `${Math.floor(a.x / CELL)},${Math.floor(a.z / CELL)}`;
+      (dormant[key] ??= {})[a.sp.id] = (dormant[key][a.sp.id] ?? 0) + 1;
+    }
+    const r = (v: number) => Math.round(v * 10) / 10;
+    return { ver: ECO_VERSION, uid: this.uid, dayAcc: this.dayAcc, visited: [...this.visited], carrying: Object.fromEntries(this.carrying),
+      animals: keep.map(a => ({ ...a, sp: a.sp.id, x: r(a.x), z: r(a.z), heading: r(a.heading), timer: r(a.timer) })), dormant };
+  }
   load(s: Omit<ReturnType<Ecology['save']>, 'ver'> & { ver?: number }) {
     this.uid = s.uid; this.dayAcc = s.dayAcc; this.visited = new Set(s.visited); this.carrying = new Map(Object.entries(s.carrying));
     this.animals = s.animals.flatMap(a => { const sp = speciesById(a.sp); return sp ? [{ ...a, sp }] : []; });
+    // 遠くの動物（頭数だけ保存したもの）を、その区画の住める場所に置き直す
+    for (const [key, bySp] of Object.entries((s as { dormant?: Record<string, Record<string, number>> }).dormant ?? {})) {
+      const [ci, cj] = key.split(',').map(Number);
+      for (const [id, n] of Object.entries(bySp)) {
+        const sp = speciesById(id); if (!sp) continue;
+        for (let k = 0; k < n; k++) if (!this.spawnIn(ci * CELL, cj * CELL, sp)) {
+          // 住める場所が見つからないときは区画の中心近くに（数は減らさない）
+          this.add(sp, (ci + 0.5) * CELL, (cj + 0.5) * CELL);
+        }
+      }
+    }
     if ((s.ver ?? 1) < ECO_VERSION) {
       // G3-1 より前のセーブ：その土地に住めない種（G1 の4種）の生きた個体を除き、訪れた区画をこの土地の種で置き直す。
       // 倒した亡がらはそのまま残す
@@ -215,6 +247,8 @@ export class Ecology {
 
   daily(now: number): EcoEvent[] {
     const ev: EcoEvent[] = [];
+    // 3日以上たった亡がらは土にかえる（記録から消す。セーブが大きくならないように）
+    this.animals = this.animals.filter(a => a.state !== 'dead' || now - a.deadAt < 3 * 1440);
     const c = this.counts();
     for (const sp of this.local) {
       const n = c[sp.id], K = this.carrying.get(sp.id) ?? 1;
