@@ -38,6 +38,9 @@ export interface ResourceNode {
 
 /** 川：岸の始まり・最も深くなる所（川の濃さ）、水面がもとの地面より低い分 m */
 export const RIVER_BANK = 0.5, RIVER_FULL = 0.85, RIVER_FREEBOARD = 0.3;
+/** 掘る・埋める：1 回で変わる高さ・掘れる深さ・盛れる高さ（m） */
+export const DIG = { step: 0.5, maxDown: 3, maxUp: 1.5 } as const;
+const DIG_OFF = 1_000_000, DIG_SPAN = 2_000_001;
 /** 切り株から若木が育ち、また木になるまでの日数（G2-8） */
 export const FELL_REGROW_DAYS = 40;
 export const CHUNK = 128;          // 木・石などを置く区画 m
@@ -110,7 +113,35 @@ export class Region {
     return s * (this.riverDepth + RIVER_FREEBOARD);
   }
   /** 地面の高さ（川は川床まで掘り込む）。 */
-  heightAt(x: number, z: number) { return this.rawHeightAt(x, z) - this.riverCarve(x, z); }
+  heightAt(x: number, z: number) { return this.rawHeightAt(x, z) - this.riverCarve(x, z) + (this.dig.size ? this.digAt(x, z) : 0); }
+  /** 掘る前の地面の高さ（描画の粗い網・掘れる深さの基準） */
+  baseHeightAt(x: number, z: number) { return this.rawHeightAt(x, z) - this.riverCarve(x, z); }
+
+  // ---------- 掘る・埋める（G2-8）：遊び用の地面の上書き。地球のシミュレーションのデータは変えない ----------
+  /** 1 m 四方のます（x, z の整数部）ごとの、もとの地面からの高さの差 m（掘ると負、盛ると正） */
+  dig = new Map<number, number>();
+  /** 掘った・埋めたたびに増える（描画の作り直しの合図） */
+  digVer = 0;
+  digKey(i: number, j: number) { return (i + DIG_OFF) * DIG_SPAN + (j + DIG_OFF); }
+  digAt(x: number, z: number) { return this.dig.get(this.digKey(Math.floor(x), Math.floor(z))) ?? 0; }
+  /** (x, z) のますを 1 回掘る（dir=-1）・埋める（dir=+1）。変わった量 m を返す（0 ならできない） */
+  digCell(x: number, z: number, dir: -1 | 1): number {
+    const i = Math.floor(x), j = Math.floor(z), k = this.digKey(i, j), old = this.dig.get(k) ?? 0;
+    const v = Math.max(-DIG.maxDown, Math.min(DIG.maxUp, old + dir * DIG.step));
+    if (Math.abs(v - old) < 1e-6) return 0;
+    if (Math.abs(v) < 1e-6) this.dig.delete(k); else this.dig.set(k, v);
+    this.digVer++;
+    return v - old;
+  }
+  /** 掘った所の一覧（保存用：[i, j, 高さの差]） */
+  digSave(): [number, number, number][] { return [...this.dig].map(([k, v]) => [Math.floor(k / DIG_SPAN) - DIG_OFF, (k % DIG_SPAN) - DIG_OFF, +v.toFixed(2)]); }
+  digLoad(a: unknown) {
+    this.dig.clear();
+    if (Array.isArray(a)) for (const e of a) if (Array.isArray(e) && e.length === 3 && e.every(n => Number.isFinite(n)) && Math.abs(e[0]) < DIG_OFF && Math.abs(e[1]) < DIG_OFF) {
+      const v = Math.max(-DIG.maxDown, Math.min(DIG.maxUp, e[2])); if (Math.abs(v) > 1e-6) this.dig.set(this.digKey(e[0], e[1]), v);
+    }
+    this.digVer++;
+  }
   slopeAt(x: number, z: number) {
     const e = 4; return Math.hypot(this.heightAt(x + e, z) - this.heightAt(x - e, z), this.heightAt(x, z + e) - this.heightAt(x, z - e)) / (2 * e);
   }

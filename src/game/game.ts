@@ -10,7 +10,7 @@ import { CROPS, LEGACY_CROP, DEFAULT_VILLAGE_NAME, VILLAGE_R, cleanVillageName, 
 import { spendStamina, stepStamina, type StaminaMode } from './stamina';
 import { Body, type Activity } from './survival';
 import { Inventory } from './inventory';
-import { FELL_REGROW_DAYS as FELL_DAYS, nodePlant, NODES_VERSION, type Region, type EnvSnapshot, type ResourceNode } from './world';
+import { DIG, FELL_REGROW_DAYS as FELL_DAYS, nodePlant, NODES_VERSION, type Region, type EnvSnapshot, type ResourceNode } from './world';
 import { Ecology, type Animal, type EcoEvent } from './ecology';
 import { speciesById, plantSuitability } from './catalog';
 import { ALL_GOALS, checkGoals } from './goals';
@@ -37,7 +37,7 @@ export interface HuntEvent { type: 'throw' | 'hit' | 'miss' | 'kill' | 'thrust';
 /** 投げる距離 m（石槍・石）と、自動で狙いを定める距離 */
 export const THROW_RANGE: Partial<Record<ItemId, number>> = { spear: 18, stone: 12 };
 export const LOCK_RANGE = 24, LOCK_KEEP = 32;
-export const HOTBAR: ItemId[] = ['flake', 'stone_axe', 'spear', 'stone', 'cord', 'log', 'log_short', 'hand_drill', 'bark_container'];
+export const HOTBAR: ItemId[] = ['flake', 'stone_axe', 'spear', 'stone', 'cord', 'log', 'log_short', 'dig_stick', 'hand_drill', 'bark_container'];
 export { isDwelling } from './data';
 /** 丸太を置く前の見本：持っている丸太・主人公からの距離・向き（主人公の向きから）・傾き */
 export interface LogGhost { item: 'log' | 'log_short'; dist: number; rot: number; pitch: number }
@@ -305,6 +305,13 @@ export class Game {
     else if (water) {
       out.push({ id: 'drink', icon: '💧', label: '水を飲む', note: '生水は少しおなかをこわすことがある', run: () => this.drinkHere(false) });
       if (this.inv.count('bark_container')) out.push({ id: 'fill', icon: '🥣', label: '入れ物に水を汲む', run: () => this.drinkHere(true) });
+    }
+    // 掘る・埋める（掘り棒を手に持つ）：前の 1 m 四方
+    if (h === 'dig_stick') {
+      const t = this.digTarget(), cur = this.region.digAt(t.x, t.z), mk = at(t.x, t.z, 0.4);
+      const dp = this.digProblem(t.x, t.z, -1), fp = this.digProblem(t.x, t.z, 1);
+      out.push(dp ? { id: 'dig', icon: '⛏️', label: '掘る', disabled: dp, at: mk, run: () => {} } : { id: 'dig', icon: '⛏️', label: '掘る', note: `土が取れる（今の深さ ${Math.max(0, -cur).toFixed(1)} m）`, at: mk, run: () => this.digHere(-1) });
+      if (this.inv.count('soil')) out.push(fp ? { id: 'fill', icon: '🟤', label: '土で埋める・盛る', disabled: fp, at: mk, run: () => {} } : { id: 'fill', icon: '🟤', label: cur < 0 ? '土で埋める' : '土を盛る', note: `土 ${this.inv.count('soil')}`, at: mk, run: () => this.digHere(1) });
     }
     // 丸太：手に持っていれば置く。近くの丸太は拾える
     if (h === 'log' || h === 'log_short') out.push({ id: 'placeLog', icon: '🪵', label: `${ITEMS[h].name}を置く`, note: '向き・傾きを決めて1本ずつ', run: () => this.beginLog(h as 'log' | 'log_short') });
@@ -636,6 +643,42 @@ export class Game {
     this.useTool(this.inv.count('flake') ? 'flake' : this.inv.count('stone_axe') ? 'stone_axe' : 'spear', 2);
     this.say(`${a.sp.name}を解体した：${got.join(' ')}`);
     this.work(20);
+  }
+
+  // ---------- 掘る・埋める（G2-8） ----------
+  private pitTip = false;
+  /** 掘る所：主人公の前 1.1 m のますの中心 */
+  digTarget() { const p = this.player, x = p.x + Math.sin(p.facing) * 1.1, z = p.z + Math.cos(p.facing) * 1.1; return { x: Math.floor(x) + 0.5, z: Math.floor(z) + 0.5 }; }
+  /** ここを掘れる（dir=-1）・埋められる（+1）か。だめなら理由 */
+  digProblem(x: number, z: number, dir: -1 | 1): string | null {
+    const r = this.region, cur = r.digAt(x, z);
+    if (!r.inBounds(x, z, 300)) return '地域の端';
+    if (r.waterAt(x, z) || r.nearWater(x, z, 2)) return '水のそばは掘れない（水がしみ出す）';
+    if (dir < 0 && cur <= -DIG.maxDown + 1e-6) return `これより深くは掘れない（${DIG.maxDown} m）`;
+    if (dir > 0 && cur >= DIG.maxUp - 1e-6) return `これより高くは盛れない（${DIG.maxUp} m）`;
+    if (dir > 0 && !this.inv.count('soil')) return '土が要る（掘ると取れる）';
+    for (const n of r.nodesNear(x, z, 3)) if (n.r && !n.felled && Math.hypot(n.x - x, n.z - z) < n.r * n.scale + 0.9) return n.kind === 'boulder' ? '岩がじゃま' : '木の根がじゃま（切り倒すと掘れる）';
+    for (const o of this.placed) { if (o.kind === 'cabin') continue; const b = BUILDS[o.kind]; if (Math.hypot(o.x - x, o.z - z) < Math.hypot(b.w, b.d) / 2 + 0.8) return `${b.name}のそばは掘れない`; }
+    for (const f of this.fires) if (Math.hypot(f.x - x, f.z - z) < 1.5) return '焚き火のそばは掘れない';
+    return null;
+  }
+  /** 前のますを掘る（土が1つ取れる）・土で埋める */
+  digHere(dir: -1 | 1) {
+    const t = this.digTarget(), err = this.digProblem(t.x, t.z, dir);
+    if (err) { this.say(err); return false; }
+    if (!this.region.digCell(t.x, t.z, dir)) return false;
+    if (dir < 0) this.inv.add('soil'); else this.inv.remove('soil');
+    this.useTool('dig_stick');
+    spendStamina(this.body, 8);
+    this.act('Swing', 1.4);
+    // 置いた丸太は下の地面に合わせて載せ直す。穴に屋根をかけた所は家になる
+    if (this.logs.length && settle(this.logs, this.ground)) this.logsVer++;
+    this.logsVer++;
+    this.updateHouses(t.x, t.z);
+    const d = this.region.digAt(t.x, t.z);
+    if (dir < 0 && d <= -1.5 && !this.logs.length && !this.pitTip) { this.pitTip = true; this.say('💡 穴の上に丸太を渡して屋根をかけると、家になる（丸太は穴より長く）'); }
+    this.work(dir < 0 ? 6 : 4);
+    return true;
   }
 
   // ---------- 木を切り倒す・丸太（G2-8） ----------
@@ -1112,7 +1155,7 @@ export class Game {
       body: { ...this.body, nutr: { ...this.body.nutr } }, inv: [...this.inv.items.entries()],
       player: { ...this.player }, weather: { minutes: this.weather.minutes, raining: this.weather.raining },
       map: this.map.save(), village: this.village, people: this.people.save(),
-      fires: this.fires, placed: this.placed, logs: this.logs.map(packLog), felled: [...this.region.felled], thrown: this.thrown, lives: this.lives, nextId: this.nextId, lastDay: this.lastDay,
+      fires: this.fires, placed: this.placed, logs: this.logs.map(packLog), felled: [...this.region.felled], dig: this.region.digSave(), thrown: this.thrown, lives: this.lives, nextId: this.nextId, lastDay: this.lastDay,
       eco: this.eco.save(this.player.x, this.player.z), stocks: this.region.changedStocks(), nodesVer: NODES_VERSION, equipped: this.equipped as ItemId | null, wear: this.wear, gear: this.gear, era: this.era as EraId, dishFood: this.dishFood, knownDishes: this.knownDishes, discovered: [...this.discovered], achieved: [...this.achieved],
     };
   }
@@ -1129,6 +1172,7 @@ export class Game {
     this.logs = unpackLogs((s as { logs?: unknown }).logs); this.logsVer++;
     this.logGhost = null;
     this.region.restoreFelled((s as { felled?: unknown }).felled);
+    this.region.digLoad((s as { dig?: unknown }).dig);
     // 木・草の決め方が変わった古いセーブ（G3-2 より前）は、採った量を読まない（同じ場所に別の植物が生えるため）
     if ((s as { nodesVer?: number }).nodesVer === NODES_VERSION) this.region.restoreStocks(s.stocks);
     this.equipped = (s as { equipped?: ItemId | null }).equipped ?? null; // 以前の保存データには無い（素手で再開）
