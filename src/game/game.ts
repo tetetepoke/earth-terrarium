@@ -1132,8 +1132,11 @@ export class Game {
     stepKept(this.eco.animals, this.pens(), this.player, this.sleeping ? Math.min(dt, 0.05) : dt, this.rnd);
     this.trapsTick();
     const ev = this.eco.update(this.sleeping ? Math.min(dt, 0.05) : dt, dtMin, this.now,
-      { x: this.player.x, z: this.player.z, crouch: this.player.crouch, running: this.player.running, alive: this.body.alive, facing: this.player.facing }, this.weather.night);
+      { x: this.player.x, z: this.player.z, crouch: this.player.crouch, running: this.player.running, alive: this.body.alive, facing: this.player.facing,
+        sheltered: shelter, fires: this.fires.filter(f => f.lit) }, this.weather.night);
     for (const e of ev) {
+      if (e.type === 'warn') this.say(`⚠️ ${speciesById(e.sp)?.name ?? '動物'}の群れのナワバリに入った。すぐ離れないと襲ってくる`);
+      if (e.type === 'stalk') this.say(`⚠️ おなかをすかせた${speciesById(e.sp)?.name ?? '動物'}に狙われている！ 家の中か焚き火のそばへ。槍で戦うこともできる`);
       if (e.type === 'attack' && e.damage) { this.body.hurt(e.damage, this.defense()); this.wake('攻撃されて目が覚めた！'); this.say(`${speciesById(e.sp)?.name ?? '動物'}に攻撃された！`); }
     }
     // 眠りの終わり：疲れが取れて朝になったら、または寒さ・飢え・渇き
@@ -1168,6 +1171,7 @@ export class Game {
     this.weather.minutes = s.weather.minutes; this.weather.raining = s.weather.raining;
     this.fires = s.fires; this.placed = s.placed; this.thrown = s.thrown; this.lives = s.lives; this.nextId = s.nextId; this.lastDay = s.lastDay;
     this.eco.load(s.eco);
+    this.eco.afterLoad();
     // 丸太と切り倒した木（G2-8。以前の保存データには無い）
     this.logs = unpackLogs((s as { logs?: unknown }).logs); this.logsVer++;
     this.logGhost = null;
