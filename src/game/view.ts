@@ -219,11 +219,34 @@ export class View {
     if (this.far) { this.scene.remove(this.far); this.far.geometry.dispose(); }
     this.far = new THREE.Mesh(g, this.terrainMat); this.scene.add(this.far);
   }
+  /** 掘った所のまわりのマスを 1 m のます目で描く。ますの高さ＝もとの地面＋掘った差。差のある境目に垂直な壁 */
+  private fineCell(r: Region, xa: number, za: number, xb: number, zb: number, pos: number[], col: number[], c: THREE.Color) {
+    const cuts = (a: number, b: number) => { const o = [a]; for (let k = Math.floor(a) + 1; k < b; k++) o.push(k); o.push(b); return o; };
+    const X = cuts(xa, xb), Z = cuts(za, zb), soil = new THREE.Color(0x7a5536), wall = new THREE.Color(0x5e4029);
+    const quad = (p: number[][], cc: THREE.Color) => { const [a, b, e, f] = p; pos.push(...a, ...b, ...e, ...a, ...e, ...f); for (let k = 0; k < 6; k++) col.push(cc.r, cc.g, cc.b); };
+    for (let j = 0; j < Z.length - 1; j++) for (let i = 0; i < X.length - 1; i++) {
+      const x0 = X[i], x1 = X[i + 1], z0 = Z[j], z1 = Z[j + 1], cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, dd = r.digAt(cx, cz);
+      const h = (x: number, z: number) => r.baseHeightAt(x, z) + dd;
+      if (dd < -0.05) c.copy(soil).multiplyScalar(Math.max(0.65, 1 + dd * 0.12)); else if (dd > 0.05) c.copy(soil).offsetHSL(0, 0, 0.06); else this.colorAt(r, cx, cz, h(cx, cz), 0, c);
+      quad([[x0, h(x0, z0), z0], [x0, h(x0, z1), z1], [x1, h(x1, z1), z1], [x1, h(x1, z0), z0]], c);
+      // 壁：となりのますが高ければ、こちら側に壁を立てる（両面）
+      const side = (ax: number, az: number, bx: number, bz: number, nx: number, nz: number) => {
+        const dn = r.digAt(nx, nz); if (dn <= dd + 1e-6) return;
+        const ya = r.baseHeightAt(ax, az), yb = r.baseHeightAt(bx, bz);
+        const w = [[ax, ya + dd, az], [ax, ya + dn, az], [bx, yb + dn, bz], [bx, yb + dd, bz]];
+        quad(w, wall); quad([w[3], w[2], w[1], w[0]], wall);
+      };
+      if (Number.isInteger(x1)) side(x1, z0, x1, z1, x1 + 0.01, cz);
+      if (Number.isInteger(x0)) side(x0, z0, x0, z1, x0 - 0.01, cz);
+      if (Number.isInteger(z1)) side(x0, z1, x1, z1, cx, z1 + 0.01);
+      if (Number.isInteger(z0)) side(x0, z0, x1, z0, cx, z0 - 0.01);
+    }
+  }
   /** 近くの網：遠くの網のマスにそろえた 3×3 マス、12 m 間隔。縁にはすき間を隠す「すそ」を付ける */
   private updateNear() {
     const r = this.game.region, p = this.game.player, st = r.step * FAR_STRIDE;
     const ci = Math.floor((p.x + r.extent) / st), cj = Math.floor((p.z + r.extent) / st);
-    const key = `${ci},${cj}`;
+    const key = `${ci},${cj}:${r.digVer}`;
     if (key === this.nearKey) return;
     this.nearKey = key;
     const h0 = Math.floor(NEAR_CELLS / 2);
@@ -231,10 +254,18 @@ export class View {
     const n = Math.ceil(size / NEAR_RES), d = size / n;
     const pos: number[] = [], col: number[] = [], c = new THREE.Color();
     const Y: number[] = [];
-    for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) Y.push(r.heightAt(x0 + i * d, z0 + j * d));
+    for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) Y.push(r.baseHeightAt(x0 + i * d, z0 + j * d));
     const y = (i: number, j: number) => Y[j * (n + 1) + i];
+    // 掘った・盛った所（G2-8）：そのまわり 1 m にかかるマスは、1 m のます目で細かく描く（穴の壁は垂直）
+    const fine = new Set<number>();
+    for (const k of r.dig.keys()) {
+      const di = Math.floor(k / 2_000_001) - 1_000_000, dj = (k % 2_000_001) - 1_000_000;
+      const a0 = Math.floor((di - 1 - x0) / d), a1 = Math.floor((di + 2 - x0) / d), b0 = Math.floor((dj - 1 - z0) / d), b1 = Math.floor((dj + 2 - z0) / d);
+      for (let b = b0; b <= b1; b++) for (let a = a0; a <= a1; a++) if (a >= 0 && b >= 0 && a < n && b < n) fine.add(b * n + a);
+    }
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
       const xa = x0 + i * d, za = z0 + j * d, xb = xa + d, zb = za + d;
+      if (fine.has(j * n + i)) { this.fineCell(r, xa, za, xb, zb, pos, col, c); continue; }
       const a = y(i, j), b = y(i + 1, j), cc = y(i, j + 1), dd = y(i + 1, j + 1);
       const steep = (Math.max(a, b, cc, dd) - Math.min(a, b, cc, dd)) / d;
       this.colorAt(r, xa + d / 2, za + d / 2, (a + dd) / 2, steep, c);
