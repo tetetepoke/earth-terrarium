@@ -20,6 +20,10 @@ with sync_playwright() as p:
           return {soil:g.inv.count('soil'), acts:g.actions().map(a=>a.label+(a.disabled?'('+a.disabled+')':''))}}""")
         print(name, r)
         pg.wait_for_timeout(1500); pg.screenshot(path=f'shots/dig_{name}_1pit.png')
+        # 掘る所の枠（緑＝掘れる・赤＝掘れない）
+        pg.evaluate("()=>{const g=window.__g1.game,P=g.player; P.x=window.__ox-1.5; P.z=window.__oz-2.5; P.facing=0; window.__g1.view.camYaw=Math.PI; window.__g1.view.camPitch=0.5;}")
+        pg.wait_for_timeout(1200); pg.screenshot(path=f'shots/dig_{name}_0marker.png')
+        print(name, 'marker', pg.evaluate("()=>{const m=window.__g1.view.digMarker; return m&&m.visible}"))
         r = pg.evaluate("""()=>{const g=window.__g1.game; g.inv.add('log',8); let ok=0; for(let k=0;k<8;k++) ok+=g.placeLogAt('log',window.__ox+1,window.__oz-0.05+k*0.28,Math.PI/2)?1:0;
           return {ok, cabin:g.placed.some(p=>p.kind==='cabin'), msg:g.log.slice(-1)}}""")
         print(name, r)

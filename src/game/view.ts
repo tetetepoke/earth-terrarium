@@ -348,6 +348,38 @@ export class View {
   private logMesh?: THREE.InstancedMesh;
   private logVer = -1;
   private logGhostObj?: THREE.Mesh;
+  /** 掘り棒を持っているとき、掘る 1 m 四方を囲う枠（掘れる＝緑・掘れない＝赤）。2026-12-19 ユーザーの要望 */
+  private digMarker?: THREE.Group;
+  private syncDigMarker() {
+    const g = this.game;
+    if (g.held() !== 'dig_stick' || !g.body.alive) { if (this.digMarker) this.digMarker.visible = false; return; }
+    if (!this.digMarker) {
+      this.digMarker = new THREE.Group();
+      // 枠は太さ 8 cm の帯（線は 1 ピクセルにしかならないため）。穴の中でも見えるように奥行きを無視して描く
+      const line = new THREE.Mesh(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(new Array(16 * 6 * 3).fill(0), 3)), new THREE.MeshBasicMaterial({ color: 0x6fe07a, depthTest: false, transparent: true, opacity: 0.95, side: THREE.DoubleSide }));
+      const fill = new THREE.Mesh(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(new Array(6 * 3).fill(0), 3)), new THREE.MeshBasicMaterial({ color: 0x6fe07a, transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide }));
+      line.renderOrder = fill.renderOrder = 5; line.frustumCulled = fill.frustumCulled = false;
+      this.digMarker.add(fill, line); this.scene.add(this.digMarker);
+    }
+    const t = g.digTarget(), x0 = t.x - 0.5, z0 = t.z - 0.5, r = g.region;
+    const y = (x: number, z: number) => r.heightAt(Math.min(Math.max(x, x0 + 0.01), x0 + 0.99), Math.min(Math.max(z, z0 + 0.01), z0 + 0.99)) + 0.06;
+    // 枠：辺ごとに4点（地面の起伏に沿わせる）
+    const pts: number[] = [], P = [[0, 0], [1, 0], [1, 1], [0, 1]], W = 0.08;
+    for (let e = 0; e < 4; e++) for (let k = 0; k < 4; k++) {
+      const a = P[e], b = P[(e + 1) % 4], dx = b[0] - a[0], dz = b[1] - a[1], nx = -dz, nz = dx; // 内側の向き
+      const q = (f: number, w: number) => { const x = x0 + a[0] + dx * f + nx * w, z = z0 + a[1] + dz * f + nz * w; return [x, y(x, z), z]; };
+      const o0 = q(k / 4, 0), o1 = q((k + 1) / 4, 0), i0 = q(k / 4, W), i1 = q((k + 1) / 4, W);
+      pts.push(...o0, ...o1, ...i1, ...o0, ...i1, ...i0);
+    }
+    const [fill, line] = this.digMarker.children as [THREE.Mesh, THREE.Mesh];
+    (line.geometry.attributes.position as THREE.BufferAttribute).set(pts); line.geometry.attributes.position.needsUpdate = true;
+    const c = (i: number, j: number) => [x0 + i, y(x0 + i, z0 + j), z0 + j];
+    (fill.geometry.attributes.position as THREE.BufferAttribute).set([...c(0, 0), ...c(0, 1), ...c(1, 1), ...c(0, 0), ...c(1, 1), ...c(1, 0)]); fill.geometry.attributes.position.needsUpdate = true;
+    const ok = !g.digProblem(t.x, t.z, -1) || (g.inv.count('soil') > 0 && !g.digProblem(t.x, t.z, 1));
+    const col = ok ? 0x6fe07a : 0xe0533a;
+    (line.material as THREE.MeshBasicMaterial).color.setHex(col); (fill.material as THREE.MeshBasicMaterial).color.setHex(col);
+    this.digMarker.visible = true;
+  }
   private falls: { o: THREE.Object3D; t: number; dir: number }[] = [];
   private logGeo() {
     // 円柱（軸は Y、長さ 1）。木口（両端）は明るい色、側面は樹皮の色
@@ -590,6 +622,7 @@ export class View {
     this.syncPeople(dt);
     this.syncStructures();
     this.syncLogs(dt);
+    this.syncDigMarker();
     this.lighting();
     this.renderer.render(this.scene, this.camera);
     this.frames++; if (dt > 1 / 28) this.slowFrames++;
