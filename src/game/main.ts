@@ -409,8 +409,7 @@ function hud(game: Game, view: View) {
     const nutr = b.nutr, low = Object.entries(nutr).filter(([, v]) => v < 0.3).map(([k]) => ({ protein: 'たんぱく質', fat: '脂質', carb: '炭水化物', vitC: 'ビタミン' }[k]));
     $('status').textContent = [b.injury > 5 ? `🩸けが ${Math.round(b.injury)}` : '', b.sick > 0 ? '🤢食あたり' : '', low.length ? `栄養不足：${low.join('・')}` : '', game.player.crouch ? '🫥しゃがみ中' : ''].filter(Boolean).join('　');
     $('clock').textContent = `${w.clock()}　${w.night ? '🌙' : '☀️'}${w.raining ? '🌧️' : ''}　${w.airTemp(game.player.y).toFixed(1)} ℃`;
-    const c = game.eco.counts();
-    $('fauna').textContent = game.eco.local.filter(s => c[s.id]).map(s => `${s.name}${c[s.id]}`).join(' ');
+    // 動物の種類と数は画面に出さない（2026-12-18 ユーザーの要望）
     // 図鑑に新しく登録されたら上に知らせる（1件ずつ 2.4 秒）
     const nowT = performance.now() / 1000; zkT -= Math.min(0.5, nowT - (zkLast || nowT)); zkLast = nowT;
     if (zkT <= 0 && game.newlyFound.length) {
