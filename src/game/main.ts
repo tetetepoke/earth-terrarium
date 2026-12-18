@@ -147,7 +147,13 @@ function move(game: Game, nx: number, nz: number) {
 // ---------- 保存・再開（遊びの進み具合だけ。地球のシミュレーションのデータは保存しない） ----------
 const SAVE_KEY = 'earthTerrarium.g1.play.v1';
 let saveTimer = 0;
-function saveGame(game: Game) { try { if (game.body.alive) localStorage.setItem(SAVE_KEY, JSON.stringify(game.save())); } catch { /* 保存できない環境（プライベートブラウズなど） */ } }
+let saveWarned = false;
+function saveGame(game: Game) {
+  try { if (game.body.alive) localStorage.setItem(SAVE_KEY, JSON.stringify(game.save())); saveWarned = false; }
+  catch { // 保存できない（プライベートブラウズ・容量いっぱいなど）。黙って失敗せず、一度だけ知らせる（2026-12-18）
+    if (!saveWarned) { saveWarned = true; game.say('⚠️ セーブできなかった（ブラウザの保存領域がいっぱいか、使えない設定です）'); }
+  }
+}
 function loadSave() { try { const s = localStorage.getItem(SAVE_KEY); return s ? JSON.parse(s) : null; } catch { return null; } }
 
 let started = false;

@@ -144,3 +144,15 @@ describe('植物カタログ（G3-2）', () => {
     for (const e of zukanEntries(g.eco.local, g.region.localPlants)) expect(atlas.entries[e.atlasId], e.atlasId).toBeDefined();
   });
 });
+
+describe('2026-12-18 の調整', () => {
+  it('小さな動物は1区画の上限を低くする（2 kg 未満は4頭、10 kg 未満は6頭）', async () => {
+    const { cellCap } = await import('../src/game/ecology');
+    expect(cellCap(speciesById('squirrel')!)).toBe(4);
+    expect(cellCap(speciesById('blueduiker')!)).toBe(6);
+    expect(cellCap(speciesById('bushbuck')!)).toBe(10);
+    const g = newGame();
+    expect(g.eco.living('squirrel').length).toBeLessThanOrEqual(4 * 9);
+    expect(g.eco.living('blueduiker').length).toBeLessThanOrEqual(6 * 9);
+  });
+});

@@ -13,6 +13,7 @@ import { Inventory } from './inventory';
 import { nodePlant, NODES_VERSION, type Region, type EnvSnapshot, type ResourceNode } from './world';
 import { Ecology, type Animal, type EcoEvent } from './ecology';
 import { speciesById, plantSuitability } from './catalog';
+import { ALL_GOALS, checkGoals } from './goals';
 import { cared, confess, confessBlock, marry, moveIn } from './romance';
 import { PEN, capturable, fodderDays, fodderFor, penDay, stepKept, tameLabel, weakEnough } from './livestock';
 import { Weather } from './weather';
@@ -83,6 +84,13 @@ export class Game {
   wear: Partial<Record<ItemId, number>> = {};
   /** 作ったことのある料理 */
   knownDishes: ItemId[] = ['cooked_meat'];
+  /** やることの達成（goals.ts）。一度達成したら残る */
+  achieved = new Set<string>();
+  private goalT = 0;
+  /** 始めて（読み込んで）最初の確認は、すでにできていることを静かに記録するだけ */
+  private goalsPrimed = false;
+  /** 出来事で分かる達成（料理した・収穫した）を記録する */
+  mark(id: string) { if (this.achieved.has(id)) return; this.achieved.add(id); const x = ALL_GOALS.find(q => q.id === id); if (x) this.say(`✅ やること達成：${x.title}`); }
   /** 図鑑に登録した共通ID（見かけた動物・近づいた植物や岩・手に入れた物） */
   discovered = new Set<string>();
   /** 新しく登録された項目（画面の知らせ用。表示側が取り出す） */
@@ -205,6 +213,9 @@ export class Game {
       const r = this.reachFor(d);
       const mark = at(prey.x, prey.z, prey.sp.heightM * 1.5 + 0.3);
       // 牧畜：弱った・よろけた動物は、ひもで捕まえられる（人になれる種で、ひもで引ける大きさ）
+      // ひもを持っていて、捕まえられる種なのにまだ捕まえられないとき：やり方を出す（2026-12-18）
+      if (capturable(prey.sp) && this.inv.count('cord') && d <= 8 && !(d <= 2.6 && weakEnough(prey, this.now, p.crouch)))
+        out.push({ id: 'capture', icon: '➰', label: `${prey.sp.name}を捕まえる`, disabled: weakEnough(prey, this.now, p.crouch) ? 'もっと近づく（2.5 m 以内）' : '弱らせるか、しゃがんで気づかれずに近づく', at: mark, run: () => {} });
       if (capturable(prey.sp) && d <= 2.6 && weakEnough(prey, this.now, p.crouch)) out.push(this.inv.count('cord')
         ? { id: 'capture', icon: '➰', label: `ひもで${prey.sp.name}を捕まえる`, note: '囲いに連れて行って飼う（弱らせるか、しゃがんでそっと近づく）', at: mark, run: () => this.capture(prey) }
         : { id: 'capture', icon: '➰', label: `${prey.sp.name}を捕まえる`, disabled: 'ひもが要る（繊維3本で作る）', at: mark, run: () => {} });
@@ -376,7 +387,7 @@ export class Game {
     const c = f.crop; if (!c || c.growth < 1) return 0;
     const cr = CROPS[c.kind], all = c.left ?? cr.yieldN, got = this.inv.add(cr.seed, all);
     if (got < all) { c.left = all - got; this.say(`荷物がいっぱいで ${got} 個しか持てない（残り ${c.left} 個は畑に残した）`); if (got) this.work(5); return got; }
-    f.crop = undefined; this.act('Swing', 1.2); this.say(`${cr.icon} ${cr.name}を ${got} 個収穫した`); this.work(15);
+    f.crop = undefined; this.act('Swing', 1.2); this.say(`${cr.icon} ${cr.name}を ${got} 個収穫した`); this.work(15); this.mark('harvest');
     return got;
   }
 
@@ -690,6 +701,7 @@ export class Game {
     this.dishFood[res.dish] = { n: avg, c: have + 1 };
     this.inv.add(res.dish);
     if (!this.knownDishes.includes(res.dish)) this.knownDishes.push(res.dish);
+    this.mark('cook');
     this.act('Swing', 1.4);
     this.say(`${m.icon} ${ITEMS[res.dish].name}ができた！（${n.kcal} kcal）`);
     this.work(m.minutes);
@@ -851,6 +863,8 @@ export class Game {
   /** 実時間 dt 秒ぶん進める（描画のたびに呼ぶ）。extraMin は作業などで進める分。 */
   step(dt: number, extraMin = 0, forced?: Activity): EcoEvent[] {
     if (!this.body.alive) return [];
+    // やることの達成を1秒ごとに調べる
+    this.goalT += dt; if (this.goalT >= 1) { this.goalT = 0; const got = checkGoals(this); if (this.goalsPrimed) for (const x of got) this.say(`✅ やること達成：${x.title}`); this.goalsPrimed = true; }
     const rate = this.sleeping ? SLEEP_MIN_PER_SEC : GAME_MIN_PER_SEC;
     const dtMin = dt * rate + extraMin;
     if (dtMin <= 0) return [];
@@ -929,7 +943,7 @@ export class Game {
       player: { ...this.player }, weather: { minutes: this.weather.minutes, raining: this.weather.raining },
       map: this.map.save(), village: this.village, people: this.people.save(),
       fires: this.fires, placed: this.placed, thrown: this.thrown, lives: this.lives, nextId: this.nextId, lastDay: this.lastDay,
-      eco: this.eco.save(), stocks: this.region.changedStocks(), nodesVer: NODES_VERSION, equipped: this.equipped as ItemId | null, wear: this.wear, gear: this.gear, era: this.era as EraId, dishFood: this.dishFood, knownDishes: this.knownDishes, discovered: [...this.discovered],
+      eco: this.eco.save(this.player.x, this.player.z), stocks: this.region.changedStocks(), nodesVer: NODES_VERSION, equipped: this.equipped as ItemId | null, wear: this.wear, gear: this.gear, era: this.era as EraId, dishFood: this.dishFood, knownDishes: this.knownDishes, discovered: [...this.discovered], achieved: [...this.achieved],
     };
   }
   load(s: ReturnType<Game['save']>) {
@@ -956,6 +970,7 @@ export class Game {
     this.wear = Object.fromEntries(Object.entries(wearIn).filter(([k, v]) => ITEMS[k as ItemId] && typeof v === 'number' && Number.isFinite(v) && v >= 0)) as Game['wear'];
     this.dishFood = (s as { dishFood?: Game['dishFood'] }).dishFood ?? {};
     this.knownDishes = (s as { knownDishes?: ItemId[] }).knownDishes ?? ['cooked_meat'];
+    this.achieved = new Set((s as { achieved?: string[] }).achieved ?? []);
     // 以前の保存データには図鑑が無い：持ち物から登録し直す（知らせは出さない）
     this.discovered = new Set((s as { discovered?: string[] }).discovered ?? []);
     for (const [id] of this.inv.items) this.discovered.add(ITEMS[id].atlasId);

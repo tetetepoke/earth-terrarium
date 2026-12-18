@@ -15,6 +15,11 @@ export const CAPTURE_MAX_KG = 120;
 export const EGG_PER_DAY = 0.3;
 /** 飼われて増えるときの出生の倍率（えさが十分で捕食者がいない分。ゲーム用の近似） */
 export const CAPTIVE_BIRTH = 1.5;
+/**
+ * ゲームの時間に合わせる倍率（畑の作物の日数を実際より短くしているのと同じ考え方）。
+ * ゲームの1日は約24分なので、実際の出生率のままだと子が生まれるまで何時間も遊ぶ必要がある。2026-12-18
+ */
+export const BREED_GAME_SPEED = 10;
 
 export interface Kept {
   /** 入れている囲いの建物ID（null は連れて歩いている） */
@@ -108,7 +113,7 @@ export function penDay(pens: PenLike[], animals: Animal[], rnd: () => number, sp
     let count = animals.filter(a => a.kept?.pen === pen.id && a.state !== 'dead').length;
     for (const [sp, list] of bySp) {
       if (list.length < 2 || count >= PEN.capacity) continue;
-      if (rnd() < list.length / 2 * sp.birthsPerYear / 365 * CAPTIVE_BIRTH) {
+      if (rnd() < list.length / 2 * sp.birthsPerYear / 365 * CAPTIVE_BIRTH * BREED_GAME_SPEED) {
         const kid = spawn(sp, pen.x + (rnd() - 0.5) * 2, pen.z + (rnd() - 0.5) * 2);
         if (kid) {
           const t = list.reduce((s, a) => s + a.kept!.tame, 0) / list.length, gen = Math.max(...list.map(a => a.kept!.gen));
