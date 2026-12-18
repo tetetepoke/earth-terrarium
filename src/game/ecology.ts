@@ -22,6 +22,8 @@ export interface Animal {
   hitAt?: number;
   /** 飼っている動物（G2-6 牧畜）。野生の数には数えない */
   kept?: Kept;
+  /** わなにかかっている（わなの建物ID）と、かかった時刻（ゲーム分） */
+  trapped?: number; trappedAt?: number;
   /** 囲いの中で歩いて行く先 */
   tx?: number; tz?: number;
 }
@@ -139,7 +141,7 @@ export class Ecology {
   save(px = 0, pz = 0, near = 1500) {
     const keep: Animal[] = [], dormant: Record<string, Record<string, number>> = {};
     for (const a of this.animals) {
-      const quiet = a.state !== 'dead' && !a.kept && a.hp >= a.sp.hp && a.angryUntil <= 0 && Math.hypot(a.x - px, a.z - pz) > near;
+      const quiet = a.state !== 'dead' && !a.kept && a.trapped === undefined && a.hp >= a.sp.hp && a.angryUntil <= 0 && Math.hypot(a.x - px, a.z - pz) > near;
       if (!quiet) { keep.push(a); continue; }
       const key = `${Math.floor(a.x / CELL)},${Math.floor(a.z / CELL)}`;
       (dormant[key] ??= {})[a.sp.id] = (dormant[key][a.sp.id] ?? 0) + 1;
@@ -172,7 +174,7 @@ export class Ecology {
   }
 
   /** 野生の生きている動物（飼っている動物は除く） */
-  living(spId?: string) { return this.animals.filter(a => a.state !== 'dead' && !a.kept && (!spId || a.sp.id === spId)); }
+  living(spId?: string) { return this.animals.filter(a => a.state !== 'dead' && !a.kept && a.trapped === undefined && (!spId || a.sp.id === spId)); }
   /** (x, z) に1頭置く（囲いで生まれた子など） */
   spawnAt(sp: SpeciesDef, x: number, z: number) { return this.add(sp, x, z); }
   counts() { const c: Record<string, number> = {}; for (const sp of this.local) c[sp.id] = this.living(sp.id).length; return c; }
@@ -195,7 +197,7 @@ export class Ecology {
   update(dt: number, dtMin: number, now: number, p: PlayerView, night: boolean): EcoEvent[] {
     const ev: EcoEvent[] = [];
     for (const a of this.animals) {
-      if (a.state === 'dead' || a.kept) continue; // 飼っている動物は livestock.ts が動かす
+      if (a.state === 'dead' || a.kept || a.trapped !== undefined) continue; // 飼っている・わなにかかった動物は livestock.ts が扱う
       if (Math.abs(a.x - p.x) > ACTIVE_RADIUS || Math.abs(a.z - p.z) > ACTIVE_RADIUS) continue;
       const dx = p.x - a.x, dz = p.z - a.z, d = Math.hypot(dx, dz);
       const sees = p.alive && d < this.detectRange(a, p, night);

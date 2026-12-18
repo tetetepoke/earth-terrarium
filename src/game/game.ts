@@ -15,7 +15,7 @@ import { Ecology, type Animal, type EcoEvent } from './ecology';
 import { speciesById, plantSuitability } from './catalog';
 import { ALL_GOALS, checkGoals } from './goals';
 import { cared, confess, confessBlock, marry, moveIn } from './romance';
-import { PEN, capturable, fodderDays, fodderFor, penDay, stepKept, tameLabel, weakEnough } from './livestock';
+import { CAPTURE_LASSO_M, PEN, TRAP, capturable, trapHour, fodderDays, fodderFor, penDay, stepKept, tameLabel, weakEnough } from './livestock';
 import { Weather } from './weather';
 import { mulberry, hashStr } from './rng';
 import { cookNutrition, eraIndex, methodById, resolveDish, type EraId } from './cooking';
@@ -36,7 +36,7 @@ export interface HuntEvent { type: 'throw' | 'hit' | 'miss' | 'kill' | 'thrust';
 /** 投げる距離 m（石槍・石）と、自動で狙いを定める距離 */
 export const THROW_RANGE: Partial<Record<ItemId, number>> = { spear: 18, stone: 12 };
 export const LOCK_RANGE = 24, LOCK_KEEP = 32;
-export const HOTBAR: ItemId[] = ['flake', 'stone_axe', 'spear', 'stone', 'hand_drill', 'bark_container'];
+export const HOTBAR: ItemId[] = ['flake', 'stone_axe', 'spear', 'stone', 'cord', 'hand_drill', 'bark_container'];
 
 export class Game {
   region: Region;
@@ -212,14 +212,16 @@ export class Game {
       const d = Math.hypot(prey.x - p.x, prey.z - p.z);
       const r = this.reachFor(d);
       const mark = at(prey.x, prey.z, prey.sp.heightM * 1.5 + 0.3);
-      // 牧畜：弱った・よろけた動物は、ひもで捕まえられる（人になれる種で、ひもで引ける大きさ）
-      // ひもを持っていて、捕まえられる種なのにまだ捕まえられないとき：やり方を出す（2026-12-18）
-      if (capturable(prey.sp) && this.inv.count('cord') && d <= 8 && !(d <= 2.6 && weakEnough(prey, this.now, p.crouch)))
-        out.push({ id: 'capture', icon: '➰', label: `${prey.sp.name}を捕まえる`, disabled: weakEnough(prey, this.now, p.crouch) ? 'もっと近づく（2.5 m 以内）' : '弱らせるか、しゃがんで気づかれずに近づく', at: mark, run: () => {} });
-      if (capturable(prey.sp) && d <= 2.6 && weakEnough(prey, this.now, p.crouch)) out.push(this.inv.count('cord')
-        ? { id: 'capture', icon: '➰', label: `ひもで${prey.sp.name}を捕まえる`, note: '囲いに連れて行って飼う（弱らせるか、しゃがんでそっと近づく）', at: mark, run: () => this.capture(prey) }
-        : { id: 'capture', icon: '➰', label: `${prey.sp.name}を捕まえる`, disabled: 'ひもが要る（繊維3本で作る）', at: mark, run: () => {} });
-      if (r.kind === 'melee') out.push({ id: 'attack', icon: h ? ITEMS[h].icon : '✊', label: `${prey.sp.name}を${h === 'spear' ? '槍で突く' : h ? `${ITEMS[h].name}でたたく` : '素手でたたく'}`, at: mark, run: () => this.attack(prey) });
+      // 牧畜：ひもを手に持つと、輪にしたひもを投げて捕まえられる（5 m まで）。持っていなくても、すぐそば（2.6 m）なら捕まえられる。
+      // 捕まえられるのは、弱った・よろけた動物か、しゃがんで近づいてまだ気づかれていない動物。わなを仕掛けて待つこともできる
+      const lasso = h === 'cord', capR = lasso ? CAPTURE_LASSO_M : 2.6;
+      if (capturable(prey.sp) && (lasso || this.inv.count('cord'))) {
+        if (d <= capR && weakEnough(prey, this.now, p.crouch)) out.push({ id: 'capture', icon: '➰', label: lasso ? `ひもを投げて${prey.sp.name}を捕まえる` : `ひもで${prey.sp.name}を捕まえる`, note: '囲いに連れて行って飼う', at: mark, run: () => this.capture(prey) });
+        else if (d <= 12) out.push({ id: 'capture', icon: '➰', label: `${prey.sp.name}を捕まえる`, disabled: weakEnough(prey, this.now, p.crouch) ? `あと${Math.ceil(d - capR)} m 近づく` : 'しゃがんで後ろから近づくか、石を当てて弱らせる。わなを仕掛けて待つのも手', at: mark, run: () => {} });
+      }
+      else if (capturable(prey.sp) && d <= 2.6 && weakEnough(prey, this.now, p.crouch)) out.push({ id: 'capture', icon: '➰', label: `${prey.sp.name}を捕まえる`, disabled: 'ひもが要る（繊維3本で作る）', at: mark, run: () => {} });
+      if (lasso) { /* ひもを持っているときは攻撃しない */ }
+      else if (r.kind === 'melee') out.push({ id: 'attack', icon: h ? ITEMS[h].icon : '✊', label: `${prey.sp.name}を${h === 'spear' ? '槍で突く' : h ? `${ITEMS[h].name}でたたく` : '素手でたたく'}`, at: mark, run: () => this.attack(prey) });
       else if (r.kind === 'throw') out.push({ id: 'attack', icon: ITEMS[h!].icon, label: `${prey.sp.name}に${h === 'spear' ? '槍' : '石'}を投げる`, note: '自動でねらう・近いほど当たる', at: mark, run: () => this.attack(prey) });
       else if (h !== 'spear' && this.inv.count('spear')) out.push({ id: 'equip', icon: '🔱', label: '石槍を手に持つ', note: `${prey.sp.name}がいる`, at: mark, run: () => this.equip('spear') });
       else if (!h && this.inv.count('stone')) out.push({ id: 'equip', icon: '🪨', label: '石を手に持つ（投げられる）', note: `${prey.sp.name}がいる`, at: mark, run: () => this.equip('stone') });
@@ -235,6 +237,14 @@ export class Game {
       if (fire.cooked > 0) out.push({ id: 'take', icon: '🍖', label: '焼けた肉を取る', at: fat, run: () => this.takeCooked(fire) });
       if (fire.lit && this.inv.count('raw_meat') > 0) out.push({ id: 'cook', icon: '🥩', label: '肉を焼く', note: '15分で焼ける・焼くと安全', at: fat, run: () => this.cook(fire) });
       if (fire.lit && this.inv.count('dry_branch') > 0 && fire.fuel < 180) out.push({ id: 'feed', icon: '🪵', label: 'たきぎをくべる', note: `あと約${Math.round(fire.fuel)}分燃える`, at: fat, run: () => this.feed(fire) });
+    }
+    const trap = this.near(this.placed.filter(o => o.kind === 'trap'), 2.2);
+    if (trap) {
+      const tat = at(trap.x, trap.z, 0.6), caught = this.eco.animals.find(a => a.trapped === trap.id && a.state !== 'dead');
+      if (caught) {
+        out.push({ id: 'trapTake', icon: '🪤', label: `わなの${caught.sp.name}を連れて帰る`, note: 'わなのひもをかけて連れて歩く（囲いに入れて飼う）', at: tat, run: () => this.takeFromTrap(caught) });
+        if (this.inv.hasBlade()) out.push({ id: 'trapButcher', icon: '🔪', label: `わなの${caught.sp.name}を解体する`, at: tat, run: () => { caught.trapped = undefined; caught.state = 'dead'; caught.hp = 0; caught.deadAt = this.now; this.butcher(caught); } });
+      } else out.push({ id: 'trapInfo', icon: '🪤', label: 'わなを仕掛けてある', disabled: `まわり ${TRAP.r} m を通る動物がときどきかかる（${TRAP.maxKg} kg まで）`, at: tat, run: () => {} });
     }
     const pen = this.near(this.placed.filter(o => o.kind === 'pen'), PEN.r + 1.2);
     if (pen) out.push(...this.penActions(pen, at(pen.x, pen.z, 1.4)));
@@ -357,7 +367,7 @@ export class Game {
     if (miss.length) { this.say(`足りない：${miss.join('、')}`); return false; }
     this.inv.craft(r);
     this.act('Swing', 1.6);
-    if (!r.place && HOTBAR.includes(r.out as ItemId) && r.out !== 'stone') this.equipped = r.out as ItemId;
+    if (!r.place && HOTBAR.includes(r.out as ItemId) && r.out !== 'stone' && r.out !== 'cord') this.equipped = r.out as ItemId;
     if (!r.place && ITEMS[r.out as ItemId].wear && !this.worn(ITEMS[r.out as ItemId].wear!.slot)) this.gear[ITEMS[r.out as ItemId].wear!.slot] = r.out as ItemId;
     const ahead = { x: this.player.x + Math.sin(this.player.facing) * 1.6, z: this.player.z + Math.cos(this.player.facing) * 1.6 };
     if (r.place) this.placeStructure(r.out as BuildKind, at?.x ?? ahead.x, at?.z ?? ahead.z, at?.rot ?? this.player.facing);
@@ -393,11 +403,32 @@ export class Game {
 
   // ---------- 牧畜（G2-6） ----------
   pens() { return this.placed.filter(p => p.kind === 'pen'); }
+  /** わなにかかった動物を連れて歩く（わなのひもを使うので、ひもは減らない） */
+  takeFromTrap(a: Animal) {
+    if (a.trapped === undefined) return false;
+    a.trapped = undefined; a.kept = { pen: null, tame: a.sp.tame, hunger: 0, gen: 1 }; a.state = 'graze'; a.speed = 0;
+    this.act('PickUp', 1.2); this.say(`🪤 わなの${a.sp.name}を連れて帰る。囲いに入れよう`); this.work(5);
+    return true;
+  }
+  private trapClock = -1;
+  /** 1時間ごとに、わなに動物がかかるか調べる（眠っている間の分もまとめて） */
+  private trapsTick() {
+    const hour = Math.floor(this.now / 60);
+    if (this.trapClock < 0) { this.trapClock = hour; return; }
+    const traps = this.placed.filter(p => p.kind === 'trap');
+    for (let h = this.trapClock + 1; h <= hour && h <= this.trapClock + 48; h++) for (const e of trapHour(traps, this.eco.animals, h * 60, this.rnd)) {
+      const t = traps.find(x => x.id === e.trap)!;
+      if (Math.hypot(t.x - this.player.x, t.z - this.player.z) < 600) this.say(`🪤 わなに${speciesById(e.sp)?.name ?? '動物'}がかかった`);
+      else this.say(`🪤 どこかのわなに${speciesById(e.sp)?.name ?? '動物'}がかかったようだ`);
+    }
+    this.trapClock = hour;
+  }
   /** 連れて歩いている動物 */
   following() { return this.eco.animals.filter(a => a.kept && a.kept.pen === null && a.state !== 'dead'); }
   kept(penId?: number) { return this.eco.animals.filter(a => a.kept && a.state !== 'dead' && (penId === undefined || a.kept.pen === penId)); }
   capture(a: Animal) {
     if (!capturable(a.sp) || !weakEnough(a, this.now, this.player.crouch) || !this.inv.remove('cord')) return false;
+    if (this.equipped === 'cord' && !this.inv.count('cord')) this.equipped = null;
     a.kept = { pen: null, tame: a.sp.tame, hunger: 0, gen: 1 }; a.state = 'graze'; a.speed = 0; a.angryUntil = 0;
     if (this.targetUid === a.uid) this.targetUid = 0;
     this.act('PickUp', 1.2); this.say(`➰ ${a.sp.name}を捕まえた。囲いに連れて行こう（「囲い」は建築でつくる）`); this.work(5);
@@ -918,6 +949,7 @@ export class Game {
     if (!this.sleeping) this.people.helpHunt(this.target());
     for (const m of this.people.events.splice(0)) this.say(m);
     stepKept(this.eco.animals, this.pens(), this.player, this.sleeping ? Math.min(dt, 0.05) : dt, this.rnd);
+    this.trapsTick();
     const ev = this.eco.update(this.sleeping ? Math.min(dt, 0.05) : dt, dtMin, this.now,
       { x: this.player.x, z: this.player.z, crouch: this.player.crouch, running: this.player.running, alive: this.body.alive, facing: this.player.facing }, this.weather.night);
     for (const e of ev) {
