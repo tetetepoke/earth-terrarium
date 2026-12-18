@@ -57,7 +57,7 @@ export const ITEMS: Record<ItemId, ItemDef> = {
   branch: { id: 'branch', category: 'material', source: '木や茂みで集める',  name: '生木の枝', icon: '🌿', atlasId: 'G1-M004', massKg: 0.5, note: '水分が多く、燃えにくいが折れにくい。柄や寝床の骨組みに向く' },
   dry_branch: { id: 'dry_branch', category: 'material', source: '木で集める（石斧を持つと多い）',  name: '枯れ枝', icon: '🪵', atlasId: 'G1-M005', massKg: 0.3, note: '乾いた枝。よく燃える。火きり棒・たきぎにする' },
   fiber: { id: 'fiber', category: 'material', source: 'イラクサ（細長い草）から取る',  name: '植物の繊維', icon: '🧵', atlasId: 'G1-M006', massKg: 0.02, note: 'イラクサなどの茎の皮の繊維。よると丈夫なひもになる' },
-  cord: { id: 'cord', category: 'material', source: '繊維3本をよって作る',  name: 'ひも', icon: '➰', atlasId: 'G1-M007', massKg: 0.03, note: '繊維をよったひも。道具を縛る' },
+  cord: { id: 'cord', category: 'material', holdM: 0.12, source: '繊維3本をよって作る',  name: 'ひも', icon: '➰', atlasId: 'G1-M007', use: '手に持つと、輪にして投げて動物を捕まえられる（5 m まで。弱った動物か、しゃがんで近づいて気づかれていない動物）。道具・わな・囲いの材料', cond: '手に持つ。捕まえると1本使う', massKg: 0.03, note: '繊維をよったひも。道具を縛る' },
   bark: { id: 'bark', category: 'material', source: '木から。石の刃が必要',  name: '樹皮', icon: '🟫', atlasId: 'G1-M008', massKg: 0.2, note: '刃物ではいだ木の皮。折り曲げると水を運ぶ入れ物になる' },
   dry_grass: { id: 'dry_grass', category: 'material', source: '黄色い草むらで刈る（雨の日は不可）',  name: '枯れ草', icon: '🌾', atlasId: 'G1-M009', massKg: 0.05, note: '火口（ほくち）。小さな火種で燃え上がる。雨にぬれると使えない' },
   leaves: { id: 'leaves', category: 'material', source: '木の下で集める',  name: '落ち葉', icon: '🍂', atlasId: 'G1-M010', massKg: 0.05, note: '重ねると地面の冷えを防ぐ寝床になる' },
@@ -96,7 +96,7 @@ for (const f of PLANT_FOODS) {
   ITEMS[`roast_${f.item}`] = { id: `roast_${f.item}`, category: 'dish', name: `焼いた${f.name}`, icon: f.icon, atlasId: `${f.id}C`, massKg: Math.round(f.massKg * 85) / 100, note: `${f.name}を焚き火で焼いた。${f.rawRisk ? '加熱で体に悪い成分が抜け、安全に食べられる' : '香ばしくなり、ビタミンCは減る'}` };
 }
 
-export type BuildKind = 'campfire' | 'bed' | 'shelter' | 'storage' | 'fence' | 'farm' | 'workbench' | 'pen';
+export type BuildKind = 'campfire' | 'bed' | 'shelter' | 'storage' | 'fence' | 'farm' | 'workbench' | 'pen' | 'trap';
 export interface Recipe { id: string; out: ItemId | BuildKind; n: number; need: Partial<Record<ItemId, number>>; tools?: ItemId[]; minutes: number; place?: boolean; note: string }
 
 export const RECIPES: Recipe[] = [
@@ -119,6 +119,7 @@ export const RECIPES: Recipe[] = [
   { id: 'storage', out: 'storage', n: 1, need: { branch: 6, bark: 4, cord: 2 }, tools: ['flake'], minutes: 25, place: true, note: '枝の枠に樹皮を張った物置。持ち物をしまっておける' },
   { id: 'fence', out: 'fence', n: 1, need: { branch: 4, cord: 1 }, minutes: 10, place: true, note: '杭を打ってひもで横木を結んだ柵（長さ約2 m）。人も動物も通れない' },
   { id: 'farm', out: 'farm', n: 1, need: { branch: 4, stone: 2 }, tools: ['flake'], minutes: 40, place: true, note: '土を掘り返して石をよけた小さな畑（3 m 四方）。この土地で育つ実・芋・青菜を植えて育てる' },
+  { id: 'trap', out: 'trap', n: 1, need: { cord: 1, branch: 2 }, tools: ['flake'], minutes: 10, place: true, note: '曲げた枝とひもの輪のくくりわな。まわり 120 m の、捕まえられる 60 kg 以下の動物がときどきかかる（2日で抜けて逃げる）' },
   { id: 'pen', out: 'pen', n: 1, need: { branch: 12, cord: 4 }, tools: ['flake'], minutes: 60, place: true, note: '杭を円く打ってひもで横木を結んだ囲い（直径約6 m）。捕まえた動物を6頭まで飼える' },
   { id: 'workbench', out: 'workbench', n: 1, need: { branch: 6, bark: 2, cord: 2, stone: 2 }, tools: ['flake'], minutes: 30, place: true, note: '丸太と平たい石の作業台。近くで道具を作ると早くできる（時間が6割）' },
 ];
@@ -139,5 +140,6 @@ export const BUILDS: Record<BuildKind, { name: string; icon: string; w: number; 
   fence: { name: '柵', icon: '🚧', w: 2.2, d: 0.3, maxRise: 0.9, solid: true, note: '通れない。拠点を囲う' },
   farm: { name: '畑', icon: '🌱', w: 3.0, d: 3.0, maxRise: 0.4, solid: false, note: '種をまいて作物を育てる。雨か水やりで育つ' },
   workbench: { name: '作業台', icon: '🪚', w: 1.4, d: 0.8, maxRise: 0.4, solid: true, note: '近くで道具を作ると早い' },
+  trap: { name: 'わな', icon: '🪤', w: 0.9, d: 0.9, maxRise: 0.6, solid: false, note: '獣道にひもの輪を仕掛ける。近くを通る動物がときどきかかる' },
   pen: { name: '囲い', icon: '🐐', w: 6.8, d: 6.8, maxRise: 1.0, solid: false, note: '捕まえた動物を飼う。えさを入れると食べ、なれて、増える' },
 };

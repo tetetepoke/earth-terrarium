@@ -60,13 +60,13 @@ function detailMap(game: Game, x0: number, z0: number, x1: number, z1: number, w
   return c;
 }
 
-export interface Marker { kind: 'home' | 'shelter' | 'storage' | 'bed' | 'fire' | 'pin' | 'fence' | 'farm' | 'workbench' | 'pen' | 'person'; x: number; z: number; icon: string; id: number }
+export interface Marker { kind: 'home' | 'shelter' | 'storage' | 'bed' | 'fire' | 'pin' | 'fence' | 'farm' | 'workbench' | 'pen' | 'trap' | 'person'; x: number; z: number; icon: string; id: number }
 /** 地図に出す印（家・小屋・物置・寝床・焚き火・目印） */
 export function markers(game: Game): Marker[] {
   const m: Marker[] = [];
   for (const p of game.placed) {
     if (p.kind === 'fence') continue;
-    const icon = p.kind === 'shelter' ? '🛖' : p.kind === 'storage' ? '📦' : p.kind === 'bed' ? '🛏️' : p.kind === 'farm' ? (p.crop?.growth && p.crop.growth >= 1 ? '🫐' : '🌱') : p.kind === 'workbench' ? '🪚' : p.kind === 'pen' ? '🐐' : '▪️';
+    const icon = p.kind === 'shelter' ? '🛖' : p.kind === 'storage' ? '📦' : p.kind === 'bed' ? '🛏️' : p.kind === 'farm' ? (p.crop?.growth && p.crop.growth >= 1 ? '🫐' : '🌱') : p.kind === 'workbench' ? '🪚' : p.kind === 'pen' ? '🐐' : p.kind === 'trap' ? '🪤' : '▪️';
     m.push({ kind: p.kind as Marker['kind'], x: p.x, z: p.z, icon, id: p.id });
   }
   for (const f of game.fires) m.push({ kind: 'fire', x: f.x, z: f.z, icon: f.lit ? '🔥' : '🪵', id: f.id });
@@ -262,7 +262,7 @@ export class FullMap {
     const x = s.kind === 'marker' ? s.m.x : s.x, z = s.kind === 'marker' ? s.m.z : s.z;
     const d = Math.hypot(x - P.x, z - P.z), explored = g.map.isExplored(x, z);
     const name = s.kind === 'point' ? (explored ? this.placeName(x, z) : 'まだ行ったことのない所') :
-      (s.m.kind === 'person' ? game_name(g, s.m.id) : ({ home: '家', shelter: '小屋', storage: '物置', bed: '寝床', fire: '焚き火', pin: '目印', fence: '柵', farm: '畑', workbench: '作業台', pen: '囲い' } as const)[s.m.kind]);
+      (s.m.kind === 'person' ? game_name(g, s.m.id) : ({ home: '家', shelter: '小屋', storage: '物置', bed: '寝床', fire: '焚き火', pin: '目印', fence: '柵', farm: '畑', workbench: '作業台', pen: '囲い', trap: 'わな' } as const)[s.m.kind]);
     const btns: string[] = [];
     if (s.kind === 'marker' && s.m.kind === 'pin') btns.push(`<button data-act="unpin" data-id="${s.m.id}">🗑️ 消す</button>`);
     if (s.kind === 'marker' && (s.m.kind === 'shelter' || s.m.kind === 'bed') && g.map.home?.placedId !== s.m.id) btns.push(`<button data-act="home" data-id="${s.m.id}">🏠 家にする</button>`);

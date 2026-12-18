@@ -11,6 +11,13 @@ import type { SpeciesDef } from './catalog';
 export const PEN = { r: 3.2, capacity: 6 };
 /** 捕まえられる体の大きさの上限 kg（ひもで引いて歩ける大きさの目安） */
 export const CAPTURE_MAX_KG = 120;
+/** ひもを手に持って投げて捕まえられる距離 m（輪にしたひもを投げる） */
+export const CAPTURE_LASSO_M = 5;
+/**
+ * わな（くくりわな）：ひもの輪を獣道に仕掛ける。1時間ごとに、まわり 120 m にいる、捕まえられる 60 kg 以下の野生の動物
+ * 1頭あたり 4% の確率でかかる（合わせて 1時間 40% まで。ゲーム用の近似）。かかった動物は 2日たつと抜けて逃げる
+ */
+export const TRAP = { r: 120, maxKg: 60, perAnimalHour: 0.04, maxHour: 0.4, escapeMin: 2 * 1440 };
 /** 鳥が1日に卵を産む確率（えさを食べた日。野生に近い鳥の産卵の目安。ゲーム用の近似） */
 export const EGG_PER_DAY = 0.3;
 /** 飼われて増えるときの出生の倍率（えさが十分で捕食者がいない分。ゲーム用の近似） */
@@ -45,6 +52,22 @@ export function fodderFor(sp: SpeciesDef): ItemId[] {
 }
 /** 1日に食べるえさの数（体重から。1個＝ひとつかみ） */
 export const dailyFodder = (sp: SpeciesDef) => sp.massKg >= 150 ? 3 : sp.massKg >= 40 ? 2 : 1;
+
+export interface TrapLike { id: number; x: number; z: number }
+/** 1時間ぶん：わなに動物がかかる。かかった動物は trapped にわなの ID が入り、わなの所で動けなくなる */
+export function trapHour(traps: TrapLike[], animals: Animal[], now: number, rnd: () => number): { trap: number; uid: number; sp: string }[] {
+  const out: { trap: number; uid: number; sp: string }[] = [];
+  for (const a of animals) if (a.trapped !== undefined && now - (a.trappedAt ?? now) >= TRAP.escapeMin) { a.trapped = undefined; a.state = 'flee'; a.timer = 5; }   // 2日たつと抜けて逃げる
+  for (const t of traps) {
+    if (animals.some(a => a.trapped === t.id && a.state !== 'dead')) continue;
+    const near = animals.filter(a => a.state !== 'dead' && !a.kept && a.trapped === undefined && capturable(a.sp) && a.sp.massKg <= TRAP.maxKg && Math.hypot(a.x - t.x, a.z - t.z) <= TRAP.r);
+    if (!near.length || rnd() >= Math.min(TRAP.maxHour, near.length * TRAP.perAnimalHour)) continue;
+    const a = near[Math.floor(rnd() * near.length)];
+    a.trapped = t.id; a.trappedAt = now; a.x = t.x + 0.4; a.z = t.z; a.state = 'graze'; a.speed = 0;
+    out.push({ trap: t.id, uid: a.uid, sp: a.sp.id });
+  }
+  return out;
+}
 
 /** 捕まえられる種か（人になれる見込みがあり、ひもで引ける大きさで、えさで飼える食性） */
 export function capturable(sp: SpeciesDef) {

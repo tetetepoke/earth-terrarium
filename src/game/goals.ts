@@ -31,7 +31,7 @@ export const GOALS: GoalGroup[] = [
     { id: 'harvest', title: '収穫する', hint: '雨か水やりで土を湿らせて育て、実ったら収穫' },
   ] },
   { id: 'herd', icon: '🐐', name: '牧畜', goals: [
-    { id: 'capture', title: '動物を捕まえる', hint: 'ひもを持ち、弱らせるか、しゃがんで気づかれずに近づく（ブッシュピッグ・ホロホロチョウなど）', test: g => g.eco.animals.some(a => !!a.kept) },
+    { id: 'capture', title: '動物を捕まえる', hint: 'ひもを手に持ち、しゃがんで後ろから近づいて投げる（5 m）。または建築の「わな」を仕掛けて待つ（ブッシュピッグ・ダイカー・ホロホロチョウなど）', test: g => g.eco.animals.some(a => !!a.kept) },
     { id: 'pen', title: '囲いで飼う', hint: '建築 → 囲い。捕まえた動物を連れて行って入れ、えさを入れる', test: g => g.eco.animals.some(a => a.kept?.pen != null) },
     { id: 'born', title: '囲いで子が生まれる', hint: '同じ種を2頭以上入れ、えさを切らさない', test: g => g.eco.animals.some(a => (a.kept?.gen ?? 0) > 1) },
     { id: 'egg', title: '卵を集める', hint: '鳥（ホロホロチョウ）を飼うと、えさを食べた日にときどき卵を産む', test: g => has(g, 'egg') },

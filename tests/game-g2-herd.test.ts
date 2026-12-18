@@ -135,3 +135,38 @@ describe('牧畜', () => {
     expect((box.items!.find(x => x[0] === 'egg')?.[1] ?? 0) + (p.bag.find(x => x[0] === 'egg')?.[1] ?? 0)).toBe(2);
   });
 });
+
+describe('捕まえ方（2026-12-18 の修正）', () => {
+  it('ひもを手に持てる。持つと 5 m まで投げて捕まえられ、攻撃のボタンは出ない', () => {
+    const g = newGame(); g.inv.add('cord', 2);
+    g.equip('cord'); expect(g.held()).toBe('cord');
+    const a = g.eco.living('bushpig')[0]; a.x = g.player.x + 4.5; a.z = g.player.z; a.hp = a.sp.hp * 0.5; g.targetUid = a.uid;
+    const acts = g.actions();
+    expect(acts.find(x => x.id === 'capture')?.disabled).toBeFalsy();
+    expect(acts.some(x => x.id === 'attack')).toBe(false);
+    acts.find(x => x.id === 'capture')!.run();
+    expect(a.kept).toBeTruthy(); expect(g.inv.count('cord')).toBe(1);
+  });
+  it('ひもを作っても勝手に手に持たない', async () => {
+    const g = newGame(); g.inv.add('fiber', 3); g.equip(null);
+    const { RECIPES } = await import('../src/game/data');
+    expect(g.craft(RECIPES.find(r => r.id === 'cord')!)).toBe(true); expect(g.inv.count('cord')).toBe(1); expect(g.held()).toBeNull();
+  });
+  it('わな：近くの捕まえられる動物がかかる → 連れて帰る（ひもは減らない）。2日で抜けて逃げる', async () => {
+    const { trapHour, TRAP } = await import('../src/game/livestock');
+    const g = newGame(), t = put(g, 'trap', 3, 0);
+    const a = g.eco.living('blueduiker')[0]; a.x = t.x + 30; a.z = t.z;
+    let caught = null as null | Animal;
+    for (let h = 0; h < 200 && !caught; h++) { trapHour([t], g.eco.animals, h * 60, g.rnd); caught = g.eco.animals.find(x => x.trapped === t.id) ?? null; }
+    expect(caught).toBeTruthy(); expect(caught!.sp.massKg).toBeLessThanOrEqual(TRAP.maxKg);
+    expect(g.eco.living()).not.toContain(caught);
+    g.player.x = t.x - 1.5; g.player.z = t.z;
+    const cord0 = g.inv.count('cord');
+    g.actions().find(x => x.id === 'trapTake')!.run();
+    expect(caught!.kept).toBeTruthy(); expect(caught!.trapped).toBeUndefined(); expect(g.inv.count('cord')).toBe(cord0);
+    // 抜けて逃げる
+    const b = g.eco.living('blueduiker')[0]; b.trapped = t.id; b.trappedAt = 0;
+    trapHour([t], g.eco.animals, TRAP.escapeMin + 60, () => 0.99);
+    expect(b.trapped).toBeUndefined();
+  });
+});
