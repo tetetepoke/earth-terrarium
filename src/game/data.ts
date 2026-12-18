@@ -66,6 +66,8 @@ export const ITEMS: Record<ItemId, ItemDef> = {
   raw_meat: { id: 'raw_meat', category: 'food', name: '生肉', icon: '🥩', atlasId: 'G1-F003', massKg: 0.25, note: '獲物の肉（250 g）。生では寄生虫や細菌で体をこわすことがある', food: { kcal: 300, protein: 55, fat: 6, carb: 0, vitC: 0, water: 0.15, rawRisk: 0.35 } },
   cooked_meat: { id: 'cooked_meat', category: 'dish', name: '焼いた肉', icon: '🍖', atlasId: 'G1-F004', massKg: 0.2, note: '火で中まで焼いた肉。安全で消化しやすい', food: { kcal: 320, protein: 58, fat: 7, carb: 0, vitC: 0, water: 0.05 } },
   hide: { id: 'hide', category: 'material', source: '動物を解体する',  name: '毛皮', icon: '🟤', atlasId: 'G1-M011', massKg: 1.5, note: '獲物の皮。「製作」で毛皮の服・ずきん・足包みになる' },
+  log: { id: 'log', category: 'material', holdM: 0.32, source: '石斧を手に持って木を切り倒す',  name: '丸太', icon: '🪵', atlasId: 'G1-M013', massKg: 35, use: '手に持つと「丸太を置く」：向き・傾きを自由に決めて1本ずつ置く。積み重ねて壁、上に渡して屋根にする', cond: '手に持つ。地面かほかの丸太の上に載る', note: '切り倒した木の幹を約3 mに切りそろえた丸太（直径約28 cm）。家の壁や屋根になる' },
+  log_short: { id: 'log_short', category: 'material', holdM: 0.3, source: '丸太を石斧で半分に切る（製作）',  name: '短い丸太', icon: '🪵', atlasId: 'G1-M014', massKg: 18, use: '手に持つと「丸太を置く」（長さ約1.5 m）。出入り口のまわりや柱に', cond: '手に持つ', note: '丸太を半分に切った物（約1.5 m）' },
   bone: { id: 'bone', category: 'material', source: '動物を解体する',  name: '骨', icon: '🦴', atlasId: 'G1-M012', massKg: 0.3, note: '硬い骨。将来、針や道具の材料になる' },
   fur_hood: { id: 'fur_hood', category: 'armor', name: '毛皮のずきん', icon: '🧢', atlasId: 'G1-A001', massKg: 0.3, note: '毛皮を縫い合わせて頭を包む。頭から逃げる熱を防ぐ', wear: { slot: 'head', insulation: 0.12, defense: 1 }, use: '装備画面で頭に。寒さに強くなる', cond: '装備する' },
   fur_vest: { id: 'fur_vest', category: 'armor', name: '毛皮の上着', icon: '🧥', atlasId: 'G1-A002', massKg: 1.4, note: '毛皮2枚をひもで留めた上着。体をいちばん暖かく保つ', wear: { slot: 'body', insulation: 0.35, defense: 3 }, use: '装備画面で胴に。夜の寒さ・雨に強くなり、攻撃のけがも減る', cond: '装備する' },
@@ -96,11 +98,14 @@ for (const f of PLANT_FOODS) {
   ITEMS[`roast_${f.item}`] = { id: `roast_${f.item}`, category: 'dish', name: `焼いた${f.name}`, icon: f.icon, atlasId: `${f.id}C`, massKg: Math.round(f.massKg * 85) / 100, note: `${f.name}を焚き火で焼いた。${f.rawRisk ? '加熱で体に悪い成分が抜け、安全に食べられる' : '香ばしくなり、ビタミンCは減る'}` };
 }
 
-export type BuildKind = 'campfire' | 'bed' | 'shelter' | 'storage' | 'fence' | 'farm' | 'workbench' | 'pen' | 'trap';
+export type BuildKind = 'campfire' | 'bed' | 'shelter' | 'storage' | 'fence' | 'farm' | 'workbench' | 'pen' | 'trap' | 'cabin';
+/** 住める建物（簡易住居と、丸太や穴で作った家） */
+export const isDwelling = (k: string) => k === 'shelter' || k === 'cabin';
 export interface Recipe { id: string; out: ItemId | BuildKind; n: number; need: Partial<Record<ItemId, number>>; tools?: ItemId[]; minutes: number; place?: boolean; note: string }
 
 export const RECIPES: Recipe[] = [
   { id: 'flake', out: 'flake', n: 2, need: { flint: 1 }, tools: ['stone'], minutes: 5, note: '石でチャートをたたいて割り、鋭い刃を作る' },
+  { id: 'cut_log', out: 'log_short', n: 2, need: { log: 1 }, tools: ['stone_axe'], minutes: 10, note: '丸太を石斧で半分に切る（約1.5 m を2本）' },
   { id: 'cord', out: 'cord', n: 1, need: { fiber: 3 }, minutes: 8, note: '繊維を2本ずつよりあわせる' },
   { id: 'hand_drill', out: 'hand_drill', n: 1, need: { dry_branch: 2 }, tools: ['flake'], minutes: 10, note: '棒と火きり板を削って作る' },
   { id: 'container', out: 'bark_container', n: 1, need: { bark: 2, cord: 1 }, tools: ['flake'], minutes: 12, note: '樹皮を折りたたみ、ひもで留める' },
@@ -141,5 +146,6 @@ export const BUILDS: Record<BuildKind, { name: string; icon: string; w: number; 
   farm: { name: '畑', icon: '🌱', w: 3.0, d: 3.0, maxRise: 0.4, solid: false, note: '種をまいて作物を育てる。雨か水やりで育つ' },
   workbench: { name: '作業台', icon: '🪚', w: 1.4, d: 0.8, maxRise: 0.4, solid: true, note: '近くで道具を作ると早い' },
   trap: { name: 'わな', icon: '🪤', w: 0.9, d: 0.9, maxRise: 0.6, solid: false, note: '獣道にひもの輪を仕掛ける。近くを通る動物がときどきかかる' },
+  cabin: { name: '丸太の家', icon: '🏠', w: 0, d: 0, maxRise: 9, solid: false, note: '丸太（や掘った穴）で囲い、屋根をかけた家。建てるのでなく、囲いと屋根ができると家になる' },
   pen: { name: '囲い', icon: '🐐', w: 6.8, d: 6.8, maxRise: 1.0, solid: false, note: '捕まえた動物を飼う。えさを入れると食べ、なれて、増える' },
 };

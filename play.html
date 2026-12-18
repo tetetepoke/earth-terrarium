@@ -8,6 +8,8 @@
 <title>EARTH TERRARIUM — 人類の始まり（先行プレイ版）</title>
 <link rel="icon" href="./icon.svg">
 <style>
+/* hidden を付けた物は必ず隠す（display の指定が hidden を上書きして、押しても動かないボタンが出ていた。2026-12-18） */
+[hidden] { display: none !important; }
 :root { --ink: #2b2420; --paper: #fbf6ea; --green: #1e4a3c; --warn: #e0533a; --sa-b: env(safe-area-inset-bottom, 0px); --sa-l: env(safe-area-inset-left, 0px); --sa-r: env(safe-area-inset-right, 0px); --sa-t: env(safe-area-inset-top, 0px); }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: #9ccbe0; font-family: system-ui, -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif; color: var(--ink); -webkit-user-select: none; user-select: none; touch-action: none; overscroll-behavior: none; }
@@ -57,6 +59,9 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #9ccbe0; fon
 #marker span { display: block; background: #ffe9a8; border-radius: 50%; width: 34px; height: 34px; line-height: 34px; text-align: center; font-size: 19px; box-shadow: 0 2px 8px rgba(0,0,0,.3); animation: bob 1s ease-in-out infinite; }
 #buildBar { position: fixed; right: calc(12px + var(--sa-r)); bottom: calc(10px + var(--sa-b)); width: min(270px, 36vw); background: rgb(30, 40, 35); z-index: 30; border-radius: 18px; padding: 8px; color: #fff; display: grid; gap: 6px; }
 #buildBar[hidden] { display: none; }
+#bbTilt[hidden] { display: none; }
+@media (orientation: portrait) { #buildBar { width: min(330px, calc(100vw - 24px - var(--sa-l) - var(--sa-r))); bottom: calc(96px + var(--sa-b)); } }
+#bbTiltVal { align-self: center; text-align: center; font-size: 13px; min-width: 64px; }
 #bbName { font-weight: 800; font-size: 14px; text-align: center; }
 .bb-row { display: grid; grid-auto-flow: column; gap: 6px; }
 #buildBar button { border: 0; border-radius: 14px; min-height: 48px; font-size: 22px; background: rgba(251, 246, 234, .92); color: #2b2420; }
@@ -92,7 +97,6 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #9ccbe0; fon
 .card p, .card li { font-size: 13px; line-height: 1.55; }
 .card ul { padding-left: 18px; margin: 4px 0; }
 .ph { color: #b45309; font-weight: 600; }
-.big[hidden] { display: none !important; }
 .big { display: block; width: 100%; border: 0; border-radius: 14px; padding: 14px; font-size: 17px; font-weight: 700; background: var(--green); color: #fff; margin-top: 14px; }
 .muted { color: #6b625a; font-size: 13px; }
 .bag-head { display: flex; justify-content: space-between; align-items: center; }
@@ -521,6 +525,11 @@ body.menu #miniWrap { display: none; }
     <button id="bbRotR" aria-label="右に回す">⟳</button>
     <button id="bbNear" aria-label="近くに">⬇</button>
     <button id="bbFar" aria-label="遠くに">⬆</button>
+  </div>
+  <div class="bb-row" id="bbTilt" hidden>
+    <button id="bbTiltDown" aria-label="寝かせる">⤵</button>
+    <b id="bbTiltVal">寝かせる</b>
+    <button id="bbTiltUp" aria-label="立てる">⤴</button>
   </div>
   <div class="bb-row">
     <button id="bbCancel" class="no">✕ やめる</button>

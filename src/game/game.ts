@@ -10,7 +10,7 @@ import { CROPS, LEGACY_CROP, DEFAULT_VILLAGE_NAME, VILLAGE_R, cleanVillageName, 
 import { spendStamina, stepStamina, type StaminaMode } from './stamina';
 import { Body, type Activity } from './survival';
 import { Inventory } from './inventory';
-import { nodePlant, NODES_VERSION, type Region, type EnvSnapshot, type ResourceNode } from './world';
+import { FELL_REGROW_DAYS as FELL_DAYS, nodePlant, NODES_VERSION, type Region, type EnvSnapshot, type ResourceNode } from './world';
 import { Ecology, type Animal, type EcoEvent } from './ecology';
 import { speciesById, plantSuitability } from './catalog';
 import { ALL_GOALS, checkGoals } from './goals';
@@ -19,7 +19,8 @@ import { CAPTURE_LASSO_M, PEN, TRAP, capturable, trapHour, fodderDays, fodderFor
 import { Weather } from './weather';
 import { mulberry, hashStr } from './rng';
 import { cookNutrition, eraIndex, methodById, resolveDish, type EraId } from './cooking';
-import { BUILDS, type BuildKind, type Nutrition, type Slot } from './data';
+import { BUILDS, isDwelling, type BuildKind, type Nutrition, type Slot } from './data';
+import { LOG, findHouse, isHouse, packLog, restY, settle, shelterAt, unpackLogs, closest, spanAt, type Log } from './logs';
 
 export const GAME_MIN_PER_SEC = 1, SLEEP_MIN_PER_SEC = 30;
 
@@ -36,7 +37,14 @@ export interface HuntEvent { type: 'throw' | 'hit' | 'miss' | 'kill' | 'thrust';
 /** 投げる距離 m（石槍・石）と、自動で狙いを定める距離 */
 export const THROW_RANGE: Partial<Record<ItemId, number>> = { spear: 18, stone: 12 };
 export const LOCK_RANGE = 24, LOCK_KEEP = 32;
-export const HOTBAR: ItemId[] = ['flake', 'stone_axe', 'spear', 'stone', 'cord', 'hand_drill', 'bark_container'];
+export const HOTBAR: ItemId[] = ['flake', 'stone_axe', 'spear', 'stone', 'cord', 'log', 'log_short', 'hand_drill', 'bark_container'];
+export { isDwelling } from './data';
+/** 丸太を置く前の見本：持っている丸太・主人公からの距離・向き（主人公の向きから）・傾き */
+export interface LogGhost { item: 'log' | 'log_short'; dist: number; rot: number; pitch: number }
+/** 木を切り倒した出来事（描画が倒れる木を見せる） */
+export interface FellEvent { x: number; z: number; dir: number; h: number }
+/** 切り倒せる木（植物の形） */
+export const FELLABLE = new Set(['tree', 'fruit_tree', 'palm']);
 
 export class Game {
   region: Region;
@@ -56,6 +64,11 @@ export class Game {
   onTalk?: (p: Person) => void;
   private revealAt = { x: 0, z: 0 };
   placed: Placed[] = [];
+  /** 置いた丸太（G2-8）。変えるたびに logsVer を増やす（描画・家の判定の作り直しの合図） */
+  logs: Log[] = [];
+  logsVer = 0;
+  logGhost: LogGhost | null = null;
+  fellEvents: FellEvent[] = [];
   thrown: Thrown[] = [];
   player = { x: 0, z: 0, y: 0, facing: 0, crouch: false, running: false, moving: false, swimming: false, grade: 0, gait: 'idle' as Gait, speed: 0 };
   /** このフレームのスタミナの増減（＋回復・−消費）。ゲージを出す・隠すのに使う */
@@ -142,12 +155,25 @@ export class Game {
     for (const o of list) { const d = Math.hypot(o.x - this.player.x, o.z - this.player.z); if (d < bd) { bd = d; best = o; } }
     return best;
   }
-  underShelter() { return !!this.placed.find(p => p.kind === 'shelter' && Math.hypot(p.x - this.player.x, p.z - this.player.z) < 1.8); }
+  underShelter() { return !!this.placed.find(p => p.kind === 'shelter' && Math.hypot(p.x - this.player.x, p.z - this.player.z) < 1.8) || this.houseAt(this.player.x, this.player.z); }
+  private houseCache = new Map<string, boolean>();
+  private houseCacheVer = -1;
+  /** (x, z) が丸太（や掘った穴）の壁と屋根で守られた家の中か（0.5 m ごとに覚えておく） */
+  houseAt(x: number, z: number): boolean {
+    if (!this.logs.length) return false;
+    if (this.houseCacheVer !== this.logsVer) { this.houseCache.clear(); this.houseCacheVer = this.logsVer; }
+    const k = `${Math.round(x * 2)},${Math.round(z * 2)}`;
+    let v = this.houseCache.get(k);
+    if (v === undefined) { v = isHouse(shelterAt(this.logs, this.ground, Math.round(x * 2) / 2, Math.round(z * 2) / 2)); this.houseCache.set(k, v); if (this.houseCache.size > 4000) this.houseCache.clear(); }
+    return v;
+  }
+  /** 地面の高さ（丸太の計算に渡す） */
+  readonly ground = (x: number, z: number) => this.region.heightAt(x, z);
   onBed() { return !!this.placed.find(p => p.kind === 'bed' && Math.hypot(p.x - this.player.x, p.z - this.player.z) < 1.6); }
   nearNode(r = 2.2): ResourceNode | null {
     let best: ResourceNode | null = null, bd = r;
     for (const n of this.region.nodesNear(this.player.x, this.player.z, r + 2)) {
-      if (n.kind === 'boulder' || !Object.values(n.stock).some(v => v >= 1)) continue;
+      if (n.kind === 'boulder' || n.felled || (!Object.values(n.stock).some(v => v >= 1) && !(FELLABLE.has(n.kind) && this.held() === 'stone_axe'))) continue;
       const d = Math.hypot(n.x - this.player.x, n.z - this.player.z) - n.r;
       if (d < bd) { bd = d; best = n; }
     }
@@ -280,10 +306,15 @@ export class Game {
       out.push({ id: 'drink', icon: '💧', label: '水を飲む', note: '生水は少しおなかをこわすことがある', run: () => this.drinkHere(false) });
       if (this.inv.count('bark_container')) out.push({ id: 'fill', icon: '🥣', label: '入れ物に水を汲む', run: () => this.drinkHere(true) });
     }
+    // 丸太：手に持っていれば置く。近くの丸太は拾える
+    if (h === 'log' || h === 'log_short') out.push({ id: 'placeLog', icon: '🪵', label: `${ITEMS[h].name}を置く`, note: '向き・傾きを決めて1本ずつ', run: () => this.beginLog(h as 'log' | 'log_short') });
+    const lg = this.nearLog();
+    if (lg) out.push({ id: 'pickLog', icon: '🪵', label: `${lg.len > 2 ? '丸太' : '短い丸太'}を拾う`, note: '上に載った丸太は落ちる', at: at(lg.x, lg.z, lg.y - this.player.y + 0.5), run: () => this.pickLog(lg) });
     const node = this.nearNode();
     if (node) {
       const tree = node.kind === 'tree' || node.kind === 'fruit_tree';
       const mark = at(node.x, node.z, tree ? 3 : 0.9);
+      if (FELLABLE.has(node.kind) && h === 'stone_axe') { const f = this.fellInfo(node); out.push({ id: 'fell', icon: '🪓', label: '木を切り倒す', note: `丸太${f.logs}本・約${f.min}分`, at: mark, run: () => this.fell(node) }); }
       if (tree && h === 'stone_axe') out.push({ id: 'gather', icon: '🪓', label: '石斧で枝を切る', note: '枝・枯れ枝が多く取れる', at: mark, run: () => this.gather(node) });
       else out.push({ id: 'gather', icon: nodeIcon(node), label: nodeLabel(node), note: tree && this.inv.count('stone_axe') ? '石斧を手に持つと多く取れる' : tree && !this.inv.hasBlade() ? '石の刃があれば樹皮もはげる' : undefined, at: mark, run: () => this.gather(node) });
     }
@@ -500,7 +531,7 @@ export class Game {
   homeInVillage() {
     const h = this.map.home, v = this.village; if (!h || !v) return false;
     const b = this.placed.find(p => p.id === h.placedId);
-    return !!b && b.kind === 'shelter' && Math.hypot(b.x - v.x, b.z - v.z) <= v.r;
+    return !!b && isDwelling(b.kind) && Math.hypot(b.x - v.x, b.z - v.z) <= v.r;
   }
   confessTo(q: Person) {
     const r = confess(q, this.weather.day, this.rnd);
@@ -607,6 +638,113 @@ export class Game {
     this.work(20);
   }
 
+  // ---------- 木を切り倒す・丸太（G2-8） ----------
+  /** 倒すのにかかる分と、取れる丸太の数（木の大きさから） */
+  fellInfo(n: ResourceNode) {
+    const logs = n.kind === 'palm' ? 2 : Math.max(2, Math.min(4, Math.round(1.4 + n.scale * 1.8)));
+    return { logs, min: Math.round(25 + 30 * n.scale) };
+  }
+  fell(n: ResourceNode) {
+    if (n.felled || !FELLABLE.has(n.kind)) return;
+    if (this.held() !== 'stone_axe') { this.say('木を切り倒すには石斧を手に持つ'); return; }
+    const f = this.fellInfo(n), got: string[] = [];
+    const add = (id: ItemId, k: number) => { const a = this.inv.add(id, k); if (a) got.push(`${ITEMS[id].icon}${ITEMS[id].name}×${a}`); };
+    add('log', f.logs); add('branch', 2 + Math.round(n.scale * 2)); add('dry_branch', 2);
+    if (this.inv.hasBlade()) add('bark', 2);
+    const p = this.player, dir = Math.atan2(n.x - p.x, n.z - p.z);
+    this.fellEvents.push({ x: n.x, z: n.z, dir, h: 6 * n.scale });
+    this.region.fell(n, this.weather.day);
+    this.act('Swing', 2.2);
+    this.useTool('stone_axe', 3);
+    this.say(`🪓 木を切り倒した：${got.join('・')}（切り株は${FELL_DAYS}日ほどで若木になって育つ）`);
+    this.work(f.min);
+  }
+  /** 手の届く所の丸太（いちばん近い物） */
+  nearLog(r = 2.2): Log | null {
+    const p = this.player; let best: Log | null = null, bd = r;
+    for (const l of this.logs) {
+      if (Math.abs(l.x - p.x) > l.len / 2 + r || Math.abs(l.z - p.z) > l.len / 2 + r) continue;
+      const { t, d } = closest(l, p.x, p.z), sp = spanAt(l, t);
+      if (sp.lo > p.y + LOG.reachUp) continue;
+      if (d < bd) { bd = d; best = l; }
+    }
+    return best;
+  }
+  beginLog(item: 'log' | 'log_short') { this.ghost = null; this.logGhost = { item, dist: 2.2, rot: Math.PI / 2, pitch: 0 }; }
+  cancelLog() { this.logGhost = null; }
+  /** 見本の丸太（置いたらこうなる） */
+  ghostLog(): Log | null {
+    const g = this.logGhost; if (!g) return null;
+    const p = this.player, x = p.x + Math.sin(p.facing) * g.dist, z = p.z + Math.cos(p.facing) * g.dist;
+    const l = { id: -1, x, z, yaw: p.facing + g.rot, pitch: g.pitch, len: g.item === 'log' ? LOG.len : LOG.shortLen, r: LOG.r, y: 0 };
+    l.y = restY(this.logs, this.ground, l);
+    return l;
+  }
+  /** ここに置けるか。だめなら理由 */
+  logProblem(l: Log): string | null {
+    const r = this.region, h = l.len / 2, c = Math.cos(l.pitch);
+    const ends = [-h, 0, h].map(t => ({ x: l.x + Math.sin(l.yaw) * c * t, z: l.z + Math.cos(l.yaw) * c * t }));
+    if (ends.some(q => !r.inBounds(q.x, q.z, 300))) return 'ここには置けない（地域の端）';
+    if (ends.some(q => r.waterAt(q.x, q.z))) return '水の上には置けない';
+    if (l.y - Math.abs(Math.sin(l.pitch)) * h > this.player.y + LOG.reachUp) return '高すぎて持ち上げられない（下に丸太を積んで足場に）';
+    { const { t, d } = closest(l, this.player.x, this.player.z), sp = spanAt(l, t); if (d < l.r + LOG.bodyR && sp.hi > this.player.y - 0.05 && sp.lo < this.player.y + LOG.bodyTop) return '自分の体にぶつかる（少し離れて）'; }
+    for (const n of r.nodesNear(l.x, l.z, h + 1.5)) if ((n.kind === 'boulder' || FELLABLE.has(n.kind)) && !n.felled && ends.some(q => Math.hypot(q.x - n.x, q.z - n.z) < n.r * n.scale * 0.8)) return n.kind === 'boulder' ? '岩がじゃま' : '木がじゃま';
+    return null;
+  }
+  /** 見本の場所に丸太を置く。置いたら true */
+  placeLog(): boolean {
+    const g = this.logGhost, l = this.ghostLog(); if (!g || !l) return false;
+    if (!this.putLog(g.item, l)) return false;
+    if (this.inv.count(g.item) < 1) { this.logGhost = null; if (this.equipped === g.item) this.equipped = null; }
+    return true;
+  }
+  /** (x, z) に向き yaw・傾き pitch で丸太を置く（下の物に載る）。置いたら true */
+  placeLogAt(item: 'log' | 'log_short', x: number, z: number, yaw: number, pitch = 0): boolean {
+    const l: Log = { id: -1, x, z, yaw, pitch, len: item === 'log' ? LOG.len : LOG.shortLen, r: LOG.r, y: 0 };
+    l.y = restY(this.logs, this.ground, l);
+    return this.putLog(item, l);
+  }
+  private putLog(item: 'log' | 'log_short', l: Log): boolean {
+    const err = this.logProblem(l) ?? (this.inv.count(item) < 1 ? `${ITEMS[item].name}を持っていない` : null);
+    if (err) { this.say(err); return false; }
+    this.inv.remove(item);
+    l.id = this.nextId++;
+    this.logs.push(l); this.logsVer++;
+    this.act('PickUp', 1.4);
+    this.work(item === 'log' ? 4 : 2);
+    this.updateHouses(l.x, l.z);
+    return true;
+  }
+  pickLog(l: Log) {
+    const item = l.len > 2 ? 'log' : 'log_short';
+    this.logs = this.logs.filter(o => o !== l);
+    this.inv.add(item);
+    const fell = settle(this.logs, this.ground);
+    this.logsVer++;
+    this.act('PickUp', 1.2);
+    this.say(`🪵 ${ITEMS[item].name}を拾った${fell ? `（上の丸太${fell}本が落ちた）` : ''}`);
+    this.work(2);
+    this.updateHouses(l.x, l.z);
+  }
+  /** 丸太を置く・取るたびに、家ができたか・こわれたかを調べる */
+  updateHouses(x: number, z: number) {
+    for (const c of this.placed.filter(p => p.kind === 'cabin' && Math.hypot(p.x - x, p.z - z) < 14)) {
+      if (isHouse(shelterAt(this.logs, this.ground, c.x, c.z))) continue;
+      const near = findHouse(this.logs, this.ground, c.x, c.z, 2);
+      if (near) { c.x = near.x; c.z = near.z; if (this.map.home?.placedId === c.id) this.map.setHome(c.x, c.z, c.id); continue; }
+      this.placed = this.placed.filter(p => p !== c);
+      if (this.map.home?.placedId === c.id) this.map.home = null;
+      this.say('🏚️ 丸太の家の壁か屋根がなくなり、家ではなくなった');
+    }
+    // 屋根になる高さ（1.5 m 以上）の丸太が近くに無ければ、家はできない（調べるのを省く）
+    const roofy = this.logs.some(l => Math.hypot(l.x - x, l.z - z) < 7 && spanAt(l, 0).lo >= this.ground(l.x, l.z) + 1.4 && Math.cos(l.pitch) > 0.2);
+    const h = roofy ? findHouse(this.logs, this.ground, x, z, 5) : null;
+    if (h && !this.placed.some(p => p.kind === 'cabin' && Math.hypot(p.x - h.x, p.z - h.z) < 3.5)) {
+      this.placeStructure('cabin', h.x, h.z, 0);
+      this.say('🏠 壁と屋根ができて、家になった！（雨・風・寒さをしのげる）');
+    }
+  }
+
   // ---------- 建築 ----------
   ghost: Ghost | null = null;
   placeStructure(kind: BuildKind, x: number, z: number, rot: number) {
@@ -615,7 +753,7 @@ export class Game {
       const id = this.nextId++;
       this.placed.push({ id, kind, x, z, rot, ...(kind === 'storage' ? { items: [] } : {}) });
       // 最初に建てた小屋を「家」にする（地図で変えられる）
-      if (kind === 'shelter' && !this.map.home) { this.map.setHome(x, z, id); this.say('🏠 ここを家として地図に登録した（地図で変えられる）'); }
+      if (isDwelling(kind) && !this.map.home) { this.map.setHome(x, z, id); this.say('🏠 ここを家として地図に登録した（地図で変えられる）'); }
     }
   }
   /** 建てる物の足もとの角（向きを入れて） */
@@ -829,8 +967,8 @@ export class Game {
     }
     const n: Record<string, number> = {};
     for (const p of this.placed) {
-      if ((p.kind !== 'shelter' && p.kind !== 'bed') || p.id === h?.placedId) continue;
-      n[p.kind] = (n[p.kind] ?? 0) + 1; out.push({ key: 'p' + p.id, icon: p.kind === 'shelter' ? '🛖' : '🛏️', label: `${BUILDS[p.kind].name} ${n[p.kind]}`, x: p.x, z: p.z, placedId: p.id, home: false });
+      if ((!isDwelling(p.kind) && p.kind !== 'bed') || p.id === h?.placedId) continue;
+      n[p.kind] = (n[p.kind] ?? 0) + 1; out.push({ key: 'p' + p.id, icon: p.kind === 'shelter' ? '🛖' : p.kind === 'cabin' ? '🏠' : '🛏️', label: `${BUILDS[p.kind].name} ${n[p.kind]}`, x: p.x, z: p.z, placedId: p.id, home: false });
     }
     if (this.village) out.push({ key: 'village', icon: '🏘️', label: `${this.village.name}の中心`, x: this.village.x, z: this.village.z, home: false });
     return out;
@@ -919,7 +1057,7 @@ export class Game {
     // 火
     for (const f of this.fires) {
       if (!f.lit) continue;
-      const covered = this.placed.some(p => p.kind === 'shelter' && Math.hypot(p.x - f.x, p.z - f.z) < 2.6);
+      const covered = this.placed.some(p => p.kind === 'shelter' && Math.hypot(p.x - f.x, p.z - f.z) < 2.6) || this.houseAt(f.x, f.z);
       const rainy = this.weather.raining && !covered;
       f.fuel -= dtMin * (rainy ? 1.8 : 1);
       if (rainy && this.rnd() < 0.002 * dtMin) { f.lit = false; this.say('雨で火が消えた'); }
@@ -930,7 +1068,7 @@ export class Game {
     const day = this.weather.day;
     if (day !== this.lastDay) {
       const passed = Math.max(1, day - this.lastDay);
-      this.region.regrow(day - this.lastDay); this.lastDay = day; this.say(`☀️ ${day}日目の朝をむかえた`);
+      this.region.regrow(day - this.lastDay); this.region.regrowFelled(day); this.lastDay = day; this.say(`☀️ ${day}日目の朝をむかえた`);
       for (let i = 0; i < Math.min(passed, 30); i++) this.penDaily();
       this.romanceDaily();
       // 集落の食べ物と住まい（住民がいるとき）
@@ -974,7 +1112,7 @@ export class Game {
       body: { ...this.body, nutr: { ...this.body.nutr } }, inv: [...this.inv.items.entries()],
       player: { ...this.player }, weather: { minutes: this.weather.minutes, raining: this.weather.raining },
       map: this.map.save(), village: this.village, people: this.people.save(),
-      fires: this.fires, placed: this.placed, thrown: this.thrown, lives: this.lives, nextId: this.nextId, lastDay: this.lastDay,
+      fires: this.fires, placed: this.placed, logs: this.logs.map(packLog), felled: [...this.region.felled], thrown: this.thrown, lives: this.lives, nextId: this.nextId, lastDay: this.lastDay,
       eco: this.eco.save(this.player.x, this.player.z), stocks: this.region.changedStocks(), nodesVer: NODES_VERSION, equipped: this.equipped as ItemId | null, wear: this.wear, gear: this.gear, era: this.era as EraId, dishFood: this.dishFood, knownDishes: this.knownDishes, discovered: [...this.discovered], achieved: [...this.achieved],
     };
   }
@@ -987,6 +1125,10 @@ export class Game {
     this.weather.minutes = s.weather.minutes; this.weather.raining = s.weather.raining;
     this.fires = s.fires; this.placed = s.placed; this.thrown = s.thrown; this.lives = s.lives; this.nextId = s.nextId; this.lastDay = s.lastDay;
     this.eco.load(s.eco);
+    // 丸太と切り倒した木（G2-8。以前の保存データには無い）
+    this.logs = unpackLogs((s as { logs?: unknown }).logs); this.logsVer++;
+    this.logGhost = null;
+    this.region.restoreFelled((s as { felled?: unknown }).felled);
     // 木・草の決め方が変わった古いセーブ（G3-2 より前）は、採った量を読まない（同じ場所に別の植物が生えるため）
     if ((s as { nodesVer?: number }).nodesVer === NODES_VERSION) this.region.restoreStocks(s.stocks);
     this.equipped = (s as { equipped?: ItemId | null }).equipped ?? null; // 以前の保存データには無い（素手で再開）
@@ -1011,7 +1153,7 @@ export class Game {
     // 地図（以前の保存データには無い：小屋があれば最初の小屋を家にし、今いる所から探索を始める）
     this.map = new MapState(this.region.extent);
     this.map.load((s as { map?: unknown }).map);
-    if (!this.map.home) { const sh = this.placed.find(p => p.kind === 'shelter'); if (sh) this.map.setHome(sh.x, sh.z, sh.id); }
+    if (!this.map.home) { const sh = this.placed.find(p => isDwelling(p.kind)); if (sh) this.map.setHome(sh.x, sh.z, sh.id); }
     // 集落（以前の保存データには無い）。おかしな値は読み飛ばす
     const vv = (s as { village?: Village | null }).village;
     this.village = vv && Number.isFinite(vv.x) && Number.isFinite(vv.z) && cleanVillageName(String(vv.name)) ? { name: cleanVillageName(String(vv.name))!, x: vv.x, z: vv.z, r: Number.isFinite(vv.r) ? vv.r : VILLAGE_R, founded: Number.isFinite(vv.founded) ? vv.founded : 0 } : null;

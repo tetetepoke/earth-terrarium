@@ -4,6 +4,7 @@ import { zukanEntries } from './zukan';
 import { Gamepad } from './gamepad';
 import type { Screen } from './pouch';
 import { Game, HOTBAR, type GameAction } from './game';
+import { pushOut } from './logs';
 import { sfx, unlockAudio, buzz } from './sfx';
 import { Pouch } from './pouch';
 import { View } from './view';
@@ -42,19 +43,22 @@ async function boot() {
   talk = new Talk(game, () => { hudT = -1; saveGame(game); });
   game.onTalk = p => { if (!pouch.open) talk.show(p); };
   // 建築：見本の操作（向き・距離・建てる・やめる）
-  const rot = (d: number) => { if (game.ghost) game.ghost.rot += d; };
-  const dist = (d: number) => { if (game.ghost) game.ghost.dist = Math.max(1.5, Math.min(8, game.ghost.dist + d)); };
+  // 丸太（G2-8）は同じ操作盤で、15° ずつ回し、傾き（寝かせる〜立てる）も変えられる
+  const rot = (d: number) => { if (game.logGhost) game.logGhost.rot += Math.sign(d) * Math.PI / 12; else if (game.ghost) game.ghost.rot += d; };
+  const dist = (d: number) => { if (game.logGhost) game.logGhost.dist = Math.max(0.8, Math.min(4, game.logGhost.dist + d / 2)); else if (game.ghost) game.ghost.dist = Math.max(1.5, Math.min(8, game.ghost.dist + d)); };
+  const tilt = (d: number) => { if (game.logGhost) game.logGhost.pitch = Math.max(0, Math.min(Math.PI / 2, game.logGhost.pitch + d * Math.PI / 12)); };
   $('bbRotL').onclick = () => rot(Math.PI / 8); $('bbRotR').onclick = () => rot(-Math.PI / 8);
   $('bbNear').onclick = () => dist(-0.5); $('bbFar').onclick = () => dist(0.5);
-  $('bbCancel').onclick = () => game.cancelBuild();
-  $('bbOk').onclick = () => { if (game.confirmBuild()) { sfx.butcher(); hudT = -1; } };
+  $('bbTiltUp').onclick = () => tilt(1); $('bbTiltDown').onclick = () => tilt(-1);
+  $('bbCancel').onclick = () => { game.cancelBuild(); game.cancelLog(); };
+  $('bbOk').onclick = () => { if (game.logGhost ? game.placeLog() : game.confirmBuild()) { sfx.butcher(); hudT = -1; } };
   setupHud(game, view);
   // コントローラー（Proコンなど）
   const pad = new Gamepad(input, {
     menuOpen: () => pouch.open || talk.open,
     closeMenu: () => { if (talk.open) talk.hide(); else pouch.hide(); },
     openMenu: scr => { const close = () => { hudT = -1; hotbarKey = ''; }; if (!pouch.open) pouch.show(close, (scr ?? 'pouch') as Screen); else if (scr) pouch.go(scr as Screen); hudT = -1; },
-    building: () => !!game.ghost,
+    building: () => !!game.ghost || !!game.logGhost,
     look: (dx, dy) => { if (!dx && !dy) return; lastLook = performance.now(); view.camYaw -= dx * 0.045; view.camPitch = clamp(view.camPitch + dy * 0.03, -0.1, 1.2); },
     camBehind: () => { view.camYaw = game.player.facing; lastLook = performance.now(); },
     toast: msg => game.say(msg),
@@ -135,10 +139,12 @@ function move(game: Game, nx: number, nz: number) {
       nx = o.x + lx * c + lz * s; nz = o.z - lx * s + lz * c;
     }
   }
+  // 置いた丸太（またげる高さより上は通れない）
+  const pl = pushOut(game.logs, nx, nz, game.player.y); if (pl) { nx = pl.x; nz = pl.z; }
   for (const n of r.nodesNear(nx, nz, 3)) {
     if (!n.r) continue;
     const dx = nx - n.x, dz = nz - n.z;
-    const d = Math.hypot(dx, dz), min = n.r * n.scale + 0.3;
+    const d = Math.hypot(dx, dz), min = (n.felled ? 0.3 : n.r * n.scale) + 0.3;
     if (d < min) { nx = n.x + dx / (d || 1) * min; nz = n.z + dz / (d || 1) * min; }
   }
   game.player.x = nx; game.player.z = nz;
@@ -422,9 +428,18 @@ function hud(game: Game, view: View) {
       }
     }
     if (zkT <= 0) $('zukanToast').hidden = true;
-    const building = !!game.ghost;
+    const building = !!game.ghost || !!game.logGhost;
     $('buildBar').hidden = !building; $('actions').hidden = building; $('toolInfo').hidden = building || $('toolInfo').hidden;
-    if (building) {
+    $('bbTilt').hidden = !game.logGhost;
+    if (game.logGhost) {
+      const lg = game.ghostLog()!, why = game.logProblem(lg) ?? (game.inv.count(game.logGhost.item) < 1 ? '丸太がない' : '');
+      const deg = Math.round(game.logGhost.pitch * 180 / Math.PI);
+      $('bbName').textContent = `🪵 ${game.logGhost.item === 'log' ? '丸太' : '短い丸太'}を置く（残り${game.inv.count(game.logGhost.item)}本）`;
+      ($('bbOk') as HTMLButtonElement).textContent = '✓ 置く';
+      $('bbTiltVal').textContent = deg === 0 ? '寝かせる' : deg === 90 ? '立てる' : `${deg}°`;
+      ($('bbOk') as HTMLButtonElement).disabled = !!why; $('bbWhy').textContent = why || `高さ ${(lg.y - game.player.y).toFixed(1)} m（下の丸太・地面に載る）`;
+    } else if (building) {
+      ($('bbOk') as HTMLButtonElement).textContent = '✓ 建てる';
       const r = RECIPES.find(x => x.id === game.ghost!.recipe)!, kind = r.out as BuildKind, gp = game.ghostPos()!;
       const why = game.buildProblem(kind, gp.x, gp.z, gp.rot) ?? (game.inv.missing(r).length ? '素材が足りない' : '');
       $('bbName').textContent = `${BUILDS[kind].icon} ${BUILDS[kind].name}を建てる`;

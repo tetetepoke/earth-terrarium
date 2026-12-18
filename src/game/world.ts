@@ -32,10 +32,14 @@ export interface ResourceNode {
   plant?: string;
   stock: Record<string, number>; max: Record<string, number>; regrowPerDay: Record<string, number>;
   scale: number; rot: number;
+  /** 切り倒されて切り株になっている（G2-8）。しばらくすると若木が育ち、また木になる */
+  felled?: boolean;
 }
 
 /** 川：岸の始まり・最も深くなる所（川の濃さ）、水面がもとの地面より低い分 m */
 export const RIVER_BANK = 0.5, RIVER_FULL = 0.85, RIVER_FREEBOARD = 0.3;
+/** 切り株から若木が育ち、また木になるまでの日数（G2-8） */
+export const FELL_REGROW_DAYS = 40;
 export const CHUNK = 128;          // 木・石などを置く区画 m
 export const ROCK = { BASALT: 0, GRANITE: 1, ARC: 2, METAMORPHIC: 3, SEDIMENT: 4 };
 
@@ -218,12 +222,32 @@ export class Region {
         n++;
       }
     }
+    for (const n of list) if (this.felled.has(n.id)) { n.felled = true; for (const k2 in n.stock) n.stock[k2] = 0; }
     this.chunks.set(key, list);
     return list;
   }
+  /** 切り倒した木（id → 倒した日）。FELL_REGROW_DAYS たつと若木が育ってまた木になる（G2-8） */
+  felled = new Map<string, number>();
+  fell(n: ResourceNode, day: number) { this.felled.set(n.id, day); n.felled = true; for (const k in n.stock) n.stock[k] = 0; }
+  /** 保存データから（[id, 日] の並び）。すでに作った区画にも反映する */
+  restoreFelled(a: unknown) {
+    this.felled.clear();
+    if (Array.isArray(a)) for (const v of a) if (Array.isArray(v) && typeof v[0] === 'string' && Number.isFinite(v[1])) this.felled.set(v[0], v[1]);
+    for (const list of this.chunks.values()) for (const n of list) { const f = this.felled.has(n.id); if (f) { n.felled = true; for (const k in n.stock) n.stock[k] = 0; } else if (n.felled) { n.felled = false; n.stock = { ...n.max }; } }
+  }
+  /** 倒してから日数のたった木を元に戻す */
+  regrowFelled(today: number) {
+    for (const [id, d] of this.felled) {
+      if (today - d < FELL_REGROW_DAYS) continue;
+      this.felled.delete(id);
+      const [cx, cz] = id.split(':')[0].split(',').map(Number), key = this.chunkKey(cx, cz);
+      const n = this.chunks.get(key)?.find(o => o.id === id);
+      if (n) { n.felled = false; n.stock = { ...n.max }; }
+    }
+  }
   /** 植物の再生（日数ぶん、生成済みの区画すべて）。石は増えない。 */
   regrow(days: number) {
-    for (const list of this.chunks.values()) for (const n of list) for (const k in n.regrowPerDay) n.stock[k] = Math.min(n.max[k], (n.stock[k] ?? 0) + n.regrowPerDay[k] * days);
+    for (const list of this.chunks.values()) for (const n of list) if (!n.felled) for (const k in n.regrowPerDay) n.stock[k] = Math.min(n.max[k], (n.stock[k] ?? 0) + n.regrowPerDay[k] * days);
   }
   /** 保存用：最初の量から変わった資源だけ */
   changedStocks(): Record<string, Record<string, number>> {

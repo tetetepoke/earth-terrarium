@@ -19,6 +19,7 @@ export const GOALS: GoalGroup[] = [
   ] },
   { id: 'village', icon: '🏘️', name: '集落', goals: [
     { id: 'shelter', title: '簡易住居を建てる', hint: '建築 → 簡易住居（最初の1軒が家になる）', test: g => built(g, 'shelter') },
+    { id: 'cabin', title: '丸太で家を建てる', hint: '石斧を持って木を切り倒し、丸太を1本ずつ置いて壁を作り、上に渡して屋根をかける', test: g => built(g, 'cabin') },
     { id: 'village', title: '集落をつくる', hint: 'ポーチの「集落・仲間」で名前を付けて「集落をつくる」', test: g => !!g.village },
     { id: 'storage', title: '物置を建てる', hint: '建築 → 物置。食べ物や資材をしまうと住民も使える', test: g => built(g, 'storage') },
     { id: 'friend', title: '仲良しを作る', hint: '旅の人に話しかけ、食べ物を贈る（信頼 50 で仲良し）', test: g => g.people.living().some(p => p.met && p.trust >= 50) },

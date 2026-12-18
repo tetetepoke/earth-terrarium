@@ -5,7 +5,7 @@
 import type { Game, Placed } from './game';
 import { nodePlant, type ResourceNode } from './world';
 import type { Animal } from './ecology';
-import { BUILDS, ITEMS, RECIPES, type BuildKind, type ItemId } from './data';
+import { BUILDS, ITEMS, RECIPES, isDwelling, type BuildKind, type ItemId } from './data';
 import { DISHES } from './cooking';
 import { CROPS, type CropKind } from './village';
 import { PEN, fodderDays, fodderFor } from './livestock';
@@ -279,13 +279,13 @@ export class PeopleSim {
   assignHomes() {
     const g = this.g, v = g.village, res = this.residents();
     if (!v) { for (const p of res) p.bedId = undefined; return; }
-    const homes = g.placed.filter(b => (b.kind === 'shelter' || b.kind === 'bed') && Math.hypot(b.x - v.x, b.z - v.z) <= v.r);
-    const cap = (b: Placed) => (b.kind === 'shelter' ? 2 : 1) - (g.map.home?.placedId === b.id ? 1 : 0);
+    const homes = g.placed.filter(b => (isDwelling(b.kind) || b.kind === 'bed') && Math.hypot(b.x - v.x, b.z - v.z) <= v.r);
+    const cap = (b: Placed) => (isDwelling(b.kind) ? 2 : 1) - (g.map.home?.placedId === b.id ? 1 : 0);
     const used = new Map<number, number>();
     for (const p of res) { const b = homes.find(h => h.id === p.bedId); if (b && (used.get(b.id) ?? 0) < cap(b)) used.set(b.id, (used.get(b.id) ?? 0) + 1); else p.bedId = undefined; }
     for (const p of this.people) if (p.role !== 'resident') p.bedId = undefined;
     // いっしょに暮らすあなたの相手（G2-7）は、あなたの家（集落の中の小屋）の空いている1人分に住む
-    const home = homes.find(h => h.id === g.map.home?.placedId && h.kind === 'shelter');
+    const home = homes.find(h => h.id === g.map.home?.placedId && isDwelling(h.kind));
     for (const p of res) {
       if (!home || p.bond?.with !== 'player' || p.bond.stage === 'dating') continue;
       if (p.bedId !== undefined && p.bedId !== home.id) used.set(p.bedId, (used.get(p.bedId) ?? 1) - 1);
@@ -295,19 +295,19 @@ export class PeopleSim {
       if (p.bedId !== undefined) continue;
       // 住民どうしの同居・結婚：相手の住む小屋に空きがあれば同じ所へ
       const mate = typeof p.bond?.with === 'number' && p.bond.stage !== 'dating' ? this.get(p.bond.with) : undefined;
-      const mb = mate?.bedId !== undefined ? homes.find(h => h.id === mate.bedId && h.kind === 'shelter') : undefined;
+      const mb = mate?.bedId !== undefined ? homes.find(h => h.id === mate.bedId && isDwelling(h.kind)) : undefined;
       if (mb && (used.get(mb.id) ?? 0) < cap(mb)) { p.bedId = mb.id; used.set(mb.id, (used.get(mb.id) ?? 0) + 1); p.homeX = mb.x + Math.sin(p.id) * 1.2; p.homeZ = mb.z + Math.cos(p.id) * 1.2; continue; }
       const b = homes.find(h => (used.get(h.id) ?? 0) < cap(h)); if (!b) continue;
       p.bedId = b.id; used.set(b.id, (used.get(b.id) ?? 0) + 1);
       p.homeX = b.x + Math.sin(p.id) * 1.2; p.homeZ = b.z + Math.cos(p.id) * 1.2;
-      remember(p, { day: g.weather.day, kind: 'joined', note: `${b.kind === 'shelter' ? '小屋' : '寝床'}に住めるようになった`, trust: 2 }); p.trust = Math.min(100, p.trust + 2);
+      remember(p, { day: g.weather.day, kind: 'joined', note: `${b.kind === 'shelter' ? '小屋' : b.kind === 'cabin' ? '丸太の家' : '寝床'}に住めるようになった`, trust: 2 }); p.trust = Math.min(100, p.trust + 2);
     }
   }
   /** 住む所の数（空き・足りない人数） */
   housing() {
     const g = this.g, v = g.village; if (!v) return { beds: 0, housed: 0, unhoused: 0 };
-    const homes = g.placed.filter(b => (b.kind === 'shelter' || b.kind === 'bed') && Math.hypot(b.x - v.x, b.z - v.z) <= v.r);
-    const beds = homes.reduce((s, b) => s + (b.kind === 'shelter' ? 2 : 1) - (g.map.home?.placedId === b.id ? 1 : 0), 0);
+    const homes = g.placed.filter(b => (isDwelling(b.kind) || b.kind === 'bed') && Math.hypot(b.x - v.x, b.z - v.z) <= v.r);
+    const beds = homes.reduce((s, b) => s + (isDwelling(b.kind) ? 2 : 1) - (g.map.home?.placedId === b.id ? 1 : 0), 0);
     const res = this.residents(), housed = res.filter(p => p.bedId !== undefined).length;
     return { beds, housed, unhoused: res.length - housed };
   }
