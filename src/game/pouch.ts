@@ -11,10 +11,11 @@ import { CROPS, JOBS, cropStage, villageStage, DEFAULT_VILLAGE_NAME } from './vi
 import { JOB_ICON, JOB_LABEL, moodIcon, topNeed } from './people';
 import { DISHES, ERAS, INGREDIENTS, MAX_SLOTS, METHODS, cookNutrition, eraIndex, methodById, resolveDish } from './cooking';
 
-export type Screen = 'pouch' | 'map' | 'village' | 'cook' | 'craft' | 'equip' | 'build' | 'zukan' | 'store';
+export type Screen = 'pouch' | 'rest' | 'map' | 'village' | 'cook' | 'craft' | 'equip' | 'build' | 'zukan' | 'store';
 /** 左の列の画面（完成したものだけ並べる） */
 const SCREENS: { id: Screen; icon: string; name: string }[] = [
   { id: 'pouch', icon: '🎒', name: '持ち物' },
+  { id: 'rest', icon: '🛏️', name: '休む・家' },
   { id: 'map', icon: '🗺️', name: '地図' },
   { id: 'village', icon: '🏘️', name: '集落・仲間' },
   { id: 'cook', icon: '🍖', name: '料理' },
@@ -73,11 +74,11 @@ export class Pouch {
   go(scr: Screen) {
     this.screen = scr;
     $('phRail').innerHTML = SCREENS.concat(scr === 'store' ? [{ id: 'store', icon: '📦', name: '物置' }] : []).map(x => `<button data-scr="${x.id}" class="${x.id === scr ? 'on' : ''}"><span>${x.icon}</span><small>${x.name}</small></button>`).join('');
-    $('scrPouch').hidden = scr !== 'pouch'; $('scrCook').hidden = scr !== 'cook'; $('scrCraft').hidden = scr !== 'craft'; $('scrEquip').hidden = scr !== 'equip'; $('scrBuild').hidden = scr !== 'build'; $('scrStore').hidden = scr !== 'store'; $('scrZukan').hidden = scr !== 'zukan'; $('scrMap').hidden = scr !== 'map'; $('scrVillage').hidden = scr !== 'village';
+    $('scrPouch').hidden = scr !== 'pouch'; $('scrCook').hidden = scr !== 'cook'; $('scrCraft').hidden = scr !== 'craft'; $('scrEquip').hidden = scr !== 'equip'; $('scrBuild').hidden = scr !== 'build'; $('scrStore').hidden = scr !== 'store'; $('scrZukan').hidden = scr !== 'zukan'; $('scrMap').hidden = scr !== 'map'; $('scrVillage').hidden = scr !== 'village'; $('scrRest').hidden = scr !== 'rest';
     // 3D表示の置き場所を、開いた画面に移す
     this.viewEl().append(this.stage.canvas);
     this.stage.clear();
-    if (scr === 'pouch') this.render(); else if (scr === 'cook') this.renderCook(); else if (scr === 'craft') this.renderCraft(); else if (scr === 'equip') this.renderEquip(); else if (scr === 'build') this.renderBuild(); else if (scr === 'zukan') this.renderZukan(); else if (scr === 'map') this.mapView?.open(); else if (scr === 'village') this.renderVillage(); else this.renderStore();
+    if (scr === 'pouch') this.render(); else if (scr === 'cook') this.renderCook(); else if (scr === 'craft') this.renderCraft(); else if (scr === 'equip') this.renderEquip(); else if (scr === 'build') this.renderBuild(); else if (scr === 'zukan') this.renderZukan(); else if (scr === 'map') this.mapView?.open(); else if (scr === 'village') this.renderVillage(); else if (scr === 'rest') this.renderRest(); else this.renderStore();
     this.railBadges();
     this.layout();
   }
@@ -360,6 +361,28 @@ export class Pouch {
     const L = { dating: '💕 交際中', living: '🏠 いっしょに暮らす', married: '💍 結婚' } as const;
     return `<h4>💞 カップル <small>${cs.length}組</small></h4><div class="vgPeople">${cs.map(c => `<div><span class="f">${L[c.stage].slice(0, 2)}</span><b>${esc(c.a.name)} と ${c.b === 'player' ? 'あなた' : esc(c.b.name)}</b><small>${L[c.stage].slice(3)}</small></div>`).join('')}</div>`;
   }
+
+  /** 休む・家（2026-12-18）：眠る（自動でセーブ）・家に戻る・セーブする。まちがえて押さないようメニューの中に置く */
+  renderRest() {
+    const g = this.game, el = $('rsBody'), t = g.homeTrip(), sb = g.sleepBlock(), hb = g.goHomeBlock();
+    const hh = Math.floor(g.weather.hour), mm = Math.floor((g.weather.hour % 1) * 60);
+    const card = (act: string, icon: string, title: string, note: string, block: string | null) =>
+      `<button class="rsCard" data-act="${act}" ${block ? 'disabled' : ''}><span>${icon}</span><b>${title}</b><small>${esc(block ?? note)}</small></button>`;
+    el.innerHTML = `<div class="rsInfo">🕒 ${g.weather.day}日目 ${hh}:${String(mm).padStart(2, '0')}${g.weather.night ? '（夜）' : ''}・😪 疲れ ${Math.round(g.body.fatigue)}・❤️ 体力 ${Math.round(g.body.hp)}</div>
+      <div class="rsCards">
+        ${card('sleep', '💤', g.onBed() ? '寝床で眠る' : '眠る', `${g.onBed() ? 'よく休める' : '地面で眠る（寝床の上だとよく休める）'}。眠るとき自動でセーブする`, sb)}
+        ${card('home', '🏠', '家に戻る', t ? `家まで約${t.d < 1000 ? Math.round(t.d) + ' m' : (t.d / 1000).toFixed(1) + ' km'}・歩いて約${t.min < 60 ? t.min + '分' : (t.min / 60).toFixed(1) + '時間'}（そのぶん時間が進み、おなかもすく）` : '', hb)}
+        ${card('save', '💾', 'セーブする', 'いまの続きを、このブラウザに保存する', null)}
+      </div>`;
+    el.onclick = e => {
+      const b = (e.target as HTMLElement).closest('button') as HTMLButtonElement | null; if (!b || b.disabled) return;
+      if (b.dataset.act === 'sleep') { if (g.sleep()) this.hide(); else this.renderRest(); }
+      else if (b.dataset.act === 'home') { if (g.goHome()) this.hide(); else this.renderRest(); }
+      else if (b.dataset.act === 'save') { this.onSave?.(); g.say('💾 セーブした'); this.renderRest(); }
+    };
+  }
+  /** セーブする（main.ts が入れる） */
+  onSave?: () => void;
 
   renderStore() {
     const g = this.game, box = this.box; if (!box) return;

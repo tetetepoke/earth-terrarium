@@ -32,6 +32,10 @@ async function boot() {
   pouch = new Pouch(game, atlas);
   // 地図：右上のミニマップ（タップで全画面）と、ポーチの「地図」
   fullMap = new FullMap(game); pouch.mapView = fullMap; fullMap.onChange = () => saveGame(game);
+  // 眠るとき・メニューの「セーブする」で保存する（2026-12-18）
+  game.onSleep = () => { saveGame(game); game.say('💾 自動でセーブした'); }; pouch.onSave = () => saveGame(game);
+  // ミニマップの下の「🏠」を押すと、休む・家のメニュー（家に戻る）
+  $('homeChip').addEventListener('click', e => { e.stopPropagation(); if (!pouch.open && started) pouch.show(() => { hudT = -1; hotbarKey = ''; }, 'rest'); });
   miniMap = new MiniMap(game, () => { if (!pouch.open && started) pouch.show(() => { hudT = -1; hotbarKey = ''; }, 'map'); });
   game.onOpenCooking = () => pouch.openCooking(() => { hudT = -1; hotbarKey = ''; });
   game.onOpenStorage = box => pouch.openStorage(box, () => { hudT = -1; hotbarKey = ''; });

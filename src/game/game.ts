@@ -274,7 +274,7 @@ export class Game {
         .sort((a, b) => rank(a) - rank(b) || (this.foodOf(b)?.kcal ?? 0) - (this.foodOf(a)?.kcal ?? 0))[0];
       if (food) out.push({ id: 'eat', icon: ITEMS[food].icon, label: `${ITEMS[food].name}を${food === 'water_bark' ? '飲む' : '食べる'}`, note: food === 'raw_meat' ? '生肉はおなかをこわすことがある' : ITEMS[food].food?.rawRisk ? '生ではおなかをこわすことがある。焼くと安全' : `${Math.round(this.foodOf(food)!.kcal)} kcal`, run: () => this.eat(food) });
     }
-    if (this.body.fatigue > 25 || this.weather.night) out.push({ id: 'sleep', icon: '💤', label: this.onBed() ? '寝床で眠る' : '眠る', note: this.onBed() ? 'よく休める' : '寝床があるとよく休める', run: () => this.sleep() });
+    // 眠る・家に戻るは、まちがえて押さないよう、メニュー（ポーチの「休む・家」）から（2026-12-18 ユーザーの要望）
     // 押せる物を先に
     return [...out.filter(a => !a.disabled), ...out.filter(a => a.disabled)];
   }
@@ -761,9 +761,56 @@ export class Game {
   }
   private say2(m: string) { this.say(m); return m; }
 
+  /** 眠ったとき（main.ts が自動でセーブする） */
+  onSleep?: () => void;
+  /** 眠れるか（眠れないときは理由） */
+  sleepBlock(): string | null {
+    if (this.sleeping) return 'もう眠っている';
+    if (this.player.swimming) return '水の中では眠れない';
+    if (this.body.fatigue < 15 && !this.weather.night) return 'まだ眠くない（疲れがたまるか、夜になると眠れる）';
+    return null;
+  }
   sleep() {
-    if (this.body.fatigue < 15 && !this.weather.night) { this.say('まだ眠くない'); return; }
+    const b = this.sleepBlock(); if (b) { this.say(b); return false; }
     this.sleeping = true; this.say(this.onBed() ? '💤 寝床で眠った' : '💤 地面で眠った（寝床があるとよく休める）');
+    this.onSleep?.();
+    return true;
+  }
+  // ---------- 家に戻る ----------
+  /** 家まで歩いて帰る道のり（まっすぐの距離×1.3）と、かかるゲーム内の分（歩く速さ 1.2 m/s） */
+  homeTrip() {
+    const h = this.map.home; if (!h) return null;
+    const d = Math.hypot(h.x - this.player.x, h.z - this.player.z);
+    return { d, min: Math.ceil(d * 1.3 / 1.2 / 60) };
+  }
+  goHomeBlock(): string | null {
+    const t = this.homeTrip();
+    if (!t) return '家がまだない（簡易住居を建てると家になる）';
+    if (t.d < 15) return 'もう家の近くにいる';
+    if (this.sleeping) return '眠っている';
+    if (this.player.swimming) return '水から上がってから';
+    if (this.eco.animals.some(a => a.state !== 'dead' && !a.kept && (a.angryUntil ?? 0) > this.now && Math.hypot(a.x - this.player.x, a.z - this.player.z) < 40)) return '襲ってくる動物が近くにいる';
+    return null;
+  }
+  /**
+   * 家に戻る：家まで歩いたのと同じだけ時間が進み、そのあいだ体（空腹・のど・疲れ・体温）も歩いたぶん変わる。
+   * ついて来ている仲間と、連れて歩いている動物もいっしょに帰る。途中で倒れたらそこで止まる
+   */
+  goHome() {
+    const b = this.goHomeBlock(); if (b) { this.say(b); return false; }
+    const t = this.homeTrip()!, h = this.map.home!, P = this.player;
+    const x0 = P.x, z0 = P.z;
+    const hx = h.x + Math.sin(P.facing) * -2.5, hz = h.z + Math.cos(P.facing) * -2.5;
+    for (let m = 0; m < t.min && this.body.alive; m += 10) {
+      const k = Math.min(1, (m + 10) / t.min);
+      P.x = x0 + (hx - x0) * k; P.z = z0 + (hz - z0) * k; P.y = this.region.heightAt(P.x, P.z);
+      this.step(0.001, Math.min(10, t.min - m), 'walk');
+    }
+    if (!this.body.alive) return false;
+    P.x = hx; P.z = hz; P.y = this.region.heightAt(hx, hz);
+    for (const q of this.people.living()) if (q.role === 'follow') { q.x = hx + 1.5; q.z = hz + 1.2; q.tx = undefined; }
+    this.say(`🏠 家に戻った（約${t.min < 60 ? t.min + '分' : (t.min / 60).toFixed(1) + '時間'}歩いた）`);
+    return true;
   }
   wake(reason: string) { if (this.sleeping) { this.sleeping = false; this.say(reason); } }
 
