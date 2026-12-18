@@ -5,6 +5,7 @@
 // - 食べ物・資材は世界の資源（木や茂みの残り・動物・物置）から取るだけで、無から作らない
 import { ITEMS, type ItemId } from './data';
 import { mulberry } from './rng';
+import type { RomanceFields } from './romance';
 
 export type Role = 'wild' | 'follow' | 'wait' | 'resident';
 export type Job = 'gather' | 'farm' | 'hunt' | 'cook' | 'build' | 'herd' | null;
@@ -12,8 +13,9 @@ export type Skill = Exclude<Job, null>;
 export type Doing = 'idle' | 'walk' | 'gather' | 'eat' | 'sleep' | 'follow' | 'wait' | 'work' | 'hunt' | 'deposit' | 'talk';
 
 export interface Traits { kind: number; brave: number; curious: number; diligent: number; social: number }
-export interface Memory { day: number; kind: 'met' | 'talk' | 'gift' | 'refused' | 'joined' | 'hunt' | 'fed' | 'hungry' | 'invite'; note: string; trust: number }
-export interface Person {
+export interface Memory { day: number; kind: 'met' | 'talk' | 'gift' | 'refused' | 'joined' | 'hunt' | 'fed' | 'hungry' | 'invite' | 'love'; note: string; trust: number }
+/** 恋愛・家族の値（G2-7、romance.ts）も持つ */
+export interface Person extends RomanceFields {
   id: number; name: string; sex: 'f' | 'm'; age: number;
   look: { skin: number; hair: number; cloth: number };
   traits: Traits;

@@ -13,6 +13,7 @@ import { Inventory } from './inventory';
 import { nodePlant, NODES_VERSION, type Region, type EnvSnapshot, type ResourceNode } from './world';
 import { Ecology, type Animal, type EcoEvent } from './ecology';
 import { speciesById, plantSuitability } from './catalog';
+import { cared, confess, confessBlock, marry, moveIn } from './romance';
 import { PEN, capturable, fodderDays, fodderFor, penDay, stepKept, tameLabel, weakEnough } from './livestock';
 import { Weather } from './weather';
 import { mulberry, hashStr } from './rng';
@@ -442,8 +443,53 @@ export class Game {
   }
 
   // ---------- 人 ----------
-  talkTo(q: Person) { meet(q, this.weather.day); const d = talk(q, this.weather.day); this.work(5); return d; }
-  giftTo(q: Person, id: ItemId) { if (!this.inv.remove(id)) return null; return gift(q, id, this.weather.day); }
+  talkTo(q: Person) {
+    meet(q, this.weather.day); const d = talk(q, this.weather.day); this.work(5);
+    if (d > 0) cared(q, this.weather.day, 2 + q.traits.social * 2);   // 1日に一度：話すと「好き」が育つ（仲良しになってから）
+    return d;
+  }
+  giftTo(q: Person, id: ItemId) {
+    if (!this.inv.remove(id)) return null;
+    const d = gift(q, id, this.weather.day); if (d > 0) cared(q, this.weather.day, d / 2);
+    return d;
+  }
+  // ---------- 恋愛・家族（G2-7） ----------
+  /** あなたの家が集落の中の小屋か（いっしょに暮らすのに要る） */
+  homeInVillage() {
+    const h = this.map.home, v = this.village; if (!h || !v) return false;
+    const b = this.placed.find(p => p.id === h.placedId);
+    return !!b && b.kind === 'shelter' && Math.hypot(b.x - v.x, b.z - v.z) <= v.r;
+  }
+  confessTo(q: Person) {
+    const r = confess(q, this.weather.day, this.rnd);
+    if (r.ok) { this.say(`💕 ${q.name}と付き合い始めた`); remember(q, { day: this.weather.day, kind: 'love', note: 'あなたと付き合い始めた', trust: 5 }); }
+    else if (!confessBlock(q)) remember(q, { day: this.weather.day, kind: 'love', note: '気持ちを伝えられた', trust: 0 });
+    return r;
+  }
+  moveInWith(q: Person) {
+    const r = moveIn(q, this.weather.day, this.homeInVillage());
+    if (r.ok) {
+      if (q.role === 'wild') q.role = 'follow';   // 旅の人も、いっしょに暮らすなら集落の住民になる
+      if (q.role !== 'resident') this.command(q, 'resident', q.job);
+      this.people.assignHomes();
+      this.say(`🏠 ${q.name}とあなたの家でいっしょに暮らし始めた`); remember(q, { day: this.weather.day, kind: 'love', note: 'あなたといっしょに暮らし始めた', trust: 5 });
+    }
+    return r;
+  }
+  proposeTo(q: Person) {
+    const r = marry(q, this.weather.day);
+    if (r.ok) {
+      this.say(`💍 ${q.name}と結婚した！集落のみんなが祝ってくれた`); remember(q, { day: this.weather.day, kind: 'love', note: 'あなたと結婚した', trust: 10 });
+      for (const p of this.people.residents()) if (p !== q) p.mood = Math.min(1, p.mood + 0.2);
+    }
+    return r;
+  }
+  private romanceDaily() {
+    for (const e of this.people.romanceDay(this.weather.day)) {
+      const a = this.people.get(e.a)?.name ?? '', b = e.b === 'player' ? 'あなた' : this.people.get(e.b)?.name ?? '';
+      this.say(e.type === 'breakup' ? `💔 ${a}が「しばらく距離をおきたい」と言って、あなたとの交際を終えた` : e.type === 'dating' ? `💕 ${a}と${b}が付き合い始めた` : e.type === 'living' ? `🏠 ${a}と${b}がいっしょに暮らし始めた` : `💍 ${a}と${b}が結婚した。集落のみんなで祝った`);
+    }
+  }
   inviteP(q: Person) { const r = invite(q, this.weather.day, this.rnd); if (r.ok) this.say(`🤝 ${q.name}が仲間になった！`); return r; }
   /** 仲間への頼みごと：ついて来て／ここで待って／集落に住んで（仕事つき） */
   command(q: Person, role: 'follow' | 'wait' | 'resident', job: Job = null): string | null {
@@ -774,6 +820,7 @@ export class Game {
       const passed = Math.max(1, day - this.lastDay);
       this.region.regrow(day - this.lastDay); this.lastDay = day; this.say(`☀️ ${day}日目の朝をむかえた`);
       for (let i = 0; i < Math.min(passed, 30); i++) this.penDaily();
+      this.romanceDaily();
       // 集落の食べ物と住まい（住民がいるとき）
       const res = this.people.residents().length;
       if (this.village && res) {

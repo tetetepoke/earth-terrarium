@@ -9,6 +9,7 @@ import { BUILDS, ITEMS, RECIPES, type BuildKind, type ItemId } from './data';
 import { DISHES } from './cooking';
 import { CROPS, type CropKind } from './village';
 import { PEN, fodderDays, fodderFor } from './livestock';
+import { addAffection, bondDay, npcRomanceDay, type BondStage, type RomanceEvent } from './romance';
 import { NAMES_F, NAMES_M, bagAdd, bagCount, bagRemove, bagSize, befriend, eatFromBag, foodKcal, learn, peopleForCell, relOf, remember, skillOf, stepNeeds, PCELL, PEOPLE_ACTIVE, type Person, type Skill } from './people';
 import { mulberry } from './rng';
 
@@ -62,7 +63,7 @@ export class PeopleSim {
   step(dt: number, dtMin: number) {
     const g = this.g, P = g.player, hour = g.weather.hour;
     this.houseT -= dt + dtMin * 0.05; if (this.houseT <= 0) { this.houseT = 3; this.assignHomes(); }
-    if (dtMin > 0) this.socialize(dtMin);
+    if (dtMin > 0) { this.socialize(dtMin); this.together(dtMin); }
     for (const p of this.people) {
       if (!p.alive) continue;
       if (dtMin > 0) stepNeeds(p, dtMin, hour);
@@ -283,8 +284,19 @@ export class PeopleSim {
     const used = new Map<number, number>();
     for (const p of res) { const b = homes.find(h => h.id === p.bedId); if (b && (used.get(b.id) ?? 0) < cap(b)) used.set(b.id, (used.get(b.id) ?? 0) + 1); else p.bedId = undefined; }
     for (const p of this.people) if (p.role !== 'resident') p.bedId = undefined;
+    // いっしょに暮らすあなたの相手（G2-7）は、あなたの家（集落の中の小屋）の空いている1人分に住む
+    const home = homes.find(h => h.id === g.map.home?.placedId && h.kind === 'shelter');
+    for (const p of res) {
+      if (!home || p.bond?.with !== 'player' || p.bond.stage === 'dating') continue;
+      if (p.bedId !== undefined && p.bedId !== home.id) used.set(p.bedId, (used.get(p.bedId) ?? 1) - 1);
+      p.bedId = home.id; used.set(home.id, cap(home)); p.homeX = home.x + 1.2; p.homeZ = home.z + 0.6;
+    }
     for (const p of res) {
       if (p.bedId !== undefined) continue;
+      // 住民どうしの同居・結婚：相手の住む小屋に空きがあれば同じ所へ
+      const mate = typeof p.bond?.with === 'number' && p.bond.stage !== 'dating' ? this.get(p.bond.with) : undefined;
+      const mb = mate?.bedId !== undefined ? homes.find(h => h.id === mate.bedId && h.kind === 'shelter') : undefined;
+      if (mb && (used.get(mb.id) ?? 0) < cap(mb)) { p.bedId = mb.id; used.set(mb.id, (used.get(mb.id) ?? 0) + 1); p.homeX = mb.x + Math.sin(p.id) * 1.2; p.homeZ = mb.z + Math.cos(p.id) * 1.2; continue; }
       const b = homes.find(h => (used.get(h.id) ?? 0) < cap(h)); if (!b) continue;
       p.bedId = b.id; used.set(b.id, (used.get(b.id) ?? 0) + 1);
       p.homeX = b.x + Math.sin(p.id) * 1.2; p.homeZ = b.z + Math.cos(p.id) * 1.2;
@@ -313,6 +325,27 @@ export class PeopleSim {
       if (a.job && a.job === b.job) { const s = a.job, hi = skillOf(a, s) > skillOf(b, s) ? a : b, lo = hi === a ? b : a; if (skillOf(hi, s) - skillOf(lo, s) > 0.1) learn(lo, s, dtMin * 0.0005); }
     }
   }
+  /** いっしょに過ごす：起きていて、あなたの近く（8 m）にいる仲間・住民は、あなたへの「好き」が少しずつ育つ（G2-7） */
+  private together(dtMin: number) {
+    const P = this.g.player;
+    for (const p of this.people) if (p.alive && p.role !== 'wild' && p.doing !== 'sleep' && Math.hypot(p.x - P.x, p.z - P.z) < 8) addAffection(p, dtMin * 0.01 * (0.5 + p.traits.social));
+  }
+  /** 1日ぶんの恋愛：住民どうし（npcRomanceDay）と、あなたとの関係（気にかけないとさめる） */
+  romanceDay(day: number): RomanceEvent[] {
+    const ev = npcRomanceDay(this.people, day, this.seed);
+    for (const p of this.people) if (p.alive && bondDay(p, day) === 'breakup') { ev.push({ type: 'breakup', a: p.id, b: 'player' }); remember(p, { day, kind: 'love', note: 'あなたと別れた', trust: -5 }); p.trust = Math.max(0, p.trust - 5); }
+    for (const e of ev) if (e.type !== 'breakup') for (const id of [e.a, e.b]) { const p = typeof id === 'number' ? this.get(id) : undefined; const q = typeof (id === e.a ? e.b : e.a) === 'number' ? this.get((id === e.a ? e.b : e.a) as number) : undefined; if (p && q) remember(p, { day, kind: 'love', note: `${q.name}と${e.type === 'dating' ? '付き合い始めた' : e.type === 'living' ? 'いっしょに暮らし始めた' : '結婚した'}`, trust: 0 }); }
+    if (ev.some(e => e.type === 'living')) this.assignHomes();
+    return ev;
+  }
+  /** 相手（住民どうし、またはあなた）の名前 */
+  partnerName(p: Person) { const w = p.bond?.with; return w === undefined ? null : w === 'player' ? 'あなた' : this.get(w)?.name ?? null; }
+  couples() {
+    const out: { a: Person; b: Person | 'player'; stage: BondStage }[] = [];
+    for (const p of this.people) if (p.alive && p.bond) { const w = p.bond.with; if (w === 'player') out.push({ a: p, b: 'player', stage: p.bond.stage }); else if (p.id < w) { const q = this.get(w); if (q?.alive) out.push({ a: p, b: q, stage: p.bond.stage }); } }
+    return out;
+  }
+
   /** 仕事をすると腕前が少し上がる（うまくなるほど上がりにくい） */
   private practice(p: Person, s: Skill) { learn(p, s, 0.01 * (1 - skillOf(p, s))); }
   /** いちばん仲の良い人 */

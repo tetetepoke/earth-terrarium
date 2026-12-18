@@ -2,6 +2,7 @@
 // 開いている間はゲームの時間が止まる（main.ts）。文字を読まなくても分かるよう、気分・信頼・個性・欲求は絵とゲージで出す。
 import type { Game } from './game';
 import { ITEMS, type ItemId } from './data';
+import { BOND_LABEL, LOVE, affectionOf, heartLabel, livingBlock, marryBlock } from './romance';
 import { JOB_LABEL, skillOf, greeting, moodIcon, topNeed, traitIcons, trustLabel, RECRUIT_TRUST, type Job, type Person } from './people';
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -49,6 +50,11 @@ export class Talk {
         const jobs: [Job, string][] = [[null, '🏡 自由'], ['gather', '🧺 採集'], ['farm', '🌱 畑'], ['hunt', '🏹 狩り'], ['cook', '🍖 料理'], ['build', '🔨 建築'], ['herd', '🐐 牧畜']];
         opts.push(`<div class="tkJobs"><b>🏘️ ${g.village ? esc(g.village.name) + 'に住んで' : '集落に住んで'}</b>${jobs.map(([j, l]) => `<button data-job="${j ?? 'free'}" ${g.village ? '' : 'disabled'} class="${p.role === 'resident' && p.job === j ? 'on' : ''}">${l}${j ? `<small>${stars(skillOf(p, j))}</small>` : ''}</button>`).join('')}${g.village ? '' : '<small>先に集落をつくろう</small>'}</div>`);
       }
+      // 恋愛・家族（G2-7）：仲良し（信頼 50 以上）になってから
+      const day = g.weather.day;
+      if (!p.bond && p.trust >= LOVE.trust) opts.push(`<button data-act="confess" class="${affectionOf(p) >= LOVE.confess ? 'hot' : ''}"><span>💗</span>気持ちを伝える</button>`);
+      if (p.bond?.with === 'player' && p.bond.stage === 'dating') opts.push(`<button data-act="live" class="${livingBlock(p, day, g.homeInVillage()) ? '' : 'hot'}"><span>🏠</span>いっしょに暮らそう</button>`);
+      if (p.bond?.with === 'player' && p.bond.stage !== 'married') opts.push(`<button data-act="marry" class="${marryBlock(p, day) ? '' : 'hot'}"><span>💍</span>結婚を申し込む</button>`);
       opts.push('<button data-act="bye"><span>👋</span>さようなら</button>');
     }
     const friend = g.people.bestFriend(p);
@@ -60,6 +66,7 @@ export class Talk {
           <div class="tkTraits">${traitIcons(p.traits).map(t => `<span>${t}</span>`).join('')}${need ? `<span class="need">${need.icon} ${need.text}</span>` : ''}${friend ? `<span>🤝 ${esc(friend.name)}と仲良し</span>` : ''}</div></div>
         <div class="tkTrust" title="あなたへの信頼"><span>💗</span><i><u style="width:${Math.round(p.trust)}%"></u>${p.role === 'wild' ? `<em style="left:${RECRUIT_TRUST}%"></em>` : ''}</i><small>${trustLabel(p.trust)}</small></div>
       </div>
+      ${p.trust >= LOVE.trust || affectionOf(p) > 0 || p.bond ? `<div class="tkHeart" title="あなたへの「好き」"><span>💞</span><i><u style="width:${Math.round(affectionOf(p))}%"></u></i><small>${p.bond ? (p.bond.with === 'player' ? 'あなたと' : esc(g.people.partnerName(p) ?? '') + 'と') + BOND_LABEL[p.bond.stage] : heartLabel(affectionOf(p))}</small></div>` : ''}
       <div class="tkSay">「${esc(this.line)}」</div>
       <div class="tkBody"><div class="tkOpts">${opts.join('')}</div>${mem ? `<ul class="tkMem"><b>思い出</b>${mem}</ul>` : ''}</div>
     </div>`;
@@ -85,6 +92,9 @@ export class Talk {
       this.line = r.ok ? (p.traits.brave > 0.5 ? 'よし、いっしょに行こう！' : 'うん…よろしくね') : r.why;
     } else if (act === 'follow') { g.command(p, 'follow'); this.line = 'ついて行くよ'; }
     else if (act === 'wait') { g.command(p, 'wait'); this.line = 'ここで待ってる'; this.prevDoing = 'wait'; }
+    else if (act === 'confess') this.line = g.confessTo(p).line;
+    else if (act === 'live') this.line = g.moveInWith(p).line;
+    else if (act === 'marry') this.line = g.proposeTo(p).line;
     else if (act === 'bye') { this.hide(); return; }
     if (p.role === 'follow') this.prevDoing = 'follow';
     this.render();

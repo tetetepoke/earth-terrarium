@@ -351,7 +351,14 @@ export class Pouch {
     return `<h4>👥 出会った人 <small>${met.length}人</small></h4><div class="vgPeople">${met.sort((a, b) => order[a.role] - order[b.role] || b.trust - a.trust).map(p => {
       const need = topNeed(p), d = Math.hypot(p.x - P.x, p.z - P.z);
       const role = p.role === 'resident' ? (p.job ? JOB_ICON[p.job] + ' ' + JOB_LABEL[p.job] : '🏡 住民') : p.role === 'follow' ? '🚶 同行' : p.role === 'wait' ? '✋ 待機' : '🌿 旅の人';
-      return `<div><span class="f">${moodIcon(p)}</span><b>${esc(p.name)}</b><small>${role}・${d < 1000 ? Math.round(d) + ' m' : (d / 1000).toFixed(1) + ' km'}${need ? '・' + need.icon : ''}</small><i title="信頼"><u style="width:${Math.round(p.trust)}%"></u></i></div>`; }).join('')}</div>`;
+      const love = p.bond ? `・${p.bond.stage === 'married' ? '💍' : p.bond.stage === 'living' ? '🏠' : '💕'}${esc(g.people.partnerName(p) ?? '')}` : '';
+      return `<div><span class="f">${moodIcon(p)}</span><b>${esc(p.name)}</b><small>${role}・${d < 1000 ? Math.round(d) + ' m' : (d / 1000).toFixed(1) + ' km'}${need ? '・' + need.icon : ''}${love}</small><i title="信頼"><u style="width:${Math.round(p.trust)}%"></u></i></div>`; }).join('')}</div>${this.coupleList()}`;
+  }
+  /** 交際・同居・結婚している2人（G2-7） */
+  private coupleList() {
+    const cs = this.game.people.couples(); if (!cs.length) return '';
+    const L = { dating: '💕 交際中', living: '🏠 いっしょに暮らす', married: '💍 結婚' } as const;
+    return `<h4>💞 カップル <small>${cs.length}組</small></h4><div class="vgPeople">${cs.map(c => `<div><span class="f">${L[c.stage].slice(0, 2)}</span><b>${esc(c.a.name)} と ${c.b === 'player' ? 'あなた' : esc(c.b.name)}</b><small>${L[c.stage].slice(3)}</small></div>`).join('')}</div>`;
   }
 
   renderStore() {
