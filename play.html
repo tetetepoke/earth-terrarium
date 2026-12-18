@@ -397,6 +397,8 @@ body.menu #miniWrap { display: none; }
 
 /* ===== 集落（G2-2） ===== */
 .vg-body { display: grid; grid-template-columns: 30% 1fr 1fr; gap: 8px; min-height: 0; margin-top: 6px; }
+.rs-body { overflow: auto; padding: 8px 4px; } .rsInfo { font-size: 14px; margin-bottom: 10px; opacity: .9; } .rsCards { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
+.rsCard { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 14px 10px; border-radius: 14px; border: 0; background: #fbf6ea; color: #3a2a10; font: inherit; } .rsCard span { font-size: 34px; } .rsCard b { font-size: 17px; } .rsCard small { font-size: 12px; line-height: 1.4; opacity: .8; } .rsCard:disabled { opacity: .45; }
 .vg-body.vg-new { grid-template-columns: 1fr; place-items: center; }
 .vgCol { background: rgba(255,255,255,.05); border-radius: 14px; padding: 8px 10px; overflow-y: auto; min-height: 0; color: #f4ead6; }
 .vgCol h4 { margin: 2px 0 6px; font-size: 14px; color: #ffe39a; }
@@ -615,6 +617,10 @@ body.menu #miniWrap { display: none; }
       <div id="zkGrid" class="grid"></div>
       <div class="ph-detail zk-detail"><div id="zkView" class="stageBox"><div class="zoomBtns"><button id="zkOut" aria-label="小さく">－</button><button id="zkIn" aria-label="大きく">＋</button></div></div><div id="zkInfo" class="infoBox"></div></div>
     </div>
+  </div>
+  <div id="scrRest" class="scr" hidden>
+    <div class="ph-top"><div class="scrTitle">🛏️ 休む・家</div><span class="pauseChip" title="メニューを開いている間、ゲームの時間は止まっています">⏸<small>停止中</small></span><button class="phClose" aria-label="閉じる">✕</button></div>
+    <div id="rsBody" class="rs-body"></div>
   </div>
   <div id="scrVillage" class="scr" hidden>
     <div class="ph-top"><div class="scrTitle">🏘️ 集落・仲間</div><div id="vgName"></div><span class="pauseChip" title="メニューを開いている間、ゲームの時間は止まっています">⏸<small>停止中</small></span><button class="phClose" aria-label="閉じる">✕</button></div>
