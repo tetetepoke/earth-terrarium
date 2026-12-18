@@ -364,21 +364,32 @@ export class Pouch {
 
   /** 休む・家（2026-12-18）：眠る（自動でセーブ）・家に戻る・セーブする。まちがえて押さないようメニューの中に置く */
   renderRest() {
-    const g = this.game, el = $('rsBody'), t = g.homeTrip(), sb = g.sleepBlock(), hb = g.goHomeBlock();
+    const g = this.game, el = $('rsBody'), sb = g.sleepBlock();
     const hh = Math.floor(g.weather.hour), mm = Math.floor((g.weather.hour % 1) * 60);
+    const fmt = (d: number) => d < 1000 ? Math.round(d) + ' m' : (d / 1000).toFixed(1) + ' km';
+    const fmin = (m: number) => m < 60 ? m + '分' : (m / 60).toFixed(1) + '時間';
     const card = (act: string, icon: string, title: string, note: string, block: string | null) =>
       `<button class="rsCard" data-act="${act}" ${block ? 'disabled' : ''}><span>${icon}</span><b>${title}</b><small>${esc(block ?? note)}</small></button>`;
+    const dests = g.destinations();
+    const rows = dests.map(d => {
+      const t = g.tripTo(d.x, d.z), blk = g.goBlock(d.x, d.z);
+      return `<div class="rsDest ${d.home ? 'home' : ''}"><span>${d.icon}</span><div class="t"><b>${esc(d.label)}</b><small>${fmt(t.d)}・歩いて約${fmin(t.min)}</small></div>
+        <button data-go="${d.key}" ${blk ? 'disabled' : ''}>${blk ? esc(blk) : '戻る'}</button>${!d.home && d.placedId !== undefined ? `<button data-home="${d.placedId}" class="sub">ここを家に</button>` : ''}</div>`;
+    }).join('');
     el.innerHTML = `<div class="rsInfo">🕒 ${g.weather.day}日目 ${hh}:${String(mm).padStart(2, '0')}${g.weather.night ? '（夜）' : ''}・😪 疲れ ${Math.round(g.body.fatigue)}・❤️ 体力 ${Math.round(g.body.hp)}</div>
       <div class="rsCards">
         ${card('sleep', '💤', g.onBed() ? '寝床で眠る' : '眠る', `${g.onBed() ? 'よく休める' : '地面で眠る（寝床の上だとよく休める）'}。眠るとき自動でセーブする`, sb)}
-        ${card('home', '🏠', '家に戻る', t ? `家まで約${t.d < 1000 ? Math.round(t.d) + ' m' : (t.d / 1000).toFixed(1) + ' km'}・歩いて約${t.min < 60 ? t.min + '分' : (t.min / 60).toFixed(1) + '時間'}（そのぶん時間が進み、おなかもすく）` : '', hb)}
         ${card('save', '💾', 'セーブする', 'いまの続きを、このブラウザに保存する', null)}
-      </div>`;
+      </div>
+      <h4 class="rsH">🏠 戻る（歩いたぶん時間が進み、おなかもすく）</h4>
+      ${rows || '<p class="vgEmpty">戻れる所がまだない。簡易住居を建てると、最初の1軒が家になる</p>'}`;
     el.onclick = e => {
       const b = (e.target as HTMLElement).closest('button') as HTMLButtonElement | null; if (!b || b.disabled) return;
-      if (b.dataset.act === 'sleep') { if (g.sleep()) this.hide(); else this.renderRest(); }
-      else if (b.dataset.act === 'home') { if (g.goHome()) this.hide(); else this.renderRest(); }
-      else if (b.dataset.act === 'save') { this.onSave?.(); g.say('💾 セーブした'); this.renderRest(); }
+      if (b.dataset.act === 'sleep') { if (g.sleep()) this.hide(); else this.renderRest(); return; }
+      if (b.dataset.act === 'save') { this.onSave?.(); g.say('💾 セーブした'); this.renderRest(); return; }
+      if (b.dataset.home) { g.makeHome(Number(b.dataset.home)); this.onSave?.(); this.renderRest(); return; }
+      const d = dests.find(x => x.key === b.dataset.go);
+      if (d) { if (g.goTo(d.x, d.z, d.label)) this.hide(); else this.renderRest(); }
     };
   }
   /** セーブする（main.ts が入れる） */

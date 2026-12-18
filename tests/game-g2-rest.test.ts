@@ -26,7 +26,7 @@ describe('眠る・家に戻る', () => {
     expect(g.goHomeBlock()).toContain('家がまだない');
     (g as unknown as G).placeStructure('shelter', g.player.x + 4, g.player.z, 0);
     expect(g.map.home).toBeTruthy();
-    expect(g.goHomeBlock()).toContain('もう家の近く');
+    expect(g.goHomeBlock()).toContain('もうすぐ近く');
     for (let k = 0; k < 40 && !g.people.living().length; k++) g.people.ensureAround(g.player.x + k * PCELL, g.player.z);
     const q = g.people.living()[0];
     // 1.2 km 離れる
@@ -46,5 +46,23 @@ describe('眠る・家に戻る', () => {
     const a = g.eco.living('leopard')[0] ?? g.eco.living()[0];
     a.x = g.player.x + 10; a.z = g.player.z; a.angryUntil = g.now + 60;
     expect(g.goHomeBlock()).toContain('襲ってくる');
+  });
+  it('家が複数あるとき：家のほかの小屋・寝床・集落の中心へも戻れる。家を選び直せる', () => {
+    const g = newGame(), P = g.player;
+    (g as unknown as G).placeStructure('shelter', P.x + 4, P.z, 0);
+    (g as unknown as G).placeStructure('shelter', P.x + 400, P.z + 60, 0);
+    g.foundVillage('里');
+    const ds = g.destinations();
+    expect(ds[0].home).toBe(true);
+    const second = ds.find(d => d.label.startsWith('簡易住居'))!;
+    expect(second).toBeTruthy(); expect(ds.some(d => d.key === 'village')).toBe(true);
+    // 家の近くにいても、別の小屋へは戻れる
+    expect(g.goBlock(ds[0].x, ds[0].z)).toContain('もうすぐ近く');
+    expect(g.goBlock(second.x, second.z)).toBeNull();
+    expect(g.goTo(second.x, second.z, second.label)).toBe(true);
+    expect(Math.hypot(P.x - second.x, P.z - second.z)).toBeLessThan(4);
+    // ここを家に
+    expect(g.makeHome(second.placedId!)).toBe(true); expect(g.map.home?.placedId).toBe(second.placedId);
+    expect(g.destinations()[0].placedId).toBe(second.placedId);
   });
 });

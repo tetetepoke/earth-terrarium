@@ -776,41 +776,61 @@ export class Game {
     this.onSleep?.();
     return true;
   }
-  // ---------- 家に戻る ----------
-  /** 家まで歩いて帰る道のり（まっすぐの距離×1.3）と、かかるゲーム内の分（歩く速さ 1.2 m/s） */
-  homeTrip() {
-    const h = this.map.home; if (!h) return null;
-    const d = Math.hypot(h.x - this.player.x, h.z - this.player.z);
+  // ---------- 家に戻る（家・小屋・寝床・集落の中心へ歩いて帰る） ----------
+  /** 戻れる所：家（🏠）・建てた簡易住居と寝床・集落の中心。近い順ではなく、家を先に */
+  destinations(): { key: string; icon: string; label: string; x: number; z: number; placedId?: number; home: boolean }[] {
+    const out: ReturnType<Game['destinations']> = [], h = this.map.home;
+    if (h) {
+      const b = h.placedId !== undefined ? this.placed.find(p => p.id === h.placedId) : undefined;
+      out.push({ key: 'home', icon: '🏠', label: `家${b ? `（${BUILDS[b.kind].name}）` : ''}`, x: h.x, z: h.z, placedId: h.placedId, home: true });
+    }
+    const n: Record<string, number> = {};
+    for (const p of this.placed) {
+      if ((p.kind !== 'shelter' && p.kind !== 'bed') || p.id === h?.placedId) continue;
+      n[p.kind] = (n[p.kind] ?? 0) + 1; out.push({ key: 'p' + p.id, icon: p.kind === 'shelter' ? '🛖' : '🛏️', label: `${BUILDS[p.kind].name} ${n[p.kind]}`, x: p.x, z: p.z, placedId: p.id, home: false });
+    }
+    if (this.village) out.push({ key: 'village', icon: '🏘️', label: `${this.village.name}の中心`, x: this.village.x, z: this.village.z, home: false });
+    return out;
+  }
+  /** (x, z) まで歩いて帰る道のり（まっすぐの距離×1.3）と、かかるゲーム内の分（歩く速さ 1.2 m/s） */
+  tripTo(x: number, z: number) {
+    const d = Math.hypot(x - this.player.x, z - this.player.z);
     return { d, min: Math.ceil(d * 1.3 / 1.2 / 60) };
   }
-  goHomeBlock(): string | null {
-    const t = this.homeTrip();
-    if (!t) return '家がまだない（簡易住居を建てると家になる）';
-    if (t.d < 15) return 'もう家の近くにいる';
+  homeTrip() { const h = this.map.home; return h ? this.tripTo(h.x, h.z) : null; }
+  /** (x, z) へ戻れないときの理由（無ければ null） */
+  goBlock(x: number, z: number): string | null {
+    if (this.tripTo(x, z).d < 8) return 'もうすぐ近くにいる';
     if (this.sleeping) return '眠っている';
     if (this.player.swimming) return '水から上がってから';
     if (this.eco.animals.some(a => a.state !== 'dead' && !a.kept && (a.angryUntil ?? 0) > this.now && Math.hypot(a.x - this.player.x, a.z - this.player.z) < 40)) return '襲ってくる動物が近くにいる';
     return null;
   }
+  goHomeBlock(): string | null { const h = this.map.home; return h ? this.goBlock(h.x, h.z) : '家がまだない（簡易住居を建てると家になる）'; }
+  goHome() { const h = this.map.home; if (!h) { this.say('家がまだない（簡易住居を建てると家になる）'); return false; } return this.goTo(h.x, h.z, '家'); }
   /**
-   * 家に戻る：家まで歩いたのと同じだけ時間が進み、そのあいだ体（空腹・のど・疲れ・体温）も歩いたぶん変わる。
+   * (x, z) へ歩いて帰る：歩いたのと同じだけ時間が進み、そのあいだ体（空腹・のど・疲れ・体温）も歩いたぶん変わる。
    * ついて来ている仲間と、連れて歩いている動物もいっしょに帰る。途中で倒れたらそこで止まる
    */
-  goHome() {
-    const b = this.goHomeBlock(); if (b) { this.say(b); return false; }
-    const t = this.homeTrip()!, h = this.map.home!, P = this.player;
-    const x0 = P.x, z0 = P.z;
-    const hx = h.x + Math.sin(P.facing) * -2.5, hz = h.z + Math.cos(P.facing) * -2.5;
+  goTo(x: number, z: number, label: string) {
+    const b = this.goBlock(x, z); if (b) { this.say(b); return false; }
+    const t = this.tripTo(x, z), P = this.player, x0 = P.x, z0 = P.z;
+    const ang = Math.atan2(x0 - x, z0 - z), hx = x + Math.sin(ang) * 2.5, hz = z + Math.cos(ang) * 2.5;   // 来た方向の 2.5 m 手前に着く
     for (let m = 0; m < t.min && this.body.alive; m += 10) {
       const k = Math.min(1, (m + 10) / t.min);
       P.x = x0 + (hx - x0) * k; P.z = z0 + (hz - z0) * k; P.y = this.region.heightAt(P.x, P.z);
       this.step(0.001, Math.min(10, t.min - m), 'walk');
     }
     if (!this.body.alive) return false;
-    P.x = hx; P.z = hz; P.y = this.region.heightAt(hx, hz);
+    P.x = hx; P.z = hz; P.y = this.region.heightAt(hx, hz); P.facing = ang + Math.PI;
     for (const q of this.people.living()) if (q.role === 'follow') { q.x = hx + 1.5; q.z = hz + 1.2; q.tx = undefined; }
-    this.say(`🏠 家に戻った（約${t.min < 60 ? t.min + '分' : (t.min / 60).toFixed(1) + '時間'}歩いた）`);
+    this.say(`🏠 ${label}に戻った（約${t.min < 60 ? t.min + '分' : (t.min / 60).toFixed(1) + '時間'}歩いた）`);
     return true;
+  }
+  /** この小屋・寝床を家にする */
+  makeHome(placedId: number) {
+    const p = this.placed.find(x => x.id === placedId); if (!p) return false;
+    this.map.setHome(p.x, p.z, p.id); this.people.assignHomes(); this.say(`🏠 この${BUILDS[p.kind].name}を家にした`); return true;
   }
   wake(reason: string) { if (this.sleeping) { this.sleeping = false; this.say(reason); } }
 
