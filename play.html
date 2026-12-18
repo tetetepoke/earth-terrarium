@@ -22,7 +22,6 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #9ccbe0; fon
 @keyframes pulse { 50% { opacity: .65; } }
 #status { font-size: 11px; color: #fff; text-shadow: 0 1px 2px #000; min-height: 14px; }
 .top-right { position: fixed; right: calc(10px + var(--sa-r)); top: calc(8px + var(--sa-t)); text-align: right; color: #fff; text-shadow: 0 1px 3px rgba(0,0,0,.7); font-size: 13px; display: grid; gap: 4px; justify-items: end; }
-#fauna { font-size: 11px; opacity: .9; }
 .icon-btn { pointer-events: auto; border: 0; border-radius: 12px; background: rgba(251, 246, 234, .9); padding: 6px 10px; font-size: 14px; }
 #toast { position: fixed; left: 50%; transform: translateX(-50%); top: calc(44px + var(--sa-t)); max-width: min(560px, 70vw); text-align: center; pointer-events: none; opacity: 0; transition: opacity .3s; }
 #toast.on { opacity: 1; }
@@ -473,6 +472,13 @@ body.menu #miniWrap { display: none; }
   .tkTrust { width: 110px; }
   .tkHead { flex-wrap: wrap; }
 }
+/* 縦画面の上の帯（2026-12-18）：次にやること・図鑑の登録を、体のゲージとミニマップの下へ（重ならないように） */
+@media (orientation: portrait) {
+  .side { right: calc(12px + var(--sa-r)); top: calc(150px + var(--sa-t)); flex-direction: column; }
+  #goal { top: calc(132px + var(--sa-t)); left: calc(10px + var(--sa-l)); transform: none; max-width: calc(100vw - 96px); }
+  .top-right { top: calc(186px + var(--sa-t)); }
+  #zukanToast { top: calc(262px + var(--sa-t, 0px)); left: calc(10px + var(--sa-l)); transform: none; max-width: calc(100vw - 96px); }
+}
 </style>
 </head>
 <body>
@@ -490,7 +496,6 @@ body.menu #miniWrap { display: none; }
 <div id="miniWrap" role="button" aria-label="地図を開く"><canvas id="miniMap"></canvas><div id="homeChip" hidden><i>⬆</i><b>🏠</b><span></span></div></div>
 <div class="top-right">
   <div id="clock"></div>
-  <div id="fauna"></div>
   <div><button class="icon-btn" id="infoBtn">ℹ️ 説明</button></div>
 </div>
 <div id="talk" hidden></div>
@@ -539,6 +544,7 @@ body.menu #miniWrap { display: none; }
       <li>木・石・草・動物・川・焚き火に近づくと、右下に<b>できること</b>が出ます。押すだけで使えます</li>
       <li>下に並ぶ<b>道具</b>をタップすると手に持てます（名前・使い方・条件が出ます）。槍を持って動物に近づくと自動でねらいを定め（白い丸と体力）、届く範囲に入ると丸が緑になって「投げる・突く」を押せます。投げた槍は 🔱 の目印の所で拾えます</li>
       <li>上の黄色い帯が<b>次にやること</b>です。🎒<b>ポーチ</b>で持ち物を絵で確かめ、装備・食べる、左の列から🍖料理・🛠️製作ができます（開いている間は時間が止まります）。赤い数字は作れる物の数です</li>
+      <li>🎒ポーチの <b>📜やること</b> に、できることの一覧（生きる・集落・農業・牧畜・恋愛）と次の一歩のやり方があります。<b>🛏️休む・家</b> で眠る（自動でセーブ）・家や小屋に戻る・セーブができます（ミニマップの下の 🏠 からも開けます）</li>
     </ul>
     <h2>はじめの一歩</h2>
     <ul>
