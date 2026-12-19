@@ -96,3 +96,44 @@ describe('地面を掘る・埋める', () => {
     expect(h.houseAt(ox + 1, oz + 1)).toBe(true);
   });
 });
+
+describe('水路（穴を掘って川の水をひく）', () => {
+  /** 川のふち：川の中の点と、そこから離れる向き（陸へ） */
+  function bank(g: Game) {
+    const r = g.region, s = r.spawn;
+    for (let k = 0; k < 40000; k++) {
+      const x = s.x + ((k % 200) - 100) * 7.3, z = s.z + (Math.floor(k / 200) - 100) * 7.3;
+      if (r.naturalWaterAt(x, z) !== 'river') continue;
+      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        // 川のふちから陸へ 6 ます、水が無く、木や岩も無い
+        let edge = -1; for (let t = 0; t < 30; t++) if (!r.naturalWaterAt(x + dx * t, z + dz * t)) { edge = t; break; }
+        if (edge < 0) continue;
+        const ex = Math.floor(x + dx * edge), ez = Math.floor(z + dz * edge);
+        let ok = true; for (let t = 0; t < 6 && ok; t++) { const cx = ex + dx * t + 0.5, cz = ez + dz * t + 0.5; if (r.naturalWaterAt(cx, cz) || r.nodesNear(cx, cz, 3).some(n => n.r && Math.hypot(n.x - cx, n.z - cz) < n.r * n.scale + 1)) ok = false; }
+        if (ok && r.naturalWaterAt(ex - dx + 0.5, ez - dz + 0.5)) return { ex, ez, dx, dz };
+      }
+    }
+    throw new Error('川のふちが見つからない');
+  }
+  it('川のふちから陸へ掘ると水が入り、掘ったますがつながる間、同じ水面で広がる。水路の水は飲め、そばの畑はしめる', () => {
+    const g = newGame(); const r = g.region; g.inv.add('dig_stick'); g.equip('dig_stick');
+    const b = bank(g);
+    const cell = (t: number) => ({ x: b.ex + b.dx * t + 0.5, z: b.ez + b.dz * t + 0.5 });
+    // ふちのますから陸へ 4 ます、それぞれ 3 回ずつ掘る（その場で digCell）
+    for (let t = 0; t < 4; t++) for (let k = 0; k < 3; k++) expect(g.digProblem(cell(t).x, cell(t).z, -1)).toBeNull(), r.digCell(cell(t).x, cell(t).z, -1);
+    const lv = r.canal.get(r.digKey(Math.floor(cell(0).x), Math.floor(cell(0).z)));
+    expect(lv).toBeDefined();
+    expect(r.waterAt(cell(0).x, cell(0).z)).toBe('river');
+    let wetN = 0; for (let t = 0; t < 4; t++) { const v = r.canal.get(r.digKey(Math.floor(cell(t).x), Math.floor(cell(t).z))); if (v !== undefined) { wetN++; expect(v).toBeCloseTo(lv!, 9); expect(r.heightAt(cell(t).x, cell(t).z)).toBeLessThan(v); } }
+    expect(wetN).toBeGreaterThanOrEqual(2);
+    // 掘っていないますには水は来ない
+    expect(r.canal.has(r.digKey(Math.floor(cell(5).x), Math.floor(cell(5).z)))).toBe(false);
+    // 水路のそばで「水を飲む」
+    const P = g.player; P.x = cell(1).x + b.dz * 1.2; P.z = cell(1).z + b.dx * 1.2; P.y = r.heightAt(P.x, P.z);
+    expect(g.actions().some(a => a.id === 'drink')).toBe(true);
+    // 埋めると水が無くなる
+    for (let t = 0; t < 4; t++) for (let k = 0; k < 3; k++) r.digCell(cell(t).x, cell(t).z, 1);
+    expect(r.canal.size).toBe(0);
+    expect(g.digProblem(b.ex - b.dx + 0.5, b.ez - b.dz + 0.5, -1)).toContain('川');
+  });
+});

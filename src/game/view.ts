@@ -290,6 +290,12 @@ export class View {
     this.near = new THREE.Mesh(g, this.terrainMat); this.scene.add(this.near);
     // 川・湖の水面（近くの範囲、12 m ごと）
     const w: number[] = [];
+    // 掘った水路の水面（1 m のますごと、G2-8）
+    for (const [k, lv] of r.canal) {
+      const i = Math.floor(k / 2_000_001) - 1_000_000, j = (k % 2_000_001) - 1_000_000;
+      if (i < x0 || j < z0 || i > x0 + size || j > z0 + size) continue;
+      const s2 = lv - 0.03; w.push(i, s2, j, i, s2, j + 1, i + 1, s2, j + 1, i, s2, j, i + 1, s2, j + 1, i + 1, s2, j);
+    }
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
       const xa = x0 + i * d, za = z0 + j * d, cx = xa + d / 2, cz = za + d / 2;
       const kind = r.waterAt(cx, cz);

@@ -137,7 +137,45 @@ export class Region {
     if (Math.abs(v - old) < 1e-6) return 0;
     if (Math.abs(v) < 1e-6) this.dig.delete(k); else this.dig.set(k, v);
     this.digVer++;
+    this.updateCanals();
     return v - old;
+  }
+  // ---------- 水路（G2-8、2026-12-19「穴を掘って川の水をひきたい」） ----------
+  /** 水の入った掘ったます → 水面の高さ m。掘るたびに作り直す（保存しない） */
+  canal = new Map<number, number>();
+  /** 掘ったますのうち、川・湖のふち（1 m 以内）に接し、床が水面より低いますから水が入り、
+   *  となりの掘ったますへ、床が水面より低い間つながって広がる（水面は入り口の川の水面）。掘っていない地面で止まる */
+  updateCanals() {
+    this.canal.clear();
+    if (!this.dig.size) return;
+    const floor = (k: number) => { const i = Math.floor(k / DIG_SPAN) - DIG_OFF, j = (k % DIG_SPAN) - DIG_OFF; return this.digLevel(i, j) + this.dig.get(k)!; };
+    // 入り口：川・湖（海は塩水なので引かない）に接するます
+    const q: [number, number][] = [];
+    for (const [k, d] of this.dig) {
+      if (d >= 0) continue;
+      const i = Math.floor(k / DIG_SPAN) - DIG_OFF, j = (k % DIG_SPAN) - DIG_OFF, f = floor(k);
+      let best: number | null = null;
+      for (const [dx, dz] of [[0.5, -0.4], [0.5, 1.4], [-0.4, 0.5], [1.4, 0.5], [-0.4, -0.4], [1.4, -0.4], [-0.4, 1.4], [1.4, 1.4]]) {
+        const x = i + dx, z = j + dz, w = this.naturalWaterAt(x, z);
+        if (w !== 'river' && w !== 'lake') continue;
+        const sf = w === 'lake' ? (this.env.region.lakeLevel ?? this.baseHeightAt(x, z) + 1) : this.rawHeightAt(x, z) - RIVER_FREEBOARD;
+        if (sf > f + 0.05 && (best === null || sf > best)) best = sf;
+      }
+      if (best !== null) q.push([k, best]);
+    }
+    // 水面の高いものから広げる（低い水面で上書きしない）
+    q.sort((a, b) => b[1] - a[1]);
+    while (q.length) {
+      const [k, lv] = q.shift()!;
+      if ((this.canal.get(k) ?? -Infinity) >= lv) continue;
+      this.canal.set(k, lv);
+      const i = Math.floor(k / DIG_SPAN) - DIG_OFF, j = (k % DIG_SPAN) - DIG_OFF;
+      for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nk = this.digKey(i + di, j + dj), nd = this.dig.get(nk);
+        if (nd === undefined || floor(nk) >= lv - 0.05 || (this.canal.get(nk) ?? -Infinity) >= lv) continue;
+        q.push([nk, lv]); q.sort((a, b) => b[1] - a[1]);
+      }
+    }
   }
   /** 掘った所の一覧（保存用：[i, j, 高さの差]） */
   digSave(): [number, number, number][] { return [...this.dig].map(([k, v]) => [Math.floor(k / DIG_SPAN) - DIG_OFF, (k % DIG_SPAN) - DIG_OFF, +v.toFixed(2)]); }
@@ -147,6 +185,7 @@ export class Region {
       const v = Math.max(-DIG.maxDown, Math.min(DIG.maxUp, e[2])); if (Math.abs(v) > 1e-6) this.dig.set(this.digKey(e[0], e[1]), v);
     }
     this.digVer++;
+    this.updateCanals();
   }
   slopeAt(x: number, z: number) {
     const e = 4; return Math.hypot(this.heightAt(x + e, z) - this.heightAt(x - e, z), this.heightAt(x, z + e) - this.heightAt(x, z - e)) / (2 * e);
@@ -154,7 +193,8 @@ export class Region {
   rockAt(x: number, z: number) { return this.gridRock(Math.round((x + this.extent) / this.step), Math.round((z + this.extent) / this.step)); }
   /** 水面の高さ（その場所に水が無ければ null）。海は 0 m、川は川底＋水深、湖は湖面。 */
   waterSurfaceAt(x: number, z: number): number | null {
-    const w = this.waterAt(x, z);
+    if (this.canal.size) { const c = this.canal.get(this.digKey(Math.floor(x), Math.floor(z))); if (c !== undefined) return c; }
+    const w = this.naturalWaterAt(x, z);
     if (!w) return null;
     if (w === 'sea') return 0;
     if (w === 'lake') return this.env.region.lakeLevel ?? this.heightAt(x, z) + 1;
@@ -162,6 +202,11 @@ export class Region {
   }
   /** その場所の水。格子の最も近い点で判定し、海は高さ 0 m 未満も海とみなす。 */
   waterAt(x: number, z: number): WaterKind | null {
+    if (this.canal.size && this.canal.has(this.digKey(Math.floor(x), Math.floor(z)))) return 'river';
+    return this.naturalWaterAt(x, z);
+  }
+  /** 掘った水路を除いた、もとからある水（海・湖・川） */
+  naturalWaterAt(x: number, z: number): WaterKind | null {
     const i = Math.round((x + this.extent) / this.step), j = Math.round((z + this.extent) / this.step);
     const w = this.gridWater(i, j);
     if (w === 1 || this.rawHeightAt(x, z) < 0) return 'sea';
