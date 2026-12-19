@@ -27,6 +27,30 @@ function digAt(g: Game, x: number, z: number, times: number) {
 }
 
 describe('地面を掘る・埋める', () => {
+  it('斜面でも、掘った床は水平で、同じ回数掘ったとなりのますとは段差が 50 cm 以内（2026-12-19「斜面に掘ると歪む」）', () => {
+    const g = newGame(); const r = g.region;
+    // いちばん傾いた所を探す
+    let best = { x: 0, z: 0, s: 0 };
+    for (let k = 0; k < 2500; k++) { const x = r.spawn.x + ((k % 50) - 25) * 40 + 0.5, z = r.spawn.z + (Math.floor(k / 50) - 25) * 40 + 0.5; if (!r.inBounds(x, z, 400) || r.nearWater(x, z, 5)) continue; const s2 = r.slopeAt(x, z); if (s2 > best.s) best = { x, z, s: s2 }; }
+    expect(best.s).toBeGreaterThan(0.1);
+    const i0 = Math.floor(best.x), j0 = Math.floor(best.z);
+    for (let a = 0; a < 3; a++) for (let b = 0; b < 3; b++) { r.digCell(i0 + a + 0.5, j0 + b + 0.5, -1); r.digCell(i0 + a + 0.5, j0 + b + 0.5, -1); }
+    for (let a = 0; a < 3; a++) for (let b = 0; b < 3; b++) {
+      const x = i0 + a, z = j0 + b, f = r.heightAt(x + 0.5, z + 0.5);
+      expect(r.heightAt(x + 0.02, z + 0.02)).toBeCloseTo(f, 9); expect(r.heightAt(x + 0.98, z + 0.98)).toBeCloseTo(f, 9);
+      if (a < 2) expect(Math.abs(r.heightAt(x + 1.5, z + 0.5) - f)).toBeLessThanOrEqual(Math.ceil(best.s * 2) * DIG.step + 1e-6);
+    }
+  });
+  it('穴の底に立って、となりのますを「足もとと同じ高さ」まで掘ると、床が平らにつながる', () => {
+    const g = newGame(); clearSpot(g); g.inv.add('dig_stick'); g.equip('dig_stick');
+    const P = g.player, i0 = Math.floor(P.x) + 2, j0 = Math.floor(P.z) + 2;
+    digAt(g, i0, j0, 3);
+    // 穴の底に立ち、北（+z）のますを向く
+    P.x = i0 + 0.5; P.z = j0 + 0.5 - 0.6 + 0.6; P.facing = 0; P.z = j0 + 0.45;
+    for (let k = 0; k < 8; k++) { if (g.actions().find(a => a.id === 'dig')!.note!.includes('同じ高さ')) break; g.digHere(-1); }
+    expect(g.region.heightAt(i0 + 0.5, j0 + 1.5)).toBeCloseTo(g.region.heightAt(i0 + 0.5, j0 + 0.5), 9);
+    expect(g.log.some(l => l.includes('同じ高さになった'))).toBe(true);
+  });
   it('掘り棒を作って手に持つと「掘る」。掘ると 50 cm 下がって土が取れ、埋めると戻る。もとの地形のデータは変わらない', () => {
     const g = newGame(); clearSpot(g);
     g.inv.add('branch'); g.inv.add('flake');
@@ -35,7 +59,11 @@ describe('地面を掘る・埋める', () => {
     const t = g.digTarget(), base = g.region.baseHeightAt(t.x, t.z), h0 = g.region.heightAt(t.x, t.z);
     expect(g.actions().find(a => a.id === 'dig')!.disabled).toBeUndefined();
     g.actions().find(a => a.id === 'dig')!.run();
-    expect(g.region.heightAt(t.x, t.z)).toBeCloseTo(h0 - DIG.step, 5);
+    // 1回目は、もとの地面より 25〜75 cm 低い、50 cm 刻みの水平な床になる
+    const f = g.region.heightAt(t.x, t.z);
+    expect(h0 - f).toBeGreaterThanOrEqual(0.25 - 1e-6); expect(h0 - f).toBeLessThanOrEqual(0.75 + 1e-6);
+    expect(Math.abs(f / DIG.step - Math.round(f / DIG.step))).toBeLessThan(1e-6);
+    for (const [dx, dz] of [[-0.45, -0.45], [0.45, -0.45], [-0.45, 0.45], [0.45, 0.45]]) expect(g.region.heightAt(t.x + dx, t.z + dz)).toBeCloseTo(f, 9);
     expect(g.region.baseHeightAt(t.x, t.z)).toBe(base);
     expect(g.inv.count('soil')).toBe(1);
     expect(g.region.heightAt(t.x + 1, t.z)).toBeCloseTo(g.region.baseHeightAt(t.x + 1, t.z), 9); // となりのますは変わらない

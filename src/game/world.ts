@@ -113,12 +113,18 @@ export class Region {
     return s * (this.riverDepth + RIVER_FREEBOARD);
   }
   /** 地面の高さ（川は川床まで掘り込む）。 */
-  heightAt(x: number, z: number) { return this.rawHeightAt(x, z) - this.riverCarve(x, z) + (this.dig.size ? this.digAt(x, z) : 0); }
+  heightAt(x: number, z: number) {
+    if (this.dig.size) { const i = Math.floor(x), j = Math.floor(z), d = this.dig.get(this.digKey(i, j)); if (d !== undefined) return this.digLevel(i, j) + d; }
+    return this.rawHeightAt(x, z) - this.riverCarve(x, z);
+  }
+  /** 掘った・盛ったますの床の高さの基準：ますの真ん中のもとの高さを 50 cm 刻みにそろえた高さ。
+   *  ます全体を水平にするので、斜面でも床が傾かず、となりのますとも同じ高さでつながりやすい（2026-12-19「斜面に掘ると歪む」） */
+  digLevel(i: number, j: number) { const b = this.baseHeightAt(i + 0.5, j + 0.5); return Math.floor((b - DIG.step / 2) / DIG.step + 1e-9) * DIG.step + DIG.step; }
   /** 掘る前の地面の高さ（描画の粗い網・掘れる深さの基準） */
   baseHeightAt(x: number, z: number) { return this.rawHeightAt(x, z) - this.riverCarve(x, z); }
 
   // ---------- 掘る・埋める（G2-8）：遊び用の地面の上書き。地球のシミュレーションのデータは変えない ----------
-  /** 1 m 四方のます（x, z の整数部）ごとの、もとの地面からの高さの差 m（掘ると負、盛ると正） */
+  /** 1 m 四方のます（x, z の整数部）ごとの、掘った（負）・盛った（正）量 m。ますの床は digLevel＋この量で水平 */
   dig = new Map<number, number>();
   /** 掘った・埋めたたびに増える（描画の作り直しの合図） */
   digVer = 0;

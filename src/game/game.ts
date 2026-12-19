@@ -310,7 +310,7 @@ export class Game {
     if (h === 'dig_stick') {
       const t = this.digTarget(), cur = this.region.digAt(t.x, t.z), mk = at(t.x, t.z, 0.4);
       const dp = this.digProblem(t.x, t.z, -1), fp = this.digProblem(t.x, t.z, 1);
-      out.push(dp ? { id: 'dig', icon: '⛏️', label: '掘る', disabled: dp, at: mk, run: () => {} } : { id: 'dig', icon: '⛏️', label: '掘る', note: `土が取れる（今の深さ ${Math.max(0, -cur).toFixed(1)} m）`, at: mk, run: () => this.digHere(-1) });
+      out.push(dp ? { id: 'dig', icon: '⛏️', label: '掘る', disabled: dp, at: mk, run: () => {} } : { id: 'dig', icon: '⛏️', label: '掘る', note: `土が取れる（${this.digRelLabel(t.x, t.z)}）`, at: mk, run: () => this.digHere(-1) });
       if (this.inv.count('soil')) out.push(fp ? { id: 'fill', icon: '🟤', label: '土で埋める・盛る', disabled: fp, at: mk, run: () => {} } : { id: 'fill', icon: '🟤', label: cur < 0 ? '土で埋める' : '土を盛る', note: `土 ${this.inv.count('soil')}`, at: mk, run: () => this.digHere(1) });
     }
     // 丸太：手に持っていれば置く。近くの丸太は拾える
@@ -649,6 +649,11 @@ export class Game {
   private pitTip = false;
   /** 掘る所：主人公の前 1.1 m のますの中心 */
   digTarget() { const p = this.player, x = p.x + Math.sin(p.facing) * 1.1, z = p.z + Math.cos(p.facing) * 1.1; return { x: Math.floor(x) + 0.5, z: Math.floor(z) + 0.5 }; }
+  /** 掘る所の床が、足もとより何 m 高い／低いか（床をそろえる目安） */
+  digRelLabel(x: number, z: number) {
+    const dz = this.region.heightAt(x, z) - this.region.heightAt(this.player.x, this.player.z);
+    return Math.abs(dz) < 0.05 ? '足もとと同じ高さ' : `足もとより${dz > 0 ? '+' : '−'}${Math.abs(dz).toFixed(1)} m`;
+  }
   /** ここを掘れる（dir=-1）・埋められる（+1）か。だめなら理由 */
   digProblem(x: number, z: number, dir: -1 | 1): string | null {
     const r = this.region, cur = r.digAt(x, z);
@@ -666,6 +671,7 @@ export class Game {
   digHere(dir: -1 | 1) {
     const t = this.digTarget(), err = this.digProblem(t.x, t.z, dir);
     if (err) { this.say(err); return false; }
+    const feet = this.region.heightAt(this.player.x, this.player.z);
     if (!this.region.digCell(t.x, t.z, dir)) return false;
     if (dir < 0) this.inv.add('soil'); else this.inv.remove('soil');
     this.useTool('dig_stick');
@@ -675,6 +681,9 @@ export class Game {
     if (this.logs.length && settle(this.logs, this.ground)) this.logsVer++;
     this.logsVer++;
     this.updateHouses(t.x, t.z);
+    // 床は 50 cm 刻みの水平。足もと（穴の底など）と同じ高さになったら知らせる（となりと平らにつながった）
+    const fl = this.region.heightAt(t.x, t.z);
+    if (Math.abs(fl - feet) < 0.05 && this.region.dig.has(this.region.digKey(Math.floor(t.x), Math.floor(t.z)))) this.say('⛏️ 足もとと同じ高さになった（床が平らにつながった）');
     const d = this.region.digAt(t.x, t.z);
     if (dir < 0 && d <= -1.5 && !this.logs.length && !this.pitTip) { this.pitTip = true; this.say('💡 穴の上に丸太を渡して屋根をかけると、家になる（丸太は穴より長く）'); }
     this.work(dir < 0 ? 6 : 4);
