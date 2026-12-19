@@ -310,7 +310,7 @@ export class Game {
     if (h === 'dig_stick') {
       const t = this.digTarget(), cur = this.region.digAt(t.x, t.z), mk = at(t.x, t.z, 0.4);
       const dp = this.digProblem(t.x, t.z, -1), fp = this.digProblem(t.x, t.z, 1);
-      out.push(dp ? { id: 'dig', icon: '⛏️', label: '掘る', disabled: dp, at: mk, run: () => {} } : { id: 'dig', icon: '⛏️', label: '掘る', note: `土が取れる（今の深さ ${Math.max(0, -cur).toFixed(1)} m）`, at: mk, run: () => this.digHere(-1) });
+      out.push(dp ? { id: 'dig', icon: '⛏️', label: '掘る', disabled: dp, at: mk, run: () => {} } : { id: 'dig', icon: '⛏️', label: '掘る', note: `土が取れる（${this.digRelLabel(t.x, t.z)}）`, at: mk, run: () => this.digHere(-1) });
       if (this.inv.count('soil')) out.push(fp ? { id: 'fill', icon: '🟤', label: '土で埋める・盛る', disabled: fp, at: mk, run: () => {} } : { id: 'fill', icon: '🟤', label: cur < 0 ? '土で埋める' : '土を盛る', note: `土 ${this.inv.count('soil')}`, at: mk, run: () => this.digHere(1) });
     }
     // 丸太：手に持っていれば置く。近くの丸太は拾える
@@ -647,13 +647,25 @@ export class Game {
 
   // ---------- 掘る・埋める（G2-8） ----------
   private pitTip = false;
+  private canalMsg = false;
   /** 掘る所：主人公の前 1.1 m のますの中心 */
   digTarget() { const p = this.player, x = p.x + Math.sin(p.facing) * 1.1, z = p.z + Math.cos(p.facing) * 1.1; return { x: Math.floor(x) + 0.5, z: Math.floor(z) + 0.5 }; }
+  /** (x, z) から r m 以内に水路の水があるか */
+  nearCanal(x: number, z: number, r: number) {
+    for (let j = Math.floor(z - r); j <= Math.floor(z + r); j++) for (let i = Math.floor(x - r); i <= Math.floor(x + r); i++)
+      if (this.region.canal.has(this.region.digKey(i, j)) && Math.hypot(i + 0.5 - x, j + 0.5 - z) <= r + 0.7) return true;
+    return false;
+  }
+  /** 掘る所の床が、足もとより何 m 高い／低いか（床をそろえる目安） */
+  digRelLabel(x: number, z: number) {
+    const dz = this.region.heightAt(x, z) - this.region.heightAt(this.player.x, this.player.z);
+    return Math.abs(dz) < 0.05 ? '足もとと同じ高さ' : `足もとより${dz > 0 ? '+' : '−'}${Math.abs(dz).toFixed(1)} m`;
+  }
   /** ここを掘れる（dir=-1）・埋められる（+1）か。だめなら理由 */
   digProblem(x: number, z: number, dir: -1 | 1): string | null {
     const r = this.region, cur = r.digAt(x, z);
     if (!r.inBounds(x, z, 300)) return '地域の端';
-    if (r.waterAt(x, z) || r.nearWater(x, z, 2)) return '水のそばは掘れない（水がしみ出す）';
+    if (r.naturalWaterAt(x, z)) return '川・湖・海の中は掘れない（ふちまで掘ると水が入る）';
     if (dir < 0 && cur <= -DIG.maxDown + 1e-6) return `これより深くは掘れない（${DIG.maxDown} m）`;
     if (dir > 0 && cur >= DIG.maxUp - 1e-6) return `これより高くは盛れない（${DIG.maxUp} m）`;
     if (dir > 0 && !this.inv.count('soil')) return '土が要る（掘ると取れる）';
@@ -666,6 +678,7 @@ export class Game {
   digHere(dir: -1 | 1) {
     const t = this.digTarget(), err = this.digProblem(t.x, t.z, dir);
     if (err) { this.say(err); return false; }
+    const feet = this.region.heightAt(this.player.x, this.player.z);
     if (!this.region.digCell(t.x, t.z, dir)) return false;
     if (dir < 0) this.inv.add('soil'); else this.inv.remove('soil');
     this.useTool('dig_stick');
@@ -675,6 +688,11 @@ export class Game {
     if (this.logs.length && settle(this.logs, this.ground)) this.logsVer++;
     this.logsVer++;
     this.updateHouses(t.x, t.z);
+    // 床は 50 cm 刻みの水平。足もと（穴の底など）と同じ高さになったら知らせる（となりと平らにつながった）
+    const fl = this.region.heightAt(t.x, t.z);
+    if (Math.abs(fl - feet) < 0.05 && this.region.dig.has(this.region.digKey(Math.floor(t.x), Math.floor(t.z)))) this.say('⛏️ 足もとと同じ高さになった（床が平らにつながった）');
+    const wet = this.region.canal.has(this.region.digKey(Math.floor(t.x), Math.floor(t.z)));
+    if (wet && !this.canalMsg) { this.canalMsg = true; this.say('💧 川の水が流れ込んだ！ 水路の水は飲めて、そばの畑はいつもしめる（掘った穴がつながる間、水が広がる）'); }
     const d = this.region.digAt(t.x, t.z);
     if (dir < 0 && d <= -1.5 && !this.logs.length && !this.pitTip) { this.pitTip = true; this.say('💡 穴の上に丸太を渡して屋根をかけると、家になる（丸太は穴より長く）'); }
     this.work(dir < 0 ? 6 : 4);
@@ -1094,6 +1112,8 @@ export class Game {
       this.staminaDelta = stepStamina(this.body, dt, { mode, grade: p.moving ? p.grade : 0, loadKg: this.inv.mass(), kcal: this.body.kcal, water: this.body.water, fatigue: this.body.fatigue });
     } else this.staminaDelta = 0;
     // 畑の作物（作業でまとめて進む時間・眠っている時間も含めて育つ）
+    // 水路（掘って水をひいたます）から 2 m 以内の畑は、いつも土がしめっている
+    if (this.region.canal.size) for (const f of this.placed) if (f.crop && this.nearCanal(f.x, f.z, 2.5)) f.crop.moist = 1;
     for (const f of this.placed) if (f.crop) growCrop(f.crop, dtMin, this.weather.airTemp(this.region.heightAt(f.x, f.z)), this.weather.raining, this.cropSuit(f.crop.kind, f.x, f.z));
     // 探索した範囲：前に記録した所から 40 m 動いたら記録する
     if (Math.hypot(this.player.x - this.revealAt.x, this.player.z - this.revealAt.z) > 40) { this.map.reveal(this.player.x, this.player.z); this.revealAt = { x: this.player.x, z: this.player.z }; }

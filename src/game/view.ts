@@ -224,16 +224,20 @@ export class View {
     const cuts = (a: number, b: number) => { const o = [a]; for (let k = Math.floor(a) + 1; k < b; k++) o.push(k); o.push(b); return o; };
     const X = cuts(xa, xb), Z = cuts(za, zb), soil = new THREE.Color(0x7a5536), wall = new THREE.Color(0x5e4029);
     const quad = (p: number[][], cc: THREE.Color) => { const [a, b, e, f] = p; pos.push(...a, ...b, ...e, ...a, ...e, ...f); for (let k = 0; k < 6; k++) col.push(cc.r, cc.g, cc.b); };
+    // ますの高さ：掘った・盛ったますは床が水平（digLevel＋量）、ほかはもとの地面
+    const dug = (px: number, pz: number) => r.dig.has(r.digKey(Math.floor(px), Math.floor(pz)));
+    const top = (cx: number, cz: number, px: number, pz: number) => dug(cx, cz) ? r.heightAt(cx, cz) : r.baseHeightAt(px, pz);
     for (let j = 0; j < Z.length - 1; j++) for (let i = 0; i < X.length - 1; i++) {
       const x0 = X[i], x1 = X[i + 1], z0 = Z[j], z1 = Z[j + 1], cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, dd = r.digAt(cx, cz);
-      const h = (x: number, z: number) => r.baseHeightAt(x, z) + dd;
+      const h = (x: number, z: number) => top(cx, cz, x, z);
       if (dd < -0.05) c.copy(soil).multiplyScalar(Math.max(0.65, 1 + dd * 0.12)); else if (dd > 0.05) c.copy(soil).offsetHSL(0, 0, 0.06); else this.colorAt(r, cx, cz, h(cx, cz), 0, c);
       quad([[x0, h(x0, z0), z0], [x0, h(x0, z1), z1], [x1, h(x1, z1), z1], [x1, h(x1, z0), z0]], c);
-      // 壁：となりのますが高ければ、こちら側に壁を立てる（両面）
+      // 壁：境目で、となりのますの方が高ければ、こちら側に垂直な壁を立てる（両面）
       const side = (ax: number, az: number, bx: number, bz: number, nx: number, nz: number) => {
-        const dn = r.digAt(nx, nz); if (dn <= dd + 1e-6) return;
-        const ya = r.baseHeightAt(ax, az), yb = r.baseHeightAt(bx, bz);
-        const w = [[ax, ya + dd, az], [ax, ya + dn, az], [bx, yb + dn, bz], [bx, yb + dd, bz]];
+        if (!dug(cx, cz) && !dug(nx, nz)) return;
+        const ha = h(ax, az), hb = h(bx, bz), na = top(nx, nz, ax, az), nb = top(nx, nz, bx, bz);
+        if (na <= ha + 1e-3 && nb <= hb + 1e-3) return;
+        const w = [[ax, ha, az], [ax, Math.max(ha, na), az], [bx, Math.max(hb, nb), bz], [bx, hb, bz]];
         quad(w, wall); quad([w[3], w[2], w[1], w[0]], wall);
       };
       if (Number.isInteger(x1)) side(x1, z0, x1, z1, x1 + 0.01, cz);
@@ -286,6 +290,12 @@ export class View {
     this.near = new THREE.Mesh(g, this.terrainMat); this.scene.add(this.near);
     // 川・湖の水面（近くの範囲、12 m ごと）
     const w: number[] = [];
+    // 掘った水路の水面（1 m のますごと、G2-8）
+    for (const [k, lv] of r.canal) {
+      const i = Math.floor(k / 2_000_001) - 1_000_000, j = (k % 2_000_001) - 1_000_000;
+      if (i < x0 || j < z0 || i > x0 + size || j > z0 + size) continue;
+      const s2 = lv - 0.03; w.push(i, s2, j, i, s2, j + 1, i + 1, s2, j + 1, i, s2, j, i + 1, s2, j + 1, i + 1, s2, j);
+    }
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
       const xa = x0 + i * d, za = z0 + j * d, cx = xa + d / 2, cz = za + d / 2;
       const kind = r.waterAt(cx, cz);
