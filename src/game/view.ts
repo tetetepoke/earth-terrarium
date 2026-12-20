@@ -219,6 +219,19 @@ export class View {
     if (this.far) { this.scene.remove(this.far); this.far.geometry.dispose(); }
     this.far = new THREE.Mesh(g, this.terrainMat); this.scene.add(this.far);
   }
+  /** 掘った所のまわりのマスの川・湖の水面（1 m ごと）。掘ったますは除く（水路の水は別に描く） */
+  private fineWater(r: Region, xa: number, za: number, xb: number, zb: number, w: number[]) {
+    const cuts = (a: number, b: number) => { const o = [a]; for (let k = Math.floor(a) + 1; k < b; k++) o.push(k); o.push(b); return o; };
+    const X = cuts(xa, xb), Z = cuts(za, zb), sf = (x: number, z: number) => r.rawHeightAt(x, z) - RIVER_FREEBOARD;
+    const lake = r.naturalWaterAt((xa + xb) / 2, (za + zb) / 2) === 'lake' ? r.waterSurfaceAt((xa + xb) / 2, (za + zb) / 2)! : null;
+    for (let j = 0; j < Z.length - 1; j++) for (let i = 0; i < X.length - 1; i++) {
+      const a0 = X[i], a1 = X[i + 1], b0 = Z[j], b1 = Z[j + 1];
+      if (r.dig.has(r.digKey(Math.floor((a0 + a1) / 2), Math.floor((b0 + b1) / 2)))) continue;
+      if (lake !== null) { w.push(a0, lake, b0, a0, lake, b1, a1, lake, b1, a0, lake, b0, a1, lake, b1, a1, lake, b0); continue; }
+      if (Math.max(r.riverMask(a0, b0), r.riverMask(a1, b0), r.riverMask(a0, b1), r.riverMask(a1, b1)) <= RIVER_BANK) continue;
+      w.push(a0, sf(a0, b0), b0, a0, sf(a0, b1), b1, a1, sf(a1, b1), b1, a0, sf(a0, b0), b0, a1, sf(a1, b1), b1, a1, sf(a1, b0), b0);
+    }
+  }
   /** 掘った所のまわりのマスを 1 m のます目で描く。ますの高さ＝もとの地面＋掘った差。差のある境目に垂直な壁 */
   private fineCell(r: Region, xa: number, za: number, xb: number, zb: number, pos: number[], col: number[], c: THREE.Color) {
     const cuts = (a: number, b: number) => { const o = [a]; for (let k = Math.floor(a) + 1; k < b; k++) o.push(k); o.push(b); return o; };
@@ -298,7 +311,10 @@ export class View {
     }
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
       const xa = x0 + i * d, za = z0 + j * d, cx = xa + d / 2, cz = za + d / 2;
-      const kind = r.waterAt(cx, cz);
+      // 掘った所のまわりのマス：川・湖の水面を 1 m ごとに描き、掘ったますには描かない
+      // （水面の板が地面の下に広がっていて、川のそばの穴に、つながっていない水が見えていた。2026-12-19）
+      if (fine.has(j * n + i)) { this.fineWater(r, xa, za, xa + d, za + d, w); continue; }
+      const kind = r.naturalWaterAt(cx, cz);
       if (kind === 'lake') { const s = r.waterSurfaceAt(cx, cz)!; w.push(xa, s, za, xa, s, za + d, xa + d, s, za + d, xa, s, za, xa + d, s, za + d, xa + d, s, za); continue; }
       // 川：角ごとの水面の高さ（下流へなめらかに下がる）。岸の外では地面の下に隠れる
       if (Math.max(r.riverMask(xa, za), r.riverMask(xa + d, za), r.riverMask(xa, za + d), r.riverMask(xa + d, za + d)) <= RIVER_BANK) continue;

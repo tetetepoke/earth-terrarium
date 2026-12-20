@@ -137,3 +137,26 @@ describe('水路（穴を掘って川の水をひく）', () => {
     expect(g.digProblem(b.ex - b.dx + 0.5, b.ez - b.dz + 0.5, -1)).toContain('川');
   });
 });
+
+describe('水路：川の岸のどこでも、ふちを水面より深く掘れば水が入る（2026-12-19「水路が繋がらない」）', () => {
+  it('地域の川の岸（4 方向から）で、岸のますを掘り下げると水が入る', () => {
+    const g = newGame(); const r = g.region, s = r.spawn;
+    let tried = 0, ok = 0; const fails: string[] = [];
+    for (let k = 0; k < 160000 && tried < 60; k++) {
+      const x = s.x + ((k % 400) - 200) * 20 + 0.3, z = s.z + (Math.floor(k / 400) - 200) * 20 + 0.3;
+      if (r.naturalWaterAt(x, z) !== 'river') continue;
+      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        // 川から陸へ進んで、最初の掘れるます
+        let c: { x: number; z: number } | null = null;
+        for (let t = 0; t < 60; t += 0.25) { const px = Math.floor(x + dx * t) + 0.5, pz = Math.floor(z + dz * t) + 0.5; if (!g.digProblem(px, pz, -1)) { c = { x: px, z: pz }; break; } if (!r.naturalWaterAt(x + dx * t, z + dz * t) && t > 3) break; }
+        if (!c) continue;
+        tried++;
+        for (let n = 0; n < 6 && !r.canal.size; n++) r.digCell(c.x, c.z, -1);
+        if (r.canal.size) ok++; else fails.push(`${c.x},${c.z} floor ${r.heightAt(c.x, c.z).toFixed(2)} near ${r.waterNearCell(c.x, c.z)}`);
+        r.digLoad([]);
+      }
+    }
+    expect(tried).toBeGreaterThan(10);
+    expect(ok / tried, fails.slice(0, 5).join(' / ')).toBeGreaterThanOrEqual(0.95);
+  });
+});

@@ -310,7 +310,7 @@ export class Game {
     if (h === 'dig_stick') {
       const t = this.digTarget(), cur = this.region.digAt(t.x, t.z), mk = at(t.x, t.z, 0.4);
       const dp = this.digProblem(t.x, t.z, -1), fp = this.digProblem(t.x, t.z, 1);
-      out.push(dp ? { id: 'dig', icon: '⛏️', label: '掘る', disabled: dp, at: mk, run: () => {} } : { id: 'dig', icon: '⛏️', label: '掘る', note: `土が取れる（${this.digRelLabel(t.x, t.z)}）`, at: mk, run: () => this.digHere(-1) });
+      out.push(dp ? { id: 'dig', icon: '⛏️', label: '掘る', disabled: dp, at: mk, run: () => {} } : { id: 'dig', icon: '⛏️', label: '掘る', note: `土が取れる（${this.digRelLabel(t.x, t.z)}${this.canalHint(t.x, t.z)}）`, at: mk, run: () => this.digHere(-1) });
       if (this.inv.count('soil')) out.push(fp ? { id: 'fill', icon: '🟤', label: '土で埋める・盛る', disabled: fp, at: mk, run: () => {} } : { id: 'fill', icon: '🟤', label: cur < 0 ? '土で埋める' : '土を盛る', note: `土 ${this.inv.count('soil')}`, at: mk, run: () => this.digHere(1) });
     }
     // 丸太：手に持っていれば置く。近くの丸太は拾える
@@ -656,6 +656,14 @@ export class Game {
       if (this.region.canal.has(this.region.digKey(i, j)) && Math.hypot(i + 0.5 - x, j + 0.5 - z) <= r + 0.7) return true;
     return false;
   }
+  /** 川・湖のそばのますなら、水が入るまであと何 m 掘るか（入っていれば「水が入っている」） */
+  canalHint(x: number, z: number) {
+    const r = this.region;
+    if (r.canal.has(r.digKey(Math.floor(x), Math.floor(z)))) return '・💧水が入っている';
+    const sf = r.waterNearCell(x, z); if (sf === null) return '';
+    const need = r.heightAt(x, z) - sf + 0.06;
+    return need > 0 ? `・川の水面まであと${need.toFixed(1)} m` : '';
+  }
   /** 掘る所の床が、足もとより何 m 高い／低いか（床をそろえる目安） */
   digRelLabel(x: number, z: number) {
     const dz = this.region.heightAt(x, z) - this.region.heightAt(this.player.x, this.player.z);
@@ -692,6 +700,7 @@ export class Game {
     const fl = this.region.heightAt(t.x, t.z);
     if (Math.abs(fl - feet) < 0.05 && this.region.dig.has(this.region.digKey(Math.floor(t.x), Math.floor(t.z)))) this.say('⛏️ 足もとと同じ高さになった（床が平らにつながった）');
     const wet = this.region.canal.has(this.region.digKey(Math.floor(t.x), Math.floor(t.z)));
+    if (!wet && dir < 0) { const h2 = this.canalHint(t.x, t.z); if (h2) this.say(`⛏️ 川のそば：${h2.slice(1)}（水面より深く掘ると水が入る）`); }
     if (wet && !this.canalMsg) { this.canalMsg = true; this.say('💧 川の水が流れ込んだ！ 水路の水は飲めて、そばの畑はいつもしめる（掘った穴がつながる間、水が広がる）'); }
     const d = this.region.digAt(t.x, t.z);
     if (dir < 0 && d <= -1.5 && !this.logs.length && !this.pitTip) { this.pitTip = true; this.say('💡 穴の上に丸太を渡して屋根をかけると、家になる（丸太は穴より長く）'); }

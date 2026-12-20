@@ -40,6 +40,9 @@ export interface ResourceNode {
 export const RIVER_BANK = 0.5, RIVER_FULL = 0.85, RIVER_FREEBOARD = 0.3;
 /** 掘る・埋める：1 回で変わる高さ・掘れる深さ・盛れる高さ（m） */
 export const DIG = { step: 0.5, maxDown: 3, maxUp: 1.5 } as const;
+/** 掘ったますのまわりで川・湖を探す点（ますの左下が 0,0。ふちから 1.2 m 以内） */
+const CANAL_PROBE: [number, number][] = [];
+for (const d of [-1.2, -0.6, 0.2, 0.5, 0.8, 1.6, 2.2]) for (const e of [-1.2, -0.6, 0.2, 0.5, 0.8, 1.6, 2.2]) if (d < 0 || d > 1 || e < 0 || e > 1) CANAL_PROBE.push([d, e]);
 const DIG_OFF = 1_000_000, DIG_SPAN = 2_000_001;
 /** 切り株から若木が育ち、また木になるまでの日数（G2-8） */
 export const FELL_REGROW_DAYS = 40;
@@ -155,7 +158,7 @@ export class Region {
       if (d >= 0) continue;
       const i = Math.floor(k / DIG_SPAN) - DIG_OFF, j = (k % DIG_SPAN) - DIG_OFF, f = floor(k);
       let best: number | null = null;
-      for (const [dx, dz] of [[0.5, -0.4], [0.5, 1.4], [-0.4, 0.5], [1.4, 0.5], [-0.4, -0.4], [1.4, -0.4], [-0.4, 1.4], [1.4, 1.4]]) {
+      for (const [dx, dz] of CANAL_PROBE) {
         const x = i + dx, z = j + dz, w = this.naturalWaterAt(x, z);
         if (w !== 'river' && w !== 'lake') continue;
         const sf = w === 'lake' ? (this.env.region.lakeLevel ?? this.baseHeightAt(x, z) + 1) : this.rawHeightAt(x, z) - RIVER_FREEBOARD;
@@ -176,6 +179,17 @@ export class Region {
         q.push([nk, lv]); q.sort((a, b) => b[1] - a[1]);
       }
     }
+  }
+  /** 掘ったます (x, z) のそば（1.2 m 以内）の川・湖の水面の高さ（無ければ null）。水をひくための目安 */
+  waterNearCell(x: number, z: number): number | null {
+    const i = Math.floor(x), j = Math.floor(z); let best: number | null = null;
+    for (const [dx, dz] of CANAL_PROBE) {
+      const px = i + dx, pz = j + dz, w = this.naturalWaterAt(px, pz);
+      if (w !== 'river' && w !== 'lake') continue;
+      const sf = w === 'lake' ? (this.env.region.lakeLevel ?? this.baseHeightAt(px, pz) + 1) : this.rawHeightAt(px, pz) - RIVER_FREEBOARD;
+      if (best === null || sf > best) best = sf;
+    }
+    return best;
   }
   /** 掘った所の一覧（保存用：[i, j, 高さの差]） */
   digSave(): [number, number, number][] { return [...this.dig].map(([k, v]) => [Math.floor(k / DIG_SPAN) - DIG_OFF, (k % DIG_SPAN) - DIG_OFF, +v.toFixed(2)]); }
