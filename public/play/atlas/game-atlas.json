@@ -1821,6 +1821,13 @@
       "model": null,
       "status": "placeholder",
       "source": "図鑑の食材・素材・道具の GLB 待ち（正式IDも未確認）。ゲームが図鑑の造形基準で作る仮モデル"
+    },
+    "G1-T006": {
+      "name": "石のシャベル",
+      "kind": "item",
+      "model": null,
+      "status": "placeholder",
+      "source": "図鑑の食材・素材・道具の GLB 待ち（正式IDも未確認）。ゲームが図鑑の造形基準で作る仮モデル"
     }
   }
 }

@@ -89,6 +89,7 @@ export const ITEMS: Record<ItemId, ItemDef> = {
   spear: { id: 'spear', category: 'weapon', durability: 25, holdM: 1.8,  name: '石槍', icon: '🔱', atlasId: 'G1-T002', use: '手に持って動物に近づくと「突く」（約3 m）、離れていれば「投げる」（約18 m、自動でねらう）', cond: '手に持つ。投げた槍は拾いに行く', massKg: 1.0, note: '長い枝の先に石の刃を縛った槍。離れた所から突ける', tool: { reach: 2.2, damage: 30, chop: 0, cut: 0.4 } },
   bark_container: { id: 'bark_container', category: 'tool', durability: 60, holdM: 0.3,  name: '樹皮の入れ物', icon: '🥣', atlasId: 'G1-T003', use: '川や湖で「水を汲む」と、水を1 L運べる。持ち物から飲める', cond: '持っていれば使える', massKg: 0.25, note: '樹皮を折ってひもで留めた入れ物。水を1 L運べる' },
   dig_stick: { id: 'dig_stick', category: 'tool', durability: 80, holdM: 1.2,  name: '掘り棒', icon: '🦯', atlasId: 'G1-T005', use: '手に持つと、前の地面（1 m 四方）を「掘る」（1回 50 cm、土が取れる）・土で「埋める」。穴を掘って屋根をかけると家になる', cond: '手に持つ。水・川岸・木・建物のそばは掘れない', massKg: 0.6, note: '先をとがらせて火で固めた太い枝。土を掘り起こす', tool: { reach: 0.8, damage: 3, chop: 0, cut: 0 } },
+  stone_shovel: { id: 'stone_shovel', category: 'tool', durability: 200, holdM: 1.3,  name: '石のシャベル', icon: '🪏', atlasId: 'G1-T006', use: '手に持つと「掘る」「埋める」と「⛰️ 整地する」（3×3〜20×20 m・自由な広さを水平にする）。掘り棒より早い', cond: '手に持つ（整地の続きは持っていればよい）', massKg: 1.4, note: '平たく割った石を木の柄にひもで縛りつけたシャベル。土をすくって運べる', tool: { reach: 0.9, damage: 4, chop: 0, cut: 0 } },
   hand_drill: { id: 'hand_drill', category: 'tool', durability: 12, holdM: 0.5,  name: '火きり棒', icon: '🥢', atlasId: 'G1-T004', use: '炉のそばで「火をおこす」（両手で回して摩擦で火種を作る）', cond: '持っていれば使える。雨の中ではつきにくい', massKg: 0.3, note: '乾いた棒を板にあてて両手で回し、摩擦熱で火種を作る（きりもみ式）' },
 };
 
@@ -108,6 +109,7 @@ export interface Recipe { id: string; out: ItemId | BuildKind; n: number; need: 
 export const RECIPES: Recipe[] = [
   { id: 'flake', out: 'flake', n: 2, need: { flint: 1 }, tools: ['stone'], minutes: 5, note: '石でチャートをたたいて割り、鋭い刃を作る' },
   { id: 'dig_stick', out: 'dig_stick', n: 1, need: { branch: 1 }, tools: ['flake'], minutes: 6, note: '太い枝の先を石の刃でとがらせる' },
+  { id: 'stone_shovel', out: 'stone_shovel', n: 1, need: { branch: 1, stone: 1, cord: 1 }, tools: ['flake'], minutes: 15, note: '平たい石を割り、太い枝の柄にひもで縛る' },
   { id: 'cut_log', out: 'log_short', n: 2, need: { log: 1 }, tools: ['stone_axe'], minutes: 10, note: '丸太を石斧で半分に切る（約1.5 m を2本）' },
   { id: 'cord', out: 'cord', n: 1, need: { fiber: 3 }, minutes: 8, note: '繊維を2本ずつよりあわせる' },
   { id: 'hand_drill', out: 'hand_drill', n: 1, need: { dry_branch: 2 }, tools: ['flake'], minutes: 10, note: '棒と火きり板を削って作る' },

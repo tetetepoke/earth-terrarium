@@ -20,6 +20,7 @@ import { Weather } from './weather';
 import { mulberry, hashStr } from './rng';
 import { cookNutrition, eraIndex, methodById, resolveDish, type EraId } from './cooking';
 import { BUILDS, isDwelling, type BuildKind, type Nutrition, type Slot } from './data';
+import { EARTH_WORK, JOB_CHUNK_MIN, LEVEL_FREE, levelMinutes, makeJob, planLevel, SOIL_M3, workJob, type LevelJob, type LevelPlan } from './terraform';
 import { LOG, findHouse, isHouse, packLog, restY, settle, shelterAt, unpackLogs, closest, spanAt, type Log } from './logs';
 
 export const GAME_MIN_PER_SEC = 1, SLEEP_MIN_PER_SEC = 30;
@@ -27,7 +28,9 @@ export const GAME_MIN_PER_SEC = 1, SLEEP_MIN_PER_SEC = 30;
 export interface Campfire { id: number; x: number; z: number; lit: boolean; fuel: number; cooking: { done: number }[]; cooked: number }
 export interface Placed { id: number; kind: Exclude<BuildKind, 'campfire'>; x: number; z: number; rot?: number; items?: [ItemId, number][]; crop?: Crop }
 /** 建てる前の半透明の見本：建てる物・向き・主人公からの距離 */
-export interface Ghost { recipe: string; rot: number; dist: number }
+export interface Ghost { recipe: string; rot: number; dist: number; /** 建てる前に下を自動で整地する（G2-10） */ level?: boolean }
+/** 整地の見本：広さ（3・5・10・20 m か自由）と、おすすめの高さからの段（50 cm ずつ） */
+export interface LevelGhost { size: number | 'free'; w: number; d: number; off: number }
 export interface Thrown { item: ItemId; x: number; z: number }
 /** 画面右に出す「いまできること」。disabled があるときは押せず、理由を表示する */
 export interface GameAction { id: string; icon: string; label: string; note?: string; disabled?: string; at?: { x: number; z: number; h: number }; run: () => void }
@@ -37,7 +40,7 @@ export interface HuntEvent { type: 'throw' | 'hit' | 'miss' | 'kill' | 'thrust';
 /** 投げる距離 m（石槍・石）と、自動で狙いを定める距離 */
 export const THROW_RANGE: Partial<Record<ItemId, number>> = { spear: 18, stone: 12 };
 export const LOCK_RANGE = 24, LOCK_KEEP = 32;
-export const HOTBAR: ItemId[] = ['flake', 'stone_axe', 'spear', 'stone', 'cord', 'log', 'log_short', 'dig_stick', 'hand_drill', 'bark_container'];
+export const HOTBAR: ItemId[] = ['flake', 'stone_axe', 'spear', 'stone', 'cord', 'log', 'log_short', 'dig_stick', 'stone_shovel', 'hand_drill', 'bark_container'];
 export { isDwelling } from './data';
 /** 丸太を置く前の見本：持っている丸太・主人公からの距離・向き（主人公の向きから）・傾き */
 export interface LogGhost { item: 'log' | 'log_short'; dist: number; rot: number; pitch: number }
@@ -68,6 +71,9 @@ export class Game {
   logs: Log[] = [];
   logsVer = 0;
   logGhost: LogGhost | null = null;
+  /** 整地（G2-10）：見本と、進めている作業 */
+  levelGhost: LevelGhost | null = null;
+  levelJobs: LevelJob[] = [];
   fellEvents: FellEvent[] = [];
   thrown: Thrown[] = [];
   player = { x: 0, z: 0, y: 0, facing: 0, crouch: false, running: false, moving: false, swimming: false, grade: 0, gait: 'idle' as Gait, speed: 0 };
@@ -307,11 +313,22 @@ export class Game {
       if (this.inv.count('bark_container')) out.push({ id: 'fill', icon: '🥣', label: '入れ物に水を汲む', run: () => this.drinkHere(true) });
     }
     // 掘る・埋める（掘り棒を手に持つ）：前の 1 m 四方
-    if (h === 'dig_stick') {
+    if (h === 'stone_shovel') out.push({ id: 'level', icon: '⛰️', label: '整地する', note: '3×3〜20×20 m を水平に', run: () => this.beginLevel() });
+    if (h === 'dig_stick' || h === 'stone_shovel') {
       const t = this.digTarget(), cur = this.region.digAt(t.x, t.z), mk = at(t.x, t.z, 0.4);
       const dp = this.digProblem(t.x, t.z, -1), fp = this.digProblem(t.x, t.z, 1);
       out.push(dp ? { id: 'dig', icon: '⛏️', label: '掘る', disabled: dp, at: mk, run: () => {} } : { id: 'dig', icon: '⛏️', label: '掘る', note: `土が取れる（${this.digRelLabel(t.x, t.z)}${this.canalHint(t.x, t.z)}）`, at: mk, run: () => this.digHere(-1) });
       if (this.inv.count('soil')) out.push(fp ? { id: 'fill', icon: '🟤', label: '土で埋める・盛る', disabled: fp, at: mk, run: () => {} } : { id: 'fill', icon: '🟤', label: cur < 0 ? '土で埋める' : '土を盛る', note: `土 ${this.inv.count('soil')}`, at: mk, run: () => this.digHere(1) });
+    }
+    // 整地の続き・建ててある建物の下の整地（G2-10）
+    const job = this.nearJob();
+    if (job) {
+      const left = job.cells.length;
+      out.push({ id: 'levelGo', icon: '⛰️', label: '整地を続ける', note: `残り ${left}/${job.total} ます（3時間まで・${EARTH_WORK[this.earthTool()].name}）`, at: at(job.x, job.z, 0.5), run: () => this.workLevel(job) });
+      out.push({ id: 'levelStop', icon: '✋', label: '整地をやめる', note: job.then ? '建てる予定の材料は返る' : 'ここまでの整地は残る', run: () => this.stopJob(job) });
+    } else if (h === 'stone_shovel' || h === 'dig_stick') {
+      const o = this.placed.find(q => q.kind !== 'cabin' && q.kind !== 'fence' && q.kind !== 'trap' && Math.hypot(q.x - p.x, q.z - p.z) < Math.hypot(BUILDS[q.kind].w, BUILDS[q.kind].d) / 2 + 2.5 && !this.isLevelUnder(q));
+      if (o) { const lp = this.buildLevelPlan(o.kind, o.x, o.z, o.rot ?? 0, o.id), why = this.levelProblem(lp); out.push(why ? { id: 'fixLevel', icon: '⛰️', label: `${BUILDS[o.kind].name}の下を水平に`, disabled: why, run: () => {} } : { id: 'fixLevel', icon: '⛰️', label: `${BUILDS[o.kind].name}の下を水平に`, note: this.planInfo(lp).text, at: at(o.x, o.z, 1.2), run: () => this.fixUnder(o) }); }
     }
     // 丸太：手に持っていれば置く。近くの丸太は拾える
     if (h === 'log' || h === 'log_short') out.push({ id: 'placeLog', icon: '🪵', label: `${ITEMS[h].name}を置く`, note: '向き・傾きを決めて1本ずつ', run: () => this.beginLog(h as 'log' | 'log_short') });
@@ -689,7 +706,8 @@ export class Game {
     const feet = this.region.heightAt(this.player.x, this.player.z);
     if (!this.region.digCell(t.x, t.z, dir)) return false;
     if (dir < 0) this.inv.add('soil'); else this.inv.remove('soil');
-    this.useTool('dig_stick');
+    const tool = this.held() === 'stone_shovel' ? 'stone_shovel' : 'dig_stick';
+    this.useTool(tool);
     spendStamina(this.body, 8);
     this.act('Swing', 1.4);
     // 置いた丸太は下の地面に合わせて載せ直す。穴に屋根をかけた所は家になる
@@ -704,7 +722,132 @@ export class Game {
     if (wet && !this.canalMsg) { this.canalMsg = true; this.say('💧 川の水が流れ込んだ！ 水路の水は飲めて、そばの畑はいつもしめる（掘った穴がつながる間、水が広がる）'); }
     const d = this.region.digAt(t.x, t.z);
     if (dir < 0 && d <= -1.5 && !this.logs.length && !this.pitTip) { this.pitTip = true; this.say('💡 穴の上に丸太を渡して屋根をかけると、家になる（丸太は穴より長く）'); }
-    this.work(dir < 0 ? 6 : 4);
+    this.work(tool === 'stone_shovel' ? (dir < 0 ? 4 : 3) : (dir < 0 ? 6 : 4));
+    return true;
+  }
+
+  // ---------- 整地（G2-10） ----------
+  /** 整地に使う道具（持っている中で早い物） */
+  earthTool(): string { return this.inv.count('stone_shovel') ? 'stone_shovel' : this.inv.count('dig_stick') ? 'dig_stick' : 'hand'; }
+  /** ます (i, j) を整地してよいか。'' は「さわらない（外周）」、文字は理由（できない） */
+  levelCheck(i: number, j: number, inner: boolean, keep?: number): string | null {
+    const r = this.region, x = i + 0.5, z = j + 0.5;
+    const no = (why: string) => inner ? why : '';
+    if (!r.inBounds(x, z, 300)) return no('地域の端');
+    if (r.naturalWaterAt(x, z)) return no('川・湖の中');
+    for (const n of r.nodesNear(x, z, 3)) if (n.r && !n.felled && Math.abs(n.x - x) < 0.5 + n.r * n.scale * 0.6 && Math.abs(n.z - z) < 0.5 + n.r * n.scale * 0.6) return no(n.kind === 'boulder' ? '岩がある' : '木がある（切り倒すと整地できる）');
+    for (const o of this.placed) {
+      if (o.id === keep || o.kind === 'cabin') continue;
+      const b = BUILDS[o.kind], rr = Math.hypot(b.w, b.d) / 2 + 0.2;
+      if (Math.abs(o.x - x) < 0.5 + rr && Math.abs(o.z - z) < 0.5 + rr) return no(`${b.name}がある`);
+    }
+    for (const f of this.fires) if (Math.abs(f.x - x) < 1.2 && Math.abs(f.z - z) < 1.2) return no('焚き火がある');
+    return null;
+  }
+  beginLevel() { this.ghost = null; this.logGhost = null; this.levelGhost = { size: 5, w: 5, d: 5, off: 0 }; }
+  cancelLevel() { this.levelGhost = null; }
+  setLevelSize(size: number | 'free') { const g = this.levelGhost; if (!g) return; g.size = size; if (size !== 'free') { g.w = g.d = size; } g.off = 0; }
+  resizeLevel(dw: number, dd: number) { const g = this.levelGhost; if (!g) return; g.size = 'free'; g.w = Math.max(LEVEL_FREE.min, Math.min(LEVEL_FREE.max, g.w + dw)); g.d = Math.max(LEVEL_FREE.min, Math.min(LEVEL_FREE.max, g.d + dd)); }
+  private planCache: { key: string; plan: LevelPlan } | null = null;
+  /** 整地の見本の計画（主人公の前に、広さ w×d） */
+  levelPlan(): LevelPlan | null {
+    const g = this.levelGhost; if (!g) return null;
+    const p = this.player, ahead = Math.max(g.w, g.d) / 2 + 1;
+    const cx = p.x + Math.sin(p.facing) * ahead, cz = p.z + Math.cos(p.facing) * ahead;
+    const x0 = Math.round(cx - g.w / 2), z0 = Math.round(cz - g.d / 2);
+    return this.cachedPlan(`L${x0},${z0},${g.w},${g.d},${g.off}`, () => {
+      const base = planLevel(this.region, x0, z0, g.w, g.d, (i, j, inn) => this.levelCheck(i, j, inn));
+      return g.off ? planLevel(this.region, x0, z0, g.w, g.d, (i, j, inn) => this.levelCheck(i, j, inn), base.auto + g.off * 0.5) : base;
+    });
+  }
+  private cachedPlan(key: string, make: () => LevelPlan) {
+    key += `|${this.region.digVer}|${this.placed.length}|${this.region.felled.size}`;
+    if (this.planCache?.key !== key) this.planCache = { key, plan: make() };
+    return this.planCache.plan;
+  }
+  /** 計画の説明（削る・盛る・土・時間） */
+  planInfo(p: LevelPlan, tool = this.earthTool()) {
+    const min = levelMinutes(p, tool), soil = this.inv.count('soil');
+    const t = (min >= 90 ? `約${(min / 60).toFixed(1)}時間` : `約${min}分`) + (tool === 'hand' ? '（素手・シャベルなら4倍早い）' : '');
+    const s = p.soilNet >= 0 ? `余る土 +${p.soilNet}` : `土が ${-p.soilNet} 要る（持っている ${soil}）`;
+    return { min, text: `削る ${p.cutM3.toFixed(1)} m³・盛る ${p.fillM3.toFixed(1)} m³・${s}・${t}`, short: p.soilNet < 0 && soil < -p.soilNet ? `土があと ${-p.soilNet - soil} 要る` : '' };
+  }
+  /** 整地の見本の、確定できない理由 */
+  levelProblem(p: LevelPlan | null): string | null {
+    if (!p) return null;
+    if (p.blocked.length) return `整地できない所がある（${p.blocked[0].why}）`;
+    if (!p.cells.length) return 'もう平ら';
+    const need = -p.soilNet - this.inv.count('soil');
+    if (need > 0) return `土があと ${need} 要る（ほかの所を掘ると取れる）`;
+    return null;
+  }
+  /** 整地を始める（確定）。一度に 3 時間まで進め、残りは「整地を続ける」 */
+  confirmLevel(): boolean {
+    const p = this.levelPlan(), err = this.levelProblem(p);
+    if (err || !p) { if (err) this.say(err); return false; }
+    const job = makeJob(this.nextId++, p, p.x0 + p.w / 2, p.z0 + p.d / 2);
+    this.levelJobs.push(job); this.levelGhost = null;
+    this.say(`⛰️ ${p.w}×${p.d} m の整地を始めた（${this.planInfo(p).text}）`);
+    this.workLevel(job);
+    return true;
+  }
+  /** 作業を進める（最大 3 時間）。終わったら建てる・知らせる */
+  workLevel(job: LevelJob, maxMin = JOB_CHUNK_MIN) {
+    const tool = this.earthTool();
+    const res = workJob(this.region, job, maxMin, tool, this.inv.count('soil'));
+    if (res.soilDelta > 0) this.inv.add('soil', res.soilDelta); else if (res.soilDelta < 0) this.inv.remove('soil', -res.soilDelta);
+    if (tool !== 'hand') this.useTool(tool as ItemId, Math.max(1, Math.round(res.used / 30)));
+    if (this.logs.length && settle(this.logs, this.ground)) this.logsVer++;
+    this.logsVer++;
+    this.act('Swing', 1.6);
+    if (res.used) this.work(res.used);
+    if (res.needSoil) this.say(`⛰️ 盛る土が ${res.needSoil} 足りない。ほかの所を掘って土を集めてから続ける`);
+    if (!job.cells.length) {
+      this.levelJobs = this.levelJobs.filter(j => j !== job);
+      if (job.then) { this.placeStructure(job.then.kind as BuildKind, job.then.x, job.then.z, job.then.rot); this.say(`⛰️ 整地が終わり、${BUILDS[job.then.kind as BuildKind].name}を建てた（床は水平）`); }
+      else this.say(job.fix !== undefined ? '⛰️ 建物の下が水平になった' : '⛰️ 整地が終わった（水平になった）');
+      this.updateHouses(job.x, job.z);
+    } else if (!res.needSoil) this.say(`⛰️ 整地の続きがある（残り ${job.cells.length}/${job.total} ます）。近くで「整地を続ける」`);
+  }
+  stopJob(job: LevelJob) {
+    this.levelJobs = this.levelJobs.filter(j => j !== job);
+    if (job.then) { const r = RECIPES.find(x => x.out === job.then!.kind); if (r) for (const [id, n] of Object.entries(r.need) as [ItemId, number][]) this.inv.add(id, n); }
+    if (job.acc >= SOIL_M3) this.inv.add('soil', Math.floor(job.acc / SOIL_M3));
+    this.say('✋ 整地をやめた（ここまで整地した所はそのまま）');
+  }
+  /** 近くの進めている整地 */
+  nearJob(): LevelJob | null {
+    const p = this.player;
+    return this.levelJobs.find(j => Math.hypot(j.x - p.x, j.z - p.z) < 18) ?? null;
+  }
+  /** 建物の下の整地の計画（建物の大きさ＋まわり 1.5 m） */
+  buildLevelPlan(kind: BuildKind, x: number, z: number, rot: number, keep?: number): LevelPlan {
+    const b = BUILDS[kind], c = Math.abs(Math.cos(rot)), s2 = Math.abs(Math.sin(rot));
+    const hw = (b.w * c + b.d * s2) / 2 + 1.5, hd = (b.w * s2 + b.d * c) / 2 + 1.5;
+    const x0 = Math.floor(x - hw), z0 = Math.floor(z - hd), w = Math.ceil(x + hw) - x0, d = Math.ceil(z + hd) - z0;
+    const fx = (b.w * c + b.d * s2) / 2, fz = (b.w * s2 + b.d * c) / 2;
+    // 建物の下（ますが建物にかかる所）は必ず。まわりの 1.5 m は、木・岩・水などでできない所だけ残す
+    const foot = (i: number, j: number) => Math.abs(i + 0.5 - x) < fx + 0.5 && Math.abs(j + 0.5 - z) < fz + 0.5;
+    const check = (i: number, j: number, inner: boolean) => this.levelCheck(i, j, inner, keep);
+    return this.cachedPlan(`B${kind},${x0},${z0},${w},${d},${keep ?? ''}`, () => {
+      // 高さは建物の真ん中の地面に合わせる（建物が浮いたり埋まったりしない）
+      const t = Math.round(this.region.heightAt(x, z) / 0.5) * 0.5;
+      return planLevel(this.region, x0, z0, w, d, check, t, true, (i, j) => !foot(i, j));
+    });
+  }
+  /** 建物の下が水平か（4 すみと真ん中の高さの差が 5 cm 以内） */
+  isLevelUnder(o: Placed) {
+    const pts = this.footprint(o.kind, o.x, o.z, o.rot ?? 0), hs = pts.map(q => this.region.heightAt(q.x, q.z));
+    return Math.max(...hs) - Math.min(...hs) < 0.05;
+  }
+  /** 建ててある建物の下を整地する（建物は動かさない） */
+  fixUnder(o: Placed) {
+    const p = this.buildLevelPlan(o.kind, o.x, o.z, o.rot ?? 0, o.id), err = this.levelProblem(p);
+    if (err) { this.say(err); return false; }
+    const job = makeJob(this.nextId++, p, o.x, o.z); job.fix = o.id;
+    this.levelJobs.push(job);
+    this.say(`⛰️ ${BUILDS[o.kind].name}の下を整地する（${this.planInfo(p).text}）`);
+    this.workLevel(job);
     return true;
   }
 
@@ -838,7 +981,10 @@ export class Game {
     if (pts.some(q => !r.inBounds(q.x, q.z, 300))) return 'ここには建てられない（地域の端）';
     if (pts.some(q => r.waterAt(q.x, q.z))) return '水の上には建てられない';
     const hs = pts.map(q => r.heightAt(q.x, q.z));
-    if (Math.max(...hs) - Math.min(...hs) > b.maxRise) return `傾きが急すぎる（高さの差 ${(Math.max(...hs) - Math.min(...hs)).toFixed(1)} m）`;
+    if (this.ghost?.level && kind !== 'campfire' && kind !== 'fence' && kind !== 'trap') {
+      const lp = this.buildLevelPlan(kind, x, z, rot), why = this.levelProblem(lp);
+      if (why && why !== 'もう平ら') return why.startsWith('整地できない') ? `自動整地：${why}` : why;
+    } else if (Math.max(...hs) - Math.min(...hs) > b.maxRise) return `傾きが急すぎる（高さの差 ${(Math.max(...hs) - Math.min(...hs)).toFixed(1)} m）`;
     const rad = Math.hypot(b.w, b.d) / 2;
     for (const n of r.nodesNear(x, z, rad + 2)) if (n.r && Math.hypot(n.x - x, n.z - z) < rad * 0.7 + n.r * n.scale) return n.kind === 'boulder' ? '岩がじゃま' : '木がじゃま';
     for (const o of [...this.placed, ...this.fires]) { const k: BuildKind = 'kind' in o ? o.kind : 'campfire'; const rr = Math.hypot(BUILDS[k].w, BUILDS[k].d) / 2; if (Math.hypot(o.x - x, o.z - z) < (rad + rr) * 0.6 && !(k === 'campfire' && kind === 'shelter') && !(k === 'shelter' && kind !== 'shelter' && kind !== 'fence')) return `${BUILDS[k].name}と重なる`; }
@@ -853,7 +999,7 @@ export class Game {
   beginBuild(recipeId: string) {
     const r = RECIPES.find(x => x.id === recipeId); if (!r?.place) return;
     const b = BUILDS[r.out as BuildKind];
-    this.ghost = { recipe: recipeId, rot: 0, dist: Math.max(2, Math.hypot(b.w, b.d) / 2 + 1.2) };
+    this.ghost = { recipe: recipeId, rot: 0, dist: Math.max(2, Math.hypot(b.w, b.d) / 2 + 1.2), level: !['campfire', 'fence', 'trap'].includes(r.out) };
   }
   cancelBuild() { this.ghost = null; }
   /** 見本の場所に建てる。建てたら true */
@@ -862,6 +1008,20 @@ export class Game {
     const r = RECIPES.find(x => x.id === g.recipe)!;
     const err = this.buildProblem(r.out as BuildKind, at.x, at.z, at.rot) ?? (this.inv.missing(r).length ? `素材が足りない：${this.inv.missing(r).join('、')}` : null);
     if (err) { this.say(err); return false; }
+    const kind = r.out as BuildKind;
+    if (g.level && kind !== 'campfire' && kind !== 'fence' && kind !== 'trap') {
+      const lp = this.buildLevelPlan(kind, at.x, at.z, at.rot);
+      if (lp.cells.length) {
+        // 自動整地：材料は今使い、整地が終わったら建てる（短ければすぐ）
+        this.inv.craft(r);
+        const job = makeJob(this.nextId++, lp, at.x, at.z); job.then = { kind, x: at.x, z: at.z, rot: at.rot };
+        this.levelJobs.push(job); this.ghost = null;
+        this.say(`⛰️ 自動整地：${BUILDS[kind].name}の下を水平にする（${this.planInfo(lp).text}）`);
+        this.workLevel(job);
+        if (!job.cells.length) this.work(r.minutes);
+        return true;
+      }
+    }
     this.craft(r, at);
     if (this.inv.missing(r).length) this.ghost = null; // 続けて建てられる物（柵など）は見本を残す
     return true;
@@ -1187,7 +1347,7 @@ export class Game {
       body: { ...this.body, nutr: { ...this.body.nutr } }, inv: [...this.inv.items.entries()],
       player: { ...this.player }, weather: { minutes: this.weather.minutes, raining: this.weather.raining },
       map: this.map.save(), village: this.village, people: this.people.save(),
-      fires: this.fires, placed: this.placed, logs: this.logs.map(packLog), felled: [...this.region.felled], dig: this.region.digSave(), thrown: this.thrown, lives: this.lives, nextId: this.nextId, lastDay: this.lastDay,
+      fires: this.fires, placed: this.placed, logs: this.logs.map(packLog), felled: [...this.region.felled], dig: this.region.digSave(), ramp: this.region.rampSave(), levelJobs: this.levelJobs, thrown: this.thrown, lives: this.lives, nextId: this.nextId, lastDay: this.lastDay,
       eco: this.eco.save(this.player.x, this.player.z), stocks: this.region.changedStocks(), nodesVer: NODES_VERSION, equipped: this.equipped as ItemId | null, wear: this.wear, gear: this.gear, era: this.era as EraId, dishFood: this.dishFood, knownDishes: this.knownDishes, discovered: [...this.discovered], achieved: [...this.achieved],
     };
   }
@@ -1206,6 +1366,10 @@ export class Game {
     this.logGhost = null;
     this.region.restoreFelled((s as { felled?: unknown }).felled);
     this.region.digLoad((s as { dig?: unknown }).dig);
+    this.region.rampLoad((s as { ramp?: unknown }).ramp);
+    const lj = (s as { levelJobs?: unknown }).levelJobs;
+    this.levelJobs = Array.isArray(lj) ? lj.filter((j): j is LevelJob => !!j && typeof j === 'object' && Array.isArray((j as LevelJob).cells) && (j as LevelJob).cells.every(c => Array.isArray(c) && (c.length === 3 || c.length === 7) && c.every(Number.isFinite))) : [];
+    this.levelGhost = null;
     // 木・草の決め方が変わった古いセーブ（G3-2 より前）は、採った量を読まない（同じ場所に別の植物が生えるため）
     if ((s as { nodesVer?: number }).nodesVer === NODES_VERSION) this.region.restoreStocks(s.stocks);
     this.equipped = (s as { equipped?: ItemId | null }).equipped ?? null; // 以前の保存データには無い（素手で再開）
