@@ -383,9 +383,9 @@
     "A00008": {
       "name": "ゾウ",
       "kind": "animal",
-      "model": null,
-      "status": "placeholder",
-      "source": "図鑑 A00008（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+      "model": "models/A00008_Elephant.glb",
+      "status": "official",
+      "source": "立体図鑑 A00008（頂点カラー・ゲーム用GLB）"
     },
     "A00009": {
       "name": "キリン",
@@ -397,9 +397,9 @@
     "A00010": {
       "name": "サイ",
       "kind": "animal",
-      "model": null,
-      "status": "placeholder",
-      "source": "図鑑 A00010（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+      "model": "models/A00010_Rhino.glb",
+      "status": "official",
+      "source": "立体図鑑 A00010（頂点カラー・ゲーム用GLB）"
     },
     "A00011": {
       "name": "シマウマ",
@@ -425,23 +425,23 @@
     "A00014": {
       "name": "カエル",
       "kind": "animal",
-      "model": null,
-      "status": "placeholder",
-      "source": "図鑑 A00014（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+      "model": "models/A00014_Frog.glb",
+      "status": "official",
+      "source": "立体図鑑 A00014（頂点カラー・ゲーム用GLB）"
     },
     "A00015": {
       "name": "カワウソ",
       "kind": "animal",
-      "model": null,
-      "status": "placeholder",
-      "source": "図鑑 A00015（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+      "model": "models/A00015_Otter.glb",
+      "status": "official",
+      "source": "立体図鑑 A00015（頂点カラー・ゲーム用GLB）"
     },
     "A00016": {
       "name": "カバ",
       "kind": "animal",
-      "model": null,
-      "status": "placeholder",
-      "source": "図鑑 A00016（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+      "model": "models/A00016_Hippo.glb",
+      "status": "official",
+      "source": "立体図鑑 A00016（頂点カラー・ゲーム用GLB）"
     },
     "A00017": {
       "name": "フラミンゴ",
@@ -453,9 +453,9 @@
     "A00018": {
       "name": "ワニ",
       "kind": "animal",
-      "model": null,
-      "status": "placeholder",
-      "source": "図鑑 A00018（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+      "model": "models/A00018_Crocodile.glb",
+      "status": "official",
+      "source": "立体図鑑 A00018（頂点カラー・ゲーム用GLB）"
     },
     "A00019": {
       "name": "クジラ",
@@ -509,16 +509,16 @@
     "A00027": {
       "name": "カメ",
       "kind": "animal",
-      "model": null,
-      "status": "placeholder",
-      "source": "図鑑 A00027（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+      "model": "models/A00027_Turtle.glb",
+      "status": "official",
+      "source": "立体図鑑 A00027（頂点カラー・ゲーム用GLB）"
     },
     "A00028": {
       "name": "リス",
       "kind": "animal",
-      "model": null,
-      "status": "placeholder",
-      "source": "図鑑 A00028（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+      "model": "models/A00028_Squirrel.glb",
+      "status": "official",
+      "source": "立体図鑑 A00028（頂点カラー・ゲーム用GLB）"
     },
     "A00029": {
       "name": "ミツバチ",
@@ -579,9 +579,9 @@
     "A00037": {
       "name": "ノネズミ",
       "kind": "animal",
-      "model": null,
-      "status": "placeholder",
-      "source": "図鑑 A00037（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+      "model": "models/A00037_Mouse.glb",
+      "status": "official",
+      "source": "立体図鑑 A00037（頂点カラー・ゲーム用GLB）"
     },
     "A00038": {
       "name": "カタツムリ",
@@ -838,9 +838,9 @@
     "A00075": {
       "name": "サル",
       "kind": "animal",
-      "model": null,
-      "status": "placeholder",
-      "source": "図鑑 A00075（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+      "model": "models/A00075_Monkey.glb",
+      "status": "official",
+      "source": "立体図鑑 A00075（頂点カラー・ゲーム用GLB）"
     },
     "A00076": {
       "name": "バク",
@@ -971,9 +971,9 @@
     "A00094": {
       "name": "オカピ",
       "kind": "animal",
-      "model": null,
-      "status": "placeholder",
-      "source": "図鑑 A00094（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+      "model": "models/A00094_Okapi.glb",
+      "status": "official",
+      "source": "立体図鑑 A00094（頂点カラー・ゲーム用GLB）"
     },
     "A00095": {
       "name": "ワオキツネザル",
@@ -1083,16 +1083,16 @@
     "A00110": {
       "name": "カメレオン",
       "kind": "animal",
-      "model": null,
-      "status": "placeholder",
-      "source": "図鑑 A00110（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+      "model": "models/A00110_Chameleon.glb",
+      "status": "official",
+      "source": "立体図鑑 A00110（頂点カラー・ゲーム用GLB）"
     },
     "A00111": {
       "name": "センザンコウ",
       "kind": "animal",
-      "model": null,
-      "status": "placeholder",
-      "source": "図鑑 A00111（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+      "model": "models/A00111_Pangolin.glb",
+      "status": "official",
+      "source": "立体図鑑 A00111（頂点カラー・ゲーム用GLB）"
     },
     "A00112": {
       "name": "オオアリクイ",
@@ -1104,9 +1104,9 @@
     "A00113": {
       "name": "モモイロペリカン",
       "kind": "animal",
-      "model": null,
-      "status": "placeholder",
-      "source": "図鑑 A00113（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+      "model": "models/A00113_Pelican.glb",
+      "status": "official",
+      "source": "立体図鑑 A00113（頂点カラー・ゲーム用GLB）"
     },
     "A00114": {
       "name": "ユリカモメ",
@@ -1118,16 +1118,16 @@
     "A00115": {
       "name": "ハシビロコウ",
       "kind": "animal",
-      "model": null,
-      "status": "placeholder",
-      "source": "図鑑 A00115（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+      "model": "models/A00115_Shoebill.glb",
+      "status": "official",
+      "source": "立体図鑑 A00115（頂点カラー・ゲーム用GLB）"
     },
     "A00116": {
       "name": "アオサギ",
       "kind": "animal",
-      "model": null,
-      "status": "placeholder",
-      "source": "図鑑 A00116（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+      "model": "models/A00116_Heron.glb",
+      "status": "official",
+      "source": "立体図鑑 A00116（頂点カラー・ゲーム用GLB）"
     },
     "A00117": {
       "name": "カブトガニ",
@@ -1230,9 +1230,9 @@
     "A00132": {
       "name": "ヤマアラシ",
       "kind": "animal",
-      "model": null,
-      "status": "placeholder",
-      "source": "図鑑 A00132（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+      "model": "models/A00132_Porcupine.glb",
+      "status": "official",
+      "source": "立体図鑑 A00132（頂点カラー・ゲーム用GLB）"
     },
     "A00133": {
       "name": "オオサイチョウ",
