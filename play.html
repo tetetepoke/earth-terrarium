@@ -60,6 +60,11 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #9ccbe0; fon
 #buildBar { position: fixed; right: calc(12px + var(--sa-r)); bottom: calc(10px + var(--sa-b)); width: min(270px, 36vw); background: rgb(30, 40, 35); z-index: 30; border-radius: 18px; padding: 8px; color: #fff; display: grid; gap: 6px; }
 #buildBar[hidden] { display: none; }
 #bbTilt[hidden] { display: none; }
+#bbLvSize button, #bbLvFree button { font-size: 13px; padding: 8px 2px; }
+#bbLvSize button.on { background: #6fe07a; color: #10301a; }
+#bbWD, #bbHVal { align-self: center; text-align: center; font-size: 12px; min-width: 52px; }
+#bbAuto { font-size: 13px; }
+#bbAuto.off { background: #555; color: #ddd; }
 @media (orientation: portrait) { #buildBar { width: min(330px, calc(100vw - 24px - var(--sa-l) - var(--sa-r))); bottom: calc(96px + var(--sa-b)); } }
 #bbTiltVal { align-self: center; text-align: center; font-size: 13px; min-width: 64px; }
 #bbName { font-weight: 800; font-size: 14px; text-align: center; }
@@ -520,7 +525,16 @@ body.menu #miniWrap { display: none; }
 <div id="actions"></div>
 <div id="buildBar" hidden>
   <div id="bbName"></div>
-  <div class="bb-row">
+  <div class="bb-row" id="bbLvSize" hidden>
+    <button data-sz="3">3m</button><button data-sz="5">5m</button><button data-sz="10">10m</button><button data-sz="20">20m</button><button data-sz="free">自由</button>
+  </div>
+  <div class="bb-row" id="bbLvFree" hidden>
+    <button id="bbWm" aria-label="幅を狭く">幅−</button><button id="bbWp" aria-label="幅を広く">幅＋</button><b id="bbWD">5×5</b><button id="bbDm" aria-label="奥行きを狭く">奥−</button><button id="bbDp" aria-label="奥行きを広く">奥＋</button>
+  </div>
+  <div class="bb-row" id="bbLvH" hidden>
+    <button id="bbHd" aria-label="低く">▼</button><b id="bbHVal">おすすめ</b><button id="bbHu" aria-label="高く">▲</button>
+  </div>
+  <div class="bb-row" id="bbMove">
     <button id="bbRotL" aria-label="左に回す">⟲</button>
     <button id="bbRotR" aria-label="右に回す">⟳</button>
     <button id="bbNear" aria-label="近くに">⬇</button>
@@ -530,6 +544,9 @@ body.menu #miniWrap { display: none; }
     <button id="bbTiltDown" aria-label="寝かせる">⤵</button>
     <b id="bbTiltVal">寝かせる</b>
     <button id="bbTiltUp" aria-label="立てる">⤴</button>
+  </div>
+  <div class="bb-row" id="bbAutoRow" hidden>
+    <button id="bbAuto" class="lv">⛰️ 自動整地：する</button>
   </div>
   <div class="bb-row">
     <button id="bbCancel" class="no">✕ やめる</button>

@@ -50,15 +50,21 @@ async function boot() {
   $('bbRotL').onclick = () => rot(Math.PI / 8); $('bbRotR').onclick = () => rot(-Math.PI / 8);
   $('bbNear').onclick = () => dist(-0.5); $('bbFar').onclick = () => dist(0.5);
   $('bbTiltUp').onclick = () => tilt(1); $('bbTiltDown').onclick = () => tilt(-1);
-  $('bbCancel').onclick = () => { game.cancelBuild(); game.cancelLog(); };
-  $('bbOk').onclick = () => { if (game.logGhost ? game.placeLog() : game.confirmBuild()) { sfx.butcher(); hudT = -1; } };
+  $('bbCancel').onclick = () => { game.cancelBuild(); game.cancelLog(); game.cancelLevel(); };
+  $('bbOk').onclick = () => { if (game.levelGhost ? game.confirmLevel() : game.logGhost ? game.placeLog() : game.confirmBuild()) { sfx.butcher(); hudT = -1; } };
+  // 整地（G2-10）：広さ・自由な広さ・高さ。建てるときの自動整地の切りかえ
+  for (const b of Array.from($('bbLvSize').querySelectorAll('button'))) b.addEventListener('click', () => { const v = (b as HTMLElement).dataset.sz!; game.setLevelSize(v === 'free' ? 'free' : Number(v)); hudT = -1; });
+  $('bbWm').onclick = () => { game.resizeLevel(-1, 0); hudT = -1; }; $('bbWp').onclick = () => { game.resizeLevel(1, 0); hudT = -1; };
+  $('bbDm').onclick = () => { game.resizeLevel(0, -1); hudT = -1; }; $('bbDp').onclick = () => { game.resizeLevel(0, 1); hudT = -1; };
+  $('bbHd').onclick = () => { if (game.levelGhost) game.levelGhost.off--; hudT = -1; }; $('bbHu').onclick = () => { if (game.levelGhost) game.levelGhost.off++; hudT = -1; };
+  $('bbAuto').onclick = () => { if (game.ghost) game.ghost.level = !game.ghost.level; hudT = -1; };
   setupHud(game, view);
   // コントローラー（Proコンなど）
   const pad = new Gamepad(input, {
     menuOpen: () => pouch.open || talk.open,
     closeMenu: () => { if (talk.open) talk.hide(); else pouch.hide(); },
     openMenu: scr => { const close = () => { hudT = -1; hotbarKey = ''; }; if (!pouch.open) pouch.show(close, (scr ?? 'pouch') as Screen); else if (scr) pouch.go(scr as Screen); hudT = -1; },
-    building: () => !!game.ghost || !!game.logGhost,
+    building: () => !!game.ghost || !!game.logGhost || !!game.levelGhost,
     look: (dx, dy) => { if (!dx && !dy) return; lastLook = performance.now(); view.camYaw -= dx * 0.045; view.camPitch = clamp(view.camPitch + dy * 0.03, -0.1, 1.2); },
     camBehind: () => { view.camYaw = game.player.facing; lastLook = performance.now(); },
     toast: msg => game.say(msg),
@@ -428,10 +434,25 @@ function hud(game: Game, view: View) {
       }
     }
     if (zkT <= 0) $('zukanToast').hidden = true;
-    const building = !!game.ghost || !!game.logGhost;
+    const building = !!game.ghost || !!game.logGhost || !!game.levelGhost;
     $('buildBar').hidden = !building; $('actions').hidden = building; $('toolInfo').hidden = building || $('toolInfo').hidden;
     $('bbTilt').hidden = !game.logGhost;
-    if (game.logGhost) {
+    const lv = game.levelGhost;
+    $('bbLvSize').hidden = !lv; $('bbLvFree').hidden = !lv || lv.size !== 'free'; $('bbLvH').hidden = !lv; $('bbMove').hidden = !!lv;
+    const autoable = !!game.ghost && !['campfire', 'fence', 'trap'].includes(RECIPES.find(x => x.id === game.ghost!.recipe)?.out ?? '');
+    $('bbAutoRow').hidden = !autoable;
+    if (autoable) { $('bbAuto').textContent = game.ghost!.level ? '⛰️ 自動整地：する' : '⛰️ 自動整地：しない'; $('bbAuto').classList.toggle('off', !game.ghost!.level); }
+    if (lv) {
+      const p = game.levelPlan()!, why = game.levelProblem(p), info = game.planInfo(p);
+      for (const b of Array.from($('bbLvSize').querySelectorAll('button'))) b.classList.toggle('on', String(lv.size) === (b as HTMLElement).dataset.sz);
+      $('bbWD').textContent = `${lv.w}×${lv.d} m`;
+      const dz = p.target - game.region.heightAt(game.player.x, game.player.z);
+      $('bbHVal').textContent = `${lv.off === 0 ? 'おすすめ' : `${lv.off > 0 ? '+' : ''}${(lv.off * 0.5).toFixed(1)} m`}・足もと${dz >= 0 ? '+' : '−'}${Math.abs(dz).toFixed(1)} m`;
+      $('bbName').textContent = `⛰️ ${lv.w}×${lv.d} m を整地する（緑の高さで水平に）`;
+      ($('bbOk') as HTMLButtonElement).textContent = '✓ 整地する';
+      ($('bbOk') as HTMLButtonElement).disabled = !!why && why !== 'もう平ら' ? true : why === 'もう平ら';
+      $('bbWhy').textContent = why ? `${why}${p.blocked.length ? '：赤います' : ''}` : `${info.text}（歩いて場所を動かす）`;
+    } else if (game.logGhost) {
       const lg = game.ghostLog()!, why = game.logProblem(lg) ?? (game.inv.count(game.logGhost.item) < 1 ? '丸太がない' : '');
       const deg = Math.round(game.logGhost.pitch * 180 / Math.PI);
       $('bbName').textContent = `🪵 ${game.logGhost.item === 'log' ? '丸太' : '短い丸太'}を置く（残り${game.inv.count(game.logGhost.item)}本）`;
@@ -443,7 +464,9 @@ function hud(game: Game, view: View) {
       const r = RECIPES.find(x => x.id === game.ghost!.recipe)!, kind = r.out as BuildKind, gp = game.ghostPos()!;
       const why = game.buildProblem(kind, gp.x, gp.z, gp.rot) ?? (game.inv.missing(r).length ? '素材が足りない' : '');
       $('bbName').textContent = `${BUILDS[kind].icon} ${BUILDS[kind].name}を建てる`;
-      ($('bbOk') as HTMLButtonElement).disabled = !!why; $('bbWhy').textContent = why || '緑の場所に建てられる（歩いて動かせる）';
+      let ok = '緑の場所に建てられる（歩いて動かせる）';
+      if (game.ghost!.level && autoable && !why) { const lp = game.buildLevelPlan(kind, gp.x, gp.z, gp.rot); if (lp.cells.length) ok = `自動整地してから建てる：${game.planInfo(lp).text}`; }
+      ($('bbOk') as HTMLButtonElement).disabled = !!why; $('bbWhy').textContent = why || ok;
     }
     renderActions(game, view);
     renderHotbar(game);

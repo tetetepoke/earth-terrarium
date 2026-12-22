@@ -238,18 +238,26 @@ export class View {
     const X = cuts(xa, xb), Z = cuts(za, zb), soil = new THREE.Color(0x7a5536), wall = new THREE.Color(0x5e4029);
     const quad = (p: number[][], cc: THREE.Color) => { const [a, b, e, f] = p; pos.push(...a, ...b, ...e, ...a, ...e, ...f); for (let k = 0; k < 6; k++) col.push(cc.r, cc.g, cc.b); };
     // ますの高さ：掘った・盛ったますは床が水平（digLevel＋量）、ほかはもとの地面
-    const dug = (px: number, pz: number) => r.dig.has(r.digKey(Math.floor(px), Math.floor(pz)));
-    const top = (cx: number, cz: number, px: number, pz: number) => dug(cx, cz) ? r.heightAt(cx, cz) : r.baseHeightAt(px, pz);
+    const dug = (px: number, pz: number) => r.isShaped(Math.floor(px), Math.floor(pz));
+    // ますの中の点 (px, pz) の高さ：掘った床は水平、斜面のますはすみから、ほかはもとの地面
+    const top = (cx: number, cz: number, px: number, pz: number) => {
+      const i = Math.floor(cx), j = Math.floor(cz), k = r.digKey(i, j);
+      if (r.dig.has(k)) return r.heightAt(cx, cz);
+      const c = r.ramp.get(k);
+      if (c) { const u = Math.min(1, Math.max(0, px - i)), v = Math.min(1, Math.max(0, pz - j)); return (c[0] * (1 - u) + c[1] * u) * (1 - v) + (c[2] * (1 - u) + c[3] * u) * v; }
+      return r.baseHeightAt(px, pz);
+    };
     for (let j = 0; j < Z.length - 1; j++) for (let i = 0; i < X.length - 1; i++) {
       const x0 = X[i], x1 = X[i + 1], z0 = Z[j], z1 = Z[j + 1], cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, dd = r.digAt(cx, cz);
       const h = (x: number, z: number) => top(cx, cz, x, z);
-      if (dd < -0.05) c.copy(soil).multiplyScalar(Math.max(0.65, 1 + dd * 0.12)); else if (dd > 0.05) c.copy(soil).offsetHSL(0, 0, 0.06); else this.colorAt(r, cx, cz, h(cx, cz), 0, c);
+      if (r.ramp.has(r.digKey(Math.floor(cx), Math.floor(cz)))) this.colorAt(r, cx, cz, h(cx, cz), 0, c);
+      else if (dd < -0.05) c.copy(soil).multiplyScalar(Math.max(0.65, 1 + dd * 0.12)); else if (dd > 0.05) c.copy(soil).offsetHSL(0, 0, 0.06); else this.colorAt(r, cx, cz, h(cx, cz), 0, c);
       quad([[x0, h(x0, z0), z0], [x0, h(x0, z1), z1], [x1, h(x1, z1), z1], [x1, h(x1, z0), z0]], c);
       // 壁：境目で、となりのますの方が高ければ、こちら側に垂直な壁を立てる（両面）
       const side = (ax: number, az: number, bx: number, bz: number, nx: number, nz: number) => {
         if (!dug(cx, cz) && !dug(nx, nz)) return;
         const ha = h(ax, az), hb = h(bx, bz), na = top(nx, nz, ax, az), nb = top(nx, nz, bx, bz);
-        if (na <= ha + 1e-3 && nb <= hb + 1e-3) return;
+        if (na <= ha + 0.02 && nb <= hb + 0.02) return;
         const w = [[ax, ha, az], [ax, Math.max(ha, na), az], [bx, Math.max(hb, nb), bz], [bx, hb, bz]];
         quad(w, wall); quad([w[3], w[2], w[1], w[0]], wall);
       };
@@ -275,7 +283,7 @@ export class View {
     const y = (i: number, j: number) => Y[j * (n + 1) + i];
     // 掘った・盛った所（G2-8）：そのまわり 1 m にかかるマスは、1 m のます目で細かく描く（穴の壁は垂直）
     const fine = new Set<number>();
-    for (const k of r.dig.keys()) {
+    for (const k of [...r.dig.keys(), ...r.ramp.keys()]) {
       const di = Math.floor(k / 2_000_001) - 1_000_000, dj = (k % 2_000_001) - 1_000_000;
       const a0 = Math.floor((di - 1 - x0) / d), a1 = Math.floor((di + 2 - x0) / d), b0 = Math.floor((dj - 1 - z0) / d), b1 = Math.floor((dj + 2 - z0) / d);
       for (let b = b0; b <= b1; b++) for (let a = a0; a <= a1; a++) if (a >= 0 && b >= 0 && a < n && b < n) fine.add(b * n + a);
@@ -369,6 +377,7 @@ export class View {
     this.stumpMesh.instanceMatrix.needsUpdate = true;
   }
   private stumpMesh?: THREE.InstancedMesh;
+  private structDig = -1;
 
   // ---------- 丸太（G2-8） ----------
   private logMesh?: THREE.InstancedMesh;
@@ -376,6 +385,31 @@ export class View {
   private logGhostObj?: THREE.Mesh;
   /** 掘り棒を持っているとき、掘る 1 m 四方を囲う枠（掘れる＝緑・掘れない＝赤）。2026-12-19 ユーザーの要望 */
   private digMarker?: THREE.Group;
+  /** 整地のプレビュー（G2-10）：整地後の床の高さに、半透明の緑（外周の段はうすい緑）、できないますは赤 */
+  private levelObj?: THREE.Mesh;
+  private levelKey = '';
+  private syncLevelPreview() {
+    const g = this.game;
+    let plan = g.levelPlan();
+    if (!plan && g.ghost?.level) { const r0 = RECIPES.find(x => x.id === g.ghost!.recipe), at = g.ghostPos(); if (r0 && at && !['campfire', 'fence', 'trap'].includes(r0.out)) plan = g.buildLevelPlan(r0.out as BuildKind, at.x, at.z, at.rot); }
+    if (!plan) { if (this.levelObj) this.levelObj.visible = false; this.levelKey = ''; return; }
+    const key = `${plan.x0},${plan.z0},${plan.w},${plan.d},${plan.target},${plan.cells.length},${plan.blocked.length},${g.region.digVer}`;
+    if (key !== this.levelKey) {
+      this.levelKey = key;
+      const pos: number[] = [], col: number[] = [], r = g.region;
+      // y は [左下, 右下, 左上, 右上]（外周の斜面は傾いた四角）
+      const quad = (i: number, j: number, y: number[], c: number[]) => { pos.push(i, y[0], j, i, y[2], j + 1, i + 1, y[3], j + 1, i, y[0], j, i + 1, y[3], j + 1, i + 1, y[1], j); for (let k = 0; k < 6; k++) col.push(...c); };
+      for (const c of plan.cells) quad(c.i, c.j, (c.ramp ?? [c.to, c.to, c.to, c.to]).map(v => v + 0.06), c.ring ? [0.6, 0.92, 0.65] : [0.3, 0.85, 0.4]);
+      for (const b of plan.blocked) { const y = r.cellHeight(b.i, b.j) + 0.08; quad(b.i, b.j, [y, y, y, y], [0.9, 0.3, 0.22]); }
+      const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+      // 四角を 0.92 m に縮める（すき間が 1 m の目盛りになる）
+      const P = geo.attributes.position as THREE.BufferAttribute;
+      for (let k = 0; k < P.count; k++) { const x = P.getX(k), z = P.getZ(k), cx = Math.floor(x) + 0.5, cz = Math.floor(z) + 0.5; P.setX(k, cx + (x - cx) * 0.92); P.setZ(k, cz + (z - cz) * 0.92); }
+      if (!this.levelObj) { this.levelObj = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.45, depthWrite: false, side: THREE.DoubleSide })); this.levelObj.renderOrder = 4; this.levelObj.frustumCulled = false; this.scene.add(this.levelObj); }
+      else { this.levelObj.geometry.dispose(); this.levelObj.geometry = geo; }
+    }
+    this.levelObj!.visible = true;
+  }
   private syncDigMarker() {
     const g = this.game;
     if (g.held() !== 'dig_stick' || !g.body.alive) { if (this.digMarker) this.digMarker.visible = false; return; }
@@ -530,6 +564,12 @@ export class View {
     }
     const lit = g.fires.filter(f => f.lit).sort((a, b) => Math.hypot(a.x - g.player.x, a.z - g.player.z) - Math.hypot(b.x - g.player.x, b.z - g.player.z))[0];
     if (lit) { this.fireLight.position.set(lit.x, r.heightAt(lit.x, lit.z) + 1, lit.z); this.fireLight.intensity = 6 + Math.sin(performance.now() / 90) * 0.8; } else this.fireLight.intensity = 0;
+    // 地面を掘った・整地したら、建物と焚き火を地面の高さに置き直す（浮いたり埋まったりしない）
+    if (this.structDig !== r.digVer) {
+      this.structDig = r.digVer;
+      for (const p of g.placed) { const o = this.placedObjs.get(p.id); if (o) o.position.y = r.heightAt(p.x, p.z); }
+      for (const f of g.fires) { const o = this.fireObjs.get(f.id); if (o) o.position.y = r.heightAt(f.x, f.z); }
+    }
     for (const p of g.placed) {
       let o = this.placedObjs.get(p.id);
       if (!o) {
@@ -649,6 +689,7 @@ export class View {
     this.syncStructures();
     this.syncLogs(dt);
     this.syncDigMarker();
+    this.syncLevelPreview();
     this.lighting();
     this.renderer.render(this.scene, this.camera);
     this.frames++; if (dt > 1 / 28) this.slowFrames++;

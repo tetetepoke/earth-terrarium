@@ -40,6 +40,8 @@ export interface ResourceNode {
 export const RIVER_BANK = 0.5, RIVER_FULL = 0.85, RIVER_FREEBOARD = 0.3;
 /** 掘る・埋める：1 回で変わる高さ・掘れる深さ・盛れる高さ（m） */
 export const DIG = { step: 0.5, maxDown: 3, maxUp: 1.5 } as const;
+/** 整地で変えられる高さ（もとの地面から）：削る 4 m・盛る 3 m まで（G2-10） */
+export const LEVEL_LIMIT = { maxCut: 4, maxFill: 3 } as const;
 /** 掘ったますのまわりで川・湖を探す点（ますの左下が 0,0。ふちから 1.2 m 以内） */
 const CANAL_PROBE: [number, number][] = [];
 for (const d of [-1.2, -0.6, 0.2, 0.5, 0.8, 1.6, 2.2]) for (const e of [-1.2, -0.6, 0.2, 0.5, 0.8, 1.6, 2.2]) if (d < 0 || d > 1 || e < 0 || e > 1) CANAL_PROBE.push([d, e]);
@@ -118,8 +120,14 @@ export class Region {
   /** 地面の高さ（川は川床まで掘り込む）。 */
   heightAt(x: number, z: number) {
     if (this.dig.size) { const i = Math.floor(x), j = Math.floor(z), d = this.dig.get(this.digKey(i, j)); if (d !== undefined) return this.digLevel(i, j) + d; }
+    if (this.ramp.size) { const i = Math.floor(x), j = Math.floor(z), c = this.ramp.get(this.digKey(i, j)); if (c) { const u = x - i, v = z - j; return (c[0] * (1 - u) + c[1] * u) * (1 - v) + (c[2] * (1 - u) + c[3] * u) * v; } }
     return this.rawHeightAt(x, z) - this.riverCarve(x, z);
   }
+  /** 整地の外周の斜面（G2-10）：ます → 4 すみの高さ [左下, 右下, 左上, 右上]（x が右、z が上）。ますの中はなめらかに傾く。
+   *  となりのますと同じすみの高さを使うので、平らにした所ともとの地面に、段なしでつながる */
+  ramp = new Map<number, [number, number, number, number]>();
+  /** 掘った・盛った・斜面にしたますか */
+  isShaped(i: number, j: number) { const k = this.digKey(i, j); return this.dig.has(k) || this.ramp.has(k); }
   /** 掘った・盛ったますの床の高さの基準：ますの真ん中のもとの高さを 50 cm 刻みにそろえた高さ。
    *  ます全体を水平にするので、斜面でも床が傾かず、となりのますとも同じ高さでつながりやすい（2026-12-19「斜面に掘ると歪む」） */
   digLevel(i: number, j: number) { const b = this.baseHeightAt(i + 0.5, j + 0.5); return Math.floor((b - DIG.step / 2) / DIG.step + 1e-9) * DIG.step + DIG.step; }
@@ -135,8 +143,12 @@ export class Region {
   digAt(x: number, z: number) { return this.dig.get(this.digKey(Math.floor(x), Math.floor(z))) ?? 0; }
   /** (x, z) のますを 1 回掘る（dir=-1）・埋める（dir=+1）。変わった量 m を返す（0 ならできない） */
   digCell(x: number, z: number, dir: -1 | 1): number {
-    const i = Math.floor(x), j = Math.floor(z), k = this.digKey(i, j), old = this.dig.get(k) ?? 0;
-    const v = Math.max(-DIG.maxDown, Math.min(DIG.maxUp, old + dir * DIG.step));
+    const i = Math.floor(x), j = Math.floor(z), k = this.digKey(i, j);
+    // 斜面のますを掘る・埋めるときは、真ん中の高さ（50 cm 刻み）の水平な床にしてから
+    if (this.ramp.has(k)) { const h = this.cellHeight(i, j); this.ramp.delete(k); this.dig.set(k, Math.round((h - this.digLevel(i, j)) / DIG.step) * DIG.step); }
+    const old = this.dig.get(k) ?? 0;
+    const v = old + dir * DIG.step;
+    if ((dir < 0 && v < -DIG.maxDown - 1e-6) || (dir > 0 && v > DIG.maxUp + 1e-6)) return 0;
     if (Math.abs(v - old) < 1e-6) return 0;
     if (Math.abs(v) < 1e-6) this.dig.delete(k); else this.dig.set(k, v);
     this.digVer++;
@@ -191,12 +203,38 @@ export class Region {
     }
     return best;
   }
+  /** ます (i, j) の今の高さ（掘った・盛ったますは水平な床、ほかはますの真ん中のもとの高さ） */
+  cellHeight(i: number, j: number) { return this.heightAt(i + 0.5, j + 0.5); }
+  /** 整地：ますの床を level（50 cm 刻み）にする。まとめて変えてから水路を一度だけ作り直す。変えたますの数 */
+  setLevels(list: readonly (readonly number[])[]): number {
+    let n = 0;
+    for (const e of list) {
+      const [i, j, level] = e, k = this.digKey(i, j);
+      if (e.length >= 7) { this.ramp.set(k, [e[3], e[4], e[5], e[6]]); this.dig.delete(k); n++; continue; }
+      this.ramp.delete(k);
+      const d = Math.max(-LEVEL_LIMIT.maxCut, Math.min(LEVEL_LIMIT.maxFill, Math.round((level - this.digLevel(i, j)) / DIG.step) * DIG.step));
+      // 量が 0 のますも「水平な床」として残す（消すと、ますの中がもとの斜面に戻る）
+      if (this.dig.has(k) && Math.abs(this.dig.get(k)! - d) < 1e-6) continue;
+      this.dig.set(k, d);
+      n++;
+    }
+    if (n) { this.digVer++; this.updateCanals(); }
+    return n;
+  }
   /** 掘った所の一覧（保存用：[i, j, 高さの差]） */
+  rampSave() { return [...this.ramp].map(([k, c]) => [Math.floor(k / DIG_SPAN) - DIG_OFF, (k % DIG_SPAN) - DIG_OFF, ...c.map(v => +v.toFixed(3))]); }
+  rampLoad(a: unknown) {
+    this.ramp.clear();
+    if (Array.isArray(a)) for (const e of a) if (Array.isArray(e) && e.length === 6 && e.every(n => Number.isFinite(n)) && Math.abs(e[0]) < DIG_OFF && Math.abs(e[1]) < DIG_OFF) {
+      const k = this.digKey(e[0], e[1]); if (!this.dig.has(k)) this.ramp.set(k, [e[2], e[3], e[4], e[5]]);
+    }
+    this.digVer++;
+  }
   digSave(): [number, number, number][] { return [...this.dig].map(([k, v]) => [Math.floor(k / DIG_SPAN) - DIG_OFF, (k % DIG_SPAN) - DIG_OFF, +v.toFixed(2)]); }
   digLoad(a: unknown) {
     this.dig.clear();
     if (Array.isArray(a)) for (const e of a) if (Array.isArray(e) && e.length === 3 && e.every(n => Number.isFinite(n)) && Math.abs(e[0]) < DIG_OFF && Math.abs(e[1]) < DIG_OFF) {
-      const v = Math.max(-DIG.maxDown, Math.min(DIG.maxUp, e[2])); if (Math.abs(v) > 1e-6) this.dig.set(this.digKey(e[0], e[1]), v);
+      const v = Math.max(-LEVEL_LIMIT.maxCut, Math.min(LEVEL_LIMIT.maxFill, Math.round(e[2] / DIG.step) * DIG.step)); this.dig.set(this.digKey(e[0], e[1]), v); // 0 は「もとの高さのまま水平にした床」（整地）
     }
     this.digVer++;
     this.updateCanals();
