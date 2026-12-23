@@ -62,6 +62,7 @@ details summary { cursor: pointer; padding: 6px 0; color: var(--yellow); font-we
 .tools button { width: 44px; height: 44px; border-radius: 14px; background: var(--panel); border: 2px solid var(--panel-line); font-size: 20px; }
 .menu { position: absolute; right: 12px; bottom: calc(env(safe-area-inset-bottom) + 112px); background: var(--panel); border: 2px solid var(--panel-line); border-radius: var(--radius); padding: 8px; display: flex; flex-direction: column; gap: 4px; backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
 .menu button, .menu .as-btn { background: none; border: 0; text-align: left; padding: 10px 12px; border-radius: 10px; font-size: 14px; font-weight: 700; cursor: pointer; }
+.menu a.as-btn { color: inherit; text-decoration: none; }
 .menu button:hover, .menu .as-btn:hover { background: rgba(255, 255, 255, 0.08); }
 .perf { position: absolute; left: 12px; bottom: calc(env(safe-area-inset-bottom) + 16px); right: 260px; font: 11px/1.4 ui-monospace, Menlo, monospace; color: #bfffe8; text-shadow: 0 1px 2px #000; pointer-events: none !important; }
 .toast { position: absolute; left: 50%; top: calc(env(safe-area-inset-top) + 70px); transform: translateX(-50%); background: #fff; color: #1a2550; padding: 10px 18px; border-radius: 999px; font-weight: 800; box-shadow: 0 6px 20px #0006; font-size: 14px; max-width: 90vw; text-align: center; }
@@ -318,7 +319,7 @@ body.vis .point:not(.hidden) ~ .vis-layer .vis-section { bottom: auto; top: calc
 .vis-sub::-webkit-scrollbar { display: none; }
 .vis-sub button { flex: none; background: var(--panel); border: 2px solid var(--panel-line); border-radius: 12px; padding: 6px 11px; font-size: 12px; font-weight: 800; white-space: nowrap; }
 .vis-sub button.on { border-color: var(--yellow); background: rgba(255, 208, 96, 0.28); color: #fff3c0; }
-.vis-dock { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(env(safe-area-inset-bottom) + 66px); width: min(560px, calc(100vw - 16px)); display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; background: rgba(16, 32, 86, 0.78); border: 2px solid var(--panel-line); border-radius: 20px; padding: 5px; backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
+.vis-dock { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(env(safe-area-inset-bottom) + 66px); width: min(560px, calc(100vw - 16px)); display: grid; grid-template-columns: repeat(8, 1fr); gap: 2px; background: rgba(16, 32, 86, 0.78); border: 2px solid var(--panel-line); border-radius: 20px; padding: 5px; backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
 .vis-dock button { border: 0; background: none; border-radius: 14px; padding: 5px 0 4px; display: flex; flex-direction: column; align-items: center; gap: 1px; }
 .vis-dock button span { font-size: 21px; line-height: 1; }
 .vis-dock button small { font-size: 10.5px; font-weight: 800; color: #dfe8ff; }
@@ -402,3 +403,10 @@ body.vis .point:not(.hidden) ~ .vis-layer .vis-section { bottom: auto; top: calc
 .era-slider .era-item { text-align: left; font-size: 13px; padding: 6px 10px; display: block; width: 100%; }
 .era-slider .era-item.on { outline: 2px solid #ffb347; }
 .era-slider .era-item small { display: block; opacity: .75; font-size: 11px; }
+
+.ready-earth { width: 100%; display: flex; align-items: center; gap: 12px; text-align: left; font: inherit; border: 0; border-radius: 18px; padding: 14px 16px; background: linear-gradient(180deg, #ffd060, #ff9a3c); color: #3a1a00; cursor: pointer; }
+.ready-earth span { font-size: 30px; line-height: 1; }
+.ready-earth b { display: block; font-size: 17px; }
+.ready-earth small { font-size: 13px; }
+.setup .or { text-align: center; margin: 14px 0 8px; color: #cfe0ff; font-size: 13px; }
+#pAtlas { width: 100%; margin: 8px 0; min-height: 46px; border: 0; border-radius: 14px; background: rgba(255, 208, 96, 0.2); color: #fff3c0; font: inherit; font-size: 14px; font-weight: 800; cursor: pointer; }

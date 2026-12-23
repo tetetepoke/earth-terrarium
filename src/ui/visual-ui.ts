@@ -18,6 +18,7 @@ export interface VisualHandlers {
   events(): HistoryEvent[];
   simTime(): number;
   zoomStep(factor: number): void;
+  atlas(): void;
 }
 
 interface Group { id: string; icon: string; label: string; modes: string[]; note: string }
@@ -29,7 +30,8 @@ const GROUPS: Group[] = [
   { id: 'ocean', icon: '🌊', label: '海洋', modes: ['current', 'depth', 'salinity', 'deepO2', 'nitrate'], note: '海流・水深・塩分・深い海の酸素・硝酸' },
   { id: 'life', icon: '🦠', label: '生命', modes: ['biomass', 'photo', 'o2flux', 'aerobe', 'origin', 'organics', 'reactions', 'protocells', 'oxygen', 'iron', 'uv', 'molecules'], note: '生命の分布・酸素を使う生命・生命誕生の候補・有機物・化学反応' },
   { id: 'minerals', icon: '💎', label: '鉱物', modes: ['resources', 'bif'], note: '鉱床（宝石の印）・酸化鉄の地層' },
-  { id: 'history', icon: '📜', label: '歴史', modes: [], note: '保存した地球の歴史・出来事' }
+  { id: 'history', icon: '📜', label: '歴史', modes: [], note: '保存した地球の歴史・出来事' },
+  { id: 'atlas', icon: '🐾', label: '図鑑', modes: [], note: '動物図鑑・食べ物図鑑（いまの地球で暮らせる所・育つ所）' }
 ];
 
 /** タイムラインに印をつける出来事（科学エンジンが記録したものだけ） */
@@ -97,6 +99,7 @@ export class VisualUI {
   private selectGroup(id: string) {
     const g = GROUPS.find(x => x.id === id)!;
     if (id === 'history') { this.h.history(); return; }
+    if (id === 'atlas') { this.h.atlas(); return; }
     this.group = id;
     this.el.querySelectorAll('[data-group]').forEach(b => b.classList.toggle('on', (b as HTMLElement).dataset.group === id));
     const expert = document.body.classList.contains('expert');

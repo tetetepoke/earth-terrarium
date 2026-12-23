@@ -19,7 +19,7 @@ import { DEFAULT_DISPLAY, makeRenderSource, type DisplaySettings } from './rende
 import type { MapMode } from './render/palette';
 import { Hud } from './ui/hud';
 import { openSetup } from './ui/setup';
-import { deleteLegacyDatabase, fromFileJSON, loadLegacy, packFields, toFileJSON, unpackFields, type SaveData } from './storage/save-store';
+import { decompress, deleteLegacyDatabase, fromFileJSON, loadLegacy, packFields, toFileJSON, unpackFields, type SaveData } from './storage/save-store';
 import { CloudSaveEngine } from './storage/cloud/save-engine';
 import { DropboxAuth, beginLogin, buildAppKey, getAppKey, redirectUri, setAppKey } from './storage/cloud/dropbox-auth';
 import { DropboxBackend } from './storage/cloud/dropbox-client';
@@ -36,6 +36,8 @@ import { escapeHtml, latlon } from './ui/format';
 import { VisualUI } from './ui/visual-ui';
 import { openMicroscope } from './ui/microscope';
 import { openSection } from './ui/section-view';
+import { LAPSE } from './sim/atmosphere';
+import { YEAR as YEAR_S } from './sim/constants';
 import { ROCK_NAMES } from './sim/tectonics';
 
 /**
@@ -60,6 +62,8 @@ const sim = new SimClient();
 
 const view = new PlanetView(canvas);
 const hud = new Hud(uiRoot, {
+  atlas() { void openAtlas(); },
+  atlasHere() { void openAtlas(true); },
   history() { if (record && world) { record.simTime = world.simTime; timelinePanel.open(record, cloud.listCommits()); void sim.lifeHistory().then(h => timelinePanel.setLife(h?.rows ?? null, h?.bio ?? null)); } },
   observe() { cloudPanel.open(); hud.toast(cloud.status.connected ? '見たい地球の「👀 見る」を押してください' : 'Dropbox に接続すると、保存された地球を見られます', 4000); },
   turbo() { setTurbo(appMode !== 'turbo'); },
@@ -92,12 +96,54 @@ const visual = new VisualUI(uiRoot, {
   openMicroscope() { void showMicroscope(); },
   openSection() { showSection(); },
   history() { hud.historyOpen(); },
+  atlas() { void openAtlas(); },
   events: () => record?.events ?? [],
   simTime: () => world?.simTime ?? 0,
   zoomStep(f) { const c = view.cam, d = THREE.MathUtils.clamp(c.distance * f, c.minDistance, c.maxDistance); c.flyTo(c.up(), d, c.maxTilt(d) * 0.85); }
 });
 view.onStage = st => { visual.setStage(st); if (st >= 4) void refreshSceneryLife(true); };
 view.cam.onPastMin = () => { if (view.stage >= 5) void showMicroscope(); };
+// ───────── 動物図鑑・食べ物図鑑（統合版。docs/ATLAS_INTEGRATION.md）。開くまで読み込まない ─────────
+let atlasApp: import('./atlas/atlas-app').AtlasApp | null = null;
+let lastAir: { pO2: number; pCO2: number } | null = null;
+let moistActive = false;
+async function openAtlas(here = false, id?: string) {
+  if (!world) return;
+  if (!atlasApp) {
+    hud.setLoading('図鑑をひらいています…');
+    try {
+      const { AtlasApp } = await import('./atlas/atlas-app');
+      atlasApp ??= new AtlasApp({
+        root: uiRoot,
+        planet: () => {
+          if (!world || !lastAir) return null;
+          const w = world, sea = w.seaLevel ?? 0;
+          return { cells: w.grid.cellCount, young: w.simTime < 0.5, centers: w.grid.center, air: lastAir, env(c) {
+            const depthM = w.waterDepth[c], elevM = depthM > 0 ? 0 : Math.max(0, w.surfaceHeight[c] - sea);
+            let coast = false;
+            if (depthM <= 0) for (let k = 0; k < 4; k++) if (w.waterDepth[w.grid.neighbors[c * 4 + k]] > 0) { coast = true; break; }
+            // 地上の気温 = 海面の高さに直した地表温度 − 標高による低下（sim/api.ts の airTemperature と同じ）
+            return { tempC: w.surfaceTemperature[c] - 273.15 - LAPSE * elevM, precipMm: moistActive ? w.precipMean[c] * YEAR_S : null, elevM, depthM, fresh: w.discharge[c] > 10 || w.lake[c] > 0, coast, ice: w.glacier[c] > 50 };
+          } };
+        },
+        show: h => {
+          // 見やすいように、図鑑の表示のあいだは雲をかくし、観察用の光で照らす（描画だけ）
+          view.showClouds = !h;
+          view.setSunlight(!h && hud.sunlightWanted && (speed === null || speed.startsWith('x')));
+          view.setHabitat(h);
+        },
+        look: c => { const g = world!.grid.center; view.flyToStage(1, c === undefined ? undefined : new THREE.Vector3(g[c * 3], g[c * 3 + 1], g[c * 3 + 2])); },
+        pause: on => { if (appMode !== 'turbo') view.setPaused(on); },
+        ready: () => { if (confirmDiscard()) void openReadyEarth(true); }
+      });
+    } catch (e) { hud.toast('図鑑を読み込めませんでした。通信を確かめて、もう一度押してください', 5000); console.error(e); return; }
+    finally { hud.setLoading(null); }
+  }
+  const c = here && selected ? focusCell() : -1;
+  hud.hidePoint();
+  atlasApp.open({ here: c >= 0 ? { cell: c, name: placeName(c) } : null, id });
+}
+view.onPickFigure = id => { void openAtlas(false, id); };
 /** 注視点の場所（地点を選んでいればその場所）のセル */
 function focusCell() { if (!world) return -1; const d = selected ?? view.focusDir(); return world.grid.cellAt(d.x, d.y, d.z); }
 let sceneryAsked = 0;
@@ -172,6 +218,8 @@ sim.onState = (s: SimState) => {
   world.simTime = s.simTime;
   if (s.events?.length) handleEvents(s.events);
   if (s.lifeStats) lastLifeStats = s.lifeStats;
+  if (s.tlPoint) { lastAir = { pO2: s.tlPoint.o2 * s.chemStats.surfacePressure, pCO2: s.chemStats.pCO2 }; moistActive = s.atmStats.moistActive; }
+  if (s.atm) atlasApp?.tick();
   if (s.lifeStats) { noticeReplicators(s.lifeStats.replicators); noticeExtinction(s.lifeStats.bio?.lineages ?? 0, s.simTime); noticeBioEvents(s.lifeStats.bioEvents ?? []); }
   view.setSimState(s.temp, s.ice, s.insol, { sunDir: s.sunDir, moonDir: s.moonDir, moonPhase: s.moonPhase, hasMoon: world.params.moonMass > 0 });
   if (s.atm) {
@@ -293,6 +341,7 @@ view.start();
 
 async function showWorld(w: WorldState, r: WorldlineRecord, savedView?: unknown, lifeFields?: Record<string, { type: string; data: Uint8Array }>) {
   world = w; record = r;
+  lastAir = null; atlasApp?.reset();
   view.setPlanet(makeRenderSource(w), display, w.derived.surfacePressure);
   view.setMode(mode);
   sim.start(r, encodeFields(w), lifeFields);
@@ -305,9 +354,30 @@ async function showWorld(w: WorldState, r: WorldlineRecord, savedView?: unknown,
   hud.hidePoint();
 }
 
+/** 図鑑ですぐ遊べる地球：同じ計算エンジンで気候ができるまで進めた「現在の地球に近い惑星」（scripts/build-atlas-earth.mts） */
+async function openReadyEarth(atlas = false) {
+  hud.setLoading('気候ができた地球を読み込んでいます…');
+  try {
+    const res = await fetch(new URL('./atlas/earth.bin', location.href));
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = fromFileJSON(new TextDecoder().decode(await decompress({ type: 'json', encoding: 'gzip', data: new Uint8Array(await res.arrayBuffer()) })));
+    await cloud.close();
+    leaveObserve();
+    presetId = 'modern';
+    await load(data, 'いまの地球に近い惑星です。下の「🐾 図鑑」から、動物や食べ物の場所を調べられます');
+    cloud.detachWorld(worldName());
+    if (atlas) { for (let k = 0; k < 100 && !lastAir; k++) await new Promise(r => setTimeout(r, 100)); await openAtlas(); }
+  } catch (e) {
+    console.error(e);
+    hud.toast('地球を読み込めませんでした。通信を確かめて、もう一度お試しください', 6000);
+    if (!world) void createPlanet(false);
+  } finally { hud.setLoading(null); }
+}
+
 async function createPlanet(canCancel: boolean) {
   const res = await openSetup(uiRoot, { presetId, seed: record?.seed, params: canCancel && world ? world.params : undefined }, canCancel, hud.expert, v => { hud.expert = v; hud.setExpert(v); });
   if (!res) return;
+  if (res.ready) { await openReadyEarth(); return; }
   presetId = res.presetId;
   hud.setLoading('惑星が生まれています…');
   await nextFrame();
@@ -627,6 +697,8 @@ function makeStars(el: HTMLElement) {
     view.flyToStage(stage, best >= 0 ? new THREE.Vector3(g[best * 3], g[best * 3 + 1], g[best * 3 + 2]) : undefined);
   },
   stage: () => view.stage,
+  atlas: () => atlasApp,
+  air: () => lastAir,
   lifePointAt: async () => { const c = focusCell(); const t0 = performance.now(); const i = await sim.lifePoint(c); return { c, ms: Math.round(performance.now() - t0), ok: !!i, lin: i?.life?.lineages.length ?? -1, water: i?.conditions?.['水'] }; },
   /** 生命誕生の係数 Λ（画面の設定と同じ操作） */
   setLambda(x: number) { for (let h = 0; h < H_COUNT; h++) sim.lifeLambda(h, Math.pow(10, x)); },

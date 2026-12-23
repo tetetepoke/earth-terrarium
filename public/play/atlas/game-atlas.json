@@ -1293,44 +1293,44 @@
     "CL-A002": {
       "name": "ユキヒョウ",
       "kind": "animal",
-      "model": null,
-      "status": "placeholder",
-      "source": "図鑑 CL-A002（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+      "model": "models/CL-A002_SnowLeopard.glb",
+      "status": "candidate",
+      "source": "earth-terrarium-assets submissions/CL-A002（正式番号は未採番）"
     },
     "CL-A003": {
       "name": "ツチブタ",
       "kind": "animal",
-      "model": null,
-      "status": "placeholder",
-      "source": "図鑑 CL-A003（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+      "model": "models/CL-A003_Aardvark.glb",
+      "status": "candidate",
+      "source": "earth-terrarium-assets submissions/CL-A003（正式番号は未採番）"
     },
     "CL-A004": {
       "name": "ブチハイエナ",
       "kind": "animal",
-      "model": null,
-      "status": "placeholder",
-      "source": "図鑑 CL-A004（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+      "model": "models/CL-A004_SpottedHyena.glb",
+      "status": "candidate",
+      "source": "earth-terrarium-assets submissions/CL-A004（正式番号は未採番）"
     },
     "CL-A005": {
       "name": "ハリモグラ",
       "kind": "animal",
-      "model": null,
-      "status": "placeholder",
-      "source": "図鑑 CL-A005（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+      "model": "models/CL-A005_Echidna.glb",
+      "status": "candidate",
+      "source": "earth-terrarium-assets submissions/CL-A005（正式番号は未採番）"
     },
     "CL-A006": {
       "name": "エリマキトカゲ",
       "kind": "animal",
-      "model": null,
-      "status": "placeholder",
-      "source": "図鑑 CL-A006（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+      "model": "models/CL-A006_FrilledLizard.glb",
+      "status": "candidate",
+      "source": "earth-terrarium-assets submissions/CL-A006（正式番号は未採番）"
     },
     "CL-A007": {
       "name": "クオッカ",
       "kind": "animal",
-      "model": null,
-      "status": "placeholder",
-      "source": "図鑑 CL-A007（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+      "model": "models/CL-A007_Quokka.glb",
+      "status": "candidate",
+      "source": "earth-terrarium-assets submissions/CL-A007（正式番号は未採番）"
     },
     "CL-A008": {
       "name": "ラーテル",
@@ -1342,135 +1342,135 @@
     "CL-A009": {
       "name": "エミュー",
       "kind": "animal",
-      "model": null,
-      "status": "placeholder",
-      "source": "図鑑 CL-A009（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+      "model": "models/CL-A009_Emu.glb",
+      "status": "candidate",
+      "source": "earth-terrarium-assets submissions/CL-A009（正式番号は未採番）"
     },
     "CL-A010": {
       "name": "ハナミノカサゴ",
       "kind": "animal",
-      "model": null,
-      "status": "placeholder",
-      "source": "図鑑 CL-A010（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+      "model": "models/CL-A010_Lionfish.glb",
+      "status": "candidate",
+      "source": "earth-terrarium-assets submissions/CL-A010（正式番号は未採番）"
     },
     "CL-A011": {
       "name": "ジュゴン",
       "kind": "animal",
-      "model": null,
-      "status": "placeholder",
-      "source": "図鑑 CL-A011（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+      "model": "models/CL-A011_Dugong.glb",
+      "status": "candidate",
+      "source": "earth-terrarium-assets submissions/CL-A011（正式番号は未採番）"
     },
     "CL-A012": {
       "name": "ナナフシモドキ",
       "kind": "animal",
-      "model": null,
-      "status": "placeholder",
-      "source": "図鑑 CL-A012（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+      "model": "models/CL-A012_StickInsect.glb",
+      "status": "candidate",
+      "source": "earth-terrarium-assets submissions/CL-A012（正式番号は未採番）"
     },
     "CL-A013": {
       "name": "ダイオウグソクムシ",
       "kind": "animal",
-      "model": null,
-      "status": "placeholder",
-      "source": "図鑑 CL-A013（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+      "model": "models/CL-A013_GiantIsopod.glb",
+      "status": "candidate",
+      "source": "earth-terrarium-assets submissions/CL-A013（正式番号は未採番）"
     },
     "CL-A014": {
       "name": "トビハゼ",
       "kind": "animal",
-      "model": null,
-      "status": "placeholder",
-      "source": "図鑑 CL-A014（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+      "model": "models/CL-A014_Mudskipper.glb",
+      "status": "candidate",
+      "source": "earth-terrarium-assets submissions/CL-A014（正式番号は未採番）"
     },
     "CL-A015": {
       "name": "ヒラメ",
       "kind": "animal",
-      "model": null,
-      "status": "placeholder",
-      "source": "図鑑 CL-A015（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+      "model": "models/CL-A015_Flounder.glb",
+      "status": "candidate",
+      "source": "earth-terrarium-assets submissions/CL-A015（正式番号は未採番）"
     },
     "CL-A016": {
       "name": "クマムシ",
       "kind": "animal",
-      "model": null,
-      "status": "placeholder",
-      "source": "図鑑 CL-A016（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+      "model": "models/CL-A016_Tardigrade.glb",
+      "status": "candidate",
+      "source": "earth-terrarium-assets submissions/CL-A016（正式番号は未採番）"
     },
     "CL-A017": {
       "name": "ノドアカハチドリ",
       "kind": "animal",
-      "model": null,
-      "status": "placeholder",
-      "source": "図鑑 CL-A017（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+      "model": "models/CL-A017_Hummingbird.glb",
+      "status": "candidate",
+      "source": "earth-terrarium-assets submissions/CL-A017（正式番号は未採番）"
     },
     "CL-A018": {
       "name": "マナマコ",
       "kind": "animal",
-      "model": null,
-      "status": "placeholder",
-      "source": "図鑑 CL-A018（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+      "model": "models/CL-A018_SeaCucumber.glb",
+      "status": "candidate",
+      "source": "earth-terrarium-assets submissions/CL-A018（正式番号は未採番）"
     },
     "CL-A019": {
       "name": "ムササビ",
       "kind": "animal",
-      "model": null,
-      "status": "placeholder",
-      "source": "図鑑 CL-A019（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+      "model": "models/CL-A019_FlyingSquirrel.glb",
+      "status": "candidate",
+      "source": "earth-terrarium-assets submissions/CL-A019（正式番号は未採番）"
     },
     "CL-A020": {
       "name": "オオサンショウウオ",
       "kind": "animal",
-      "model": null,
-      "status": "placeholder",
-      "source": "図鑑 CL-A020（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+      "model": "models/CL-A020_GiantSalamander.glb",
+      "status": "candidate",
+      "source": "earth-terrarium-assets submissions/CL-A020（正式番号は未採番）"
     },
     "CL-A021": {
       "name": "アオダイショウ",
       "kind": "animal",
-      "model": null,
-      "status": "placeholder",
-      "source": "図鑑 CL-A021（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+      "model": "models/CL-A021_RatSnake.glb",
+      "status": "candidate",
+      "source": "earth-terrarium-assets submissions/CL-A021（正式番号は未採番）"
     },
     "CL-A022": {
       "name": "ミナミハコフグ",
       "kind": "animal",
-      "model": null,
-      "status": "placeholder",
-      "source": "図鑑 CL-A022（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+      "model": "models/CL-A022_Boxfish.glb",
+      "status": "candidate",
+      "source": "earth-terrarium-assets submissions/CL-A022（正式番号は未採番）"
     },
     "CL-A023": {
       "name": "トビズムカデ",
       "kind": "animal",
-      "model": null,
-      "status": "placeholder",
-      "source": "図鑑 CL-A023（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+      "model": "models/CL-A023_Centipede.glb",
+      "status": "candidate",
+      "source": "earth-terrarium-assets submissions/CL-A023（正式番号は未採番）"
     },
     "CL-A024": {
       "name": "クリオネ",
       "kind": "animal",
-      "model": null,
-      "status": "placeholder",
-      "source": "図鑑 CL-A024（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+      "model": "models/CL-A024_SeaAngel.glb",
+      "status": "candidate",
+      "source": "earth-terrarium-assets submissions/CL-A024（正式番号は未採番）"
     },
     "CL-A025": {
       "name": "チョウチンアンコウ",
       "kind": "animal",
-      "model": null,
-      "status": "placeholder",
-      "source": "図鑑 CL-A025（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+      "model": "models/CL-A025_Anglerfish.glb",
+      "status": "candidate",
+      "source": "earth-terrarium-assets submissions/CL-A025（正式番号は未採番）"
     },
     "CL-A026": {
       "name": "タガメ",
       "kind": "animal",
-      "model": null,
-      "status": "placeholder",
-      "source": "図鑑 CL-A026（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+      "model": "models/CL-A026_GiantWaterBug.glb",
+      "status": "candidate",
+      "source": "earth-terrarium-assets submissions/CL-A026（正式番号は未採番）"
     },
     "CL-A027": {
       "name": "シーラカンス",
       "kind": "animal",
-      "model": null,
-      "status": "placeholder",
-      "source": "図鑑 CL-A027（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+      "model": "models/CL-A027_Coelacanth.glb",
+      "status": "candidate",
+      "source": "earth-terrarium-assets submissions/CL-A027（正式番号は未採番）"
     },
     "CL-A028": {
       "name": "ニシローランドゴリラ",
@@ -1482,16 +1482,16 @@
     "CL-A029": {
       "name": "ムラサキウニ",
       "kind": "animal",
-      "model": null,
-      "status": "placeholder",
-      "source": "図鑑 CL-A029（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+      "model": "models/CL-A029_SeaUrchin.glb",
+      "status": "candidate",
+      "source": "earth-terrarium-assets submissions/CL-A029（正式番号は未採番）"
     },
     "CL-A030": {
       "name": "マナマズ",
       "kind": "animal",
-      "model": null,
-      "status": "placeholder",
-      "source": "図鑑 CL-A030（GLB未入手。動物カタログの体のつくりと色から仮モデル）"
+      "model": "models/CL-A030_Catfish.glb",
+      "status": "candidate",
+      "source": "earth-terrarium-assets submissions/CL-A030（正式番号は未採番）"
     },
     "CL-A031": {
       "name": "ブッシュバック",
@@ -1828,6 +1828,41 @@
       "model": null,
       "status": "placeholder",
       "source": "図鑑の食材・素材・道具の GLB 待ち（正式IDも未確認）。ゲームが図鑑の造形基準で作る仮モデル"
+    },
+    "CL-A036": {
+      "name": "ニホンカモシカ",
+      "kind": "animal",
+      "model": "models/CL-A036_Serow.glb",
+      "status": "candidate",
+      "source": "earth-terrarium-assets submissions/CL-A036（正式番号は未採番）"
+    },
+    "CL-A037": {
+      "name": "ツキノワグマ",
+      "kind": "animal",
+      "model": "models/CL-A037_AsianBlackBear.glb",
+      "status": "candidate",
+      "source": "earth-terrarium-assets submissions/CL-A037（正式番号は未採番）"
+    },
+    "CL-A038": {
+      "name": "ホンドテン",
+      "kind": "animal",
+      "model": "models/CL-A038_JapaneseMarten.glb",
+      "status": "candidate",
+      "source": "earth-terrarium-assets submissions/CL-A038（正式番号は未採番）"
+    },
+    "CL-A039": {
+      "name": "キジ",
+      "kind": "animal",
+      "model": "models/CL-A039_GreenPheasant.glb",
+      "status": "candidate",
+      "source": "earth-terrarium-assets submissions/CL-A039（正式番号は未採番）"
+    },
+    "CL-A040": {
+      "name": "ニホンヤマネ",
+      "kind": "animal",
+      "model": "models/CL-A040_JapaneseDormouse.glb",
+      "status": "candidate",
+      "source": "earth-terrarium-assets submissions/CL-A040（正式番号は未採番）"
     }
   }
 }

@@ -7,6 +7,7 @@ import type { MapMode } from './palette';
 import { FieldTexture, makeSurfaceMaterial, FIELD_WIDTH } from './surface-material';
 import { makeAtmosphereRim, makeCloudLayer, makeSkyDome } from './sky';
 import { stageOfDistance, ZOOM_STAGES } from './zoom-stages';
+import { HabitatLayer, type HabitatFigure } from './habitat-layer';
 import { Scenery, type SceneryLife } from './scenery';
 
 /** 動く量で色をつける表示モード（メッシュを作り直さずシェーダーで塗る） */
@@ -66,6 +67,21 @@ export class PlanetView {
   sunlight = true;
   onPick: (dir: THREE.Vector3 | null) => void = () => {};
   onFrame: () => void = () => {};
+  /** 図鑑の表示の層（統合版）。使うまで作らない */
+  private habitat: HabitatLayer | null = null;
+  private habitatOn = false;
+  onPickFigure: (id: string) => void = () => {};
+  /** 図鑑の種に合うセルの印と模型を地球に重ねる（null で消す）。状態は変えない */
+  setHabitat(h: { cells: ArrayLike<number>; scores: ArrayLike<number>; figures: HabitatFigure[] } | null) {
+    this.habitatOn = !!h;
+    if (h && this.sampler) {
+      const grid = this.sampler.grid, at = (d: [number, number, number]) => this.sampler!.surfaceRadiusAt(d);
+      if (!this.habitat) { this.habitat = new HabitatLayer(grid.cellCount); this.scene.add(this.habitat.group); }
+      this.habitat.setCells(h.cells, h.scores, grid.center, at);
+      this.habitat.setFigures(h.figures, grid.center, at);
+    } else this.habitat?.setFigures([], [], () => 0);
+    this.dirty = true;
+  }
 
   constructor(readonly canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance', logarithmicDepthBuffer: true });
@@ -474,6 +490,7 @@ export class PlanetView {
     this.updateSky();
     const lodStats = this.lod.update(this.cam.camera);
     this.updateMarkerScale();
+    this.habitat?.update(this.cam.camera, this.stage, this.habitatOn);
     this.renderer.render(this.scene, this.cam.camera);
     this.dirty = lodStats.pending > 0 || this.cam.animating();
     this.frameTimes.push(dt); if (this.frameTimes.length > 40) this.frameTimes.shift();
@@ -523,6 +540,8 @@ export class PlanetView {
     const ndc = new THREE.Vector2((x - r.left) / r.width * 2 - 1, -((y - r.top) / r.height) * 2 + 1);
     this.raycaster.setFromCamera(ndc, this.cam.camera);
     const hits = this.raycaster.intersectObjects(this.lod.pickables(), false);
+    const fig = this.habitat?.pick(this.raycaster, hits[0]?.distance ?? Infinity);
+    if (fig) { this.onPickFigure(fig); return; }
     let p: THREE.Vector3 | null = hits[0]?.point ?? null;
     if (!p) {
       const s = new THREE.Sphere(new THREE.Vector3(), DISPLAY_RADIUS);

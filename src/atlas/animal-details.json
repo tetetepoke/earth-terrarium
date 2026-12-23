@@ -1,0 +1,533 @@
+{
+ "CL-A002": {
+  "en": "Snow leopard",
+  "order": "食肉目",
+  "family": "ネコ科",
+  "habitat": "中央アジア・南アジアの高山帯。崖や尾根、岩場の多い急な地形を好む。分布は12か国に及ぶ。",
+  "diet": "肉食。バーラル（ブルーシープ）やシベリアアイベックスなどの山岳性の有蹄類が中心で、ナキウサギやノウサギなどの小型哺乳類も食べる。",
+  "lifespan": "野生では10〜12年とする資料と、通常15〜18年とする資料がある。飼育下では最長22〜25年。",
+  "sources": [
+   "https://www.pbs.org/wnet/nature/blog/snow-leopard-fact-sheet",
+   "https://bigcatrescue.org/snow-leopard-facts/",
+   "https://www.assiniboinepark.ca/stories/96/creature-feature-snow-leopard",
+   "https://www.discoverwildlife.com/animals/mammals/facts-about-snow-leopards"
+  ]
+ },
+ "CL-A003": {
+  "en": "Aardvark",
+  "order": "管歯目",
+  "family": "ツチブタ科",
+  "habitat": "サハラ砂漠以南のアフリカの草原・サバンナ（西・中央アフリカの熱帯雨林を除く）。巣穴を掘って暮らす。",
+  "diet": "夜に採食し、アリとシロアリを専門に食べる（主にアリ）。甲虫の幼虫を食べることもある。",
+  "lifespan": "野生で最長18年、飼育下で約23年。",
+  "sources": [
+   "https://animaldiversity.org/accounts/orycteropus_afer/",
+   "https://animaldiversity.org/site/accounts/information/Orycteropus_afer.html",
+   "https://www.nationalgeographic.com/animals/mammals/facts/aardvark",
+   "https://en.wikipedia.org/wiki/Aardvark"
+  ]
+ },
+ "CL-A004": {
+  "en": "Spotted hyena",
+  "order": "食肉目",
+  "family": "ハイエナ科",
+  "habitat": "サハラ砂漠以南のアフリカ（熱帯雨林を除く）。半砂漠、サバンナ、アカシアの茂み、山地の森林など開けた乾燥地。東アフリカでは標高4,000mの記録もある。",
+  "diet": "レイヨウなどの大型有蹄類を群れで狩る。死肉や骨髄、骨も食べる。鳥、トカゲ、ヘビ、昆虫も捕らえる。",
+  "lifespan": "野生での平均は19年（PBS）。野生で最長25年とする資料（National Geographic）もある。",
+  "sources": [
+   "https://www.pbs.org/wnet/nature/animal-guide-spotted-hyena",
+   "https://www.nationalgeographic.com/animals/mammals/s/spotted-hyena/",
+   "https://animaldiversity.org/accounts/Crocuta_crocuta"
+  ]
+ },
+ "CL-A005": {
+  "en": "Short-beaked echidna",
+  "order": "単孔目",
+  "family": "ハリモグラ科",
+  "habitat": "オーストラリア全土（タスマニアを含む）とニューギニアの南部・東部。森林、林地、ヒース、草原、乾燥地など幅広い環境。",
+  "diet": "主にアリとシロアリ。細長い鼻先と爪で巣を壊し、粘りのある長い舌で捕らえる。",
+  "lifespan": "野生での平均は約14〜16年とする資料がある。飼育下の最長記録は50年。",
+  "sources": [
+   "https://australian.museum/learn/animals/mammals/short-beaked-echidna",
+   "https://animaldiversity.org/accounts/Tachyglossus_aculeatus/",
+   "https://www.northernbeaches.nsw.gov.au/environment/native-animals/short-beaked-echidna"
+  ]
+ },
+ "CL-A006": {
+  "en": "Frilled lizard",
+  "order": "有鱗目",
+  "family": "アガマ科",
+  "habitat": "オーストラリア北部とニューギニア南部。熱帯・暖温帯の森林やサバンナの林地。樹上で過ごす時間が長い。",
+  "diet": "主に昆虫などの無脊椎動物。小型の脊椎動物を食べることもある。",
+  "lifespan": "野生での寿命は不明。飼育下では20年生きた例がある。",
+  "sources": [
+   "https://www.nationalgeographic.com/animals/reptiles/facts/frilled-lizard",
+   "https://animals.nationalgeographic.com/animals/reptiles/frilled-lizard/",
+   "https://animaldiversity.org/accounts/chlamydosaurus_kingii",
+   "https://en.wikipedia.org/wiki/Frilled_lizard"
+  ]
+ },
+ "CL-A007": {
+  "en": "Quokka",
+  "order": "双前歯目",
+  "family": "カンガルー科",
+  "habitat": "西オーストラリア州南西部。ロットネスト島などの島と、本土の湿地周辺の茂みに点在する。",
+  "diet": "草食。草や木・低木の芽や葉、多肉植物、種子、根を食べる。ロットネスト島では主に多肉植物とアカシア類の葉。",
+  "lifespan": "野生で約10年、飼育下で最長14年。",
+  "sources": [
+   "https://animaldiversity.org/accounts/Setonix_brachyurus",
+   "https://australian.museum/Quokka",
+   "https://www.australiangeographic.com.au/?p=328197",
+   "https://animals.sandiegozoo.org/node/580"
+  ]
+ },
+ "CL-A008": {
+  "en": "Honey badger",
+  "order": "食肉目",
+  "family": "イタチ科",
+  "habitat": "サハラ砂漠以南のアフリカの大部分、アラビア半島、西アジア、インド亜大陸。乾燥地の周辺から熱帯雨林、涼しい山地まで幅広い環境。",
+  "diet": "主に肉食の雑食。卵、小型哺乳類、ヘビ、鳥、カエル、昆虫などを食べ、植物も少し食べる。ミツバチの巣を襲って幼虫や蜂蜜を食べることで知られる。",
+  "lifespan": "野生での寿命は今回の情報源では確認できなかった。飼育下では24年とする資料がある。",
+  "sources": [
+   "https://www.pbs.org/wnet/nature/group/mammals/honey-badger",
+   "https://animaldiversity.org/accounts/Mellivora_capensis",
+   "https://www.nationalgeographic.com/animals/mammals/h/honey-badger/",
+   "https://ielc.libguides.com/sdzg/factsheets/ratel/summary",
+   "https://en.wikipedia.org/wiki/Honey_badger"
+  ]
+ },
+ "CL-A009": {
+  "en": "Emu",
+  "order": "ヒクイドリ目（情報源の表記は Struthioniformes）",
+  "family": "情報源により異なる（Australian Museum: Casuariidae ヒクイドリ科／ADW: Dromaiidae エミュー科）",
+  "habitat": "オーストラリアにのみ分布し、大陸のほぼ全域に生息する。硬葉樹林やサバンナ林、草原など水場のある環境を好み、熱帯雨林や極端な乾燥地はまれ。タスマニアではヨーロッパ人の到来後に絶滅。",
+  "diet": "雑食。果実、種子、若い芽、昆虫、小動物を食べ、動物のふんも食べる。葉や乾いた草は食べない。",
+  "lifespan": "情報源により異なる。ADW: 野生5〜10年（平均7年）、飼育下15〜20年（平均16年）。National Geographic: 野生で10〜20年。",
+  "sources": [
+   "https://australian.museum/learn/animals/birds/emu/",
+   "https://animaldiversity.org/accounts/Dromaius_novaehollandiae/",
+   "https://www.nationalgeographic.com/animals/birds/facts/common-emu"
+  ]
+ },
+ "CL-A010": {
+  "en": "Red lionfish",
+  "order": "カサゴ目 Scorpaeniformes",
+  "family": "フサカサゴ科 Scorpaenidae",
+  "habitat": "原産はインド太平洋（西オーストラリア・マレーシアから仏領ポリネシア、北は南日本・韓国まで）の熱帯の海。サンゴ礁や岩礁の周辺に住み、昼は岩陰や割れ目に隠れる。大西洋西部（米国フロリダ〜ノースカロライナ、バハマなど）に外来種として定着している。",
+  "diet": "肉食。小魚、エビ、カニなどの甲殻類を食べ、共食いも見られる。",
+  "lifespan": "情報源により異なる。ADW: 野生で平均約10年。National Geographic: 野生で最長15年。飼育下の寿命は情報源で確認できなかった。",
+  "sources": [
+   "https://animaldiversity.org/accounts/Pterois_volitans",
+   "https://oceanservice.noaa.gov/facts/lionfish-facts.html",
+   "https://www.floridamuseum.ufl.edu/discover-fish/species-profiles/red-lionfish/",
+   "https://www.nationalgeographic.com/animals/fish/facts/red-lionfish"
+  ]
+ },
+ "CL-A011": {
+  "en": "Dugong",
+  "order": "海牛目 Sirenia",
+  "family": "ジュゴン科 Dugongidae",
+  "habitat": "東アフリカからバヌアツまでの熱帯の浅い沿岸の海（少なくとも48か国）。紅海・インド洋・太平洋を含む。おもに水深10 m前後の海草の茂る湾やマングローブの水路にすむ。最大の個体群はオーストラリア北部（シャーク湾〜モートン湾）、次がアラビア湾。",
+  "diet": "草食（海生哺乳類で唯一の完全な草食）。おもに海草（ウミヒルモ属 Halophila・ウミジグサ属 Halodule など）を昼夜食べ、海草が少ないときは藻類も食べる。",
+  "lifespan": "野生で70年以上（牙の成長層から推定。ADW・National Geographic）。飼育下の平均は約10年（ADW に掲載のデータ）。",
+  "sources": [
+   "https://animaldiversity.org/accounts/dugong_dugon",
+   "https://www.nationalgeographic.com/animals/mammals/facts/dugong"
+  ]
+ },
+ "CL-A012": {
+  "en": "Japanese stick insect",
+  "order": "ナナフシ目 Phasmida",
+  "family": "Phasmida Species File ではナナフシ科 Phasmatidae（Clitumninae 亜科）。日本の文献では「ナナフシモドキ科」とする扱いもある（埼玉県レッドデータブック）。",
+  "habitat": "本州・四国・九州（南限はおそらく屋久島付近、南西諸島にはいない）。里山の林や草原、自然の豊かな都市部の緑地。はねがなく飛べないので、あまり移動しない。",
+  "diet": "草食。カシ・コナラ・ケヤキ・エノキ・サクラなどの葉を食べる。",
+  "lifespan": "幼虫は4月後半〜5月によく見られ、成虫は夏に見られる（ナナフシの仲間は秋から冬に産卵し春にふ化）。成虫の寿命の日数は情報源で確認できなかった。",
+  "sources": [
+   "https://phasmida.speciesfile.org/otus/853717",
+   "https://www.nibb.ac.jp/en/press/2025/02/05.html",
+   "https://www.env.go.jp/garden/kokyogaien/news/2018/07/post_286.html",
+   "https://www.stb.tsukuba.ac.jp/~yadoken/?p=1170",
+   "https://global.honda/jp/philanthropy/hondawoods/forest/activity/037/",
+   "https://www.pref.saitama.lg.jp/documents/129694/26reddatabook-nanafushimoku.pdf"
+  ]
+ },
+ "CL-A013": {
+  "en": "Giant isopod",
+  "order": "等脚目 Isopoda",
+  "family": "スナホリムシ科 Cirolanidae",
+  "habitat": "インド西太平洋と西大西洋の深海。大陸斜面の上部〜中部の海底にすみ、水深310〜2,300 m（ふつうは365〜730 m）（SeaLifeBase）。ほとんどの時間を海底で過ごす（NHM）。",
+  "diet": "腐肉食（スカベンジャー）。海底に落ちてくる死がい（カニの肉・ゴカイなど）を食べる（NHM）。口器は大きな食べ物を切って食べるのに適している（SeaLifeBase）。",
+  "lifespan": "不明（調べた情報源に記載なし。unknown_fields を参照）",
+  "sources": [
+   "https://www.sealifebase.ca/summary/23189",
+   "https://www.nhm.ac.uk/discover/giant-isopods-curious-crustaceans-on-the-ocean-floor.html"
+  ]
+ },
+ "CL-A014": {
+  "en": "Shuttles hoppfish (mudskipper)",
+  "order": "ハゼ目 Gobiiformes",
+  "family": "オキスデルシス科 Oxudercidae（トビハゼ亜科 Periophthalminae）",
+  "habitat": "北西太平洋：ベトナムから北へ朝鮮半島・日本南部まで（FishBase）。河口・湿地・干潟・マングローブの潮間帯にすみ、潮だまりと空気中を行き来する（FishBase・Wikipedia）。湿っていれば22〜60時間ほど水の外にいられる（FishBase）。",
+  "diet": "肉食。おもにゴカイなどの多毛類と小さなカニを食べ、マングローブの幹や岩の上で獲物を待つこともある（香港湿地公園）。陸上をすばやく動いて小動物を捕らえる（FishBase）。",
+  "lifespan": "不明（調べた情報源に記載なし。unknown_fields を参照）",
+  "sources": [
+   "https://fishbase.se/summary/54509",
+   "https://en.wikipedia.org/wiki/Shuttles_hoppfish",
+   "https://www.wetlandpark.gov.hk/en/biodiversity/beauty-of-wetlands/wildlife/periophthalmus-modestus"
+  ]
+ },
+ "CL-A015": {
+  "en": "Olive flounder (bastard halibut)",
+  "order": "カレイ目 Pleuronectiformes（FishBase。Wikipedia はアジ目 Carangiformes カレイ亜目とする）",
+  "family": "ヒラメ科 Paralichthyidae",
+  "habitat": "北西太平洋：日本・サハリン・千島列島・朝鮮半島から南シナ海（FishBase）。海水・底生、水深10〜200 m（FishBase）。水深200 m より浅い砂泥域にすむ（新潟県水産海洋研究所）。稚魚は変態後に砂地へ移る（Wikipedia）。",
+  "diet": "肉食。魚類・イカ類・エビ類などを食べる（新潟県水産海洋研究所）。魚卵・甲殻類・多毛類・小魚を食べ、稚魚はエビ類、成長すると大きな魚を食べる（Wikipedia）。",
+  "lifespan": "不明（寿命を記した情報源なし）。参考：高知県水産試験場で測定された最大の個体は全長91 cm・7,930 g の雌で12歳（高知県）。",
+  "sources": [
+   "https://fishbase.se/summary/1351",
+   "https://en.wikipedia.org/wiki/Olive_flounder",
+   "https://www.pref.niigata.lg.jp/site/suisan-kenkyu/mochikomi140527.html",
+   "https://www.pref.niigata.lg.jp/site/suisan-kenkyu/mochikomi161205.html",
+   "https://www.pref.kochi.lg.jp/doc/seikahoukokusyo-aohon28/file_contents/hirame.pdf",
+   "https://www.pref.nagasaki.jp/shared/uploads/2018/11/1543287578.pdf"
+  ]
+ },
+ "CL-A016": {
+  "en": "Tardigrade (water bear), Hypsibius dujardini",
+  "order": "Parachela",
+  "family": "Hypsibiidae",
+  "habitat": "淡水性。湖・川・小川の底の堆積物から採集され、藻類・コケ類・維管束植物の上や氷河のクリオコナイト穴でも見つかる。水深0〜23 m。世界中に分布（Animal Diversity Web）。",
+  "diet": "植物食（藻類食）。口の管で藻類を食べ、地衣類やコケを食べることもある（Animal Diversity Web・BioKIDS）。",
+  "lifespan": "野外で4〜12年と推定、飼育下の最長は約13か月（Animal Diversity Web・BioKIDS）",
+  "sources": [
+   "https://animaldiversity.org/accounts/Hypsibius_dujardini",
+   "https://www.biokids.umich.edu/critters/Hypsibius_dujardini",
+   "https://askabiologist.asu.edu/tardigrade-anatomy"
+  ]
+ },
+ "CL-A017": {
+  "en": "Ruby-throated hummingbird (male)",
+  "order": "アマツバメ目 Apodiformes",
+  "family": "ハチドリ科 Trochilidae",
+  "habitat": "繁殖期は北米東部（100度子午線より東）とカナダ南部の落葉樹林・マツ林・林縁・果樹園・庭。冬はメキシコ南部・中米（コスタリカまで）・西インド諸島の熱帯落葉樹林・柑橘園・生け垣・川や湿地沿い・古い畑（Animal Diversity Web・BioKIDS）。",
+  "diet": "花の蜜と小さな昆虫（蚊・ブヨ・ショウジョウバエ・小さなハチ）やクモ。蜜が少ないときは樹液。1日に体重の2倍の食物をとる（Animal Diversity Web）。",
+  "lifespan": "野外で5〜9.1年。記録上の最高齢は雌で少なくとも9年、雄で5年（Animal Diversity Web・BioKIDS）",
+  "sources": [
+   "https://animaldiversity.org/accounts/Archilochus_colubris",
+   "https://biokids.umich.edu/critters/Archilochus_colubris"
+  ]
+ },
+ "CL-A018": {
+  "en": "Japanese sea cucumber (green morph)",
+  "order": "Synallactida",
+  "family": "シカクナマコ科 Stichopodidae",
+  "habitat": "海底にすむ。水深0〜200 m（ふつう50〜100 m）。北西太平洋（北海道〜九州・中国・朝鮮半島・ロシア極東）。赤型は沖の水深40 m以深の礫底、青型・黒型は浅い砂泥底に多い（SeaLifeBase・Wikipedia）。水温が約25 ℃を超えると夏眠し、摂食をやめる（Wikipedia）。",
+  "diet": "堆積物食・腐食者。口の周りの触手で砂泥をふるい、デトリタス（細菌・原生生物・珪藻・動植物の遺骸・ふん）を食べる（SeaLifeBase・Wikipedia）。",
+  "lifespan": "unknown",
+  "sources": [
+   "https://sealifebase.ca/summary/50326",
+   "https://en.wikipedia.org/wiki/Apostichopus_japonicus"
+  ]
+ },
+ "CL-A019": {
+  "en": "Japanese giant flying squirrel",
+  "order": "齧歯目 Rodentia",
+  "family": "リス科 Sciuridae",
+  "habitat": "日本の本州・四国・九州に分布（Wikipedia）。森林・丘陵・山地にすみ、神社や寺の周りの森でよく見られる（ADW）。木のうろを巣にする（Wikipedia）。ADW は分布を「アジア南部と日本」とも書いており、情報源で記述が異なる。",
+  "diet": "植物食。種子・葉・針葉樹・芽・果実・花・木質部を食べ、季節で変わる（春は芽と花、6〜10月は種子と果実、冬は芽と球果）。食べ物を蓄える（ADW）。",
+  "lifespan": "飼育下で19.2年（ADW、AnAge 引用）。野生での寿命は情報源に記載なし。",
+  "sources": [
+   "https://animaldiversity.org/accounts/Petaurista_leucogenys",
+   "https://en.wikipedia.org/wiki/Japanese_giant_flying_squirrel"
+  ]
+ },
+ "CL-A020": {
+  "en": "Japanese giant salamander",
+  "order": "有尾目 Caudata（Urodela）",
+  "family": "オオサンショウウオ科 Cryptobranchidae",
+  "habitat": "日本の固有種。本州西部（岐阜県より西）を中心に、四国と九州北部にも小さな個体群（Wikipedia）。冷たく流れの速い山地の渓流にすみ、標高180〜1,350 m（ADW）。川幅20〜50 mの大きな川から0.5〜4 mの源流まで（Wikipedia）。",
+  "diet": "肉食の何でも屋。サワガニなどの甲殻類・ミミズ・昆虫・カエルなどの両生類・魚、小型の哺乳類まで食べる（Wikipedia・ADW・Smithsonian National Zoo）。",
+  "lifespan": "50年以上（ADW）。飼育下の記録は52年（Wikipedia）。National Zoo は「70年以上生きることがある」。",
+  "sources": [
+   "https://animaldiversity.org/accounts/Andrias_japonicus/",
+   "https://en.wikipedia.org/wiki/Japanese_giant_salamander",
+   "https://nationalzoo.si.edu/animals/japanese-giant-salamander"
+  ]
+ },
+ "CL-A021": {
+  "en": "Japanese rat snake",
+  "order": "有鱗目 Squamata（ヘビ亜目 Serpentes）",
+  "family": "ナミヘビ科 Colubridae",
+  "habitat": "日本列島のほぼ全域（南西端を除く。北海道・本州・四国・九州）と国後島（Wikipedia・animalia.bio）。森林・草地・畑・人里近くの農地・市街地の緑地まで（animalia.bio・A-Z Animals）。木に登る半樹上性（Wikipedia）。",
+  "diet": "肉食。ネズミなどの小型哺乳類・トガリネズミ・鳥とその卵（巣を襲う）・カエル・トカゲなど（Wikipedia・animalia.bio・A-Z Animals）。",
+  "lifespan": "情報源で一致しない：animalia.bio は13年。A-Z Animals は野生4〜15年・飼育下10〜25年（同じページの要約欄は9年）。Wikipedia は記載なし。",
+  "sources": [
+   "https://en.wikipedia.org/wiki/Japanese_rat_snake",
+   "https://animalia.bio/japanese-rat-snake",
+   "https://a-z-animals.com/animals/japanese-rat-snake/"
+  ]
+ },
+ "CL-A022": {
+  "en": "Yellow boxfish",
+  "order": "フグ目 Tetraodontiformes",
+  "family": "ハコフグ科 Ostraciidae",
+  "habitat": "インド・太平洋の熱帯（紅海・ペルシャ湾・東アフリカからハワイ・ツアモツ諸島まで、北は琉球列島・南日本）（FishBase・国立科学博物館）。サンゴ礁や岩礁、水深1〜40 m（Australian Museum）。FishBase では水深1〜280 m、ふつう1〜50 m。幼魚はミドリイシ類のサンゴの間や狭いすき間にいる（FishBase）。",
+  "diet": "主に藻類のほか、底生の無脊椎動物（多毛類・貝類・甲殻類・海綿）・有孔虫・小魚（FishBase・Australian Museum・Wikipedia）。",
+  "lifespan": "不明（参照した情報源に記載なし）",
+  "sources": [
+   "https://www.fishbase.se/summary/Ostracion_cubicus.html",
+   "https://australian.museum/learn/animals/fishes/yellow-boxfish-ostracion-cubicus/",
+   "https://en.wikipedia.org/wiki/Yellow_boxfish",
+   "https://reeflifesurvey.com/species/ostracion-cubicus/",
+   "https://www.kahaku.go.jp/research/db/zoology/Fishes_of_Andaman_Sea/contents/ostraciidae/02.html"
+  ]
+ },
+ "CL-A023": {
+  "en": "Chinese red-headed centipede",
+  "order": "オオムカデ目 Scolopendromorpha",
+  "family": "オオムカデ科 Scolopendridae",
+  "habitat": "東アジア（模式産地は日本）（Animalia）。日本では沖縄・大阪・石川・滋賀・長崎（福江島）・鹿児島（種子島）などの記録（PeerJ）。名古屋周辺にも多い（名古屋市）。落ち葉の下や石垣など湿って暗い場所にすみ、昼は石の下に隠れる。家に入ることもある（名古屋市・川崎市）。捕食は地上が多いが、木の上で食べることも多い（PeerJ）。",
+  "diet": "肉食。夜に活動し、昆虫などの小動物を捕らえる（名古屋市・川崎市）。日本の市民観察記録では、ミミズ・ダンゴムシ・ガ・ゴキブリ・クモのほか、ヘビ（ヒメハブ）・イモリ（シリケンイモリ）・ツバメのひななどの記録もある。グアバの果実や花、樹液を口にした記録もあるが、植物はわずか（PeerJ・Animalia）。",
+  "lifespan": "不明（S. subspinipes の仲間としては10年以上生きることがあるとされる（Wikipedia）。トビズムカデ単独の寿命の情報源は未確認）。幼体は約3年で成体になる（名古屋市）。",
+  "sources": [
+   "https://www.city.nagoya.jp/kenkofukushi/eisei/1015269/1034848/1015298/1034491/1015370.html",
+   "https://www.city.kawasaki.jp/350/cmsfiles/contents/0000006/6005/mukade.pdf",
+   "https://peerj.com/articles/20482",
+   "https://www.animalia.bio/chinese-red-headed-centipede",
+   "https://bie.ala.org.au/species/Scolopendra+subspinipes+mutilans",
+   "https://en.wikipedia.org/wiki/Mukade"
+  ]
+ },
+ "CL-A024": {
+  "en": "Naked sea butterfly (sea angel)",
+  "order": "翼足目 Pteropoda（裸殻翼足類 Gymnosomata）",
+  "family": "ハダカカメガイ科 Clionidae",
+  "habitat": "北半球の寒い海から温帯の海の外洋（Walla Walla University・Wikipedia）。北大西洋と北太平洋の表層で、大量に現れることがある（Naturalis）。表層から水深500〜600 m 以深まで（Wikipedia・Walla Walla University）。冬の終わりに数が急に増える（Walla Walla University）。",
+  "diet": "成体はほぼ殻をもつ翼足類のミジンウキマイマイ類（Limacina helicina・L. retroversa）だけを食べる（Wikipedia・Scripps・Walla Walla University）。口の3対のバッカルコーンで獲物の殻をつかみ、かぎで引き出して丸のみにする（Wikipedia）。",
+  "lifespan": "不明（スバールバルでは一生が少なくとも2年と見られる。えさなしで1年生きられる（Wikipedia）。寿命として明記した情報源は未確認）",
+  "sources": [
+   "https://en.wikipedia.org/wiki/Clione_limacina",
+   "https://scripps.ucsd.edu/zooplanktonguide/node/555",
+   "https://inverts.wallawalla.edu/Mollusca/Gastropoda/Opisthobranchia/Order_Gymnosomata/Clione_limacina.html",
+   "https://ns-zooplankton.linnaeus.naturalis.nl/linnaeus_ng/app/views/species/taxon.php?id=132348",
+   "https://www.spf.org/opri/newsletter/401_3.html"
+  ]
+ },
+ "CL-A025": {
+  "en": "Atlantic footballfish",
+  "order": "アンコウ目 Lophiiformes（チョウチンアンコウ亜目 Ceratioidei）",
+  "family": "チョウチンアンコウ科 Himantolophidae",
+  "habitat": "深海の中層〜漸深層（FishBase：漸深層遊泳性、水深〜1,830 m、ふつう200〜800 m）。大西洋のグリーンランド・アイスランド・ノルウェーから南アフリカのケープタウンまで。西インド洋・西太平洋からも記録がある（Wikipedia）。FishBase は全海洋の熱帯〜温帯とする。",
+  "diet": "肉食。雌は頭の誘引突起（イリシウム）の先のエスカにすむ発光細菌の光で獲物をおびき寄せ、口に入るものを後ろ向きに曲がった歯で逃がさない。記録された獲物は魚類・イカ・甲殻類（Wikipedia）。FishBase の栄養段階 4.3。",
+  "lifespan": "不明（参照した情報源に記載なし）",
+  "sources": [
+   "https://www.fishbase.se/summary/3099",
+   "https://en.wikipedia.org/wiki/Himantolophus_groenlandicus",
+   "https://en.wikipedia.org/wiki/Footballfish",
+   "https://api.eol.org/media/28846513",
+   "https://www.eol.org/media/28846517",
+   "https://animalia.bio/himantolophus-groenlandicus"
+  ]
+ },
+ "CL-A026": {
+  "en": "Giant water bug",
+  "order": "カメムシ目（半翅目） Hemiptera",
+  "family": "コオイムシ科 Belostomatidae",
+  "habitat": "水生植物の多い池・沼、水田、水田わきの水路など流れのゆるやかな水辺（Honda 生きもの図鑑・京都府レッドデータブック2015）。夜は街灯に飛来する。分布は本州・四国・九州・琉球列島など（京都府RDB は北海道も含むとし、Honda は北海道を除くとしており、情報源で異なる）。台湾・朝鮮半島・中国・ロシア極東・東南アジア（京都府RDB）。",
+  "diet": "肉食。太い前脚（捕獲脚）で魚・カエル（幼生・成体）・ヤゴなどを捕まえ、口吻を刺して体液を吸う（京都府RDB）。ドジョウ・メダカ、ときにヘビや小さなカメも（Honda）。",
+  "lifespan": "野外で1〜2年と考えられている。成虫で越冬する（Honda 生きもの図鑑）。",
+  "sources": [
+   "https://www.honda.co.jp/outdoor/adventure/tagame.html",
+   "https://www.pref.kyoto.jp/kankyo/rdb/bio/db/ins0118.html"
+  ]
+ },
+ "CL-A027": {
+  "en": "West Indian Ocean coelacanth (African coelacanth)",
+  "order": "シーラカンス目 Coelacanthiformes（NOAA）",
+  "family": "ラティメリア科 Latimeriidae",
+  "habitat": "西インド洋。最大の個体群はコモロ諸島の沿岸で、ケニアから南アフリカまでのアフリカ沿岸にも小さな繁殖群がいる（ADW）。昼は水深約100〜200 m、水温16〜22℃の洞くつに集まり、夜は水深70〜700 m を移動して餌をとる（ADW）。タンザニアの群れは石灰岩の深い岩棚にすむ（NOAA）。",
+  "diet": "肉食（日和見的）。主に魚類と軟体動物で、イカ・コウイカなどの頭足類やウナギ類、深海魚を食べる。夜にゆっくり漂いながら、口の近く（約20 cm 以内）を通る獲物をとらえる（ADW・NOAA・Live Science）。",
+  "lifespan": "約100年とされる（NOAA「平均約100年」。2021年の研究で、うろこの年輪から最長100年程度と推定：Live Science）。以前は最長約20年とされ、ADW は「確実には分かっていない（少なくとも22年、推定48年、100年以上とする説もある）」と記載。",
+  "sources": [
+   "https://www.fisheries.noaa.gov/species/african-coelacanth",
+   "https://animaldiversity.org/accounts/Latimeria_chalumnae",
+   "https://www.livescience.com/animals/fish/west-indian-ocean-coelacanth-the-once-extinct-lazarus-fish-that-can-live-for-100-years"
+  ]
+ },
+ "CL-A028": {
+  "en": "Western lowland gorilla",
+  "order": "霊長目 Primates",
+  "family": "ヒト科 Hominidae",
+  "habitat": "中央アフリカのコンゴ盆地。ガボン・中央アフリカ共和国・カメルーン・アンゴラ・赤道ギニア・コンゴ共和国に広く分布（コンゴ民主共和国では絶滅したとみられる：Smithsonian）。海抜0〜約1,600 m の低地林や湿地林（WWF）。主に地上で暮らす。",
+  "diet": "主に植物食。草本・低木・つる植物の葉や茎、100種近い木の果実、乾季には樹皮も食べ、シロアリやツムギアリなど無脊椎動物からたんぱく質もとる（Smithsonian・WWF・ADW）。成熟した雄は1日に約32 kgの食物を食べる（Smithsonian）。",
+  "lifespan": "野生で30〜40年、飼育下で50年ほど（Smithsonian。ADW は野生35〜40年、飼育下ほぼ50年）。",
+  "sources": [
+   "https://nationalzoo.si.edu/animals/western-lowland-gorilla",
+   "https://animaldiversity.org/accounts/Gorilla_gorilla/",
+   "https://wwf.panda.org/discover/knowledge_hub/endangered_species/great_apes/gorillas/western_lowland_gorilla/"
+  ]
+ },
+ "CL-A029": {
+  "en": "Purple sea urchin",
+  "order": "ホンウニ目 Camarodonta",
+  "family": "ナガウニ科 Echinometridae",
+  "habitat": "岩礁の浅い海の海底。深さ0〜70 m、主に5 m より浅い潮だまりや岩場で、岩の割れ目や岩の根もと・下側に集まる（SeaLifeBase）。三浦市沿岸の調査では水深50 cm〜1 m が主な生息域で、岩礁の亀裂やノッチにすみつく個体が多い（神奈川県水産試験場）。太平洋側では茨城県（まれ）以南に分布する暖海性のウニ（福島県水産海洋研究センター報告）。",
+  "diet": "雑食的だが主に海藻を食べる（SeaLifeBase）。海藻食（神奈川県水産試験場）。",
+  "lifespan": "報告されている最高年齢 11年（SeaLifeBase）。",
+  "sources": [
+   "https://sealifebase.ca/summary/50004",
+   "https://www-pref-kanagawa-jp.cache.yimg.jp/documents/11494/533660.pdf",
+   "https://www-pref-fukushima-lg-jp.cache.yimg.jp/uploaded/attachment/626504.pdf"
+  ]
+ },
+ "CL-A030": {
+  "en": "Amur catfish",
+  "order": "ナマズ目 Siluriformes",
+  "family": "ナマズ科 Siluridae",
+  "habitat": "淡水の底生魚。温帯（5〜25 °C）（FishBase）。湖や池、河川の中流〜下流（国立環境研究所 侵入生物DB）。流れのゆるやかな河川や湖沼にすみ、夜行性で昼はあまり動かず、冬は泥の中で越冬する（ダイワ 釣魚図鑑）。自然分布は中国東部・朝鮮半島西部・台湾・日本（近畿・本州西部・四国・九州）で、日本ではほぼ全国に移入されている（国立環境研究所）。",
+  "diet": "肉食。成魚はあらゆる魚を食べる（FishBase）。カエルや小魚を襲う（ダイワ）。",
+  "lifespan": "unknown",
+  "sources": [
+   "https://www.fishbase.org/summary/SpeciesSummary.php?id=6566",
+   "https://www.nies.go.jp/biodiversity/invasive/DB/detail/50800e.html",
+   "https://www.daiwa.com/jp/column/fish_field_guide/river_lake/065"
+  ]
+ },
+ "CL-A031": {
+  "en": "Bushbuck",
+  "order": "鯨偶蹄目",
+  "family": "ウシ科",
+  "habitat": "サハラ以南のアフリカの森と林地。熱帯雨林・山地の森・森とサバンナのモザイク・茂みのあるサバンナにすみ、川沿いなど水場の近くの濃い茂みを好む。",
+  "diet": "おもに木の葉・芽・果実・花を食べる選り好みの強い木の葉食い。草・キノコ・草本はときどき食べる。",
+  "lifespan": "調べた情報源に寿命の数値の記載なし（unknown_fields）。",
+  "sources": [
+   "https://animaldiversity.org/accounts/Tragelaphus_scriptus",
+   "https://www.sanbi.org/animal-of-the-week/bushbuck/",
+   "https://www.awf.org/node/5153"
+  ]
+ },
+ "CL-A032": {
+  "en": "Bushpig",
+  "order": "鯨偶蹄目",
+  "family": "イノシシ科",
+  "habitat": "東アフリカ・南アフリカ。森・山地の森・林地・川沿いの植生・アシ原など、濃い茂みのある所（開けた森やサバンナは避ける）。",
+  "diet": "雑食。根・塊茎・種子・果実のほか、昆虫・卵・小動物・死肉も食べる。",
+  "lifespan": "野生で平均約20年（Animal Diversity Web、Kingdon 1997）。",
+  "sources": [
+   "https://animaldiversity.org/accounts/Potamochoerus_larvatus",
+   "https://Www.Wikipedia.org/wiki/Bushpig",
+   "https://www.eol.org/pages/328334/articles"
+  ]
+ },
+ "CL-A033": {
+  "en": "Blue duiker",
+  "order": "鯨偶蹄目",
+  "family": "ウシ科",
+  "habitat": "中央・東・南アフリカ（ナイジェリア〜ガボン、ケニア〜南アフリカ）。熱帯雨林・川沿いの森・濃い茂み・標高3,000 m までの山地の森。",
+  "diet": "落ちた果実・葉・花・種子・樹皮のほか、キノコ・昆虫・卵も食べる（果実食・種子食の植物食）。",
+  "lifespan": "野生では最高12年、飼育下では10〜15年（最長約16年）（Animal Diversity Web）。",
+  "sources": [
+   "https://animaldiversity.org/accounts/Philantomba_monticola",
+   "https://www.sfzoo.org/blue-duiker/",
+   "https://en.wikipedia.org/wiki/Blue_duiker"
+  ]
+ },
+ "CL-A034": {
+  "en": "Crested guineafowl",
+  "order": "キジ目",
+  "family": "ホロホロチョウ科",
+  "habitat": "東アフリカ（ソマリア〜タンザニア）。開けた森・林地・森とサバンナのモザイク、森の切れ目や濃い茂みのふち。",
+  "diet": "種子・果実・葉・根と、昆虫などの無脊椎動物。地面をつついて食べる。",
+  "lifespan": "飼育施設の資料で10〜15年（Cincinnati Zoo）、10〜20年とする資料もある（EBSCO）。",
+  "sources": [
+   "https://en.wikipedia.org/wiki/Eastern_crested_guinea_fowl",
+   "https://cincinnatizoo.org/animals-archive/crested-guineafowl/",
+   "https://ebsco.com/research-starters/zoology/crested-guineafowl"
+  ]
+ },
+ "CL-A035": {
+  "en": "Leopard",
+  "order": "食肉目",
+  "family": "ネコ科",
+  "habitat": "サハラ以南のアフリカ・北アフリカの一部・西アジア・南アジア・東南アジア。熱帯雨林から砂漠、草原・山地まで、もっとも広く分布する大型のネコ。",
+  "diet": "肉食。小型哺乳類から中型のレイヨウまで幅広い（ブッシュバック・ダイカー・ホロホロチョウ・霊長類・イボイノシシ・ノウサギなど）。",
+  "lifespan": "野生では12〜15年、動物園では最長23年（PBS Nature）。",
+  "sources": [
+   "https://www.pbs.org/wnet/nature/blog/leopard-fact-sheet",
+   "https://www.pbs.org/wnet/nature/revealing-the-leopard-leopard-facts/6108",
+   "https://WWW.wikipedia.org/wiki/Leopard"
+  ]
+ },
+ "CL-A036": {
+  "en": "Japanese serow",
+  "order": "鯨偶蹄目（偶蹄目）",
+  "family": "ウシ科",
+  "habitat": "日本固有種。本州・四国・九州の低山帯〜亜高山帯の、ブナ・ミズナラなどの落葉広葉樹林や針広混交林。急な岩場を好む。単独で暮らし、数〜100 ha ほどのなわばりを持つ。",
+  "diet": "草食。木の葉・枝・冬芽、広葉の草、ササ類などを選んで食べる。雪の季節は針葉樹やササ、カヤツリグサ類が多くなる。",
+  "sources": [
+   "https://www.pref.kyoto.jp/kankyo/rdb/bio/db/man0021.html",
+   "https://www.pref.oita.jp/10550/reddata2011/pdf/rdb/04/hn021.pdf",
+   "https://www.pref.kumamoto.jp/uploaded/attachment/210848.pdf",
+   "https://nh.kanagawa-museum.jp/assets/icp/contents/1600216165035/simple/Bull8_21-36_chiba.pdf",
+   "https://yamahack.com/5046"
+  ]
+ },
+ "CL-A037": {
+  "en": "Asian black bear (Japanese subspecies)",
+  "order": "食肉目",
+  "family": "クマ科",
+  "habitat": "本州・四国（九州では1940年代ごろに絶滅したとされる）の、広葉樹の天然林を中心とした森林。冬は樹洞・土穴・岩穴で冬ごもりする。",
+  "diet": "植物食にかたよった雑食。春は山菜や若芽、初夏はタケノコ、夏は果実やハチ・アリ、秋はブナ・ミズナラ・クリなどの堅果を大量に食べる。",
+  "lifespan": "野生で、本州の捕獲個体ではメス23歳・オス25歳の記録（環境省 中国四国地方環境事務所、山崎 2016）。",
+  "sources": [
+   "https://chushikoku.env.go.jp/content/900119255.pdf",
+   "https://www.env.go.jp/nature/choju/effort/effort5/effort5-3e/joukyu/kuma_2.pdf",
+   "https://www.pref.kyoto.jp/kankyo/rdb/bio/db/man0012.html",
+   "https://www.pref.miyagi.jp/soshiki/nh-sgsin-r/what-kuma.html"
+  ]
+ },
+ "CL-A038": {
+  "en": "Japanese marten",
+  "order": "食肉目",
+  "family": "イタチ科",
+  "habitat": "本州・四国・九州の森林（主に谷沿いの広葉樹林）。針葉樹の植林地や開けた所も使い、木の洞や地面の穴を巣にする。北海道南部・佐渡島へは毛皮のために持ち込まれた。",
+  "diet": "雑食。ネズミ・リスなどの哺乳類、鳥、爬虫類、両生類、昆虫、ムカデのほか、ヤマグワ・マタタビ・サルナシなどの果実をよく食べる（種子散布の役割）。",
+  "lifespan": "野生の平均寿命は不明。飼育下で12年あまり生きた記録がある。",
+  "sources": [
+   "https://animaldiversity.org/accounts/Martes_melampus",
+   "https://www.nies.go.jp/biodiversity/invasive/DB/detail/10330e.html",
+   "https://www.japantimes.co.jp/life/2003/06/05/environment/japanese-marten",
+   "https://www.wikiwand.com/en/articles/Ten_(folklore)",
+   "https://cir.nii.ac.jp/crid/1390282679700716544?lang=en"
+  ]
+ },
+ "CL-A039": {
+  "en": "Green pheasant",
+  "order": "キジ目",
+  "family": "キジ科",
+  "habitat": "日本固有種で日本の国鳥（コウライキジ P. colchicus の亜種とする見方もある）。本州〜九州の平地や山地の草地・農耕地・河原・林のふちなど、森の外側の開けた所。",
+  "diet": "雑食。草の種子・芽・葉、果実のほか、昆虫・クモ・軟体動物なども地上で食べる。",
+  "lifespan": "野生では2〜3年ほどが多い（Dimensions）。キジ類は野生での死亡率が高い。",
+  "sources": [
+   "https://global.canon/ja/bird-branch/photo-gallery/kiji/index.html",
+   "https://www.pref.kagoshima.jp/ad04/documents/58074_20170401121841-1.pdf",
+   "https://en.wikipedia.org/wiki/Green_pheasant",
+   "https://www.dimensions.com/element/green-pheasant-phasianus-versicolor",
+   "https://www.qsr.mlit.go.jp/yamakuni/birds/bird/kizi.html"
+  ]
+ },
+ "CL-A040": {
+  "en": "Japanese dormouse",
+  "order": "齧歯目（ネズミ目）",
+  "family": "ヤマネ科",
+  "habitat": "日本固有の1属1種で国の天然記念物。本州・四国・九州・隠岐島後の低山帯〜亜高山帯の森林で、夜に木の上で活動する。樹洞に樹皮やコケを敷いて巣を作り、冬は冬眠する。",
+  "diet": "果実・種子・花（花蜜・花粉）・新葉・昆虫などの、栄養が高く消化しやすいもの。",
+  "lifespan": "野生で約3年、飼育下で9年の記録（船越 2014、Nature of Kagoshima 40）。",
+  "sources": [
+   "https://ir.kagoshima-u.ac.jp/record/11662/files/01_funakoshi_HQ.pdf",
+   "https://www.mlit.go.jp/tagengo-db/common/001653598.pdf",
+   "https://kankyojoho.pref.aichi.jp/rdb/pdf/animals/species/honyu/ヤマネ.pdf",
+   "https://www.wikipedia.org/wiki/Japanese_dormouse"
+  ]
+ }
+}
