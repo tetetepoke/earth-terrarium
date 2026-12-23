@@ -68,6 +68,17 @@ describe('統合版の図鑑', () => {
     f.update(up, false, sampler, 32);
     expect(f.group.visible).toBe(false); expect(f.group.children.length).toBe(0);
   });
+  it('地上から別の土地へ移るときも、会いに来た動物が着いた所の正面にいる', async () => {
+    const f = new GroundFauna(), from = new THREE.Vector3(0, 0, 1), to = new THREE.Vector3(0, 0.3, 1).normalize();
+    const sampler = { seaRadius: () => 999, surfaceRadiusAt: () => 1000, grid: { cellAt: (_x: number, y: number) => y > 0.2 ? 1 : 0 } } as any;
+    const a = (id: string) => ({ id, sea: false, fly: false, size: 0.05 });
+    f.source = { at: c => c ? [a('DOG'), a('GORILLA')] : [a('DOG')], first: () => 'GORILLA', model: async () => new THREE.Group() };
+    for (let i = 0; i <= 40; i++) f.update(from.clone().lerp(to, 1 - (1 - i / 40) ** 3).normalize(), true, sampler, i * 16, i < 40);
+    await new Promise(r => setTimeout(r, 0)); f.update(to, true, sampler, 800);
+    const at = to.clone().multiplyScalar(1000), near = f.group.children.reduce((p, q) => p.position.distanceTo(at) < q.position.distanceTo(at) ? p : q);
+    expect(near.userData.figure).toBe('GORILLA');
+    expect(near.position.distanceTo(at)).toBeLessThan(0.05);
+  });
   it('離れた場所を選び、同じ入力なら同じ結果', () => {
     const c = [1, 0, 0, 0.999, 0.0447, 0, 0, 1, 0, 0, 0, 1];
     const a = spread([0, 1, 2, 3], [1, 1, 1, 1], c, 4, 0.3);

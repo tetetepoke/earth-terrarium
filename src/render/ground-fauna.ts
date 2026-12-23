@@ -30,10 +30,12 @@ export class GroundFauna {
   private all = new Map<string, One>();
   private last = new THREE.Vector3();
   private lead: One | null = null;
+  /** 会いに来た動物を置いて、着地し終えたか */
+  private met = false;
   private still = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   /** 種の決め方が変わった・惑星が変わったとき */
-  reset() { for (const o of this.all.values()) this.drop(o); this.all.clear(); this.lead = null; this.last.set(0, 0, 0); }
+  reset() { for (const o of this.all.values()) this.drop(o); this.all.clear(); this.lead = null; this.met = false; this.last.set(0, 0, 0); }
   private drop(o: One) { o.dead = true; if (o.obj) this.group.remove(o.obj); }
   get count() { return this.all.size; }
 
@@ -43,7 +45,7 @@ export class GroundFauna {
     if (!on) { if (this.all.size) this.reset(); return; }
     if (this.last.lengthSq() === 0 || focus.angleTo(this.last) * R > 0.08) { this.last.copy(focus); this.place(focus, sampler!); }
     // 降りている途中は、会いに来た動物を注視点に合わせておく（着いたときに正面にいるように）
-    if (arriving && this.lead) this.lead.home.copy(focus).normalize();
+    if (this.lead) { if (arriving) this.lead.home.copy(focus).normalize(); else this.met = true; }
     const seaR = sampler!.seaRadius() ?? -Infinity, t = now / 1000;
     const p = new THREE.Vector3(), ax = new THREE.Vector3(), ay = new THREE.Vector3(), fwd = new THREE.Vector3(), x = new THREE.Vector3(), m = new THREE.Matrix4();
     for (const o of this.all.values()) {
@@ -80,7 +82,7 @@ export class GroundFauna {
     }
     const near = new Set([...want].sort((a, b) => a[1].dist - b[1].dist).slice(0, MAX).map(e => e[0]));
     for (const [k, o] of this.all) if (!near.has(k) && !(o === this.lead && o.home.angleTo(up) * R < SPAN)) { if (o === this.lead) this.lead = null; this.drop(o); this.all.delete(k); }
-    let lead = this.all.size === 0 ? this.source!.first() : null;
+    let lead = this.lead || this.met ? null : this.source!.first();
     for (const k of near) {
       if (this.all.has(k)) continue;
       const w = want.get(k)!, wet = sampler.surfaceRadiusAt([w.dir.x, w.dir.y, w.dir.z]) <= seaR + 1e-6;
