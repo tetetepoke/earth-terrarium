@@ -6,12 +6,17 @@ import { escapeHtml } from '../ui/format';
 import { ENTRIES, catsOf, entryById, foodsFrom, usedIn, type Entry } from './entries';
 import { airBlock, spread, suits, O2_MIN, type Air, type CellEnv } from './habitat';
 import { entryModel } from './models';
-import type { HabitatFigure } from '../render/habitat-layer';
+import type { FaunaSource } from '../render/ground-fauna';
 
 export interface AtlasHost {
   /** セルの数・場所・環境・空気。惑星が無い、またはまだ計算が届いていないときは null */
   planet(): { cells: number; centers: ArrayLike<number>; env(c: number): CellEnv; air: Air; /** 生まれたばかりで、気温と雨の分布がまだできていない */ young: boolean } | null;
-  show(h: { cells: number[]; scores: number[]; figures: HabitatFigure[] } | null): void;
+  show(h: { cells: number[]; scores: number[] } | null): void;
+  /** セルの地面へ降りて、図鑑の動物を出す */
+  land(cell: number): void;
+  hideFauna(): void;
+  /** いま降りている場所に合うものの図鑑を開く */
+  openHere(): void;
   /** 地球全体が見える所へ。cell があればそこを正面に */
   look(cell?: number): void;
   pause(on: boolean): void;
@@ -39,10 +44,11 @@ export class AtlasApp {
   private surveys = new Map<string, Survey>();
   private detailId: string | null = null;
   /** 地球に出しているもの */
-  private shown: { mode: 'one' | 'all'; id?: string; kind: Entry['kind'] } | null = null;
-  private figures: HabitatFigure[] = [];
+  private shown: string | null = null;
+  /** 会いに行く動物と、降りている場所 */
+  private want: string | null = null;
+  private landed: number | null = null;
   private shownAt = 0;
-  private busy = 0;
 
   constructor(private host: AtlasHost) {
     this.el = document.createElement('section');
@@ -147,8 +153,8 @@ export class AtlasApp {
       box.innerHTML = `<p>${o2 || co2 ? `<b>この地球の空気では、陸の動物は息ができません。</b><br><small>酸素：${kPa(p.air.pO2)}${co2 ? '・二酸化炭素が多すぎます' : ''}</small>` : '<b>この地球は生まれたばかりで、気温や雨の分布がまだありません。</b><br><small>時間を1年ほど進めると、暮らせる所ができてきます。</small>'}</p><button id="atReady">気候のできた地球をひらく</button>`;
       $(box, '#atReady').onclick = () => { this.close(); this.host.ready(); };
     } else {
-      box.innerHTML = `<p>いまの地球の気温・雨・海・空気から、${this.tab === 'animal' ? '暮らせる所' : '育つ所・とれる所'}を調べます。</p><button class="go" id="atAll">🌍 地球に並べる</button>`;
-      $(box, '#atAll').onclick = () => void this.showAll(this.tab);
+      box.innerHTML = `<p>いまの地球の気温・雨・海・空気から、${this.tab === 'animal' ? '暮らせる所' : '育つ所・とれる所'}を調べます。</p>${this.tab === 'animal' ? '<button class="go" id="atMeet">🧍 降りて会う</button>' : ''}`;
+      const m = box.querySelector('#atMeet') as HTMLElement | null; if (m) m.onclick = () => this.meetAny();
     }
   }
 
@@ -183,92 +189,101 @@ export class AtlasApp {
     box.innerHTML = `<div class="at-view"><canvas id="atView"></canvas><button class="at-back" data-back aria-label="一覧にもどる">←</button><small id="atSimple" class="hidden">簡単な形の仮モデル</small></div>
       <div class="at-info"><h3>${escapeHtml(e.name)}</h3><p class="at-sub">${a ? `<i>${escapeHtml(a.sci)}</i>${d?.family ? `・${escapeHtml([d.order, d.family].filter(Boolean).join(' '))}` : ''}` : escapeHtml(e.cat)}</p>
       ${e.note ? `<p>${escapeHtml(e.note)}</p>` : ''}
-      ${e.need ? `<div class="at-now ${s?.cells.length ? 'ok' : ''}"><p>${!s ? '地球の計算を待っています' : s.cells.length ? `いまの地球で${verb}所は、<b>${s.base}の ${pct(s.share)}</b>` : `いまの地球に${verb}所はありません。${escapeHtml(s.why ?? '')}`}</p>${s?.cells.length ? '<button class="go" data-show>🌍 地球で見る</button>' : ''}</div>` : ''}
+      ${e.need ? `<div class="at-now ${s?.cells.length ? 'ok' : ''}"><p>${!s ? '地球の計算を待っています' : s.cells.length ? `いまの地球で${verb}所は、<b>${s.base}の ${pct(s.share)}</b>` : `いまの地球に${verb}所はありません。${escapeHtml(s.why ?? '')}`}</p>${s?.cells.length ? `<div class="at-acts">${a && meetable(e) ? '<button class="go" data-meet>🧍 降りて会う</button>' : ''}<button data-show>🗺️ 場所を見る</button></div>` : ''}</div>` : ''}
       <dl>${a ? row('すみか', d?.habitat ?? a.habitat.text.replace(/（[^）]*地上には置かない）/, '')) + row('食べ物', d?.diet ?? DIET[a.diet]) + row('体重', `約 ${mass(a.massKg)}`) + row('寿命', d?.lifespan) : row('エネルギー', e.energy)}${e.need ? row(e.kind === 'animal' ? '合う環境' : '合う環境', needText(e)) : ''}</dl>
       ${chips('とれる食べ物', a ? foodsFrom(e.id) : [])}${chips('もとの動物', [animalOf])}${chips('材料', (e.madeOf ?? []).map(entryById))}${chips('これを使う食べ物', e.kind === 'food' ? usedIn(e.id) : [])}
       ${d?.sources?.length ? `<details><summary>出典（${d.sources.length}）</summary>${d.sources.map(u => /^https?:/i.test(u) ? `<a href="${escapeHtml(u)}" target="_blank" rel="noopener">${escapeHtml(u.replace(/^https?:\/\//i, ''))}</a>` : escapeHtml(u)).join('')}</details>` : ''}
       <p class="at-fine">数値はおよその値です。「${verb}所」は気温・雨・標高・水深・空気だけで調べた目安で、エサや大陸のちがいは考えていません。</p></div>`;
     box.classList.remove('hidden'); box.scrollTop = 0; $(box, '.at-info').scrollTop = 0;
     $(box, '[data-back]').onclick = () => this.closeDetail();
-    const b = box.querySelector('[data-show]') as HTMLElement | null; if (b) b.onclick = () => void this.showOne(e);
+    const b = box.querySelector('[data-show]') as HTMLElement | null; if (b) b.onclick = () => this.showOne(e);
+    const mt = box.querySelector('[data-meet]') as HTMLElement | null; if (mt) mt.onclick = () => this.meet(e);
     box.querySelectorAll<HTMLElement>('[data-go]').forEach(x => x.onclick = () => this.detail(x.dataset.go!));
     void this.s3().view(e, $<HTMLCanvasElement>(box, '#atView')).then(simple => { if (this.detailId === id) $(box, '#atSimple').classList.toggle('hidden', !simple); });
   }
   private closeDetail() { this.detailId = null; this.stage3d?.stop(); const b = $(this.el, '#atDetail'); b.classList.add('hidden'); b.innerHTML = ''; }
 
-  // ---------- 地球に出す ----------
-  private async showOne(e: Entry) {
+  // ---------- 地球で見る（宇宙からは場所の色だけ。動物は地面に降りてから） ----------
+  private showOne(e: Entry) {
     const p = this.host.planet(), s = this.survey(e); if (!p || !s?.cells.length) return;
-    this.shown = { mode: 'one', id: e.id, kind: e.kind }; this.figures = [];
+    this.shown = e.id;
     this.close();
-    const my = ++this.busy;
-    const cells = spread(s.cells, s.scores, p.centers, 12, 0.42);
-    this.host.look(cells[0]);
-    this.host.show({ cells: s.cells, scores: s.scores, figures: [] });
-    this.renderBar(s);
-    const proto = await entryModel(e);
-    if (my !== this.busy) return;
-    this.figures = cells.map(c => ({ id: e.id, cell: c, object: proto.clone() }));
-    this.host.show({ cells: s.cells, scores: s.scores, figures: this.figures });
+    this.host.look(spread(s.cells, s.scores, p.centers, 1, 1)[0]);
+    this.host.show({ cells: s.cells, scores: s.scores });
+    this.renderBar();
+  }
+  /** その動物が暮らせる場所へ降りる */
+  private meet(e: Entry) {
+    const p = this.host.planet(), s = this.survey(e); if (!p || !s?.cells.length) return;
+    this.want = e.id;
+    this.close(); this.clear();
+    this.host.land(spread(s.cells, s.scores, p.centers, 1, 1)[0]);
+  }
+  /** 会える動物の種類が多い陸へ降りる */
+  private meetAny() {
+    const p = this.host.planet(); if (!p) return;
+    const n = new Uint16Array(p.cells);
+    for (const e of ENTRIES) if (e.animal && meetable(e)) for (const c of this.survey(e)?.cells ?? []) if (p.env(c).depthM <= 0) n[c]++;
+    const cells = Array.from(n.keys()).filter(c => n[c] > 0); if (!cells.length) return;
+    const top = cells.reduce((m, c) => Math.max(m, n[c]), 0);
+    this.want = null;
+    this.close(); this.clear();
+    this.host.land(spread(cells, cells.map(c => n[c] / top), p.centers, 1, 1)[0]);
   }
 
-  private async showAll(kind: Entry['kind']) {
-    const p = this.host.planet(); if (!p) return;
-    this.shown = { mode: 'all', kind }; this.figures = [];
-    const pool = ENTRIES.filter(e => e.kind === kind && e.need);
-    const mix = (id: string) => { let h = 7; for (const ch of id) h = Math.imul(h ^ ch.charCodeAt(0), 16777619); return h >>> 0; };
-    // 制作した立体モデルのある動物を先に。並びはIDから決まる（毎回同じ）
-    const glb = (e: Entry) => e.detail ? 0 : 1;
-    pool.sort((a, b) => glb(a) - glb(b) || mix(a.id) - mix(b.id));
-    const picks: { e: Entry; cell: number }[] = [], taken: number[] = [], perCat = new Map<string, number>();
-    for (const e of pool) {
-      if (picks.length >= 40) break;
-      if ((perCat.get(e.cat) ?? 0) >= 8) continue;
-      const s = this.survey(e); if (!s?.cells.length) continue;
-      const c = spread(s.cells, s.scores, p.centers, 1, 0.34, taken)[0]; if (c === undefined) continue;
-      taken.push(c); picks.push({ e, cell: c }); perCat.set(e.cat, (perCat.get(e.cat) ?? 0) + 1);
+  /** 地面に降りたときに会う動物 */
+  readonly fauna: FaunaSource = {
+    at: cell => {
+      const p = this.host.planet(); if (!p) return [];
+      const v = p.env(cell);
+      const list = ENTRIES.filter(e => e.animal && meetable(e) && !airBlock(e.need!.breath, p.air) && suits(e.need!, v) > 0)
+        .map(e => ({ id: e.id, sea: v.depthM > 0, fly: e.animal!.move === 'fly', size: THREE.MathUtils.clamp(0.075 * e.heightM ** 0.33, 0.026, 0.14) }));
+      // 会いに来た動物は、3匹に1匹くらいにする
+      const w = list.find(a => a.id === this.want);
+      return w ? [...list, ...Array(Math.ceil(list.length / 2)).fill(w)] : list;
+    },
+    first: () => this.want,
+    model: id => entryModel(entryById(id)!)
+  };
+  /** 地面に降りた・地面から離れた */
+  setLanded(cell: number | null) { if (cell === this.landed) return; this.landed = cell; this.renderBar(); }
+
+  private renderBar() {
+    const b = this.bar, e = this.shown ? entryById(this.shown) : null;
+    let title = '', sub = '', off = () => this.clear();
+    if (this.landed !== null) {
+      const n = new Set(this.fauna.at(this.landed).map(a => a.id)).size;
+      title = n ? `🐾 ここで暮らせる動物たち` : '🐾 ここで暮らせる動物はいません'; sub = n ? '動物を押すと、図鑑が開きます' : '別の場所に降りてみてください';
+      off = () => { this.landed = null; this.host.hideFauna(); this.renderBar(); };
+    } else if (e) {
+      const s = this.survey(e); title = `${e.icon} ${escapeHtml(e.name)}`; sub = s?.cells.length ? `${s.base}の ${pct(s.share)}・緑ほどよく合う場所` : escapeHtml(s?.why ?? '');
     }
-    this.close();
-    const my = ++this.busy;
-    this.host.look();
-    this.host.show({ cells: [], scores: [], figures: [] });
-    this.renderBar(null, picks.length);
-    await Promise.all(picks.map(async k => {
-      const object = await entryModel(k.e).catch(() => null);
-      if (!object || my !== this.busy) return;
-      this.figures = [...this.figures, { id: k.e.id, cell: k.cell, object }];
-      this.host.show({ cells: [], scores: [], figures: this.figures });
-    }));
+    b.classList.toggle('hidden', !title);
+    document.body.classList.toggle('atlas-shown', !!title);
+    if (!title) return;
+    b.innerHTML = `<div><b>${title}</b><small>${sub}</small></div><button data-a="open">図鑑</button><button data-a="off" aria-label="表示を消す">✕</button>`;
+    $(b, '[data-a=open]').onclick = () => this.landed !== null ? this.host.openHere() : this.open(e ? { id: e.id } : {});
+    $(b, '[data-a=off]').onclick = off;
   }
+  clear() { this.shown = null; this.host.show(null); this.renderBar(); }
 
-  private renderBar(s: Survey | null, n = 0) {
-    const e = this.shown?.id ? entryById(this.shown.id) : null, b = this.bar;
-    const animal = this.shown?.kind === 'animal';
-    b.innerHTML = `<div><b>${e ? `${e.icon} ${escapeHtml(e.name)}` : animal ? `🐾 動物 ${n}種` : `🍎 食べ物 ${n}種`}</b><small>${e && s ? (s.cells.length ? `${s.base}の ${pct(s.share)}・緑ほどよく合う場所` : escapeHtml(s.why ?? '')) : '合う場所に立てた模型です。押すと図鑑が開きます'}</small></div><button data-a="open">図鑑</button><button data-a="off" aria-label="図鑑の表示を消す">✕</button>`;
-    b.classList.remove('hidden');
-    document.body.classList.add('atlas-shown');
-    $(b, '[data-a=open]').onclick = () => this.open(e ? { id: e.id } : {});
-    $(b, '[data-a=off]').onclick = () => this.clear();
-  }
-  clear() { this.busy++; this.shown = null; this.figures = []; this.host.show(null); this.bar.classList.add('hidden'); document.body.classList.remove('atlas-shown'); }
-
-  /** 地球の計算が進んだとき（約2回/秒）：3秒ごとに調べ直し、合わなくなった場所の模型は消す */
+  /** 地球の計算が進んだとき（約2回/秒）：3秒ごとに調べ直す */
   tick() {
-    if (!this.shown || this.isOpen || performance.now() - this.shownAt < 3000) return;
-    const p = this.host.planet(); if (!p) return;
+    if (!this.shown || this.isOpen || performance.now() - this.shownAt < 3000 || !this.host.planet()) return;
     this.shownAt = performance.now();
     this.surveys.clear();
-    const alive = (f: HabitatFigure) => { const n = entryById(f.id)!.need!; return !airBlock(n.breath, p.air) && suits(n, p.env(f.cell)) > 0; };
-    const s = this.shown.mode === 'one' ? this.survey(entryById(this.shown.id!)!) : null;
-    this.host.show({ cells: s?.cells ?? [], scores: s?.scores ?? [], figures: this.figures.filter(alive) });
-    if (s) this.renderBar(s);
+    const s = this.survey(entryById(this.shown)!);
+    this.host.show({ cells: s?.cells ?? [], scores: s?.scores ?? [] });
+    this.renderBar();
   }
   /** 惑星が変わった：前の惑星の印を消す */
-  reset() { this.surveys.clear(); if (this.shown) this.clear(); }
+  reset() { this.surveys.clear(); this.want = null; this.landed = null; this.clear(); }
   /** 自動テスト用：いまの地球で、項目ごとに合うセルの数 */
   counts() { this.surveys.clear(); return Object.fromEntries(ENTRIES.filter(e => e.need).map(e => [e.name, this.survey(e)?.cells.length ?? -1])); }
 }
 
+/** 降りたときに姿が見える動物か（深い海の種は、海の上からは見えない） */
+const meetable = (e: Entry) => !!e.need && !(e.need.kind === 'sea' && e.need.depthM[0] > 0);
 const pct = (x: number) => x >= 0.095 ? `${Math.round(x * 100)}%` : x >= 0.001 ? `${(x * 100).toFixed(1)}%` : 'ごく一部';
 function needText(e: Entry) {
   const n = e.need!, r = ([a, b]: [number, number], u: string) => `${a}〜${b}${u}`;

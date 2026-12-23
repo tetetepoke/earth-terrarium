@@ -5,6 +5,8 @@ import { ENTRIES, FOODS, entryById } from '../src/atlas/entries';
 import { airBlock, spread, suits, type CellEnv } from '../src/atlas/habitat';
 import { FOOD_SHAPES, foodModel } from '../src/atlas/food-models';
 import { animalModel, hasAnimalShape } from '../src/atlas/animal-models';
+import { GroundFauna } from '../src/render/ground-fauna';
+import * as THREE from 'three';
 import { fromFileJSON, unpackFields } from '../src/storage/save-store';
 import { physicsHash, restore } from '../src/sim/history';
 import { ENGINE_VERSION } from '../src/sim/version';
@@ -50,6 +52,22 @@ describe('統合版の図鑑', () => {
     expect(airBlock('land', { pO2: 0, pCO2: 42 })).toBe('o2');
     expect(airBlock('land', { pO2: 21200, pCO2: 1e4 })).toBe('co2');
     expect(airBlock('plant', { pO2: 21200, pCO2: 1e4 })).toBeNull();
+  });
+  it('動物は地面に降りるまで見えず、離れると消える。会いに来た動物が目の前にいる', async () => {
+    const f = new GroundFauna(), up = new THREE.Vector3(0, 0, 1);
+    const sampler = { seaRadius: () => 999, surfaceRadiusAt: () => 1000, grid: { cellAt: () => 0 } } as any;
+    const land = (id: string) => ({ id, sea: false, fly: false, size: 0.05 });
+    f.source = { at: () => [land('X'), land('LION'), { ...land('FISH'), sea: true }], first: () => 'LION', model: async () => new THREE.Group() };
+    f.update(up, false, sampler, 0);
+    expect(f.group.visible).toBe(false); expect(f.count).toBe(0);
+    f.update(up, true, sampler, 0); await new Promise(r => setTimeout(r, 0));
+    expect(f.group.visible).toBe(true); expect(f.count).toBeGreaterThan(5);
+    f.update(up, true, sampler, 16);
+    const near = f.group.children.reduce((a, b) => a.position.distanceTo(up.clone().multiplyScalar(1000)) < b.position.distanceTo(up.clone().multiplyScalar(1000)) ? a : b);
+    expect(near.userData.figure).toBe('LION');
+    expect(f.group.children.some(o => o.userData.figure === 'FISH')).toBe(false);
+    f.update(up, false, sampler, 32);
+    expect(f.group.visible).toBe(false); expect(f.group.children.length).toBe(0);
   });
   it('離れた場所を選び、同じ入力なら同じ結果', () => {
     const c = [1, 0, 0, 0.999, 0.0447, 0, 0, 1, 0, 0, 0, 1];

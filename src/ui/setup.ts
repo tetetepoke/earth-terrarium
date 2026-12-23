@@ -171,7 +171,7 @@ export function openSetup(root: HTMLElement, initial: { presetId?: string; seed?
           <div class="logo big"><span class="logo-earth">EARTH</span><span class="logo-terr">TERRARIUM</span></div>
           <p class="sub">どんな惑星からはじめる？</p>
         </div>
-        <button class="ready-earth" id="readyEarth"><span>🐾</span><div><b>いまの地球と図鑑ですぐ遊ぶ</b><small>気候ができた地球で、動物と食べ物の場所を調べられます</small></div></button>
+        <button class="ready-earth" id="readyEarth"><span>🐾</span><div><b>いまの地球と図鑑ですぐ遊ぶ</b><small>気候ができた地球に降りて、そこで暮らせる動物に会えます</small></div></button>
         <p class="sub or">または、惑星を一からつくる</p>
         <div class="seg" role="tablist">
           <button class="${expert ? '' : 'on'}" data-expert="0">🧒 かんたん設定</button>

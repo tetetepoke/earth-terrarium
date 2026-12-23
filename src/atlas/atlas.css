@@ -71,3 +71,5 @@ body.atlas-shown.vis .point { bottom: calc(env(safe-area-inset-bottom) + 206px);
   .at-tools { padding-top: 0; align-items: center; }
   .at-cats { padding: 5px 12px; }
 }
+.at-acts { display: flex; flex-direction: column; gap: 6px; flex: none; }
+.at-acts button { background: rgba(255, 255, 255, .16); }

@@ -7,7 +7,8 @@ import type { MapMode } from './palette';
 import { FieldTexture, makeSurfaceMaterial, FIELD_WIDTH } from './surface-material';
 import { makeAtmosphereRim, makeCloudLayer, makeSkyDome } from './sky';
 import { stageOfDistance, ZOOM_STAGES } from './zoom-stages';
-import { HabitatLayer, type HabitatFigure } from './habitat-layer';
+import { HabitatLayer } from './habitat-layer';
+import { GroundFauna, type FaunaSource } from './ground-fauna';
 import { Scenery, type SceneryLife } from './scenery';
 
 /** 動く量で色をつける表示モード（メッシュを作り直さずシェーダーで塗る） */
@@ -71,15 +72,20 @@ export class PlanetView {
   private habitat: HabitatLayer | null = null;
   private habitatOn = false;
   onPickFigure: (id: string) => void = () => {};
-  /** 図鑑の種に合うセルの印と模型を地球に重ねる（null で消す）。状態は変えない */
-  setHabitat(h: { cells: ArrayLike<number>; scores: ArrayLike<number>; figures: HabitatFigure[] } | null) {
+  private readonly fauna = new GroundFauna();
+  /** 地面に降りたとき（段階5）だけ見える図鑑の動物。null で出さない */
+  setFauna(s: FaunaSource | null) { this.fauna.reset(); this.fauna.source = s; if (!this.fauna.group.parent) this.scene.add(this.fauna.group); this.dirty = true; }
+  get faunaCount() { return this.fauna.count; }
+  /** 注視点の太陽の高さ（sin）。太陽が無ければ 1 */
+  sunHeight() { return this.sky ? this.cam.up().dot(new THREE.Vector3(...this.sky.sunDir)) : 1; }
+  /** 図鑑の種に合うセルの印を地球に重ねる（null で消す）。状態は変えない */
+  setHabitat(h: { cells: ArrayLike<number>; scores: ArrayLike<number> } | null) {
     this.habitatOn = !!h;
     if (h && this.sampler) {
       const grid = this.sampler.grid, at = (d: [number, number, number]) => this.sampler!.surfaceRadiusAt(d);
       if (!this.habitat) { this.habitat = new HabitatLayer(grid.cellCount); this.scene.add(this.habitat.group); }
       this.habitat.setCells(h.cells, h.scores, grid.center, at);
-      this.habitat.setFigures(h.figures, grid.center, at);
-    } else this.habitat?.setFigures([], [], () => 0);
+    }
     this.dirty = true;
   }
 
@@ -490,7 +496,8 @@ export class PlanetView {
     this.updateSky();
     const lodStats = this.lod.update(this.cam.camera);
     this.updateMarkerScale();
-    this.habitat?.update(this.cam.camera, this.stage, this.habitatOn);
+    this.habitat?.update(this.stage, this.habitatOn);
+    this.fauna.update(this.cam.up(), this.stage >= 5, this.sampler, now);
     this.renderer.render(this.scene, this.cam.camera);
     this.dirty = lodStats.pending > 0 || this.cam.animating();
     this.frameTimes.push(dt); if (this.frameTimes.length > 40) this.frameTimes.shift();
@@ -540,7 +547,7 @@ export class PlanetView {
     const ndc = new THREE.Vector2((x - r.left) / r.width * 2 - 1, -((y - r.top) / r.height) * 2 + 1);
     this.raycaster.setFromCamera(ndc, this.cam.camera);
     const hits = this.raycaster.intersectObjects(this.lod.pickables(), false);
-    const fig = this.habitat?.pick(this.raycaster, hits[0]?.distance ?? Infinity);
+    const fig = this.fauna.pick(this.raycaster);
     if (fig) { this.onPickFigure(fig); return; }
     let p: THREE.Vector3 | null = hits[0]?.point ?? null;
     if (!p) {
@@ -569,6 +576,8 @@ export class PlanetView {
 
   /** 選んだ地点へ地上視点で降りる */
   descendTo(dir: THREE.Vector3) { this.cam.flyTo(dir, 0.8, 1.15); this.dirty = true; }
+  /** 動物に会う目線で降りる（低く、地平線の方を見る） */
+  landAt(dir: THREE.Vector3) { this.cam.flyTo(dir, 0.42, 1.27); this.dirty = true; }
   overview() { this.cam.flyTo(this.cam.up(), this.cam.fitDistance(), 0); }
   /** 視点の段階（1〜5）へなめらかに移動する。dir があればその地点へ */
   flyToStage(stage: number, dir?: THREE.Vector3) {

@@ -83,7 +83,7 @@ const hud = new Hud(uiRoot, {
   archiveDropbox() { void openDropboxArchive(); },
   newPlanet() { void createPlanet(true); },
   display(d) { display = d; view.setDisplay(d); cloud.markDirty(); },
-  descend() { if (selected) view.descendTo(selected); },
+  descend() { if (selected) { const d = selected; hud.hidePoint(); if (faunaOn) { selected = null; view.showMarker(null); visual.setSelected(false); view.landAt(d); } else view.descendTo(d); } },
   closePoint() { selected = null; view.showMarker(null); visual.setSelected(false); },
   expertChanged() { selected = null; view.showMarker(null); },
   speed(id) { setSpeed(id); },
@@ -101,16 +101,17 @@ const visual = new VisualUI(uiRoot, {
   simTime: () => world?.simTime ?? 0,
   zoomStep(f) { const c = view.cam, d = THREE.MathUtils.clamp(c.distance * f, c.minDistance, c.maxDistance); c.flyTo(c.up(), d, c.maxTilt(d) * 0.85); }
 });
-view.onStage = st => { visual.setStage(st); if (st >= 4) void refreshSceneryLife(true); };
+view.onStage = st => { visual.setStage(st); void updateFauna(st); if (st >= 4) void refreshSceneryLife(true); };
 view.cam.onPastMin = () => { if (view.stage >= 5) void showMicroscope(); };
 // ───────── 動物図鑑・食べ物図鑑（統合版。docs/ATLAS_INTEGRATION.md）。開くまで読み込まない ─────────
 let atlasApp: import('./atlas/atlas-app').AtlasApp | null = null;
 let lastAir: { pO2: number; pCO2: number } | null = null;
 let moistActive = false;
-async function openAtlas(here = false, id?: string) {
-  if (!world) return;
+/** 地面に降りたとき、図鑑の動物を出すか。同梱の「気候のできた地球」か、図鑑から「降りて会う」を押したときだけ */
+let faunaOn = false;
+async function loadAtlas(quiet = false) {
   if (!atlasApp) {
-    hud.setLoading('図鑑をひらいています…');
+    if (!quiet) hud.setLoading('図鑑をひらいています…');
     try {
       const { AtlasApp } = await import('./atlas/atlas-app');
       atlasApp ??= new AtlasApp({
@@ -127,21 +128,45 @@ async function openAtlas(here = false, id?: string) {
           } };
         },
         show: h => {
-          // 見やすいように、図鑑の表示のあいだは雲をかくし、観察用の光で照らす（描画だけ）
+          // 見やすいように、場所の表示のあいだは雲をかくし、観察用の光で照らす（描画だけ）
           view.showClouds = !h;
-          view.setSunlight(!h && hud.sunlightWanted && (speed === null || speed.startsWith('x')));
+          habitatShown = !!h; updateLight();
           view.setHabitat(h);
         },
+        land: c => { const g = world!.grid.center, d = new THREE.Vector3(g[c * 3], g[c * 3 + 1], g[c * 3 + 2]); faunaOn = true; selected = null; hud.hidePoint(); view.showMarker(null); visual.setSelected(false); view.setFauna(null); view.landAt(d); void updateFauna(view.stage); },
+        hideFauna: () => { faunaOn = false; view.setFauna(null); updateLight(); },
+        openHere: () => { void openAtlas(true); },
         look: c => { const g = world!.grid.center; view.flyToStage(1, c === undefined ? undefined : new THREE.Vector3(g[c * 3], g[c * 3 + 1], g[c * 3 + 2])); },
         pause: on => { if (appMode !== 'turbo') view.setPaused(on); },
         ready: () => { if (confirmDiscard()) void openReadyEarth(true); }
       });
-    } catch (e) { hud.toast('図鑑を読み込めませんでした。通信を確かめて、もう一度押してください', 5000); console.error(e); return; }
-    finally { hud.setLoading(null); }
+    } catch (e) { hud.toast('図鑑を読み込めませんでした。通信を確かめて、もう一度押してください', 5000); console.error(e); return null; }
+    finally { if (!quiet) hud.setLoading(null); }
   }
-  const c = here && selected ? focusCell() : -1;
+  return atlasApp;
+}
+/** 観察用の光：場所の色を見せるときと、降りた所が夜で動物が見えないとき */
+let habitatShown = false;
+function updateLight() {
+  const night = faunaOn && view.stage >= 5 && view.sunHeight() < 0.15;
+  view.setSunlight(!habitatShown && !night && hud.sunlightWanted && (speed === null || speed.startsWith('x')));
+}
+/** 地面に降りた・離れたとき：降りたときだけ動物を出す */
+async function updateFauna(stage: number) {
+  if (stage < 5 || !faunaOn) { view.setFauna(null); atlasApp?.setLanded(null); updateLight(); return; }
+  const app = await loadAtlas(true);
+  if (!app || view.stage < 5 || !faunaOn) return;
+  for (let k = 0; k < 50 && !lastAir; k++) await new Promise(r => setTimeout(r, 100));
+  if (view.stage < 5 || !world) return;
+  const d = view.focusDir();
+  view.setFauna(app.fauna); app.setLanded(world.grid.cellAt(d.x, d.y, d.z)); updateLight();
+}
+async function openAtlas(here = false, id?: string) {
+  if (!world) return;
+  const app = await loadAtlas(); if (!app) return;
+  const c = here ? focusCell() : -1;
   hud.hidePoint();
-  atlasApp.open({ here: c >= 0 ? { cell: c, name: placeName(c) } : null, id });
+  app.open({ here: c >= 0 ? { cell: c, name: placeName(c) } : null, id });
 }
 view.onPickFigure = id => { void openAtlas(false, id); };
 /** 注視点の場所（地点を選んでいればその場所）のセル */
@@ -220,6 +245,7 @@ sim.onState = (s: SimState) => {
   if (s.lifeStats) lastLifeStats = s.lifeStats;
   if (s.tlPoint) { lastAir = { pO2: s.tlPoint.o2 * s.chemStats.surfacePressure, pCO2: s.chemStats.pCO2 }; moistActive = s.atmStats.moistActive; }
   if (s.atm) atlasApp?.tick();
+  if (faunaOn && atlasApp && world && view.stage >= 5 && view.faunaCount) { const d = view.focusDir(); atlasApp.setLanded(world.grid.cellAt(d.x, d.y, d.z)); }
   if (s.lifeStats) { noticeReplicators(s.lifeStats.replicators); noticeExtinction(s.lifeStats.bio?.lineages ?? 0, s.simTime); noticeBioEvents(s.lifeStats.bioEvents ?? []); }
   view.setSimState(s.temp, s.ice, s.insol, { sunDir: s.sunDir, moonDir: s.moonDir, moonPhase: s.moonPhase, hasMoon: world.params.moonMass > 0 });
   if (s.atm) {
@@ -341,7 +367,7 @@ view.start();
 
 async function showWorld(w: WorldState, r: WorldlineRecord, savedView?: unknown, lifeFields?: Record<string, { type: string; data: Uint8Array }>) {
   world = w; record = r;
-  lastAir = null; atlasApp?.reset();
+  lastAir = null; faunaOn = false; view.setFauna(null); atlasApp?.reset();
   view.setPlanet(makeRenderSource(w), display, w.derived.surfacePressure);
   view.setMode(mode);
   sim.start(r, encodeFields(w), lifeFields);
@@ -364,8 +390,9 @@ async function openReadyEarth(atlas = false) {
     await cloud.close();
     leaveObserve();
     presetId = 'modern';
-    await load(data, 'いまの地球に近い惑星です。下の「🐾 図鑑」から、動物や食べ物の場所を調べられます');
+    await load(data, 'いまの地球に近い惑星です。地球を押して「ここへ降りる」と、そこで暮らせる動物に会えます');
     cloud.detachWorld(worldName());
+    faunaOn = true; void updateFauna(view.stage);
     if (atlas) { for (let k = 0; k < 100 && !lastAir; k++) await new Promise(r => setTimeout(r, 100)); await openAtlas(); }
   } catch (e) {
     console.error(e);
@@ -699,6 +726,7 @@ function makeStars(el: HTMLElement) {
   stage: () => view.stage,
   atlas: () => atlasApp,
   air: () => lastAir,
+  fauna: () => view.faunaCount,
   lifePointAt: async () => { const c = focusCell(); const t0 = performance.now(); const i = await sim.lifePoint(c); return { c, ms: Math.round(performance.now() - t0), ok: !!i, lin: i?.life?.lineages.length ?? -1, water: i?.conditions?.['水'] }; },
   /** 生命誕生の係数 Λ（画面の設定と同じ操作） */
   setLambda(x: number) { for (let h = 0; h < H_COUNT; h++) sim.lifeLambda(h, Math.pow(10, x)); },
