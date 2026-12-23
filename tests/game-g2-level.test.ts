@@ -140,3 +140,21 @@ describe('水', () => {
     expect(SOIL_M3).toBe(0.5);
   });
 });
+
+describe('となりあう整地（2026-12-23「変」：前の床の上を斜面が横切った）', () => {
+  it('前に整地した床のとなりを整地しても、前の床は外周の斜面で上書きされず水平のまま', () => {
+    const g = newGame(); slope(g); g.inv.add('stone_shovel'); g.equip('stone_shovel'); g.inv.add('soil', 2000);
+    g.beginLevel(); const a = g.levelPlan()!; expect(g.confirmLevel()).toBe(true);
+    for (let k = 0; k < 6 && g.levelJobs.length; k++) g.workLevel(g.levelJobs[0]);
+    expect(flat(g, a.x0, a.z0, 5, 5)).toBeLessThan(1e-9);
+    // となり（3 m 横）に、高さを変えて整地
+    const P = g.player; P.x += 6; g.beginLevel(); g.levelGhost!.off = 2;
+    const b = g.levelPlan()!;
+    expect(b.cells.some(c => c.i >= a.x0 && c.i < a.x0 + 5 && c.j >= a.z0 && c.j < a.z0 + 5 && c.ring > 0)).toBe(false);
+    if (!g.levelProblem(b)) { g.confirmLevel(); for (let k = 0; k < 6 && g.levelJobs.length; k++) g.workLevel(g.levelJobs[0]); }
+    // 前の床のうち、新しい範囲に入らなかったますは水平のまま
+    const keep: number[] = [];
+    for (let j = a.z0; j < a.z0 + 5; j++) for (let i = a.x0; i < a.x0 + 5; i++) if (!(i >= b.x0 && i < b.x0 + b.w && j >= b.z0 && j < b.z0 + b.d)) keep.push(g.region.heightAt(i + 0.1, j + 0.1), g.region.heightAt(i + 0.9, j + 0.9));
+    expect(Math.max(...keep) - Math.min(...keep)).toBeLessThan(1e-9);
+  });
+});
