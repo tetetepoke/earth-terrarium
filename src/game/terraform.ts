@@ -90,7 +90,8 @@ export function planLevel(r: Region, x0: number, z0: number, w: number, d: numbe
         if (i >= x0 && i < x0 + w && j >= z0 && j < z0 + d) continue;
         const c: [number, number, number, number] = [hc(i, j), hc(i + 1, j), hc(i, j + 1), hc(i + 1, j + 1)];
         const from = r.cellHeight(i, j), mid = (c[0] + c[1] + c[2] + c[3]) / 4;
-        if (Math.abs(mid - from) < 0.05 && !r.isShaped(i, j)) continue;
+        // 前に整地した床・掘った穴・水路のますは、外周の斜面で上書きしない（前の床の上を斜面が横切って変に見えていた。2026-12-23）
+        if (r.isShaped(i, j) || Math.abs(mid - from) < 0.05) continue;
         if (check(i, j, false) || Math.min(...c) - r.digLevel(i, j) < -LEVEL_LIMIT.maxCut || Math.max(...c) - r.digLevel(i, j) > LEVEL_LIMIT.maxFill || flood(i, j, Math.min(...c))) continue;
         cells.push({ i, j, from, to: mid, ring: Math.ceil(dist(i + 0.5, j + 0.5)), ramp: c });
       }
