@@ -243,7 +243,8 @@ export class View {
     const dug = (px: number, pz: number) => r.isShaped(Math.floor(px), Math.floor(pz));
     // 外周の斜面のすみで、さわっていないますに接するすみは、そのますと同じ高さ（nat）にそろえる（段なしでつながる）
     const rampCorner = (i: number, j: number, ci: number, cj: number, v: number) => {
-      const X0 = i + ci, Z0 = j + cj;
+      const X0 = i + ci, Z0 = j + cj, c0 = r.ramp.get(r.digKey(i, j));
+      if (c0 && c0[0] === c0[1] && c0[0] === c0[2] && c0[0] === c0[3]) return v; // 平らなますは平らのまま
       for (const [di, dj] of [[-1, -1], [0, -1], [-1, 0], [0, 0]]) if (!r.isShaped(X0 + di, Z0 + dj)) return nat(X0, Z0);
       return v;
     };
@@ -262,7 +263,9 @@ export class View {
       const x0 = X[i], x1 = X[i + 1], z0 = Z[j], z1 = Z[j + 1], cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
       const h = (x: number, z: number) => top(cx, cz, x, z);
       // 色：掘った・盛った・整地した床は同じ土の色（ますごとに色を変えるとまだらに見える）。斜面とさわっていない地面はふつうの地面の色
-      if (r.dig.has(r.digKey(Math.floor(cx), Math.floor(cz)))) c.copy(soil); else this.colorAt(r, cx, cz, h(cx, cz), 0, c);
+      // 整地した平らなます（4 すみが同じ高さ）も土の色
+      const rp = r.ramp.get(r.digKey(Math.floor(cx), Math.floor(cz)));
+      if (r.dig.has(r.digKey(Math.floor(cx), Math.floor(cz))) || (rp && rp[0] === rp[1] && rp[0] === rp[2] && rp[0] === rp[3])) c.copy(soil); else this.colorAt(r, cx, cz, h(cx, cz), 0, c);
       quad([[x0, h(x0, z0), z0], [x0, h(x0, z1), z1], [x1, h(x1, z1), z1], [x1, h(x1, z0), z0]], c);
       // 壁：境目で、となりのますの方が高ければ、こちら側に垂直な壁を立てる（両面）
       const side = (ax: number, az: number, bx: number, bz: number, nx: number, nz: number) => {

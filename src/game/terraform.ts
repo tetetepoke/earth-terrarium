@@ -43,7 +43,6 @@ export interface LevelPlan {
   soilNet: number;
 }
 
-const q = (v: number) => Math.round(v / DIG.step) * DIG.step;
 
 /** ますごとに、整地してよいかを調べる関数（ゲームが、木・岩・建物・水を見て決める） */
 export type CellCheck = (i: number, j: number, inner: boolean) => string | null;
@@ -53,8 +52,10 @@ export function planLevel(r: Region, x0: number, z0: number, w: number, d: numbe
   const hs: number[] = [];
   for (let j = z0; j < z0 + d; j++) for (let i = x0; i < x0 + w; i++) hs.push(r.cellHeight(i, j));
   hs.sort((a, b) => a - b);
-  const auto = q(hs[Math.floor(hs.length / 2)]);
-  const T = target === undefined ? auto : q(target);
+  // 床の高さは 50 cm 刻みにしない（もとの地面にいちばん近い高さで平らにする。刻みにそろえると、ほぼ平らな所でも
+  // 床が最大 25 cm 上下して、まわりに小さな斜面ができていた。2026-12-23「ちょっとした斜面ができるので変」）
+  const auto = Math.round(hs[Math.floor(hs.length / 2)] * 100) / 100;
+  const T = target === undefined ? auto : Math.round(target * 100) / 100;
   const cells: LevelCell[] = [], blocked: LevelPlan['blocked'] = [];
   const limit = (i: number, j: number, to: number) => {
     const nat = r.digLevel(i, j), dd = to - nat;
@@ -82,7 +83,7 @@ export function planLevel(r: Region, x0: number, z0: number, w: number, d: numbe
       maxDiff = Math.max(maxDiff, Math.abs(r.cellHeight(i, j) - T));
     }
     const R = Math.min(RING_MAX, Math.max(1, Math.ceil(maxDiff - 1e-6)));
-    if (maxDiff > 0.15) {
+    if (maxDiff > 0.05) {
       const dist = (x: number, z: number) => Math.max(x0 - x, x - (x0 + w), z0 - z, z - (z0 + d), 0);
       const hc = (x: number, z: number) => { const t = Math.min(1, dist(x, z) / R); return T + (r.baseHeightAt(x, z) - T) * t; };
       for (let j = z0 - R; j < z0 + d + R; j++) for (let i = x0 - R; i < x0 + w + R; i++) {
@@ -119,7 +120,8 @@ export interface LevelJob {
 
 export function makeJob(id: number, plan: LevelPlan, x: number, z: number): LevelJob {
   const cut = plan.cells.filter(c => c.to < c.from), fill = plan.cells.filter(c => c.to >= c.from);
-  const cells = [...cut, ...fill].map(c => c.ramp ? [c.i, c.j, c.to, ...c.ramp] : [c.i, c.j, c.to]);
+  // 平らにするますも、4 すみが同じ高さの「斜面のます」として持つ（50 cm 刻みでない高さにできる）
+  const cells = [...cut, ...fill].map(c => [c.i, c.j, c.to, ...(c.ramp ?? [c.to, c.to, c.to, c.to])]);
   return { id, x, z, cells, acc: 0, total: cells.length };
 }
 
