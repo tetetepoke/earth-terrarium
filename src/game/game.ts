@@ -831,7 +831,7 @@ export class Game {
     const check = (i: number, j: number, inner: boolean) => this.levelCheck(i, j, inner, keep);
     return this.cachedPlan(`B${kind},${x0},${z0},${w},${d},${keep ?? ''}`, () => {
       // 高さは建物の真ん中の地面に合わせる（建物が浮いたり埋まったりしない）
-      const t = Math.round(this.region.heightAt(x, z) / 0.5) * 0.5;
+      const t = this.region.heightAt(x, z);
       return planLevel(this.region, x0, z0, w, d, check, t, true, (i, j) => !foot(i, j));
     });
   }
