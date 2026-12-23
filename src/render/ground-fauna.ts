@@ -11,7 +11,7 @@ export interface FaunaSource {
   /** いちばん長い辺を 1 にそろえ、足元を原点に置いた模型 */
   model(id: string): Promise<THREE.Object3D>;
 }
-interface One { a: GroundAnimal; home: THREE.Vector3; phase: number; speed: number; roam: number; obj: THREE.Object3D | null; dead: boolean }
+interface One { a: GroundAnimal; home: THREE.Vector3; phase: number; speed: number; roam: number; obj: THREE.Object3D | null; /** 模型の高さ（大きさ 1 に対して） */ tall: number; dead: boolean }
 
 const STEP = 0.17, SPAN = 0.6, MAX = 20, R = 1000;
 function hash(x: number, y: number, z: number, k: number) { const v = Math.sin(x * 127.1 + y * 311.7 + z * 74.7 + k * 19.19) * 43758.5453; return v - Math.floor(v); }
@@ -29,18 +29,21 @@ export class GroundFauna {
   source: FaunaSource | null = null;
   private all = new Map<string, One>();
   private last = new THREE.Vector3();
+  private lead: One | null = null;
   private still = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   /** 種の決め方が変わった・惑星が変わったとき */
-  reset() { for (const o of this.all.values()) this.drop(o); this.all.clear(); this.last.set(0, 0, 0); }
+  reset() { for (const o of this.all.values()) this.drop(o); this.all.clear(); this.lead = null; this.last.set(0, 0, 0); }
   private drop(o: One) { o.dead = true; if (o.obj) this.group.remove(o.obj); }
   get count() { return this.all.size; }
 
-  update(focus: THREE.Vector3, landed: boolean, sampler: TerrainSampler | null, now: number) {
+  update(focus: THREE.Vector3, landed: boolean, sampler: TerrainSampler | null, now: number, arriving = false) {
     const on = landed && !!this.source && !!sampler;
     this.group.visible = on;
     if (!on) { if (this.all.size) this.reset(); return; }
     if (this.last.lengthSq() === 0 || focus.angleTo(this.last) * R > 0.08) { this.last.copy(focus); this.place(focus, sampler!); }
+    // 降りている途中は、会いに来た動物を注視点に合わせておく（着いたときに正面にいるように）
+    if (arriving && this.lead) this.lead.home.copy(focus).normalize();
     const seaR = sampler!.seaRadius() ?? -Infinity, t = now / 1000;
     const p = new THREE.Vector3(), ax = new THREE.Vector3(), ay = new THREE.Vector3(), fwd = new THREE.Vector3(), x = new THREE.Vector3(), m = new THREE.Matrix4();
     for (const o of this.all.values()) {
@@ -51,7 +54,7 @@ export class GroundFauna {
       p.copy(up).multiplyScalar(R).addScaledVector(ax, Math.cos(a) * o.roam).addScaledVector(ay, Math.sin(a) * o.roam).normalize();
       const ground = sampler!.surfaceRadiusAt([p.x, p.y, p.z]);
       const bob = this.still ? 0 : Math.abs(Math.sin(t * 5 + o.phase * 7)) * o.a.size * 0.05;
-      const lift = o.a.fly ? 0.05 + o.a.size * 0.6 + Math.sin(t * 1.7 + o.phase) * 0.008 : o.a.sea ? -o.a.size * 0.16 + Math.sin(t * 1.4 + o.phase) * o.a.size * 0.04 : bob;
+      const lift = o.a.fly ? 0.05 + o.a.size * 0.6 + Math.sin(t * 1.7 + o.phase) * 0.008 : o.a.sea ? -o.a.size * o.tall * 0.55 + Math.sin(t * 1.4 + o.phase) * o.a.size * 0.04 : bob;
       // 陸の動物が海へ、海の動物が陸へはみ出す所では、元の場所にとどまる
       const wet = ground <= seaR + 1e-6;
       if (wet !== o.a.sea && !o.a.fly) p.copy(up);
@@ -76,7 +79,7 @@ export class GroundFauna {
       want.set(key, { dir, g, dist: dir.angleTo(up) });
     }
     const near = new Set([...want].sort((a, b) => a[1].dist - b[1].dist).slice(0, MAX).map(e => e[0]));
-    for (const [k, o] of this.all) if (!near.has(k)) { this.drop(o); this.all.delete(k); }
+    for (const [k, o] of this.all) if (!near.has(k) && !(o === this.lead && o.home.angleTo(up) * R < SPAN)) { if (o === this.lead) this.lead = null; this.drop(o); this.all.delete(k); }
     let lead = this.all.size === 0 ? this.source!.first() : null;
     for (const k of near) {
       if (this.all.has(k)) continue;
@@ -84,12 +87,13 @@ export class GroundFauna {
       const list = this.source!.at(sampler.grid.cellAt(w.dir.x, w.dir.y, w.dir.z)).filter(a => a.sea === wet || a.fly);
       if (!list.length) continue;
       const a = list.find(x => x.id === lead) ?? list[Math.floor(hash(...w.g, 4) * list.length)];
-      if (a.id === lead) { lead = null; w.dir.copy(up); }
-      const o: One = { a, home: w.dir, phase: hash(...w.g, 5) * 6.28, speed: (hash(...w.g, 6) > 0.5 ? 1 : -1) * (a.fly ? 0.7 : 0.12 + 0.16 * hash(...w.g, 7)), roam: a.fly ? 0.08 : 0.02 + 0.04 * hash(...w.g, 8), obj: null, dead: false };
+
+      const o: One = { a, home: w.dir, phase: hash(...w.g, 5) * 6.28, speed: (hash(...w.g, 6) > 0.5 ? 1 : -1) * (a.fly ? 0.7 : 0.12 + 0.16 * hash(...w.g, 7)), roam: a.fly ? 0.08 : 0.02 + 0.04 * hash(...w.g, 8), obj: null, tall: 0.4, dead: false };
+      if (a.id === lead) { lead = null; w.dir.copy(up); o.roam = 0.022; this.lead = o; }
       this.all.set(k, o);
       void this.source!.model(a.id).then(m => {
         if (o.dead) return;
-        const g = new THREE.Group(), c = m.clone(); g.add(c); g.scale.setScalar(a.size); g.userData.figure = a.id;
+        const g = new THREE.Group(), c = m.clone(); o.tall = Math.max(0.1, new THREE.Box3().setFromObject(m).max.y); if (!Number.isFinite(o.tall)) o.tall = 0.4; g.add(c); g.scale.setScalar(a.size); g.userData.figure = a.id;
         if (!a.sea && !a.fly) { const s = new THREE.Mesh(SHADOW_GEO, SHADOW_MAT); s.position.y = 0.012; g.add(s); }
         o.obj = g; this.group.add(g);
       }).catch(e => console.warn('動物の模型を読めませんでした', a.id, e));

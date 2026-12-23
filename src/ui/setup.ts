@@ -100,8 +100,7 @@ const FRIENDLY: Record<string, { icon: string; name: string; text: string }> = {
   modern: { icon: '🌍', name: '今の地球そっくり', text: '今の地球と同じ大きさ・空気・水の量の惑星。陸の形は毎回ちがいます。くらべる用です。' }
 };
 
-/** ready：同梱の「気候のできた現在の地球」（図鑑つき）を開く */
-export interface SetupResult { seed: string; params: PlanetParams; presetId: string; ready?: boolean }
+export interface SetupResult { seed: string; params: PlanetParams; presetId: string }
 
 export function openSetup(root: HTMLElement, initial: { presetId?: string; seed?: string; params?: PlanetParams }, canCancel: boolean, expertStart = false, onExpert?: (v: boolean) => void): Promise<SetupResult | null> {
   return new Promise(resolve => {
@@ -171,8 +170,6 @@ export function openSetup(root: HTMLElement, initial: { presetId?: string; seed?
           <div class="logo big"><span class="logo-earth">EARTH</span><span class="logo-terr">TERRARIUM</span></div>
           <p class="sub">どんな惑星からはじめる？</p>
         </div>
-        <button class="ready-earth" id="readyEarth"><span>🐾</span><div><b>いまの地球と図鑑ですぐ遊ぶ</b><small>気候ができた地球に降りて、そこで暮らせる動物に会えます</small></div></button>
-        <p class="sub or">または、惑星を一からつくる</p>
         <div class="seg" role="tablist">
           <button class="${expert ? '' : 'on'}" data-expert="0">🧒 かんたん設定</button>
           <button class="${expert ? 'on' : ''}" data-expert="1">🔬 専門設定</button>
@@ -254,7 +251,6 @@ export function openSetup(root: HTMLElement, initial: { presetId?: string; seed?
         resolve({ seed: seed.trim() || randomSeed(), params: cloneParams(params), presetId: custom ? 'custom' : preset.id });
       };
       const cancel = wrap.querySelector('#cancel') as HTMLButtonElement | null;
-      (wrap.querySelector('#readyEarth') as HTMLElement).onclick = () => { wrap.remove(); resolve({ seed, params, presetId: 'modern', ready: true }); };
       if (cancel) cancel.onclick = () => { wrap.remove(); resolve(null); };
     };
     render();

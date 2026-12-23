@@ -19,9 +19,6 @@ export interface DepositAtPoint { name: string; key: string; masses: Record<stri
 export interface PointExtra { insolation: number; tide: number; velocity: { east: number; north: number } | null; deposits?: DepositAtPoint[] }
 
 export interface HudHandlers {
-  /** 図鑑（統合版）を開く／選んだ地点に合うものだけを開く */
-  atlas(): void;
-  atlasHere(): void;
   mode(m: MapMode): void;
   north(): void;
   overview(): void;
@@ -152,8 +149,6 @@ export class Hud {
       </div>
       <div class="menu hidden" id="menu">
         <button id="mNew">🪐 新しい惑星をつくる</button>
-        <button id="mAtlas">🐾 動物図鑑・食べ物図鑑</button>
-        <a class="as-btn" href="./play.html">🧍 地球に降り立って遊ぶ（人類の始まり）</a>
         <button id="mCloud">☁️ Dropbox（保存・読み込み）</button>
         <button id="mObserve">👀 観察モード（計算中の地球を見る）</button>
         <button id="mTurbo">🚀 高速計算モード（3D を止めて速く）</button>
@@ -170,10 +165,7 @@ export class Hud {
       <div class="loading hidden" id="loading"><div class="spinner"></div><p id="loadingText">惑星が生まれています…</p></div>`;
     const $ = (id: string) => root.querySelector('#' + id) as HTMLElement;
     $('build').textContent = __BUILD__;
-    this.globalPanel = $('global'); this.pointPanel = $('point');
-    this.pointPanel.addEventListener('pointerdown', () => { this.pointHeld = true; });
-    for (const t of ['pointerup', 'pointercancel']) window.addEventListener(t, () => setTimeout(() => { this.pointHeld = false; }, 60));
-    this.perf = $('perf'); this.displayPanel = $('displayPanel');
+    this.globalPanel = $('global'); this.pointPanel = $('point'); this.perf = $('perf'); this.displayPanel = $('displayPanel');
     this.legend = $('legend'); this.toastEl = $('toast'); this.loading = $('loading');
     bindHelp(root, () => this.expert);
     $('infoToggle').onclick = () => { this.globalPanel.classList.toggle('hidden'); this.closeOthers(this.globalPanel); if (this.last) this.updateGlobal(this.last.w, this.last.r); };
@@ -198,7 +190,6 @@ export class Hud {
     $('tMenu').onclick = () => menu.classList.toggle('hidden');
     $('mNew').onclick = () => { menu.classList.add('hidden'); h.newPlanet(); };
     $('mExpert').onclick = () => { menu.classList.add('hidden'); this.setExpert(!this.expert); };
-    $('mAtlas').onclick = () => { menu.classList.add('hidden'); h.atlas(); };
     $('mCloud').onclick = () => { menu.classList.add('hidden'); h.cloud(); };
     $('mObserve').onclick = () => { menu.classList.add('hidden'); h.observe(); };
     $('mTurbo').onclick = () => { menu.classList.add('hidden'); h.turbo(); };
@@ -252,9 +243,6 @@ export class Hud {
     (this.root.querySelector('#clock') as HTMLElement).innerHTML = `${body}${!s.speed ? '　⏸ 止まっています' : ''}${rate ? `<small>${rate}</small>` : ''}`;
   }
 
-  private pointHeld = false;
-  /** 地点のカードから、その場所に合う動物・食べ物の図鑑を開く */
-  private bindAtlas() { const b = this.pointPanel.querySelector('#pAtlas') as HTMLElement | null; if (b) b.onclick = () => this.h.atlasHere(); }
   /** 画面を広く使うため、パネルは一度に1つだけ開く */
   private closeOthers(keep: HTMLElement) {
     for (const p of [this.globalPanel, this.displayPanel, this.pointPanel]) if (p !== keep) p.classList.add('hidden');
@@ -481,7 +469,7 @@ export class Hud {
   private lifeHtml(cell: number) { return this.lifeInfo?.cell === cell ? lifePointHtml(this.lifeInfo.info, this.expert) : ''; }
 
   showPoint(sample: CellSample, record: WorldlineRecord, extra?: PointExtra, open = true) {
-    if (!open && (this.pointPanel.classList.contains('hidden') || this.pointHeld)) return; // 押している間は作り直さない（ボタンが消えて押せなくなるため）
+    if (!open && this.pointPanel.classList.contains('hidden')) return;
     if (open) this.closeOthers(this.pointPanel);
     if (!this.expert) return this.showPlace(sample, extra);
     this.pointPanel.classList.remove('compact');
@@ -522,13 +510,11 @@ export class Hud {
       ${row('火山の活動度 / 地震モーメント率', `<b>${fixed(sample.volcanism.value ?? 0, 2)} / ${num(sample.seismicity.value ?? 0, 2)} N·m/年</b>`)}
       ${row('セル / チャンク', `<b>#${sample.id} / #${sample.chunkId}　${num((sample.area.value ?? 0) / 1e6, 3)} km²</b>`)}
       <div id="pLife">${this.lifeHtml(sample.id)}</div>
-      <button class="wide" id="pAtlas">🐾 ここに合う動物と食べ物</button>
       <details><summary>🚧 まだ計算していない量（${pending.length}）</summary>${pending.map(([k, v]) => row(LABEL[k] ?? k, `<b class="muted">${escapeHtml(v.phase!)}</b>`)).join('')}</details>
       <details><summary>過去の変化</summary><p class="note">保存されたスナップショット：${record.snapshots.map(s => `${num(s.time, 4)} 年`).join('、')}。地点ごとの推移グラフは Phase 1-10（歴史保存）で表示します。</p></details>
       <button class="primary wide" id="pDescend">⬇️ ここへ降りる</button>
       <button class="wide" id="pRegion">🔍 くわしい地形を見る</button>`;
     this.pointPanel.classList.remove('hidden');
-    this.bindAtlas();
     (this.pointPanel.querySelector('#pClose') as HTMLElement).onclick = () => { this.pointPanel.classList.add('hidden'); this.h.closePoint(); };
     (this.pointPanel.querySelector('#pDescend') as HTMLElement).onclick = () => this.h.descend();
     (this.pointPanel.querySelector('#pRegion') as HTMLElement).onclick = () => this.h.region();
@@ -547,11 +533,9 @@ export class Hud {
     this.pointPanel.innerHTML = `
       <div class="place"><span class="place-icon">${icon}</span><div><b>${name}</b><small>${line}</small></div>${helpButton('place')}<button class="x" id="pClose" aria-label="閉じる">✕</button></div>
       <div class="place-now">${placeNow(sample, extra)}</div>
-      <button class="wide" id="pAtlas">🐾 ここに合う動物と食べ物</button>
       <div id="pLife">${this.lifeHtml(sample.id)}</div>
       <button class="primary wide" id="pDescend">⬇️ ここへ降りる</button>
       <button class="wide" id="pRegion">🔍 くわしい地形を見る</button>`;
-    this.bindAtlas();
     this.pointPanel.classList.remove('hidden');
     (this.pointPanel.querySelector('#pClose') as HTMLElement).onclick = () => { this.pointPanel.classList.add('hidden'); this.h.closePoint(); };
     (this.pointPanel.querySelector('#pDescend') as HTMLElement).onclick = () => this.h.descend();

@@ -162,6 +162,7 @@ const fragmentShader = /* glsl */`
   uniform vec3 uHazeColor;      // 空気の遠景の色（大気の濃さで決める表示の色）
   uniform float uHazeDensity;   // 遠景のかすみ（描画単位あたり）
   uniform float uNightGlow;
+  uniform float uFlora;         // 統合版だけ：陸に植生の色をつける（1）。色は uLife の rgb、濃さは a
   uniform float uLifeTint;      // いつもの表示で水に生命の量の色をつける（1）     // 夜側の火山の光（火山の活動度は計算値）
   varying vec3 vColor;
   varying vec3 vWorld;
@@ -358,9 +359,12 @@ const fragmentShader = /* glsl */`
       base = mix(base, toLinear(vec3(0.93, 0.97, 1.0)), smoothstep(0.0, 0.5, f.g));
     }
     else {
+      if (uFlora > 0.5) base = mix(base, toLinear(lf.rgb) * (0.9 + 0.35 * dot(vColor, vec3(0.333))), lf.a);
       // 陸：大きな川と湖は水色、雪と氷河は白
-      base = mix(base, toLinear(vec3(0.30, 0.60, 0.88)), smoothstep(2.5, 4.5, hy.b) * 0.85);
-      base = mix(base, toLinear(vec3(0.33, 0.66, 0.90)), smoothstep(0.5, 3.0, hy.g));
+      // 川と湖の色はセル全体（約156 km）につくので、統合版で地面に降りたときは出さない（足元が一面の水色にならないように）
+      float far_ = uFlora > 0.5 ? smoothstep(20.0, 200.0, length(vView)) * 0.4 : 1.0;
+      base = mix(base, toLinear(vec3(0.30, 0.60, 0.88)), smoothstep(2.5, 4.5, hy.b) * 0.85 * far_);
+      base = mix(base, toLinear(vec3(0.33, 0.66, 0.90)), smoothstep(0.5, 3.0, hy.g) * far_);
       base = mix(base, toLinear(vec3(0.95, 0.97, 1.0)), smoothstep(5.0, 60.0, hy.r));
     }
     // 雲（いつもの表示のときだけ）：雲量に応じて白く
@@ -434,6 +438,7 @@ export function makeSurfaceMaterial(field: FieldTexture | null, water: boolean) 
       uHazeColor: { value: new THREE.Color(0.55, 0.72, 0.95) },
       uHazeDensity: { value: 0 },
       uNightGlow: { value: 1 },
+      uFlora: { value: 0 },
       uLifeTint: { value: 0 }
     }
   });

@@ -9,6 +9,8 @@ import { makeAtmosphereRim, makeCloudLayer, makeSkyDome } from './sky';
 import { stageOfDistance, ZOOM_STAGES } from './zoom-stages';
 import { HabitatLayer } from './habitat-layer';
 import { GroundFauna, type FaunaSource } from './ground-fauna';
+import { GroundFlora } from './ground-flora';
+import type { Flora } from '../earth/flora';
 import { Scenery, type SceneryLife } from './scenery';
 
 /** 動く量で色をつける表示モード（メッシュを作り直さずシェーダーで塗る） */
@@ -75,6 +77,21 @@ export class PlanetView {
   private readonly fauna = new GroundFauna();
   /** 地面に降りたとき（段階5）だけ見える図鑑の動物。null で出さない */
   setFauna(s: FaunaSource | null) { this.fauna.reset(); this.fauna.source = s; if (!this.fauna.group.parent) this.scene.add(this.fauna.group); this.dirty = true; }
+  /** 植生（統合版だけ）：陸の色と、地面に降りたときの草木。シミュレーターでは使わない */
+  private flora: GroundFlora | null = null;
+  setFlora(at: (cell: number) => Flora | null) {
+    if (!this.field || !this.terrainMat || !this.sampler) return;
+    const g = this.sampler.grid, n = g.cellCount, a = new Float32Array(n * 4);
+    for (let c = 0; c < n; c++) {
+      const f0 = at(c); if (!f0) continue;
+      // となりのセルとまぜて、境目をなめらかに
+      let r = 0, gr = 0, b = 0, cov = 0, w = 0;
+      for (const [k, m] of [[c, 2], ...[0, 1, 2, 3].map(i => [g.neighbors[c * 4 + i], 1])]) { const f = at(k); if (!f) continue; r += f.color[0] * m; gr += f.color[1] * m; b += f.color[2] * m; cov += f.cover * m; w += m; }
+      a.set([r / w, gr / w, b / w, cov / w], c * 4);
+    }
+    this.field.updateLife(a); this.terrainMat.uniforms.uFlora.value = 1;
+    this.flora ??= new GroundFlora(); this.flora.source = at; this.flora.reset(); this.scene.add(this.flora.group); this.dirty = true;
+  }
   get faunaCount() { return this.fauna.count; }
   /** 注視点の太陽の高さ（sin）。太陽が無ければ 1 */
   sunHeight() { return this.sky ? this.cam.up().dot(new THREE.Vector3(...this.sky.sunDir)) : 1; }
@@ -497,7 +514,8 @@ export class PlanetView {
     const lodStats = this.lod.update(this.cam.camera);
     this.updateMarkerScale();
     this.habitat?.update(this.stage, this.habitatOn);
-    this.fauna.update(this.cam.up(), this.stage >= 5, this.sampler, now);
+    this.flora?.update(this.cam.up(), this.stage >= 5, this.sampler, this.cam.camera.position);
+    this.fauna.update(this.cam.up(), this.stage >= 5, this.sampler, now, this.cam.animating());
     this.renderer.render(this.scene, this.cam.camera);
     this.dirty = lodStats.pending > 0 || this.cam.animating();
     this.frameTimes.push(dt); if (this.frameTimes.length > 40) this.frameTimes.shift();

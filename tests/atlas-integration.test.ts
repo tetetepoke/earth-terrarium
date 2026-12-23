@@ -7,9 +7,8 @@ import { FOOD_SHAPES, foodModel } from '../src/atlas/food-models';
 import { animalModel, hasAnimalShape } from '../src/atlas/animal-models';
 import { GroundFauna } from '../src/render/ground-fauna';
 import * as THREE from 'three';
-import { fromFileJSON, unpackFields } from '../src/storage/save-store';
-import { physicsHash, restore } from '../src/sim/history';
-import { ENGINE_VERSION } from '../src/sim/version';
+import { parseEarth } from '../src/earth/data';
+import { floraAt } from '../src/earth/flora';
 
 const land = (o: Partial<CellEnv> = {}): CellEnv => ({ tempC: 25, precipMm: 900, elevM: 300, depthM: 0, fresh: true, coast: false, ice: false, ...o });
 const of = (name: string) => ENTRIES.find(e => e.name === name)!;
@@ -79,14 +78,27 @@ describe('統合版の図鑑', () => {
     const atlas = JSON.parse(readFileSync('public/play/atlas/game-atlas.json', 'utf8'));
     for (let i = 2; i <= 40; i++) { const e = atlas.entries[`CL-A${String(i).padStart(3, '0')}`]; expect(e?.model, `CL-A${i}`).toBeTruthy(); expect(existsSync('public/play/atlas/' + e.model)).toBe(true); }
   });
-  it('同梱の地球：いまのエンジンの版で復元でき、気候ができていて、図鑑のほとんどに場所がある', async () => {
-    const d = fromFileJSON(gunzipSync(readFileSync('public/atlas/earth.bin')).toString());
-    expect(d.record.engineVersion).toBe(ENGINE_VERSION); // 変わったら scripts/build-atlas-earth.mts で作り直す
-    const { world: w } = restore(d.record, await unpackFields(d.fields));
-    expect(physicsHash(w)).toBe(d.record.snapshots[d.record.snapshots.length - 1].hash);
-    const sea = w.seaLevel ?? 0;
-    const env = Array.from({ length: w.grid.cellCount }, (_, c): CellEnv => { const depthM = w.waterDepth[c], elevM = depthM > 0 ? 0 : Math.max(0, w.surfaceHeight[c] - sea); return { tempC: w.surfaceTemperature[c] - 273.15 - 0.0065 * elevM, precipMm: w.precipMean[c] * 31557600, elevM, depthM, fresh: w.discharge[c] > 10 || w.lake[c] > 0, coast: depthM <= 0 && [0, 1, 2, 3].some(k => w.waterDepth[w.grid.neighbors[c * 4 + k]] > 0), ice: w.glacier[c] > 50 }; });
-    const need = ENTRIES.filter(e => e.need), none = need.filter(e => !env.some(v => suits(e.need!, v) > 0));
+  const earth = () => { const b = gunzipSync(readFileSync('public/earth/earth-data.bin')); return parseEarth(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer); };
+  it('統合版の地球：酸素があり、図鑑のほとんどの生き物に場所がある', () => {
+    const e = earth(), env = Array.from({ length: e.cells }, (_, c) => e.env(c));
+    expect(e.head.o2).toBeGreaterThan(0.18); expect(e.head.o2).toBeLessThan(0.25);
+    expect(airBlock('land', e.air)).toBeNull();
+    for (const v of env) expect(Number.isFinite(v.tempC) && Number.isFinite(v.precipMm!) && v.depthM >= 0).toBe(true);
+    const need = ENTRIES.filter(x => x.need), none = need.filter(x => !env.some(v => suits(x.need!, v) > 0));
     expect(none.length / need.length).toBeLessThan(0.05);
+  });
+  it('陸か海かが、データの高さと水深で一致する', () => {
+    const e = earth(); let bad = 0;
+    for (let c = 0; c < e.cells; c++) if ((e.f.depth[c] > 0) !== (e.f.height[c] < e.head.seaLevel)) bad++;
+    expect(bad / e.cells).toBeLessThan(0.002);
+  });
+  it('植生：海には無く、氷・砂漠・森が気候どおりに分かれ、地球には緑の陸がある', () => {
+    expect(floraAt(land({ depthM: 10 }))).toBeNull();
+    expect(floraAt(land({ ice: true }))!.name).toBe('氷の大地');
+    expect(floraAt(land({ tempC: 25, precipMm: 50 }))!.name).toBe('砂漠');
+    expect(floraAt(land({ tempC: 26, precipMm: 2500 }))!.name).toBe('熱帯の森');
+    expect(floraAt(land({ tempC: 0, precipMm: 700 }))!.name).toBe('針葉樹の森');
+    const e = earth(), names = new Set(Array.from({ length: e.cells }, (_, c) => floraAt(e.env(c))?.name));
+    expect(names.size).toBeGreaterThanOrEqual(8);
   });
 });

@@ -1,0 +1,33 @@
+/* 統合版の画面。色は src/style.css の変数を使う */
+.ea-top { position: absolute; top: calc(env(safe-area-inset-top) + 12px); left: calc(env(safe-area-inset-left) + 14px); right: calc(env(safe-area-inset-right) + 12px); display: flex; justify-content: space-between; align-items: flex-start; pointer-events: none !important; }
+.ea-link { pointer-events: auto; color: inherit; text-decoration: none; background: var(--panel); border-radius: 14px; min-height: 44px; display: flex; align-items: center; padding: 0 14px; font-size: 14px; font-weight: 800; }
+.earth-app button { border: 0; }
+.earth-app button:focus-visible, .ea-link:focus-visible { outline: 3px solid var(--teal); outline-offset: 2px; }
+.ea-zoom { position: absolute; right: calc(env(safe-area-inset-right) + 12px); top: 42%; display: grid; gap: 8px; }
+.ea-zoom button { width: 48px; height: 48px; border-radius: 16px; background: var(--panel); font-size: 22px; font-weight: 800; }
+.ea-dock { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(env(safe-area-inset-bottom) + 12px); width: min(480px, calc(100vw - 20px)); display: flex; gap: 8px; }
+.ea-maps { flex: 1; display: grid; grid-template-columns: repeat(4, 1fr); gap: 2px; background: var(--panel); border-radius: 18px; padding: 4px; }
+.ea-maps button { background: none; border-radius: 14px; min-height: 52px; font-size: 12px; font-weight: 800; line-height: 1.2; padding: 0; }
+.ea-maps span { display: block; font-size: 19px; line-height: 1.3; }
+.ea-maps button.on { background: #dfe8ff; color: #12225c; }
+.ea-atlas { flex: none; border-radius: 18px !important; padding: 0 18px; font-size: 16px; font-weight: 900; color: #3a1a00 !important; background: linear-gradient(180deg, #ffd060, #ff9a3c); }
+.ea-hint { position: absolute; left: 0; right: 0; bottom: calc(env(safe-area-inset-bottom) + 86px); margin: 0; text-align: center; font-size: 14px; font-weight: 700; text-shadow: 0 1px 4px #000c; pointer-events: none !important; transition: opacity .5s; padding: 0 70px 0 20px; }
+.ea-hint.gone, .ea-picked .ea-hint, .atlas-shown .ea-hint, .near .ea-hint { opacity: 0; }
+.ea-card { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(env(safe-area-inset-bottom) + 86px); width: min(460px, calc(100vw - 20px)); background: rgba(12, 24, 72, .95); border-radius: 20px; padding: 14px; z-index: 5; }
+.ea-card-head { display: flex; align-items: center; }
+.ea-card h2 { margin: 0; flex: 1; font-size: 20px; }
+.ea-card-head button { width: 44px; height: 44px; margin: -6px -6px -6px 0; border-radius: 14px; background: rgba(255, 255, 255, .12); }
+.ea-card dl { display: flex; gap: 18px; margin: 10px 0 12px; }
+.ea-card dt { font-size: 12px; color: #b4c4ea; }
+.ea-card dd { margin: 0; font-size: 16px; font-weight: 800; white-space: nowrap; }
+.ea-acts { display: flex; gap: 8px; }
+.ea-acts button { flex: 1; min-height: 48px; border-radius: 14px; background: rgba(255, 255, 255, .14); font-weight: 800; font-size: 15px; }
+.ea-acts .go { background: linear-gradient(180deg, #ffd060, #ff9a3c); color: #3a1a00; }
+.ea-load { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 12px; font-weight: 800; background: rgba(8, 16, 54, .6); z-index: 6; }
+.ea-load button { min-height: 48px; border-radius: 14px; padding: 0 18px; background: var(--yellow); color: #3a1a00; font-weight: 800; }
+.near .ea-maps, .ea-picked .at-bar { display: none; }
+.near .ea-dock { display: none; }
+@media (orientation: landscape) and (max-height: 520px) {
+  .ea-card { left: calc(env(safe-area-inset-left) + 12px); transform: none; width: 340px; }
+  .ea-zoom { top: 30%; }
+}

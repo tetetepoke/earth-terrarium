@@ -1,27 +1,26 @@
-// 図鑑の画面と、地球への表示（統合版）。動物図鑑・食べ物図鑑を、いま計算している地球とつなぐ。
-// 地球の状態は host を通して読むだけ。ここで置く印・模型は表示だけで、計算にも保存にも入らない。
+// 図鑑の画面と、地球への表示（統合版）。動物図鑑・食べ物図鑑を、統合版の地球（earth.html）とつなぐ。
+// 地球の状態は host を通して読むだけ。ここで置く印・模型は表示だけで、地球のデータは変えない。
 import * as THREE from 'three';
 import './atlas.css';
 import { escapeHtml } from '../ui/format';
 import { ENTRIES, catsOf, entryById, foodsFrom, usedIn, type Entry } from './entries';
-import { airBlock, spread, suits, O2_MIN, type Air, type CellEnv } from './habitat';
+import { airBlock, spread, suits, type Air, type CellEnv } from './habitat';
 import { entryModel } from './models';
 import type { FaunaSource } from '../render/ground-fauna';
 
 export interface AtlasHost {
-  /** セルの数・場所・環境・空気。惑星が無い、またはまだ計算が届いていないときは null */
-  planet(): { cells: number; centers: ArrayLike<number>; env(c: number): CellEnv; air: Air; /** 生まれたばかりで、気温と雨の分布がまだできていない */ young: boolean } | null;
+  /** セルの数・場所・環境・空気。地球を読み込む前は null */
+  planet(): { cells: number; centers: ArrayLike<number>; env(c: number): CellEnv; air: Air; } | null;
   show(h: { cells: number[]; scores: number[] } | null): void;
   /** セルの地面へ降りて、図鑑の動物を出す */
   land(cell: number): void;
-  hideFauna(): void;
+  /** 宇宙へもどる */
+  leave(): void;
   /** いま降りている場所に合うものの図鑑を開く */
   openHere(): void;
   /** 地球全体が見える所へ。cell があればそこを正面に */
   look(cell?: number): void;
   pause(on: boolean): void;
-  /** 気候のできた現在の地球を開く */
-  ready(): void;
   root: HTMLElement;
 }
 interface Survey { cells: number[]; scores: number[]; share: number; base: string; why: string | null }
@@ -29,7 +28,7 @@ interface Survey { cells: number[]; scores: number[]; share: number; base: strin
 const $ = <T extends HTMLElement>(el: ParentNode, s: string) => el.querySelector(s) as T;
 const DIET: Record<string, string> = { grazer: '草を食べる', browser: '木の葉や芽を食べる', frugivore: '果実や種を食べる', omnivore: '植物も動物も食べる雑食', carnivore: 'ほかの動物を食べる肉食', insectivore: '虫を食べる', filter: '水中の小さな生き物をこして食べる', nectar: '花のみつを吸う', herbivore: '植物を食べる', detritivore: '落ち葉や死がいを食べる' };
 const mass = (k: number) => k >= 1000 ? `${+(k / 1000).toPrecision(2)} t` : k >= 1 ? `${+k.toPrecision(2)} kg` : k >= 0.001 ? `${+(k * 1000).toPrecision(2)} g` : k > 0 ? '1 g より軽い' : '—';
-const kPa = (p: number) => p < 10 ? 'ほとんどなし' : `いまの地球の ${p / 21200 >= 0.1 ? Math.round(p / 212) : (p / 212).toFixed(1)}%`;
+const kPa = (p: number) => p < 10 ? 'ほとんどなし' : `現在の ${p / 21200 >= 0.1 ? Math.round(p / 212) : (p / 212).toFixed(1)}%`;
 
 export class AtlasApp {
   private el: HTMLElement;
@@ -48,7 +47,6 @@ export class AtlasApp {
   /** 会いに行く動物と、降りている場所 */
   private want: string | null = null;
   private landed: number | null = null;
-  private shownAt = 0;
 
   constructor(private host: AtlasHost) {
     this.el = document.createElement('section');
@@ -80,7 +78,6 @@ export class AtlasApp {
   open(o: { here?: { cell: number; name: string } | null; id?: string } = {}) {
     this.here = o.here ?? null;
     if (this.here) { this.cat = ''; this.query = ''; $<HTMLInputElement>(this.el, '#atQ').value = ''; }
-    this.surveys.clear();
     this.el.classList.remove('hidden');
     document.body.classList.add('atlas-open');
     this.host.pause(true);
@@ -95,7 +92,7 @@ export class AtlasApp {
     this.host.pause(false);
   }
 
-  // ---------- いまの地球で調べる ----------
+  // ---------- この地球で調べる ----------
   private survey(e: Entry): Survey | null {
     if (!e.need) return null;
     const hit = this.surveys.get(e.id); if (hit) return hit;
@@ -137,25 +134,19 @@ export class AtlasApp {
     this.renderGrid();
   }
 
-  /** いまの地球の空気で、図鑑の生き物が暮らせるかどうか */
+  /** この地球の空気で、図鑑の生き物が暮らせるかどうか */
   private renderPlanet() {
     const box = $(this.el, '#atPlanet'), p = this.host.planet(), word = this.tab === 'animal' ? '動物' : '食べ物';
-    if (!p) { box.innerHTML = '<p>地球の計算がまだ届いていません。少し待ってから開き直してください。</p>'; return; }
+    if (!p) { box.innerHTML = '<p>地球を読み込んでいます。少し待ってから開き直してください。</p>'; return; }
     if (this.here) {
       const n = ENTRIES.filter(e => e.kind === this.tab && this.scoreHere(e) > 0).length, v = p.env(this.here.cell);
-      const c = v.depthM > 0 ? `水温 ${v.tempC.toFixed(0)}℃・深さ ${Math.round(v.depthM).toLocaleString()} m` : `気温 ${v.tempC.toFixed(0)}℃・${v.precipMm === null ? '雨はまだ計算されていません' : `雨 ${Math.round(v.precipMm).toLocaleString()} mm/年`}・標高 ${Math.round(v.elevM).toLocaleString()} m`;
+      const c = v.depthM > 0 ? `水温 ${v.tempC.toFixed(0)}℃・深さ ${Math.round(v.depthM).toLocaleString()} m` : `気温 ${v.tempC.toFixed(0)}℃・${v.precipMm === null ? '雨のデータなし' : `雨 ${Math.round(v.precipMm).toLocaleString()} mm/年`}・標高 ${Math.round(v.elevM).toLocaleString()} m`;
       box.innerHTML = `<p><b>📍 ${escapeHtml(this.here.name)}</b>に合う${word}：${n}種<br><small>${c}</small></p><button id="atAllPlaces">場所をはずす</button>`;
       $(box, '#atAllPlaces').onclick = () => { this.here = null; this.render(); };
       return;
     }
-    const o2 = p.air.pO2 < O2_MIN.land, co2 = p.air.pCO2 > 5000;
-    if (o2 || co2 || p.young) {
-      box.innerHTML = `<p>${o2 || co2 ? `<b>この地球の空気では、陸の動物は息ができません。</b><br><small>酸素：${kPa(p.air.pO2)}${co2 ? '・二酸化炭素が多すぎます' : ''}</small>` : '<b>この地球は生まれたばかりで、気温や雨の分布がまだありません。</b><br><small>時間を1年ほど進めると、暮らせる所ができてきます。</small>'}</p><button id="atReady">気候のできた地球をひらく</button>`;
-      $(box, '#atReady').onclick = () => { this.close(); this.host.ready(); };
-    } else {
-      box.innerHTML = `<p>いまの地球の気温・雨・海・空気から、${this.tab === 'animal' ? '暮らせる所' : '育つ所・とれる所'}を調べます。</p>${this.tab === 'animal' ? '<button class="go" id="atMeet">🧍 降りて会う</button>' : ''}`;
-      const m = box.querySelector('#atMeet') as HTMLElement | null; if (m) m.onclick = () => this.meetAny();
-    }
+    box.innerHTML = `<p>この地球の気温・雨・海・空気から、${this.tab === 'animal' ? '暮らせる所' : '育つ所・とれる所'}を調べます。</p>${this.tab === 'animal' ? '<button class="go" id="atMeet">🧍 降りて会う</button>' : ''}`;
+    const m = box.querySelector('#atMeet') as HTMLElement | null; if (m) m.onclick = () => this.meetAny();
   }
 
   private renderGrid() {
@@ -167,7 +158,7 @@ export class AtlasApp {
     else if (this.onlyLive) list = list.filter(e => this.survey(e)?.cells.length);
     this.seen.disconnect();
     grid.scrollTop = 0;
-    if (!list.length) { grid.innerHTML = `<p class="at-empty">${this.here ? 'この場所に合うものは、図鑑の中にはありません。' : this.query ? `「${escapeHtml(this.query)}」は見つかりません。` : 'いまの地球には、条件の合うものがありません。'}</p>`; return; }
+    if (!list.length) { grid.innerHTML = `<p class="at-empty">${this.here ? 'この場所に合うものは、図鑑の中にはありません。' : this.query ? `「${escapeHtml(this.query)}」は見つかりません。` : 'この地球には、条件の合うものがありません。'}</p>`; return; }
     grid.innerHTML = list.map(e => { const s = this.survey(e); return `<button class="at-card" data-id="${e.id}"><canvas width="176" height="176" data-id="${e.id}"></canvas><b>${escapeHtml(e.name)}</b>${s ? `<i class="${s.cells.length ? 'ok' : 'no'}">${s.cells.length ? `${s.base}の ${pct(s.share)}` : 'いまは無理'}</i>` : `<i>${escapeHtml(e.cat)}</i>`}</button>`; }).join('');
     grid.querySelectorAll<HTMLElement>('.at-card').forEach(b => b.onclick = () => this.detail(b.dataset.id!));
     grid.querySelectorAll('canvas').forEach(c => this.seen.observe(c));
@@ -189,7 +180,7 @@ export class AtlasApp {
     box.innerHTML = `<div class="at-view"><canvas id="atView"></canvas><button class="at-back" data-back aria-label="一覧にもどる">←</button><small id="atSimple" class="hidden">簡単な形の仮モデル</small></div>
       <div class="at-info"><h3>${escapeHtml(e.name)}</h3><p class="at-sub">${a ? `<i>${escapeHtml(a.sci)}</i>${d?.family ? `・${escapeHtml([d.order, d.family].filter(Boolean).join(' '))}` : ''}` : escapeHtml(e.cat)}</p>
       ${e.note ? `<p>${escapeHtml(e.note)}</p>` : ''}
-      ${e.need ? `<div class="at-now ${s?.cells.length ? 'ok' : ''}"><p>${!s ? '地球の計算を待っています' : s.cells.length ? `いまの地球で${verb}所は、<b>${s.base}の ${pct(s.share)}</b>` : `いまの地球に${verb}所はありません。${escapeHtml(s.why ?? '')}`}</p>${s?.cells.length ? `<div class="at-acts">${a && meetable(e) ? '<button class="go" data-meet>🧍 降りて会う</button>' : ''}<button data-show>🗺️ 場所を見る</button></div>` : ''}</div>` : ''}
+      ${e.need ? `<div class="at-now ${s?.cells.length ? 'ok' : ''}"><p>${!s ? '地球を読み込んでいます' : s.cells.length ? `この地球で${verb}所は、<b>${s.base}の ${pct(s.share)}</b>` : `この地球に${verb}所はありません。${escapeHtml(s.why ?? '')}`}</p>${s?.cells.length ? `<div class="at-acts">${a && meetable(e) ? '<button class="go" data-meet>🧍 降りて会う</button>' : ''}<button data-show>🗺️ 場所を見る</button></div>` : ''}</div>` : ''}
       <dl>${a ? row('すみか', d?.habitat ?? a.habitat.text.replace(/（[^）]*地上には置かない）/, '')) + row('食べ物', d?.diet ?? DIET[a.diet]) + row('体重', `約 ${mass(a.massKg)}`) + row('寿命', d?.lifespan) : row('エネルギー', e.energy)}${e.need ? row(e.kind === 'animal' ? '合う環境' : '合う環境', needText(e)) : ''}</dl>
       ${chips('とれる食べ物', a ? foodsFrom(e.id) : [])}${chips('もとの動物', [animalOf])}${chips('材料', (e.madeOf ?? []).map(entryById))}${chips('これを使う食べ物', e.kind === 'food' ? usedIn(e.id) : [])}
       ${d?.sources?.length ? `<details><summary>出典（${d.sources.length}）</summary>${d.sources.map(u => /^https?:/i.test(u) ? `<a href="${escapeHtml(u)}" target="_blank" rel="noopener">${escapeHtml(u.replace(/^https?:\/\//i, ''))}</a>` : escapeHtml(u)).join('')}</details>` : ''}
@@ -250,35 +241,25 @@ export class AtlasApp {
 
   private renderBar() {
     const b = this.bar, e = this.shown ? entryById(this.shown) : null;
-    let title = '', sub = '', off = () => this.clear();
+    let title = '', sub = '', off = () => this.clear(), offText = '✕';
     if (this.landed !== null) {
       const n = new Set(this.fauna.at(this.landed).map(a => a.id)).size;
-      title = n ? `🐾 ここで暮らせる動物たち` : '🐾 ここで暮らせる動物はいません'; sub = n ? '動物を押すと、図鑑が開きます' : '別の場所に降りてみてください';
-      off = () => { this.landed = null; this.host.hideFauna(); this.renderBar(); };
+      title = n ? '🐾 ここの動物たち' : '🐾 ここに動物はいません'; sub = n ? '動物を押すと、図鑑が開きます' : '別の場所に降りてみてください';
+      off = () => this.host.leave(); offText = '🌍 宇宙へ';
     } else if (e) {
       const s = this.survey(e); title = `${e.icon} ${escapeHtml(e.name)}`; sub = s?.cells.length ? `${s.base}の ${pct(s.share)}・緑ほどよく合う場所` : escapeHtml(s?.why ?? '');
     }
     b.classList.toggle('hidden', !title);
     document.body.classList.toggle('atlas-shown', !!title);
+    document.body.classList.toggle('landed', this.landed !== null);
     if (!title) return;
-    b.innerHTML = `<div><b>${title}</b><small>${sub}</small></div><button data-a="open">図鑑</button><button data-a="off" aria-label="表示を消す">✕</button>`;
+    b.innerHTML = `<div><b>${title}</b><small>${sub}</small></div><button data-a="open">図鑑</button><button data-a="off" aria-label="${this.landed !== null ? '宇宙へもどる' : '表示を消す'}">${offText}</button>`;
     $(b, '[data-a=open]').onclick = () => this.landed !== null ? this.host.openHere() : this.open(e ? { id: e.id } : {});
     $(b, '[data-a=off]').onclick = off;
   }
   clear() { this.shown = null; this.host.show(null); this.renderBar(); }
 
-  /** 地球の計算が進んだとき（約2回/秒）：3秒ごとに調べ直す */
-  tick() {
-    if (!this.shown || this.isOpen || performance.now() - this.shownAt < 3000 || !this.host.planet()) return;
-    this.shownAt = performance.now();
-    this.surveys.clear();
-    const s = this.survey(entryById(this.shown)!);
-    this.host.show({ cells: s?.cells ?? [], scores: s?.scores ?? [] });
-    this.renderBar();
-  }
-  /** 惑星が変わった：前の惑星の印を消す */
-  reset() { this.surveys.clear(); this.want = null; this.landed = null; this.clear(); }
-  /** 自動テスト用：いまの地球で、項目ごとに合うセルの数 */
+  /** 自動テスト用：この地球で、項目ごとに合うセルの数 */
   counts() { this.surveys.clear(); return Object.fromEntries(ENTRIES.filter(e => e.need).map(e => [e.name, this.survey(e)?.cells.length ?? -1])); }
 }
 
