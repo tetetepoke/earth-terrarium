@@ -24,6 +24,8 @@ export const JOB_CHUNK_MIN = 180;
 /** 整地の範囲（m）の選び方 */
 export const LEVEL_SIZES = [3, 5, 10, 20] as const;
 export const LEVEL_FREE = { min: 1, max: 30 } as const;
+/** 外周の斜面の傾き（高さ÷幅、0.8＝約 39°） */
+export const RAMP_GRADE = 0.8;
 /** 外周の斜面の幅の最大（m） */
 export const RING_MAX = 4;
 
@@ -82,16 +84,21 @@ export function planLevel(r: Region, x0: number, z0: number, w: number, d: numbe
       if (i >= x0 && i < x0 + w && j >= z0 && j < z0 + d) continue;
       maxDiff = Math.max(maxDiff, Math.abs(r.cellHeight(i, j) - T));
     }
-    const R = Math.min(RING_MAX, Math.max(1, Math.ceil(maxDiff - 1e-6)));
+    const R = Math.min(RING_MAX, Math.max(1, Math.ceil(maxDiff / RAMP_GRADE - 1e-6)));
     if (maxDiff > 0.05) {
       const dist = (x: number, z: number) => Math.max(x0 - x, x - (x0 + w), z0 - z, z - (z0 + d), 0);
-      const hc = (x: number, z: number) => { const t = Math.min(1, dist(x, z) / R); return T + (r.baseHeightAt(x, z) - T) * t; };
+      // つなぐ先は「今の地面」：もとの地面か、前に整地した床・掘った所の高さ（すみの、範囲から遠い側のますで調べる）。
+      // 前の床とも段なしでつながる（2026-12-24「段差」）
+      const cx0 = x0 + w / 2, cz0 = z0 + d / 2;
+      const surf = (x: number, z: number) => r.heightAt(x + Math.sign(x - cx0) * 0.01, z + Math.sign(z - cz0) * 0.01);
+      // 斜面の幅は、すみごとの高さの差から（傾き RAMP_GRADE、最大 R）。差の小さい所は狭いので、となりの床を広く削らない
+      const hc = (x: number, z: number) => { const sv = surf(x, z), Rl = Math.min(R, Math.max(1, Math.ceil(Math.abs(sv - T) / RAMP_GRADE - 1e-6))), t = Math.min(1, dist(x, z) / Rl); return T + (sv - T) * t; };
       for (let j = z0 - R; j < z0 + d + R; j++) for (let i = x0 - R; i < x0 + w + R; i++) {
         if (i >= x0 && i < x0 + w && j >= z0 && j < z0 + d) continue;
         const c: [number, number, number, number] = [hc(i, j), hc(i + 1, j), hc(i, j + 1), hc(i + 1, j + 1)];
         const from = r.cellHeight(i, j), mid = (c[0] + c[1] + c[2] + c[3]) / 4;
-        // 前に整地した床・掘った穴・水路のますは、外周の斜面で上書きしない（前の床の上を斜面が横切って変に見えていた。2026-12-23）
-        if (r.isShaped(i, j) || Math.abs(mid - from) < 0.05) continue;
+        // 水路のますは上書きしない。前に整地した床のふちは、その床の高さへ向かう斜面になる
+        if (r.canal.has(r.digKey(i, j)) || Math.abs(mid - from) < 0.05) continue;
         if (check(i, j, false) || Math.min(...c) - r.digLevel(i, j) < -LEVEL_LIMIT.maxCut || Math.max(...c) - r.digLevel(i, j) > LEVEL_LIMIT.maxFill || flood(i, j, Math.min(...c))) continue;
         cells.push({ i, j, from, to: mid, ring: Math.ceil(dist(i + 0.5, j + 0.5)), ramp: c });
       }
