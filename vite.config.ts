@@ -15,8 +15,8 @@ export default defineConfig({
   build: {
     target: 'safari15',
     rollupOptions: {
-      // play.html は Phase G1「人類の始まり」先行プレイ版（科学シミュレーションの index.html とは別ページ）
-      input: { main: new URL('./index.html', import.meta.url).pathname, play: new URL('./play.html', import.meta.url).pathname },
+      // play.html は Phase G1「人類の始まり」先行プレイ版、earth.html は統合版（動かない地球＋図鑑）（科学シミュレーションの index.html とは別ページ）
+      input: { main: new URL('./index.html', import.meta.url).pathname, play: new URL('./play.html', import.meta.url).pathname, earth: new URL('./earth.html', import.meta.url).pathname },
       output: { manualChunks: { three: ['three'] } }
     }
   },

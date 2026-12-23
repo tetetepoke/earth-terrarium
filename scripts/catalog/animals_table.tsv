@@ -174,3 +174,8 @@ CL-A032	bushpig	ブッシュピッグ	Potamochoerus larvatus	mammal	walk	pig	70	
 CL-A033	blueduiker	ブルーダイカー	Philantomba monticola	mammal	walk	deer	5	0.35	1	10	15,30	900,3500	3000	forest	AF	frugivore	shy	18	0	1,2	30	1	0.2	0	6a5a5e,c8c0b8	中央・東・南アフリカの森の下ばえ
 CL-A034	guineafowl	カンムリホロホロチョウ	Guttera pucherani	bird	walk	bird	1.2	0.4	0.6	6	15,30	700,3000	3000	forest	AF	omnivore	shy	20	0	5,20	10	6	0.4	0	2a3040,4a6ac8	サハラ以南のアフリカの森と茂み
 CL-A035	leopard	ヒョウ	Panthera pardus	mammal	walk	cat	55	0.65	1.2	16	0,32	50,4000	5000	forest,savanna,mountain	AF,IM,PA	carnivore	predator	30	35	1,1	0.1	0.6	0	0	d8a050,2a2628	アフリカ・アジアの森・サバンナ・山地（最も広く分布する大型のネコ）
+CL-A036	serow	ニホンカモシカ	Capricornis crispus	mammal	walk	deer	40	0.75	1	10	2,15	1000,3500	2500	forest,mountain	PA	browser	shy	30	5	1,1	1	0.6	0	0	5a5450,d8d0c4	本州・四国・九州の山の森（日本の固有種）。急な岩場を好む
+CL-A037	asianblackbear	ツキノワグマ	Ursus thibetanus japonicus	mammal	walk	bear	80	0.75	1.2	13	3,16	1000,3500	2500	forest,mountain	PA	omnivore	defensive	30	30	1,1	0.15	0.7	0	0	34323a,f0ece0	本州・四国の広葉樹の森
+CL-A038	marten	ホンドテン	Martes melampus	mammal	walk	weasel	1.3	0.18	1	8	3,17	1000,3500	2500	forest	PA	omnivore	shy	25	0	1,1	1	1.5	0.1	0	e8b840,4a3a30	本州・四国・九州の森（谷沿いの広葉樹林に多い）
+CL-A039	greenpheasant	キジ	Phasianus versicolor	bird	walk	bird	1	0.4	0.7	7	6,18	900,3000	1200	grassland,forest	PA	omnivore	shy	25	0	1,4	8	5	0.2	0	2f6a4a,8a5a3a	本州〜九州の草地・農地・河原・林のふち（日本の国鳥）
+CL-A040	dormouse	ニホンヤマネ	Glirulus japonicus	mammal	tiny	small	0.018	0.04	0.3	2	3,15	1000,3500	2400	forest	PA	omnivore	shy	5	0	1,1	0	3	0	0	b89470,3a2e28	本州・四国・九州・隠岐の山の森。夜に木の上で活動し、冬は冬眠する

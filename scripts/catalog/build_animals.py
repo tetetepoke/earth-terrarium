@@ -44,6 +44,11 @@ MODELS = {
     'CL-A034': ('models/CL-A034_Guineafowl.glb', 'earth-terrarium-assets submissions/CL-A034（バッチ14・正式番号は未採番）'),
     'CL-A035': ('models/CL-A035_Leopard.glb', 'earth-terrarium-assets submissions/CL-A035（バッチ14・正式番号は未採番）'),
 }
+# 統合版（2026-12-24）：制作室のほかの種も、取り込み済みの GLB（models/CL-Axxx_名前.glb）があれば自動でつなぐ
+import glob, re
+for f in sorted(glob.glob(os.path.join(ROOT, 'public/play/atlas/models/CL-A*.glb'))):
+    cid = re.match(r'(CL-A\d+)_', os.path.basename(f)).group(1)
+    MODELS.setdefault(cid, ('models/' + os.path.basename(f), f'earth-terrarium-assets submissions/{cid}（正式番号は未採番）'))
 ap = os.path.join(ROOT, 'public/play/atlas/game-atlas.json')
 atlas = json.load(open(ap, encoding='utf-8'))
 for a in out:
