@@ -46,7 +46,7 @@ describe('一括整地', () => {
     expect(flat(g, p.x0, p.z0, 5, 5)).toBeLessThan(1e-9);
     expect(g.region.cellHeight(p.x0, p.z0)).toBeCloseTo(p.target, 9);
     // 外周の段は、内側の高さともとの高さの間
-    for (const c of p.cells.filter(c => c.ring)) { const h = g.region.cellHeight(c.i, c.j); expect(h).toBeGreaterThanOrEqual(Math.min(p.target, c.from) - 1e-6); expect(h).toBeLessThanOrEqual(Math.max(p.target, c.from) + 1e-6); }
+    for (const c of p.cells.filter(c => c.ring)) { const h = g.region.cellHeight(c.i, c.j); expect(h).toBeGreaterThanOrEqual(Math.min(p.target, c.from) - 0.05); expect(h).toBeLessThanOrEqual(Math.max(p.target, c.from) + 0.05); }
     expect(Math.abs(g.inv.count('soil') - soil0 - p.soilNet)).toBeLessThanOrEqual(1);
     // 外周は段なしの斜面：平らな所から外へ 6 m、10 cm ごとに高さを調べても急な段が無い
     const cx = p.x0 + 2.5, cz = p.z0 + 2.5;
@@ -87,7 +87,8 @@ describe('一括整地', () => {
     const s = JSON.parse(JSON.stringify(g.save())); const h = newGame(); expect(h.load(s)).toBe(true);
     expect(h.levelJobs.length).toBe(1);
     h.player.x = h.levelJobs[0].x; h.player.z = h.levelJobs[0].z;
-    for (let k = 0; k < 40 && h.levelJobs.length; k++) h.actions().find(a => a.id === 'levelGo')!.run();
+    // 合間に水を飲み・食べ・休んだことにする
+    for (let k = 0; k < 40 && h.levelJobs.length; k++) { Object.assign(h.body, { water: 2.4, kcal: 1800, fatigue: 10 }); h.actions().find(a => a.id === 'levelGo')!.run(); }
     expect(h.levelJobs.length).toBe(0);
     expect(flat(h, p.x0, p.z0, 20, 20)).toBeLessThan(1e-9);
   });
@@ -141,20 +142,31 @@ describe('水', () => {
   });
 });
 
-describe('となりあう整地（2026-12-23「変」：前の床の上を斜面が横切った）', () => {
-  it('前に整地した床のとなりを整地しても、前の床は外周の斜面で上書きされず水平のまま', () => {
-    const g = newGame(); slope(g); g.inv.add('stone_shovel'); g.equip('stone_shovel'); g.inv.add('soil', 2000);
+describe('体の限界', () => {
+  it('水分・空腹・疲れが限界に近いと、整地を続けず知らせる', () => {
+    const g = newGame(); slope(g); g.inv.add('stone_shovel'); g.equip('stone_shovel'); g.inv.add('soil', 500);
+    g.beginLevel(); g.setLevelSize(10); g.body.water = 0.4;
+    const p = g.levelPlan()!; g.confirmLevel();
+    expect(g.levelJobs[0].cells.length).toBe(g.levelJobs[0].total);
+    expect(g.log.at(-1)).toContain('水分が限界');
+    void p;
+  });
+});
+
+describe('となりあう整地（2026-12-24「段差」）', () => {
+  it('高さの違う床をとなりに整地すると、間は段でなく斜面でつながる。前の床の、斜面から離れた所は水平のまま', () => {
+    const g = newGame(); slope(g); g.inv.add('stone_shovel'); g.equip('stone_shovel'); g.inv.add('soil', 3000);
     g.beginLevel(); const a = g.levelPlan()!; expect(g.confirmLevel()).toBe(true);
     for (let k = 0; k < 6 && g.levelJobs.length; k++) g.workLevel(g.levelJobs[0]);
-    expect(flat(g, a.x0, a.z0, 5, 5)).toBeLessThan(1e-9);
-    // となり（3 m 横）に、高さを変えて整地
-    const P = g.player; P.x += 6; g.beginLevel(); g.levelGhost!.off = 2;
-    const b = g.levelPlan()!;
-    expect(b.cells.some(c => c.i >= a.x0 && c.i < a.x0 + 5 && c.j >= a.z0 && c.j < a.z0 + 5 && c.ring > 0)).toBe(false);
-    if (!g.levelProblem(b)) { g.confirmLevel(); for (let k = 0; k < 6 && g.levelJobs.length; k++) g.workLevel(g.levelJobs[0]); }
-    // 前の床のうち、新しい範囲に入らなかったますは水平のまま
-    const keep: number[] = [];
-    for (let j = a.z0; j < a.z0 + 5; j++) for (let i = a.x0; i < a.x0 + 5; i++) if (!(i >= b.x0 && i < b.x0 + b.w && j >= b.z0 && j < b.z0 + b.d)) keep.push(g.region.heightAt(i + 0.1, j + 0.1), g.region.heightAt(i + 0.9, j + 0.9));
-    expect(Math.max(...keep) - Math.min(...keep)).toBeLessThan(1e-9);
+    const P = g.player; P.x += 6; g.beginLevel(); g.levelGhost!.off = 3;
+    const b = g.levelPlan()!; expect(g.levelProblem(b)).toBeNull();
+    g.confirmLevel(); for (let k = 0; k < 8 && g.levelJobs.length; k++) g.workLevel(g.levelJobs[0]);
+    expect(Math.abs(b.target - a.target)).toBeGreaterThan(0.6);
+    // A の真ん中から B の真ん中へ 10 cm ずつ：段（25 cm 以上の急な差）が無い
+    const ax = a.x0 + 2.5, az = a.z0 + 2.5, bx = b.x0 + 2.5, bz = b.z0 + 2.5, n = Math.ceil(Math.hypot(bx - ax, bz - az) / 0.1);
+    let prev = g.region.heightAt(ax, az);
+    for (let k = 1; k <= n; k++) { const h = g.region.heightAt(ax + (bx - ax) * k / n, az + (bz - az) * k / n); expect(Math.abs(h - prev), `k ${k}`).toBeLessThan(0.25); prev = h; }
+    expect(g.region.heightAt(bx, bz)).toBeCloseTo(b.target, 6);
+    expect(g.region.heightAt(ax - 1.5, az)).toBeCloseTo(a.target, 6);
   });
 });

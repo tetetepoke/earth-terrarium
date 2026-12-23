@@ -265,7 +265,8 @@ export class View {
       // 色：掘った・盛った・整地した床は同じ土の色（ますごとに色を変えるとまだらに見える）。斜面とさわっていない地面はふつうの地面の色
       // 整地した平らなます（4 すみが同じ高さ）も土の色
       const rp = r.ramp.get(r.digKey(Math.floor(cx), Math.floor(cz)));
-      if (r.dig.has(r.digKey(Math.floor(cx), Math.floor(cz))) || (rp && rp[0] === rp[1] && rp[0] === rp[2] && rp[0] === rp[3])) c.copy(soil); else this.colorAt(r, cx, cz, h(cx, cz), 0, c);
+      // 整地の外周の斜面も土の色（少し明るく）。床と斜面で色が分かれて、斜面が床を横切る帯に見えないように
+      if (r.dig.has(r.digKey(Math.floor(cx), Math.floor(cz))) || (rp && rp[0] === rp[1] && rp[0] === rp[2] && rp[0] === rp[3])) c.copy(soil); else if (rp) c.copy(soil).offsetHSL(0, -0.05, 0.05); else this.colorAt(r, cx, cz, h(cx, cz), 0, c);
       quad([[x0, h(x0, z0), z0], [x0, h(x0, z1), z1], [x1, h(x1, z1), z1], [x1, h(x1, z0), z0]], c);
       // 壁：境目で、となりのますの方が高ければ、こちら側に垂直な壁を立てる（両面）
       const side = (ax: number, az: number, bx: number, bz: number, nx: number, nz: number) => {

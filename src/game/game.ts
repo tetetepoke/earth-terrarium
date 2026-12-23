@@ -793,6 +793,9 @@ export class Game {
   }
   /** 作業を進める（最大 3 時間）。終わったら建てる・知らせる */
   workLevel(job: LevelJob, maxMin = JOB_CHUNK_MIN) {
+    // 体が限界のときは作業しない（3 時間続けて働くと、水分・空腹・疲れが大きく進む。2026-12-24）
+    const b = this.body, tired = b.water < 0.6 ? '水分' : b.kcal < 300 ? '空腹' : b.fatigue > 85 ? '疲れ' : null;
+    if (tired) { this.say(`⛰️ ${tired}が限界に近いので整地を止めた。水を飲み・食べ・休んでから「整地を続ける」`); return; }
     const tool = this.earthTool();
     const res = workJob(this.region, job, maxMin, tool, this.inv.count('soil'));
     if (res.soilDelta > 0) this.inv.add('soil', res.soilDelta); else if (res.soilDelta < 0) this.inv.remove('soil', -res.soilDelta);
