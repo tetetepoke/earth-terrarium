@@ -233,31 +233,42 @@ export class View {
     }
   }
   /** 掘った所のまわりのマスを 1 m のます目で描く。ますの高さ＝もとの地面＋掘った差。差のある境目に垂直な壁 */
-  private fineCell(r: Region, xa: number, za: number, xb: number, zb: number, pos: number[], col: number[], c: THREE.Color) {
+  private fineCell(r: Region, xa: number, za: number, xb: number, zb: number, pos: number[], col: number[], c: THREE.Color, Yc: [number, number, number, number]) {
     const cuts = (a: number, b: number) => { const o = [a]; for (let k = Math.floor(a) + 1; k < b; k++) o.push(k); o.push(b); return o; };
     const X = cuts(xa, xb), Z = cuts(za, zb), soil = new THREE.Color(0x7a5536), wall = new THREE.Color(0x5e4029);
     const quad = (p: number[][], cc: THREE.Color) => { const [a, b, e, f] = p; pos.push(...a, ...b, ...e, ...a, ...e, ...f); for (let k = 0; k < 6; k++) col.push(cc.r, cc.g, cc.b); };
-    // ますの高さ：掘った・盛ったますは床が水平（digLevel＋量）、ほかはもとの地面
+    // さわっていない地面は、まわりの粗い網と同じ高さ（マスのすみの高さを直線でつなぐ）で描く。
+    // 1 m ごとのもとの高さで描くと、となりの粗い網のマスとの境目に段やすき間ができ、整地した所のまわりがガタガタに見えた（2026-12-23）
+    const nat = (px: number, pz: number) => { const u = (px - xa) / (xb - xa), v = (pz - za) / (zb - za); return (Yc[0] * (1 - u) + Yc[1] * u) * (1 - v) + (Yc[2] * (1 - u) + Yc[3] * u) * v; };
     const dug = (px: number, pz: number) => r.isShaped(Math.floor(px), Math.floor(pz));
+    // 外周の斜面のすみで、さわっていないますに接するすみは、そのますと同じ高さ（nat）にそろえる（段なしでつながる）
+    const rampCorner = (i: number, j: number, ci: number, cj: number, v: number) => {
+      const X0 = i + ci, Z0 = j + cj;
+      for (const [di, dj] of [[-1, -1], [0, -1], [-1, 0], [0, 0]]) if (!r.isShaped(X0 + di, Z0 + dj)) return nat(X0, Z0);
+      return v;
+    };
     // ますの中の点 (px, pz) の高さ：掘った床は水平、斜面のますはすみから、ほかはもとの地面
     const top = (cx: number, cz: number, px: number, pz: number) => {
       const i = Math.floor(cx), j = Math.floor(cz), k = r.digKey(i, j);
       if (r.dig.has(k)) return r.heightAt(cx, cz);
       const c = r.ramp.get(k);
-      if (c) { const u = Math.min(1, Math.max(0, px - i)), v = Math.min(1, Math.max(0, pz - j)); return (c[0] * (1 - u) + c[1] * u) * (1 - v) + (c[2] * (1 - u) + c[3] * u) * v; }
-      return r.baseHeightAt(px, pz);
+      if (c) {
+        const a = rampCorner(i, j, 0, 0, c[0]), b = rampCorner(i, j, 1, 0, c[1]), e = rampCorner(i, j, 0, 1, c[2]), f = rampCorner(i, j, 1, 1, c[3]);
+        const u = Math.min(1, Math.max(0, px - i)), v = Math.min(1, Math.max(0, pz - j)); return (a * (1 - u) + b * u) * (1 - v) + (e * (1 - u) + f * u) * v;
+      }
+      return nat(px, pz);
     };
     for (let j = 0; j < Z.length - 1; j++) for (let i = 0; i < X.length - 1; i++) {
-      const x0 = X[i], x1 = X[i + 1], z0 = Z[j], z1 = Z[j + 1], cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, dd = r.digAt(cx, cz);
+      const x0 = X[i], x1 = X[i + 1], z0 = Z[j], z1 = Z[j + 1], cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
       const h = (x: number, z: number) => top(cx, cz, x, z);
-      if (r.ramp.has(r.digKey(Math.floor(cx), Math.floor(cz)))) this.colorAt(r, cx, cz, h(cx, cz), 0, c);
-      else if (dd < -0.05) c.copy(soil).multiplyScalar(Math.max(0.65, 1 + dd * 0.12)); else if (dd > 0.05) c.copy(soil).offsetHSL(0, 0, 0.06); else this.colorAt(r, cx, cz, h(cx, cz), 0, c);
+      // 色：掘った・盛った・整地した床は同じ土の色（ますごとに色を変えるとまだらに見える）。斜面とさわっていない地面はふつうの地面の色
+      if (r.dig.has(r.digKey(Math.floor(cx), Math.floor(cz)))) c.copy(soil); else this.colorAt(r, cx, cz, h(cx, cz), 0, c);
       quad([[x0, h(x0, z0), z0], [x0, h(x0, z1), z1], [x1, h(x1, z1), z1], [x1, h(x1, z0), z0]], c);
       // 壁：境目で、となりのますの方が高ければ、こちら側に垂直な壁を立てる（両面）
       const side = (ax: number, az: number, bx: number, bz: number, nx: number, nz: number) => {
         if (!dug(cx, cz) && !dug(nx, nz)) return;
         const ha = h(ax, az), hb = h(bx, bz), na = top(nx, nz, ax, az), nb = top(nx, nz, bx, bz);
-        if (na <= ha + 0.02 && nb <= hb + 0.02) return;
+        if (na <= ha + 0.05 && nb <= hb + 0.05) return;
         const w = [[ax, ha, az], [ax, Math.max(ha, na), az], [bx, Math.max(hb, nb), bz], [bx, hb, bz]];
         quad(w, wall); quad([w[3], w[2], w[1], w[0]], wall);
       };
@@ -290,7 +301,7 @@ export class View {
     }
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
       const xa = x0 + i * d, za = z0 + j * d, xb = xa + d, zb = za + d;
-      if (fine.has(j * n + i)) { this.fineCell(r, xa, za, xb, zb, pos, col, c); continue; }
+      if (fine.has(j * n + i)) { this.fineCell(r, xa, za, xb, zb, pos, col, c, [y(i, j), y(i + 1, j), y(i, j + 1), y(i + 1, j + 1)]); continue; }
       const a = y(i, j), b = y(i + 1, j), cc = y(i, j + 1), dd = y(i + 1, j + 1);
       const steep = (Math.max(a, b, cc, dd) - Math.min(a, b, cc, dd)) / d;
       this.colorAt(r, xa + d / 2, za + d / 2, (a + dd) / 2, steep, c);
